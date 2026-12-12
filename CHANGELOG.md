@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.147.0
+
+Debuggers can restart individual frames and offer a choice of step-in targets when supported by the adapter. Added navigation up, down, to the top and to the bottom of a paged call stack.
+
 ## 0.146.0
 
 Extensions now receive window focus and activity changes independently. Keyboard, pointer and scripted webview interactions resume activity after an idle period without passing input contents to the host.

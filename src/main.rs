@@ -350,6 +350,8 @@ fn main() -> Result<()> {
                     item("Step Over", "debug.next"),
                     item("Step Into", "debug.stepIn"),
                     item("Step Out", "debug.stepOut"),
+                    item("Step Into Target…", "debug.stepIntoTarget"),
+                    item("Restart Frame", "debug.restartFrame"),
                     item("Focus Next Paused Thread", "debug.nextThread"),
                     MenuItem::separator(),
                     item("Toggle Breakpoint", "debug.toggle"),

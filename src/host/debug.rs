@@ -122,6 +122,8 @@ pub struct ExceptionDetail {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Frame {
+    #[serde(default)]
+    pub can_restart: bool,
     pub uri: Option<String>,
     pub source_name: Option<String>,
     pub id: i64,
@@ -218,8 +220,17 @@ pub enum Update {
         status: Status,
         reason: Option<String>,
     },
+    FrameSupport {
+        context: String,
+        restart: bool,
+        targets: bool,
+    },
     Stack {
         frames: Vec<Frame>,
+        #[serde(default)]
+        more: bool,
+        #[serde(default)]
+        reveal: bool,
         selected: i64,
         context: String,
     },

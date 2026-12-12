@@ -360,6 +360,13 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       case 'pauseThread':
       case 'continueThread': return active?.threadAction(event);
       case 'frame': return active?.selectFrame(event.id, event.context);
+      case 'callStackUp':
+      case 'callStackDown':
+      case 'callStackTop':
+      case 'callStackBottom':
+      case 'callStackMore': return active?.navigate(event);
+      case 'restartFrame': return active?.restartFrame(event);
+      case 'stepIntoTarget': return active?.stepIntoTarget(event, request, send);
       case 'variables': return active?.variables(event.id, event.context);
       case 'watch': return active?.watch(event);
       case 'setValue': return active?.setValue(event);
@@ -377,8 +384,17 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     }
   }
 
+  // Command execution targets the frame focused at invocation. Native
+  // actions carry their original context instead, including open menus.
+  const commands = new Map(['restartFrame', 'stepIntoTarget', 'callStackTop', 'callStackBottom',
+    'callStackUp', 'callStackDown'].map(name => [
+    'workbench.action.debug.' + name,
+    () => action({ action: name, context: active?.context, id: active?.frameId }),
+  ]));
+  commands.set('workbench.action.debug.showLoadedScripts', () => action({ action: 'loadedSources' }));
+
   return {
-    action,
+    action, commands,
     shutdown() { disconnected = true; return stop(); },
     service: {
       // Descriptor factories and trackers live in the upstream extension host.

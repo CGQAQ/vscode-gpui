@@ -5,6 +5,8 @@ use crate::workbench::debug::{
 };
 use std::sync::LazyLock;
 static DATA: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eaa9}').unwrap());
+static RESTART_FRAME: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb90}').unwrap());
+static TARGET: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ebf8}').unwrap());
 use host::debug::Status;
 
 // Run and Debug activity mark drawn with the same 24-point grid as the rail.
@@ -180,10 +182,30 @@ impl Workbench {
                 .unwrap_or_default();
             body = body.child(
                 list_row(i, Some(id) == self.debug.selected, colors)
+                    .group("debug-frame")
+                    .flex_shrink_0()
                     .pl(px(indent))
                     .child(div().truncate().child(frame.name.clone()))
                     .child(spacer())
                     .child(div().truncate().text_color(rgb(colors.dim)).child(location))
+                    .when_some(self.debug.restart_target(frame), |s, target| {
+                        let action = target.clone();
+                        s.on_mouse_down(MouseButton::Right, move |event, w, cx| {
+                            cx.stop_propagation();
+                            target.menu().show(event.position, w, cx);
+                        })
+                        .child(
+                            tool_button(("restart-frame", i), "Restart Frame", cx)
+                                .size(px(17.))
+                                .invisible()
+                                .group_hover("debug-frame", |s| s.visible())
+                                .child(icon(&RESTART_FRAME, 15., colors.sidebar_text))
+                                .on_click(cx.listener(move |app, _, w, cx| {
+                                    cx.stop_propagation();
+                                    app.restart_debug_frame(&action, w, cx);
+                                })),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, _, _| {
                         if this.debug.context == context {
                             this.select_debug_frame(id);
@@ -191,7 +213,21 @@ impl Workbench {
                     })),
             );
         }
-        body
+        body.when(self.debug.more_frames, |s| {
+            let context = self.debug.context.clone();
+            s.child(
+                list_row(self.debug.frames.len(), false, colors)
+                    .flex_shrink_0()
+                    .pl(px(indent))
+                    .text_color(rgb(colors.link))
+                    .child("Load More Stack Frames…")
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        if app.debug.context == context {
+                            app.debug_action("callStackMore", w, cx);
+                        }
+                    })),
+            )
+        })
     }
 
     pub(super) fn debug_view(&self, cx: &mut Context<Self>) -> Div {
@@ -227,6 +263,13 @@ impl Workbench {
                 (paused, "debug.stepIn", INTO, "Step Into (F11)", colors.link),
                 (paused, "debug.stepOut", OUT, "Step Out (⇧F11)", colors.link),
                 (
+                    paused && self.debug.supports_targets,
+                    "debug.stepIntoTarget",
+                    &TARGET,
+                    "Step Into Target…",
+                    colors.link,
+                ),
+                (
                     self.debug.status == Status::Running,
                     "debug.pause",
                     PAUSE,
@@ -258,11 +301,7 @@ impl Workbench {
             watches_closed,
             exception_closed,
         ] = self.debug.collapsed;
-        let mut body = col()
-            .id("debug-body")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll();
+        let mut body = col().id("debug-summary").flex_shrink_0();
         if self.debug.sessions.len() > 1 {
             for (index, session) in self.debug.sessions.iter().enumerate() {
                 let id = session.id.clone();
@@ -370,6 +409,13 @@ impl Workbench {
             .child(header)
             .children(watches)
             .child(section(1, "CALL STACK", stack_closed, cx));
+        let mut body = col()
+            .id("debug-body")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.debug.scroll)
+            .child(body);
         if !stack_closed {
             if self.debug.threads.len() > 1 {
                 for (index, thread) in self.debug.threads.iter().enumerate() {

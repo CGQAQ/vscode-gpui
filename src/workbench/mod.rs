@@ -564,6 +564,20 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("debug.next", "Debug: Step Over", "f10"),
     ("debug.stepIn", "Debug: Step Into", "f11"),
     ("debug.stepOut", "Debug: Step Out", "shift-f11"),
+    ("debug.stepIntoTarget", "Debug: Step Into Target…", ""),
+    ("debug.restartFrame", "Debug: Restart Frame", ""),
+    (
+        "debug.callStackTop",
+        "Debug: Navigate to Top of Call Stack",
+        "",
+    ),
+    (
+        "debug.callStackBottom",
+        "Debug: Navigate to Bottom of Call Stack",
+        "",
+    ),
+    ("debug.callStackUp", "Debug: Navigate Up Call Stack", ""),
+    ("debug.callStackDown", "Debug: Navigate Down Call Stack", ""),
     ("debug.console", "View: Debug Console", "cmd-shift-y"),
     ("debug.watchAdd", "Debug: Add Watch Expression…", ""),
     (

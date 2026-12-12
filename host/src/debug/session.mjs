@@ -6,6 +6,10 @@ import { URI } from 'vs/base/common/uri.js';
 import { exceptionInfo } from './exception-info.mjs';
 import { Threads } from './threads.mjs';
 import { sourceInfo } from './source.mjs';
+import { pickStepTarget } from './step-target.mjs';
+
+const PAGE_SIZE = 50;
+const MAX_FRAMES = 1000;
 
 function sourcePath(path) {
   if (typeof path === 'string') return path;
@@ -33,7 +37,9 @@ export class Session {
   #thread;
   #frame;
   #dataSource;
+  #targetSource;
   #frames = [];
+  #more = false;
   #sources = new Map();
   #capabilities = {};
   #variables = new Map();
@@ -46,6 +52,7 @@ export class Session {
   }
 
 
+  get frameId() { return this.#frame; }
   get dataToken() { return this.#dataSource?.token; }
   get supportsData() { return !!this.#capabilities.supportsDataBreakpoints; }
   get supportsFunctions() { return !!this.#capabilities.supportsFunctionBreakpoints; }
@@ -145,6 +152,7 @@ export class Session {
   // changing the extension host's active stack item or the selected editor.
   blur() {
     this.loaded.cancel();
+    this.#targetSource?.cancel();
     this.#dataSource?.cancel();
   }
 
@@ -259,6 +267,10 @@ export class Session {
           body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
         const hadInfo = this.#capabilities.supportsExceptionInfoRequest === true;
         Object.assign(this.#capabilities, body.capabilities);
+        if (body.capabilities?.supportsRestartFrame !== undefined || body.capabilities?.supportsStepInTargetsRequest !== undefined) {
+          if (this.#capabilities.supportsStepInTargetsRequest !== true) this.#targetSource?.cancel();
+          this.#publishFrameSupport();
+        }
         if (body.capabilities?.supportsSingleThreadExecutionRequests !== undefined) this.#publishThreads();
         if (this.#exception && hadInfo !== (this.#capabilities.supportsExceptionInfoRequest === true)) {
           if (hadInfo) {
@@ -284,6 +296,7 @@ export class Session {
 
   #invalidateFrame() {
     this.loaded.cancel();
+    this.#targetSource?.cancel();
     this.#dataSource?.dispose(true);
     this.#dataSource = undefined;
     return ++this.#epoch;
@@ -294,6 +307,7 @@ export class Session {
     this.#pauseId = undefined;
     this.#exception = undefined;
     this.#frames = [];
+    this.#more = false;
     this.#sources.clear();
     this.#frame = undefined;
     this.#thread = undefined;
@@ -355,25 +369,68 @@ export class Session {
     void this.#loadException();
     await this.#focusThread();
     if (epoch !== this.#epoch) return;
+    if (!await this.#loadFrames(stop.levels ?? PAGE_SIZE) || epoch !== this.#epoch) return;
+    if (this.#frames.length) await this.selectFrame(this.#frames.find(frame => frame.id === stop.frame)?.id ?? this.#frames[0].id);
+  }
+
+  // A different frame, thread, or a newer page can retire a pending
+  // response. Never append its handles to the new stop's source table.
+  async #loadFrames(levels) {
+    const epoch = this.#epoch;
+    const startFrame = this.#frames.length;
+    const current = () => epoch === this.#epoch && startFrame === this.#frames.length;
+    const paged = this.#capabilities.supportsDelayedStackTraceLoading === true;
+    const args = { threadId: this.#thread };
+    if (paged) Object.assign(args, { startFrame, levels });
     let trace;
     try {
-      trace = await this.request('stackTrace', { threadId: thread, startFrame: 0, levels: 50 });
+      trace = await this.request('stackTrace', args);
     } catch (error) {
-      if (epoch === this.#epoch) throw error;
-      return;
+      if (current()) throw error;
+      return false;
     }
-    if (epoch !== this.#epoch) return;
-    this.#frames = (trace.stackFrames || []).map(frame => {
+    if (!current()) return false;
+    const seen = new Set(this.#frames.map(f => f.id));
+    for (const frame of trace.stackFrames || []) {
+      if (this.#frames.length >= MAX_FRAMES || seen.has(frame.id)) break;
+      seen.add(frame.id);
       const source = sourceInfo(frame.source, this.id);
       if (source) this.#sources.set(frame.id, source);
-      return {
-        id: frame.id, name: frame.name,
+      const skip = ['label', 'subtle'].includes(frame.presentationHint);
+      this.#frames.push({
+        id: frame.id, name: frame.name, skip,
+        canRestart: frame.canRestart !== false && !skip,
         path: source ? undefined : sourcePath(frame.source?.path),
         uri: source?.uri.toString(), sourceName: source?.title,
         line: Math.max(1, frame.line || 1), column: Math.max(1, frame.column || 1),
-      };
-    });
-    if (this.#frames.length) await this.selectFrame(this.#frames.find(frame => frame.id === stop.frame)?.id ?? this.#frames[0].id);
+      });
+    }
+    this.#more = paged && this.#frames.length < MAX_FRAMES && this.#frames.length >= startFrame + levels &&
+      (trace.totalFrames == null || trace.totalFrames > this.#frames.length);
+    return true;
+  }
+
+  async navigate({ action, context }) {
+    if (!context || context !== this.context) return;
+    const count = this.#frames.length;
+    const index = this.#frames.findIndex(frame => frame.id === this.#frame);
+    const up = action === 'callStackUp';
+    const down = action === 'callStackDown';
+    const more = action === 'callStackMore';
+    const bottom = action === 'callStackBottom' || (up && !this.#frames.slice(0, index).some(f => !f.skip));
+    const advance = down && !this.#frames.slice(index + 1).some(f => !f.skip);
+    if (this.#more && (bottom || advance || more)) {
+      const levels = Math.min(bottom ? MAX_FRAMES : PAGE_SIZE, MAX_FRAMES - count);
+      if (!await this.#loadFrames(levels) || context !== this.context || !this.focused()) return;
+    }
+    const frames = this.#frames;
+    let target;
+    if (more) target = frames[count];
+    else if (bottom) target = frames.findLast(f => !f.skip);
+    else if (up) target = frames.slice(0, index).findLast(f => !f.skip);
+    else if (down) target = frames.slice(index + 1).find(f => !f.skip);
+    if (!more) target ??= frames.find(f => !f.skip);
+    await this.selectFrame(target?.id ?? this.#frame, context, true);
   }
 
   // A loadedSource event can retire an outstanding stack-frame source
@@ -396,16 +453,19 @@ export class Session {
     return [...this.#sources.values()].find(source => source.uri.toString() === uri);
   }
 
-  async selectFrame(id, context) {
+  async selectFrame(id, context, reveal = false) {
     if (context != null && context !== this.context) return;
     const frame = this.#frames.find(frame => frame.id === id);
     if (!this.#pauseId || !frame) return;
     const epoch = this.#invalidateFrame();
     this.#frame = id;
-    this.#threads.stops.get(this.#thread).frame = id;
+    const stop = this.#threads.stops.get(this.#thread);
+    stop.frame = id;
+    stop.levels = Math.max(PAGE_SIZE, this.#frames.length);
     this.#variables.clear();
     this.#watches.clear();
-    this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context });
+    this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context, more: this.#more, reveal });
+    this.#publishFrameSupport();
     if (this.focused()) await this.api.$acceptStackFrameFocus({
       kind: 'stackFrame', sessionId: this.id, threadId: this.#thread, frameId: id,
     });
@@ -517,11 +577,47 @@ export class Session {
     if (action === 'continueThread' && paused && this.#singleThread) return this.#resume('continue', id, true);
   }
 
-  async #resume(action, threadId, singleThread) {
+  #publishFrameSupport() {
+    if (this.context) this.publish({
+      kind: 'frameSupport', context: this.context, restart: this.#capabilities.supportsRestartFrame === true,
+      targets: this.#capabilities.supportsStepInTargetsRequest === true,
+    });
+  }
+
+  async restartFrame({ id, context }) {
+    if (!context || context !== this.context || this.#capabilities.supportsRestartFrame !== true) return;
+    if (!this.#frames.some(frame => frame.id === id && frame.canRestart)) return;
+    // restartFrame has no thread arguments. Its acknowledgement retires
+    // just this thread's frames until a fresh stop arrives.
+    await this.#resume('restartFrame', this.#thread, true, { frameId: id });
+  }
+
+  async stepIntoTarget({ context }, request, send) {
+    if (!context || context !== this.context || this.#capabilities.supportsStepInTargetsRequest !== true) return;
+    this.#targetSource?.cancel();
+    const source = this.#targetSource = new CancellationTokenSource();
+    const token = source.token;
+    const current = () => !token.isCancellationRequested && this.focused() && context === this.context;
+    let targetId;
+    try {
+      targetId = await pickStepTarget(this, token, request, send);
+      if (!current() || targetId == null) return;
+    } catch (error) {
+      if (current()) throw error;
+      return;
+    } finally {
+      if (this.#targetSource === source) this.#targetSource = undefined;
+      source.dispose();
+    }
+    await this.#resume('stepIn', this.#thread, this.#singleThread && this.#threads.multiple, { targetId });
+  }
+
+  async #resume(action, threadId, singleThread, extra = {}) {
     // A later stop on another thread cannot be consumed by this reply.
     // Selecting another frame during the request does not retire a stop.
     const before = new Map(this.#threads.stops);
-    const args = singleThread ? { threadId, singleThread: true } : { threadId };
+    if (threadId === this.#thread) this.#targetSource?.cancel();
+    const args = action === 'restartFrame' ? extra : { threadId, singleThread: singleThread || undefined, ...extra };
     const reply = await this.request(action, args);
     if (this.#stopping || this.#threads.stops.get(threadId) !== before.get(threadId)) return;
     await this.#continued({ threadId, allThreadsContinued: reply?.allThreadsContinued ?? !singleThread }, before);

@@ -173,3 +173,182 @@ test('a delayed continue can only retire stops that existed when the request was
   assert.equal((await inspect()).active.thread, 7);
   await h.stop();
 });
+
+test('restart the requested frame only, respecting adapter capabilities, context and frame hints', async t => {
+  const { h, action, emit, until, pause, inspect, locals } = await setup(t);
+  pause(0, { allThreadsStopped: true });
+  const first = await until('stack');
+  assert.deepEqual(first.frames.map(f => f.canRestart), [true, false]);
+  assert.equal((await until('frameSupport')).restart, false);
+  action('restartFrame', { context: first.context, id: 0 });
+  action('stepIntoTarget', { context: first.context });
+  emit('capabilities', { capabilities: { supportsRestartFrame: true } });
+  assert.equal((await until('frameSupport')).restart, true);
+  action('frame', { id: 1, context: first.context });
+  const { context } = await until('stack', u => u.selected === 1);
+  await locals('Main');
+  action('restartFrame', { context: first.context, id: 0 });
+  action('restartFrame', { context, id: 1 });
+  action('restartFrame', { context, id: 500 });
+  assert.deepEqual((await inspect()).controls, []);
+  action('restartFrame', { context, id: 0 });
+  await locals('Worker');
+  assert.deepEqual((await inspect()).controls, [{ command: 'restartFrame', frameId: 0 }]);
+  pause(0, { reason: 'restart' });
+  await locals('Main');
+  assert.equal((await inspect()).active.frame, 0);
+  await h.stop();
+});
+
+test('step-in targets use the selected frame, preserve target zero and close after capability loss', async t => {
+  const { h, action, emit, until, pause, inspect, locals } = await setup(t, { frameControl: true });
+  pause(7, { allThreadsStopped: true });
+  const first = await until('stack');
+  action('frame', { id: 1, context: first.context });
+  const { context } = await until('stack', u => u.selected === 1);
+  assert.equal((await until('frameSupport')).targets, true);
+  action('stepIntoTarget', { context });
+  const cancelled = await h.next('pick');
+  emit('capabilities', { capabilities: { supportsStepInTargetsRequest: false } });
+  assert.equal((await h.next('dismissPick')).requestId, cancelled.requestId);
+  h.result(cancelled, 0);
+  action('stepIntoTarget', { context });
+  emit('capabilities', { capabilities: { supportsStepInTargetsRequest: true } });
+  await until('frameSupport', u => u.targets);
+  action('stepIntoTarget', { context });
+  const pick = await h.next('pick');
+  assert.equal(pick.title, 'Step Into Target');
+  assert.deepEqual(pick.items[1], { label: 'read()', handle: 1, description: 'Line 12:10' });
+  h.result(pick, 1);
+  await locals('Main');
+  const { controls, active } = await inspect();
+  assert.deepEqual(controls, [
+    { command: 'stepInTargets', frameId: 1 }, { command: 'stepInTargets', frameId: 1 },
+    { command: 'stepIn', threadId: 7, singleThread: true, targetId: 0 },
+  ]);
+  assert.equal(active.thread, 0);
+  await h.stop();
+});
+
+test('delayed step targets and stale picker replies cannot step after switching thread or frame', async t => {
+  const { h, action, until, pause, inspect, row } = await setup(t, { frameControl: true, delayTargets: true });
+  pause(0, { allThreadsStopped: true });
+  const first = await until('stack');
+  action('stepIntoTarget', { context: first.context });
+  await until('output', u => u.text === 'Targets pending');
+  row(7);
+  const second = await until('stack');
+  h.command('threaded.flush');
+  await until('output', u => u.text === 'Requests flushed');
+  action('stepIntoTarget', { context: second.context });
+  const pending = await h.next('pick');
+  action('frame', { context: second.context, id: 1 });
+  assert.equal((await h.next('dismissPick')).requestId, pending.requestId);
+  h.result(pending, 1);
+  await until('stack', u => u.selected === 1);
+  assert.deepEqual((await inspect()).controls.map(c => c.command), ['stepInTargets', 'stepInTargets']);
+  await h.stop();
+});
+
+test('an empty target list never falls back to a plain step', async t => {
+  const { h, action, until, pause, inspect } = await setup(t, { frameControl: true, targets: [] });
+  pause(0);
+  const { context } = await until('stack');
+  action('stepIntoTarget', { context });
+  assert.match((await h.next('message')).text, /No step targets/);
+  assert.deepEqual((await inspect()).controls, [{ command: 'stepInTargets', frameId: 0 }]);
+  await h.stop();
+});
+
+test('a restart acknowledgement arriving after the next stop cannot clear its new frame', async t => {
+  const { h, action, until, pause, inspect, locals } = await setup(t, { frameControl: true, delayResume: true });
+  pause(0);
+  const { context } = await until('stack');
+  action('restartFrame', { context, id: 0 });
+  await until('output', u => u.text === 'Resume pending');
+  pause(0, { reason: 'restart' });
+  assert.notEqual((await until('stack')).context, context);
+  await locals('Main');
+  h.command('threaded.flush');
+  await until('output', u => u.text === 'Requests flushed');
+  assert.equal((await inspect()).active.frame, 0);
+  await h.stop();
+});
+
+test('extension commands navigate paged stacks, step into a target and restart the active frame', async t => {
+  const { h, until, pause, inspect, locals } = await setup(t, { paged: true, frameControl: true, frameEvents: true });
+  const command = name => h.send({ type: 'command', id: 'threaded.frameCommand', args: [name] });
+  pause(7, { allThreadsStopped: true });
+  const first = await until('stack');
+  assert.equal(first.frames.length, 50);
+  assert.equal(first.more, true);
+  assert.equal(first.frames[2].canRestart, false);
+  await locals('Worker');
+  for (const [name, index] of [
+    ['callStackBottom', 51], ['callStackDown', 0], ['callStackUp', 51],
+    ['callStackTop', 0], ['callStackDown', 1], ['callStackDown', 3],
+  ]) {
+    command(name);
+    const stack = await until('stack');
+    assert.equal(stack.selected, index);
+    assert.equal(stack.frames.length, 52);
+    assert.equal(stack.more, false);
+    await locals('Worker');
+    assert.equal((await inspect()).active.frame, index);
+  }
+  command('stepIntoTarget');
+  h.result(await h.next('pick'), 1);
+  await until('state', u => u.reason === 'step');
+  await locals('Worker');
+  command('restartFrame');
+  await until('state', u => u.reason === 'restart');
+  await locals('Worker');
+  assert.deepEqual((await inspect()).controls, [
+    { command: 'stepInTargets', frameId: 3 },
+    { command: 'stepIn', threadId: 7, targetId: 0, singleThread: true },
+    { command: 'restartFrame', frameId: 0 },
+  ]);
+  await h.stop();
+});
+
+test('loading more stack frames never mixes replies between threads and restores a deeper selection', async t => {
+  const { h, until, pause, action, locals, row } = await setup(t, { paged: true, delayPage: true });
+  pause(0, { allThreadsStopped: true });
+  const main = await until('stack');
+  action('callStackMore', { context: main.context });
+  await until('output', u => u.text === 'Stack pending');
+  row(7);
+  const worker = await until('stack');
+  h.command('threaded.flush');
+  await until('output', u => u.text === 'Requests flushed');
+  action('callStackMore', { context: worker.context });
+  const loaded = await until('stack');
+  assert.equal(loaded.selected, 50);
+  assert.equal(loaded.frames[50].name, 'Worker frame 50');
+  row(0);
+  await locals('Main');
+  row(7);
+  assert.equal((await until('stack')).selected, 50);
+  await h.stop();
+});
+
+test('failed restart, picker cancellation and out-of-range choices keep the frame usable', async t => {
+  const { h, action, until, pause, inspect } = await setup(t, { frameControl: true, rejectRestart: true, legacy: true });
+  pause(7);
+  const { context } = await until('stack');
+  action('restartFrame', { id: 0, context });
+  assert.equal((await h.next('error')).text, 'Cannot restart native frame');
+  action('stepIntoTarget', { context });
+  h.result(await h.next('pick'), 0, false);
+  action('stepIntoTarget', { context });
+  h.result(await h.next('pick'), 100);
+  action('watch', { context, expression: 'owner' });
+  assert.equal((await until('watch')).item.value, 'Worker');
+  action('stepIntoTarget', { context });
+  h.result(await h.next('pick'), 0);
+  await until('state', u => u.status === 'running');
+  assert.deepEqual((await inspect()).controls.filter(c => c.command === 'stepIn'), [
+    { command: 'stepIn', threadId: 7, targetId: 21 },
+  ]);
+  await h.stop('Error: Cannot restart native frame');
+});

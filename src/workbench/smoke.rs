@@ -329,7 +329,9 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors")];
     }
-    if std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_FRAME_CONTROL_PROBE").is_some()
+    {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/thread-debug")];
     }
@@ -2540,14 +2542,16 @@ async fn exercise(
         println!("Verified native exception filters, conditional stops and relaunch.");
         return;
     }
-    if std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some() {
+    let frame_control = std::env::var_os("CODE_GPUI_FRAME_CONTROL_PROBE").is_some();
+    if frame_control || std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some() {
         use host::debug::Status;
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         fs::create_dir_all(root.join(".vscode")).unwrap();
         fs::write(
             root.join(".vscode/launch.json"),
             json!({
-                "configurations":[{"name":"Thread demo","type":"threaded","request":"launch"}]
+                "configurations":[{"name":"Thread demo","type":"threaded","request":"launch",
+                    "frameControl":frame_control,"frameEvents":frame_control,"paged":frame_control}]
             })
             .to_string(),
         )
@@ -2591,6 +2595,61 @@ async fn exercise(
             })
             .unwrap();
         wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker"));
+        if frame_control {
+            let command = |cx: &mut gpui::AsyncApp, id| {
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+                    .unwrap();
+            };
+            wait_for!(|app: &Workbench, _: &App| app.debug.more_frames
+                && app.debug.supports_targets
+                && app.debug.supports_restart);
+            command(cx, "debug.callStackBottom");
+            wait_for!(
+                |app: &Workbench, _: &App| app.debug.selected == Some(51) && !app.debug.more_frames
+            );
+            draw(cx, "debug-stack-bottom");
+            assert!(view.read_with(cx, |app, _| app.debug.scroll.offset().y < px(0.)));
+            command(cx, "debug.callStackDown");
+            wait_for!(|app: &Workbench, _: &App| app.debug.selected == Some(0));
+            command(cx, "debug.stepIntoTarget");
+            wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+                && app.choices.iter().any(|item| item.title == "read()"));
+            draw(cx, "debug-step-target");
+            for ch in ["r", "e", "a", "d", "enter"] {
+                key(cx, ch);
+            }
+            wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker")
+                && app.debug.reason.as_deref() == Some("step")
+                && app
+                    .debug
+                    .output
+                    .iter()
+                    .any(|line| line == "Stepped into target 0"));
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    assert!(app.debug.restart_target(&app.debug.frames[1]).is_none());
+                    let target = app.debug.restart_target(&app.debug.frames[0]).unwrap();
+                    app.restart_debug_frame(&target, w, cx);
+                })
+                .unwrap();
+            wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker")
+                && app.debug.reason.as_deref() == Some("restart")
+                && app
+                    .debug
+                    .output
+                    .iter()
+                    .any(|line| line == "Restarted frame 0"));
+            draw(cx, "debug-frame-control");
+            key(cx, "shift-f5");
+            wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle
+                && !app.debug.supports_restart
+                && !app.debug.supports_targets);
+            println!(
+                "Verified paged call stack navigation, Step Into Target, Restart Frame and cleanup."
+            );
+            return;
+        }
         draw(cx, "debug-threads");
         key(cx, "f10");
         wait_for!(|app: &Workbench, _: &App| paused(app, 0, "Main")

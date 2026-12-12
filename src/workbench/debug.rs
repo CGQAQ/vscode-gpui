@@ -58,9 +58,28 @@ pub(super) struct Debugger {
     pub exception_settings: Vec<host::debug::ExceptionSetting>,
     exception_revision: u64,
     pub frames: Vec<Frame>,
+    pub more_frames: bool,
+    pub scroll: gpui::ScrollHandle,
+    pub supports_restart: bool,
+    pub supports_targets: bool,
     pub selected: Option<i64>,
     pub variables: BTreeMap<i64, Vec<Variable>>,
     pub output: VecDeque<String>,
+}
+
+// An open native menu can outlive the selected thread or pause.
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(super) struct RestartFrame {
+    id: i64,
+    context: String,
+}
+
+impl RestartFrame {
+    pub(super) fn menu(&self) -> gpui_kit::component::native_menu::NativeMenu {
+        gpui_kit::component::native_menu::NativeMenu::new()
+            .menu("Restart Frame", Box::new(self.clone()))
+    }
 }
 
 struct Markers(Vec<LineDecoration>);
@@ -78,6 +97,16 @@ impl LineDecorationProvider for Markers {
 }
 
 impl Debugger {
+    pub(super) fn restart_target(&self, frame: &Frame) -> Option<RestartFrame> {
+        if self.status != Status::Paused || !self.supports_restart || !frame.can_restart {
+            return None;
+        }
+        Some(RestartFrame {
+            id: frame.id,
+            context: self.context.clone()?,
+        })
+    }
+
     fn active_frame(&self) -> Option<&Frame> {
         self.frames
             .iter()
@@ -140,6 +169,9 @@ impl Debugger {
         self.exception_stop = None;
         self.exception_info = None;
         self.frames.clear();
+        self.more_frames = false;
+        self.supports_restart = false;
+        self.supports_targets = false;
         self.clear_values();
         self.selected = None;
     }
@@ -312,8 +344,21 @@ impl Workbench {
                 self.debug.reason = reason;
                 self.debug.name = name;
             }
+            Update::FrameSupport {
+                context,
+                restart,
+                targets,
+            } => {
+                if self.debug.context.as_ref() == Some(&context) {
+                    self.debug.supports_restart = restart;
+                    self.debug.supports_targets = targets;
+                }
+                return;
+            }
             Update::Stack {
                 frames,
+                more,
+                reveal,
                 selected,
                 context,
             } => {
@@ -328,7 +373,24 @@ impl Workbench {
                     };
                     self.open_file(path, Some(pos), window, cx);
                 }
+                if reveal && let Some(index) = frames.iter().position(|frame| frame.id == selected)
+                {
+                    self.debug.collapsed[1] = false;
+                    // The summary and all preceding thread headers are
+                    // siblings of the first frame in the scroll container.
+                    let threads = &self.debug.threads;
+                    let headers = if threads.len() > 1 {
+                        threads
+                            .iter()
+                            .position(|t| Some(t.id) == self.debug.thread_id)
+                            .map_or(0, |i| i + 1)
+                    } else {
+                        0
+                    };
+                    self.debug.scroll.scroll_to_item(1 + headers + index);
+                }
                 self.debug.frames = frames;
+                self.debug.more_frames = more;
                 self.debug.selected = Some(selected);
                 self.debug.clear_values();
                 self.debug.context = Some(context);
@@ -403,6 +465,28 @@ impl Workbench {
         cx.notify();
     }
 
+    pub(super) fn restart_debug_frame(
+        &mut self,
+        target: &RestartFrame,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.require_trust(cx)
+            && self.debug.supports_restart
+            && self.debug.context.as_ref() == Some(&target.context)
+            && self
+                .debug
+                .frames
+                .iter()
+                .any(|f| f.id == target.id && f.can_restart)
+        {
+            self.send(
+                json!({"type":"debug","action":"restartFrame","id":target.id,
+                "context":target.context,"sessionId":self.debug.session_id}),
+            );
+        }
+    }
+
     pub(super) fn select_debug_frame(&self, id: i64) {
         self.send(
             json!({"type":"debug","action":"frame","id":id,"sessionId":self.debug.session_id,"context":self.debug.context}),
@@ -465,6 +549,44 @@ impl Workbench {
                     "Load a trusted debugger extension to start debugging.",
                     cx,
                 );
+            }
+            "restartFrame" => {
+                if let Some(target) = self
+                    .debug
+                    .active_frame()
+                    .and_then(|f| self.debug.restart_target(f))
+                {
+                    self.restart_debug_frame(&target, window, cx);
+                } else {
+                    self.message(
+                        "info",
+                        "Select a paused frame that supports restarting.",
+                        cx,
+                    );
+                }
+            }
+            "callStackUp" | "callStackDown" | "callStackTop" | "callStackBottom"
+            | "callStackMore" => {
+                if let Some(context) = &self.debug.context {
+                    self.send(
+                        json!({"type":"debug","action":action,"sessionId":self.debug.session_id,
+                        "context":context}),
+                    );
+                }
+            }
+            "stepIntoTarget" => {
+                if self.debug.supports_targets && self.debug.context.is_some() {
+                    self.send(
+                        json!({"type":"debug","action":action,"sessionId":self.debug.session_id,
+                        "context":self.debug.context}),
+                    );
+                } else {
+                    self.message(
+                        "info",
+                        "Select a paused frame in a debugger that supports step targets.",
+                        cx,
+                    );
+                }
             }
             "nextThread" => {
                 let threads = &self.debug.threads;
