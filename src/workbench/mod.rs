@@ -6,6 +6,7 @@ mod debug_smoke;
 pub(crate) use debug::EditorAssets;
 mod diagnostics;
 mod files;
+mod gallery;
 mod icons;
 mod installs;
 mod language;
@@ -206,6 +207,7 @@ pub struct Workbench {
     debug: debug::Debugger,
     git_task: Option<Task<()>>,
     tree_scroll: UniformListScrollHandle,
+    gallery: gallery::Gallery,
     search: Entity<InputState>,
     matches: Vec<workspace::Match>,
     searching: bool,
@@ -297,6 +299,7 @@ impl Workbench {
             debug: Default::default(),
             git_task: None,
             tree_scroll: Default::default(),
+            gallery: gallery::Gallery::new(window, cx),
             search,
             matches: vec![],
             searching: false,
@@ -386,6 +389,9 @@ impl Workbench {
         self.sync_panels();
         if side == Sidebar::Search {
             window.focus(&self.search.focus_handle(cx), cx);
+        }
+        if side == Sidebar::Extensions && !self.disable_extensions {
+            window.focus(&self.gallery.query.focus_handle(cx), cx);
         }
         if side == Sidebar::Git {
             self.refresh_git(cx);

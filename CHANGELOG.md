@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.16.0
+
+Added Open VSX search and installation in the Extensions sidebar. Paste an extension ID or Microsoft Marketplace listing link to look up that ID on Open VSX. The installer selects the matching platform, verifies SHA-256 and available registry signatures, then asks for workspace trust.
+
 ## 0.15.0
 
 Added explicit, workspace-specific VSIX installation and removal. The app stages a private copy, asks for trust and reloads installed packages on startup. Session-only loading remains available. Use `--disable-extensions` for recovery.

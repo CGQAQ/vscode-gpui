@@ -1,4 +1,5 @@
 mod debug;
+mod gallery;
 use super::*;
 use gpui::{
     Div, FontWeight, MouseButton, MouseMoveEvent, Stateful, WindowControlArea, div, px, relative,
@@ -346,9 +347,10 @@ impl Workbench {
                         ),
                         |s| s.child(tool("refresh", icons::REFRESH, "Refresh", cx)),
                     )
-                    .when(self.sidebar == Sidebar::Extensions, |s| {
-                        s.child(tool("load", icons::ADD, "Load Extension Directory", cx))
-                    }),
+                    .when(
+                        self.sidebar == Sidebar::Extensions && !self.disable_extensions,
+                        |s| s.child(tool("load", icons::ADD, "Load Extension Directory", cx)),
+                    ),
             )
             .child(body)
             .child(
@@ -632,93 +634,6 @@ impl Workbench {
                 )
                 .flex_1(),
             )
-    }
-
-    fn extensions_view(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        let mut view = col()
-            .gap(px(8.))
-            .px(px(13.))
-            .pt(px(4.))
-            .child(button("load", "Load Extension Directory…", cx))
-            .child(button("vsix", "Load from VSIX…", cx))
-            .when(!self.disable_extensions, |s| {
-                s.child(button("install", "Install VSIX for Workspace…", cx))
-            })
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(rgb(colors.dim))
-                    .child("Only load trusted extensions. They can run code as your user."),
-            )
-            .when(!self.installed.is_empty(), |s| {
-                s.child(label("INSTALLED FOR WORKSPACE").mt(px(10.)))
-            });
-        for (ix, path) in self.installed.iter().enumerate() {
-            let package = path.clone();
-            let id = path
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
-            view = view.child(
-                row()
-                    .gap(px(6.))
-                    .child(div().flex_1().truncate().child(id))
-                    .child(
-                        div()
-                            .id(("uninstall", ix))
-                            .cursor_pointer()
-                            .text_size(px(11.))
-                            .text_color(rgb(colors.link))
-                            .child("Uninstall")
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.uninstall_vsix(package.clone(), w, cx)
-                            })),
-                    ),
-            );
-        }
-        view = view.child(label(format!("LOADED   {}", self.extensions.len())).mt(px(10.)));
-        for ext in &self.extensions {
-            view = view.child(
-                row()
-                    .gap(px(8.))
-                    .child(icon(icons::EXTENSIONS, 25., colors.text))
-                    .child(
-                        col()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(ext.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(rgb(colors.dim))
-                                    .truncate()
-                                    .child(format!("{}  {}", ext.id, ext.version)),
-                            ),
-                    ),
-            );
-            for cmd in &ext.commands {
-                let id = cmd.id.clone();
-                view = view.child(
-                    div()
-                        .id(SharedString::from(format!("ext-{id}")))
-                        .text_color(rgb(colors.link))
-                        .cursor_pointer()
-                        .hover(|s| s.underline())
-                        .child(cmd.title.clone())
-                        .on_click(cx.listener(move |this, _, _, _| this.execute(&id))),
-                );
-            }
-        }
-        col()
-            .flex_1()
-            .min_h_0()
-            .child(div().id("extension-list").overflow_y_scroll().child(view))
     }
 }
 

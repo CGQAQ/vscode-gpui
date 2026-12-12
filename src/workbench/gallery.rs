@@ -1,0 +1,114 @@
+use super::*;
+use crate::registry::{self, Listing};
+
+pub(super) struct Gallery {
+    pub query: Entity<InputState>,
+    pub results: Vec<Listing>,
+    pub searching: bool,
+    pub error: Option<String>,
+    pub installing: Option<String>,
+    pub next: Option<usize>,
+    task: Option<Task<()>>,
+}
+
+impl Gallery {
+    pub fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let query =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search by name, ID or link"));
+        cx.subscribe_in(&query, window, |app, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                app.search_extensions(cx);
+            }
+        })
+        .detach();
+        Self {
+            query,
+            results: vec![],
+            searching: false,
+            error: None,
+            installing: None,
+            next: None,
+            task: None,
+        }
+    }
+
+    pub fn term(&self, cx: &gpui::App) -> String {
+        self.query.read(cx).value().trim().to_owned()
+    }
+}
+
+impl Workbench {
+    pub(super) fn search_extensions(&mut self, cx: &mut Context<Self>) {
+        // Dropping the old task cancels its debounce and ignores any in-flight response.
+        self.gallery.task = None;
+        self.gallery.results.clear();
+        self.gallery.next = None;
+        self.fetch_page(0, cx);
+    }
+
+    pub(super) fn more_results(&mut self, cx: &mut Context<Self>) {
+        if !self.gallery.searching
+            && let Some(offset) = self.gallery.next
+        {
+            self.fetch_page(offset, cx);
+        }
+    }
+
+    fn fetch_page(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let term = self.gallery.term(cx);
+        self.gallery.error = None;
+        self.gallery.searching = !self.disable_extensions && !term.is_empty();
+        cx.notify();
+        if !self.gallery.searching {
+            return;
+        }
+        self.gallery.task = Some(cx.spawn(async move |this, cx| {
+            if offset == 0 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(350))
+                    .await;
+            }
+            let query = term.clone();
+            let result = cx
+                .background_spawn(async move { registry::search(&query, offset) })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                let gallery = &mut app.gallery;
+                if gallery.term(cx) != term {
+                    return;
+                }
+                gallery.searching = false;
+                match result {
+                    Ok(page) => {
+                        gallery.next = page.next;
+                        for item in page.items {
+                            if !gallery
+                                .results
+                                .iter()
+                                .any(|ext| ext.id.eq_ignore_ascii_case(&item.id))
+                            {
+                                gallery.results.push(item);
+                            }
+                        }
+                    }
+                    Err(error) => gallery.error = Some(format!("{error:#}")),
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(super) fn is_installed(&self, id: &str) -> bool {
+        self.installed.iter().any(|path| {
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case(id))
+        })
+    }
+
+    pub(super) fn is_loaded(&self, id: &str) -> bool {
+        self.extensions
+            .iter()
+            .any(|ext| ext.id.eq_ignore_ascii_case(id))
+    }
+}

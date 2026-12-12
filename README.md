@@ -21,9 +21,19 @@ From this directory, launch the bundled app with a saved Rust file and the [exam
 
 ## Load or install an extension
 
-Open **Extensions** with **⇧⌘X**. Choose **Load Extension Directory…** or **Load from VSIX…** for this session. Each `--extension` argument also loads one trusted directory or VSIX for the session. Load dependencies explicitly.
+1. Press **⇧⌘X** and search by name, type an exact ID such as `dracula-theme.theme-dracula`, or paste a Microsoft Marketplace extension link.
+2. Click **Install**. Check the publisher, version, source and workspace, then choose **Install for Workspace** if you trust the extension.
+3. Press **Esc** in the search box to see installed extensions. Click **Uninstall** to remove one. Uninstall before switching versions. Install any required extension dependencies separately.
 
-Use **Install VSIX for Workspace…** to keep a copy in the Code GPUI profile and load it automatically when this folder reopens. Review the package identity and workspace in the trust dialog. To remove the copy, click **Uninstall** in the Extensions view. Uninstall before switching package versions. Start with `--disable-extensions` to skip installed extensions. Moving a workspace or replacing its directory may require reinstalling.
+The catalog is [Open VSX](https://open-vsx.org/). [Microsoft limits Marketplace access to its own products](https://code.visualstudio.com/docs/supporting/faq), so some extensions will be missing. Search terms go to Open VSX as you type. For a Marketplace listing link, Code GPUI extracts the extension ID locally and sends only that ID to Open VSX. Check the publisher on Open VSX even when the ID matches.
+
+The installer selects a package for this Mac or a universal package at the listed version. It checks the archive's SHA-256 digest and manifest, verifies the registry signature when provided and identifies unsigned or pre-release packages in the prompt. A valid signature does not establish that the extension is safe.
+
+![Open VSX search results in the Extensions sidebar](docs/gallery.png)
+
+**Local files** Choose **Install VSIX for Workspace…** to install from disk. **Load Extension Directory…**, **Load from VSIX…** and each `--extension` argument load extensions for this session only.
+
+Installed extensions live in the Code GPUI profile and load automatically when this folder reopens. Start with `--disable-extensions` to skip them. Moving a workspace or replacing its directory may require reinstalling.
 
 Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save dirty binary editors and stop tasks or debugging before changing extensions. If no extensions are loaded, the host stays off until needed for a task.
 
@@ -103,7 +113,7 @@ Language commands require a loaded extension that provides the feature for the c
 - [Custom editors](examples/custom-editors) support file selectors, Reopen Editor With, shared text documents and extension-owned binary models.
 - [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON messages, session state and theme variables. Native webviews currently require macOS.
 - [Run and Debug](examples/counter-debug) works with a trusted local debugger extension. Select a configuration with **F5** to start a session with source breakpoints, stepping, stack frames, variables and expression evaluation. The workbench never auto-starts a launch configuration.
-- Full parity still requires more workbench services, including advanced debugging, advanced task features, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations, icon themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
+- Full parity still requires more workbench services, including advanced debugging, advanced task features, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations, icon themes, and broader language features. Large extensions may fail to activate or call unsupported services.
 
 ![Local Counter debugging session with breakpoints, stack, variables and console](docs/debug.png)
 
@@ -119,11 +129,14 @@ cargo clippy --locked --all-targets --features smoke -- -D warnings
 npm test --prefix host
 npm run test:upstream --prefix host
 
+# Optional live registry check in a temporary profile
+cargo test --locked live_open_vsx -- --ignored --nocapture
+
 # Requires a macOS desktop session
 cargo run --locked --example webview_smoke
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
 ```
 
-The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests theme selection and restoration, editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`.
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests theme selection and restoration, editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search.
 
 The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

@@ -319,6 +319,42 @@ async fn exercise(
     });
     key(cx, "cmd-shift-x");
     draw(cx, "extensions");
+    key(cx, "x");
+    wait_for!(|a: &Workbench, cx: &App| a.gallery.term(cx) == "x" && a.gallery.searching);
+    key(cx, "escape");
+    wait_for!(|a: &Workbench, cx: &App| a.gallery.term(cx).is_empty() && !a.gallery.searching);
+    if std::env::var_os("CODE_GPUI_LIVE_REGISTRY").is_some() {
+        for ch in ["d", "r", "a", "c", "u", "l", "a"] {
+            key(cx, ch);
+        }
+        for _ in 0..300 {
+            if view.read_with(cx, |a, _| !a.gallery.searching) {
+                break;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(100))
+                .await;
+        }
+        view.read_with(cx, |a, cx| {
+            assert_eq!(a.gallery.term(cx), "dracula");
+            assert!(
+                !a.gallery.results.is_empty(),
+                "Registry search failed: {:?}",
+                a.gallery.error
+            );
+        });
+        // Dismiss any remaining notifications from the extension fixtures.
+        view.update(cx, |app, cx| {
+            app.toast = None;
+            cx.notify();
+        });
+        draw(cx, "gallery");
+        key(cx, "escape");
+        wait_for!(
+            |a: &Workbench, cx: &App| a.gallery.term(cx).is_empty() && a.gallery.results.is_empty()
+        );
+        println!("Verified Open VSX search, native results list and clearing the query.");
+    }
     key(cx, "cmd-shift-f");
     for ch in ["w", "o", "r", "k", "b", "e", "n", "c", "h"] {
         key(cx, ch);

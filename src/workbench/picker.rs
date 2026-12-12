@@ -325,6 +325,15 @@ impl Workbench {
                 }
                 _ => return,
             }
+        } else if key == "escape"
+            && self.sidebar == Sidebar::Extensions
+            && self.sidebar_visible
+            && self.gallery.query.focus_handle(cx).is_focused(window)
+            && !self.gallery.query.read(cx).value().is_empty()
+        {
+            self.gallery
+                .query
+                .update(cx, |input, cx| input.clean(window, cx));
         } else if key == "escape" && self.toast.is_some() {
             self.toast = None
         } else {

@@ -1,6 +1,7 @@
 mod document;
 mod host;
 mod installed;
+mod registry;
 mod terminal;
 mod theme;
 mod vsix;

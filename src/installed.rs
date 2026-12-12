@@ -30,7 +30,7 @@ struct Engines {
     vscode: String,
 }
 
-fn valid(part: &str) -> bool {
+pub(crate) fn valid(part: &str) -> bool {
     !part.is_empty()
         && part
             .bytes()
@@ -100,6 +100,10 @@ pub fn stage(source: &Path, dir: &Path) -> Result<Staged> {
     let mut file = NamedTempFile::new_in(dir)?;
     let copied = io::copy(&mut source.take(vsix::MAX_ARCHIVE + 1), &mut file)?;
     ensure!(copied <= vsix::MAX_ARCHIVE, "VSIX exceeds 512 MiB");
+    inspect(file)
+}
+
+pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
     file.as_file().sync_all()?;
     let extracted = vsix::extract(file.path())?;
     let raw = fs::read_to_string(extracted.path().join("package.json"))?;
