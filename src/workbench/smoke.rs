@@ -47,6 +47,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/language-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/notebook-extension"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/menus-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
         ],
     };
@@ -135,6 +136,81 @@ async fn exercise(
     );
     draw(cx, "tree");
     key(cx, "cmd-shift-e");
+    wait_for!(|a: &Workbench, cx: &App| a
+        .palette_entries(cx)
+        .any(|(cmd, _)| cmd.id == "menus.enable"));
+    key(cx, "cmd-alt-e");
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains("menus enabled")));
+    view.update(cx, |app, cx| {
+        assert!(
+            !app.palette_entries(cx)
+                .any(|(cmd, _)| cmd.id == "menus.action")
+        );
+        app.set_selection(
+            0,
+            Pos::default(),
+            Pos {
+                line: 0,
+                character: 3,
+            },
+            cx,
+        );
+    });
+    key(cx, "cmd-k");
+    key(cx, "cmd-7");
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains(r#"["chord","abc"]"#)));
+    key(cx, "cmd-shift-p");
+    for ch in ["m", "e", "n", "u", "s", "."] {
+        key(cx, ch);
+    }
+    wait_for!(|a: &Workbench, _: &App| a.choices.len() == 2
+        && a.choices
+            .iter()
+            .any(|item| item.detail.starts_with("menus.action ")));
+    draw(cx, "extension-commands");
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains(r#"["palette","abc"]"#)));
+    view.read_with(cx, |app, cx| {
+        assert!(!app.editor_menu(false, cx).is_empty());
+        assert!(!app.editor_menu(true, cx).is_empty());
+    });
+    draw(cx, "");
+    handle
+        .update(cx, |_, window, cx| {
+            window.dispatch_action(
+                Box::new(menus::MenuCommand {
+                    id: "menus.inspect".into(),
+                    explorer: false,
+                    resource: Some(file.clone()),
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains("notes.txt")));
+    handle
+        .update(cx, |_, window, cx| {
+            window.dispatch_action(
+                Box::new(menus::MenuCommand {
+                    id: "menus.inspect".into(),
+                    explorer: true,
+                    resource: Some(root.join("Cargo.toml")),
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains("Cargo.toml")));
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.active_path(), Some(file.as_path()))
+    });
+    view.read_with(cx, |app, _| app.execute("menus.clear"));
+    wait_for!(|a: &Workbench, cx: &App| !a
+        .palette_entries(cx)
+        .any(|(cmd, _)| cmd.id == "menus.action"));
+    println!(
+        "Verified setContext, extension chords, Command Palette visibility and native menu actions."
+    );
     key(cx, "alt-shift-f");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "abc 😀\n");
     view.update(cx, |app, cx| {
@@ -180,7 +256,7 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Completions { .. })));
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.ends_with("TODO: "));
-    view.read_with(cx, |app, _| app.execute("gpui.inspectDocument"));
+    key(cx, "cmd-alt-i");
     wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.last(), Some(Tab::Web(_))));
     draw(cx, "");
     wait_for!(|a: &Workbench, _: &App| a

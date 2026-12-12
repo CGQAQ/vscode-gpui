@@ -95,6 +95,7 @@ impl Workbench {
         self.language = Default::default();
         self.disconnect_notebooks();
         self.extensions.clear();
+        self.contributions.set(None, cx);
         self.problems.clear();
         self.sync_diagnostics(cx);
         if matches!(self.sidebar, Sidebar::Contributed(_) | Sidebar::Tree(_)) {
@@ -194,6 +195,13 @@ impl Workbench {
                 .detach();
             }
             Event::Notebook { event } => self.notebook_event(event, window, cx),
+            Event::ExplorerMenu { id, items } => self.explorer_reply(id, &items, window, cx),
+            Event::Menus(menus) => {
+                self.contributions.set(Some(menus), cx);
+                if matches!(self.picker, Some(Picker::Commands)) {
+                    self.filter(cx)
+                }
+            }
             Event::Ready { extensions } => {
                 self.log(format!(
                     "Extension host started with {} extension(s).",

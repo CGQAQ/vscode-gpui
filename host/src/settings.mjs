@@ -56,7 +56,7 @@ export function createSettings(workspace, dataDir, defaults, report) {
     folders: [], configurationScopes: [],
   };
   const previous = {};
-  let api;
+  let api, onChange;
 
   async function refresh(scope) {
     const { raw } = read(paths[scope]);
@@ -72,6 +72,7 @@ export function createSettings(workspace, dataDir, defaults, report) {
           overrides.push([language, [...new Set([...Object.keys(raw[key] ?? {}), ...Object.keys(old[key] ?? {})])]]);
         }
       }
+      onChange?.();
       await api.$acceptConfigurationChanged(configuration, { keys, overrides });
     }
   }
@@ -109,7 +110,8 @@ export function createSettings(workspace, dataDir, defaults, report) {
   }
   return {
     configuration,
-    start(proxy) {
+    start(proxy, refreshMenus) {
+      onChange = refreshMenus;
       api = proxy;
       for (const [scope, path] of Object.entries(paths)) {
         watchFile(path, { persistent: false, interval: 350 }, () => refresh(scope).catch(report));

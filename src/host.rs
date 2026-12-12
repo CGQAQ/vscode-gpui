@@ -37,6 +37,36 @@ pub struct Change {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Binding {
+    pub id: String,
+    pub key: String,
+    pub enabled: u16,
+    pub args: Option<Value>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MenuEntry {
+    pub id: Option<String>,
+    pub title: String,
+    pub group: String,
+    pub visible: u16,
+    #[serde(default)]
+    pub enabled: u16,
+    #[serde(default)]
+    pub children: Vec<MenuEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Menus {
+    pub explorer: bool,
+    pub path: Option<PathBuf>,
+    pub palette: std::collections::BTreeMap<String, u16>,
+    pub editor: Vec<MenuEntry>,
+    pub title: Vec<MenuEntry>,
+    pub bindings: Vec<Binding>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Extension {
     pub id: String,
     pub name: String,
@@ -110,6 +140,11 @@ pub struct Problem {
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    Menus(Menus),
+    ExplorerMenu {
+        id: u64,
+        items: Vec<MenuEntry>,
+    },
     Ready {
         extensions: Vec<Extension>,
     },

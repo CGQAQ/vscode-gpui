@@ -14,8 +14,8 @@ From this directory, launch the bundled app with a saved Rust file and the [exam
 "dist/Code GPUI.app/Contents/MacOS/code-gpui" . src/main.rs --extension examples/workbench-extension
 ```
 
-1. Select a word, press **⇧⌘P**, and run **GPUI: Uppercase Selection**. Undo with **⌘Z**.
-2. Run **GPUI: Inspect Active Document**. The inspector opens a native WebKit panel. Select different text in the file, return to the inspector and press **Refresh**.
+1. Select a word, press **⇧⌘P**, and run **GPUI: Uppercase Selection**. You can also right-click the selection to run the command. Undo with **⌘Z**.
+2. Press **⌥⌘I** or choose **GPUI: Inspect Active Document** from the editor’s **…** menu. The inspector opens a native WebKit panel. Select different text in the file, return to the inspector and press **Refresh**.
 3. Run **Show Open Documents** to try a native tree view. Click a row to switch to its document.
 4. Open a saved `.txt` file. Type `TO` and run **Trigger Suggest** to complete `TODO: `. **Format Document** trims trailing whitespace in plain text files.
 
@@ -74,10 +74,11 @@ Language commands require a loaded extension that provides the feature for the c
 - [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. Git operations are read-only. The terminal supports one session.
 - [Documents](src/document.rs) support UTF-8 text up to 16 MiB. The save path checks the original bytes before replacement, preserves a UTF-8 BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. There is no automatic reload for external changes or session recovery. Workspace search returns the first hit per line, up to 500 lines, and skips files over 5 MiB.
 - [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host sees one active file-backed editor and its primary selection. Unsaved untitled buffers stay local until saved.
+- [Extension menus](src/workbench/menus.rs) support the Command Palette, the editor’s context and **…** menus, and the Explorer context menu. Code - OSS evaluates menu conditions and parses chords. The palette shows active extension shortcuts.
 - [Native notebooks](docs/notebooks.md) use extension serializers and controllers. Use **Notebook: Open Notebook…** or **Notebook: Reopen Active File as Notebook**, then **Shift+Enter** to run the selected cell. Close notebooks before changing extensions.
 - [Custom editors](examples/custom-editors) support file selectors, Reopen Editor With, shared text documents and extension-owned binary models.
 - [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON messages, session state and theme variables. Native webviews currently require macOS.
-- Full parity still requires more workbench services, including debugger and task integration, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, extension-contributed menus and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
+- Full parity still requires more workbench services, including debugger and task integration, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
 
 ## Releases
 
@@ -96,6 +97,6 @@ cargo run --locked --example webview_smoke
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
 ```
 
-The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives keyboard shortcuts and tests editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, a sidebar view and a panel message round trip. It renders screenshots into `target/smoke`.
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, a sidebar view and a panel message round trip. It renders screenshots into `target/smoke`.
 
 The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

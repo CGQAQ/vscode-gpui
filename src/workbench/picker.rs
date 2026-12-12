@@ -126,9 +126,6 @@ impl Workbench {
         cx.notify();
     }
 
-    fn contributions(&self) -> impl Iterator<Item = &host::Contribution> {
-        self.extensions.iter().flat_map(|ext| &ext.commands)
-    }
     pub(super) fn filter(&mut self, cx: &mut Context<Self>) {
         let Some(picker) = &self.picker else { return };
         let query = self.query.read(cx).value().to_lowercase();
@@ -156,8 +153,13 @@ impl Workbench {
                         .to_uppercase();
                     add(i, title, &shortcut);
                 }
-                for (i, cmd) in self.contributions().enumerate() {
-                    add(COMMANDS.len() + i, &cmd.title, &cmd.id)
+                for (i, (cmd, key)) in self.palette_entries(cx).enumerate() {
+                    let detail = key.map(|k| format!("{}   {k}", cmd.id));
+                    add(
+                        COMMANDS.len() + i,
+                        &cmd.title,
+                        detail.as_deref().unwrap_or(&cmd.id),
+                    );
                 }
             }
             Picker::Files => {
@@ -219,7 +221,8 @@ impl Workbench {
                 if let Some(i) = item {
                     if let Some((id, _, _)) = COMMANDS.get(i) {
                         self.command(&Cmd(id), window, cx)
-                    } else if let Some(cmd) = self.contributions().nth(i - COMMANDS.len()) {
+                    } else if let Some((cmd, _)) = self.palette_entries(cx).nth(i - COMMANDS.len())
+                    {
                         self.execute(&cmd.id);
                     }
                 }

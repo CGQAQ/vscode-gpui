@@ -4,6 +4,7 @@ mod diagnostics;
 mod files;
 mod icons;
 mod language;
+mod menus;
 mod notebook;
 mod picker;
 #[cfg(feature = "smoke")]
@@ -185,6 +186,7 @@ pub struct Workbench {
     host: Option<Host>,
     host_task: Option<Task<()>>,
     extension_paths: Vec<PathBuf>,
+    contributions: menus::Contributions,
     extensions: Vec<host::Extension>,
     problems: Vec<host::Problem>,
     status: BTreeMap<String, (String, Option<String>)>,
@@ -262,6 +264,7 @@ impl Workbench {
             host: None,
             host_task: None,
             extension_paths: launch.extensions,
+            contributions: menus::Contributions::new(window, cx),
             extensions: vec![],
             problems: vec![],
             status: Default::default(),
@@ -353,7 +356,10 @@ impl Workbench {
         }
         match cmd.0 {
             "quit" => self.request_close(window, cx),
-            "commands" => self.pick(Picker::Commands, window, cx),
+            "more" => self
+                .editor_menu(true, cx)
+                .show(window.mouse_position(), window, cx),
+            "commands" => self.show_commands(window, cx),
             "quick" => self.quick_open(window, cx),
             "line" => self.pick(Picker::Line, window, cx),
             "new" => self.new_file(window, cx),

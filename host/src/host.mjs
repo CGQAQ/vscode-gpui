@@ -13,6 +13,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createWatchers } from './watchers.mjs';
 import { createAccounts } from './accounts.mjs';
+import { createMenus } from './menus.mjs';
 import { setup } from './extensions.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createTrees } from './trees.mjs';
@@ -77,6 +78,7 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
+const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument });
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
@@ -95,7 +97,7 @@ async function execute(id, args = []) {
   }
   if (id === 'editor.action.formatDocument') return docs.format();
   if (id === 'vscode.open' || id === '_workbench.open') return custom.open({ path: filePath(args[0]) });
-  if (id === 'setContext') return; // Context keys do not affect the native palette yet.
+  if (id === 'setContext' || id === '_setContext') return menus.setContext(...args);
   await activate('onCommand:' + id);
   return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
 }
@@ -181,12 +183,13 @@ const host = new ExtensionHostMain({
 }, null);
 
 await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
-settings.start(ext.ExtHostConfiguration);
+settings.start(ext.ExtHostConfiguration, menus.refresh);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace({
   ...init.workspace, folders: [{ uri: URI.file(workspace), index: 0, name: init.workspace.name }],
 }, 1, true);
 send({ type: 'ready', extensions: info });
+menus.refresh();
 
 const pending = new Set();
 function dispatch(task) {
@@ -210,7 +213,8 @@ const events = {
   // state queue on them. Document updates are ordered before the next result.
   openEditor(event) { dispatch(custom.open(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
-  command({ id, args }) { dispatch(execute(id, args)); },
+  command({ id, args, resource }) { dispatch(execute(id, resource ? [URI.file(resource)] : args)); },
+  explorerMenu: menus.explorer,
   format({ path }) { dispatch(docs.format(path)); },
   language(event) { dispatch(docs.language(event)); },
   complete(event) { dispatch(docs.complete(event)); },
@@ -221,6 +225,7 @@ for await (const line of input) {
     const event = JSON.parse(line);
     if (!Object.hasOwn(events, event.type)) throw new Error('Unknown workbench event ' + event.type);
     await events[event.type](event);
+    menus.changed();
   } catch (error) { report(error); }
 }
 // Commands already dispatched may finish without a client, but outstanding

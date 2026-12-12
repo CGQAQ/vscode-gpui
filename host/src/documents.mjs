@@ -255,6 +255,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   });
 
   return {
+    activeDocument: () => docs.get(active),
     format, save, open, complete, language, api, runApi,
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     events: {

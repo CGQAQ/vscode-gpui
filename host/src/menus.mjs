@@ -1,0 +1,178 @@
+import { basename, dirname, extname } from 'node:path';
+import { URI } from 'vs/base/common/uri.js';
+import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
+import { KeybindingParser } from 'vs/base/common/keybindingParser.js';
+import { KeyCodeUtils } from 'vs/base/common/keyCodes.js';
+
+const many = value => Array.isArray(value) ? value : value ? [value] : [];
+const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform];
+
+// Use the same platform overrides and chord syntax as desktop Code. Physical
+// scan codes require keyboard-layout mapping and are intentionally skipped.
+function shortcut(rule) {
+  const binding = rule[platform] ?? rule.key;
+  if (typeof binding !== 'string' || !binding.trim()) return;
+  const keys = [];
+  for (const chord of KeybindingParser.parseKeybinding(binding).chords) {
+    if (!chord.keyCode || chord.isModifierKey()) return;
+    const key = KeyCodeUtils.toUserSettingsUS(chord.keyCode).toLowerCase();
+    keys.push([chord.metaKey && 'cmd', chord.ctrlKey && 'ctrl', chord.altKey && 'alt',
+      chord.shiftKey && 'shift', key].filter(Boolean).join('-'));
+  }
+  return keys.join(' ');
+}
+
+function compare(a, b) {
+  if (a.group !== b.group) {
+    if (a.group === 'navigation' || !b.group) return -1;
+    if (b.group === 'navigation' || !a.group) return 1;
+    return a.group.localeCompare(b.group);
+  }
+  return a.order - b.order || a.title.localeCompare(b.title);
+}
+
+function parseGroup(value) {
+  const [group, order] = typeof value === 'string' ? value.split('@') : [];
+  return { group: group || '', order: Number(order) || 0 };
+}
+
+function setting(configuration, key, language) {
+  for (const layer of [configuration.workspace, configuration.userLocal, configuration.defaults]) {
+    const value = (language ? layer.override(language) : layer).getValue(key);
+    if (value !== undefined) return value;
+  }
+}
+
+export function createMenus({ info, init, configuration, send, activeDocument }) {
+  const custom = new Map();
+  const expressions = new Map();
+  const commands = new Map(info.flatMap(ext => ext.commands.map(c => [c.id, c.title])));
+  const enablement = new Map();
+  const menus = new Map();
+  const labels = new Map();
+  const bindings = [];
+  for (const extension of init.extensions.allExtensions) {
+    const { contributes = {} } = extension;
+    for (const cmd of many(contributes.commands)) enablement.set(cmd.command, cmd.enablement);
+    for (const entry of many(contributes.submenus)) {
+      const label = entry.label?.value ?? entry.label;
+      if (typeof label === 'string') labels.set(entry.id, label);
+    }
+    for (const [name, entries] of Object.entries(contributes.menus ?? {})) {
+      if (!menus.has(name)) menus.set(name, []);
+      menus.get(name).push(...many(entries));
+    }
+    for (const entry of many(contributes.keybindings)) {
+      if (typeof entry?.command !== 'string' || entry.command.startsWith('-')) continue;
+      const key = shortcut(entry);
+      if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when });
+    }
+  }
+  let last;
+  const active = () => {
+    const doc = activeDocument();
+    return [doc?.path, doc?.languageId];
+  };
+
+  function refresh(explorer) {
+    const [editorPath, editorLanguage] = active();
+    const path = explorer?.path ?? editorPath;
+    const language = explorer ? explorer.languageId : editorLanguage;
+    if (!explorer) last = [path, language];
+    const masks = new Map();
+    // Precompute the small set of local editor states. GPUI can then handle
+    // selection changes, dirty buffers and focus synchronously on keydown or
+    // right click, while Code - OSS parses and evaluates the real when clauses.
+    const contexts = Array.from({ length: 16 }, (_, i) => {
+      const focus = i >> 2;
+      const editor = !explorer && !!editorPath && focus === 0;
+      const dirty = !!editorPath && !!(i & 2);
+      const values = {
+        editorFocus: editor, editorTextFocus: editor, textInputFocus: editor || focus === 1,
+        inputFocus: editor || focus === 1, terminalFocus: focus === 2,
+        editorHasSelection: !!editorPath && !!(i & 1), editorHasMultipleSelections: false,
+        editorReadonly: false, editorLangId: editorLanguage, resourceLangId: language,
+        resourceScheme: path && 'file', resourcePath: path, resourceFilename: path && basename(path),
+        resourceExtname: path && extname(path), resourceDirname: path && dirname(path),
+        resource: path && URI.file(path).toString(), isFileSystemResource: !!path,
+        activeEditor: editorPath && 'workbench.editors.textResourceEditor', activeEditorIsDirty: dirty,
+        activeEditorIsReadonly: false, activeEditorIsUntitled: false, editorIsOpen: !!editorPath,
+        explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer,
+        explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
+        explorerResourceReadonly: false, explorerResourceIsCut: false, listFocus: !!explorer,
+        workspaceFolderCount: 1, workbenchState: 'folder', isWorkspaceTrusted: true,
+      };
+      return {
+        getValue(key) {
+          if (Object.hasOwn(values, key)) return values[key];
+          if (key.startsWith('config.')) return setting(configuration, key.slice(7), language);
+          return custom.get(key);
+        },
+      };
+    });
+    function mask(raw) {
+      if (raw == null || raw === '') return 0xffff;
+      if (typeof raw !== 'string') return 0;
+      if (masks.has(raw)) return masks.get(raw);
+      if (!expressions.has(raw)) expressions.set(raw, ContextKeyExpr.deserialize(raw));
+      const expr = expressions.get(raw);
+      let result = 0;
+      if (expr) {
+        for (const [i, context] of contexts.entries()) {
+          if (expr.evaluate(context)) result |= 1 << i;
+        }
+      }
+      masks.set(raw, result);
+      return result;
+    }
+    const enabled = id => mask(enablement.get(id));
+    function build(name, parents = []) {
+      if (parents.includes(name) || parents.length >= 8) return [];
+      const items = [];
+      for (const entry of menus.get(name) ?? []) {
+        if (!entry) continue;
+        const visible = mask(entry.when);
+        if (!visible) continue;
+        const order = parseGroup(entry.group);
+        if (entry.submenu && labels.has(entry.submenu)) {
+          const children = build(entry.submenu, [...parents, name]);
+          if (children.length) items.push({ title: labels.get(entry.submenu), visible, children, ...order });
+        } else if (commands.has(entry.command)) {
+          const id = entry.command;
+          items.push({ id, title: commands.get(id), visible, enabled: enabled(id), ...order });
+        }
+      }
+      return items.sort(compare);
+    }
+    if (explorer) {
+      send({ type: 'explorerMenu', id: explorer.id, items: build('explorer/context') });
+      return;
+    }
+    const palette = Object.create(null);
+    const rules = menus.get('commandPalette') ?? [];
+    for (const id of commands.keys()) {
+      const entries = rules.filter(entry => entry?.command === id);
+      const visible = entries.length ? entries.reduce((m, entry) => m | mask(entry.when), 0) : 0xffff;
+      palette[id] = visible & enabled(id);
+    }
+    send({
+      type: 'menus', explorer: menus.has('explorer/context'), path, palette, editor: build('editor/context'), title: build('editor/title'),
+      bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: mask(when) & enabled(id) })),
+    });
+  }
+
+  return {
+    refresh: () => refresh(),
+    explorer: event => refresh(event),
+    changed() {
+      const [path, language] = active();
+      if (!last || path !== last[0] || language !== last[1]) refresh();
+    },
+    setContext(key, value) {
+      if (typeof key !== 'string') return;
+      if (value == null) custom.delete(key);
+      else custom.set(key, value);
+      refresh();
+    },
+  };
+}

@@ -1,0 +1,534 @@
+//! Native commands and shortcuts contributed by Code - OSS extensions.
+use super::*;
+use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};
+use gpui_kit::component::{input, native_menu::NativeMenu};
+use host::{Binding, MenuEntry, Menus};
+use std::time::Instant;
+
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(super) struct MenuCommand {
+    pub id: String,
+    pub resource: Option<PathBuf>,
+    pub explorer: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(super) enum ExplorerAction {
+    Open(PathBuf),
+    Toggle(PathBuf),
+    Copy(PathBuf),
+}
+
+type Pointer = gpui::Point<gpui::Pixels>;
+
+struct ExplorerRequest {
+    id: u64,
+    path: PathBuf,
+    folder: bool,
+    position: Pointer,
+    _fallback: Task<()>,
+}
+
+struct Shortcut {
+    binding: Binding,
+    strokes: Vec<KeybindingKeystroke>,
+    label: String,
+}
+
+impl Shortcut {
+    fn parse(binding: Binding, os: OperatingSystem) -> Option<Self> {
+        let strokes = parse_strokes(&binding.key, os)?;
+        let label = strokes
+            .iter()
+            .map(|s| s.inner().display(os).to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        Some(Self {
+            binding,
+            strokes,
+            label,
+        })
+    }
+}
+
+fn parse_strokes(key: &str, os: OperatingSystem) -> Option<Vec<KeybindingKeystroke>> {
+    key.split_whitespace()
+        .map(|part| {
+            Keystroke::parse_with_os(part, os)
+                .ok()
+                .map(KeybindingKeystroke::from_keystroke)
+        })
+        .collect::<Option<Vec<_>>>()
+        .filter(|v| !v.is_empty())
+}
+
+struct Pending {
+    strokes: Vec<Keystroke>,
+    focus: Option<FocusHandle>,
+    started: Instant,
+}
+
+pub(super) struct Contributions {
+    state: Option<Menus>,
+    palette_focus: u16,
+    shortcuts: Vec<Shortcut>,
+    pending: Option<Pending>,
+    explorer: Option<ExplorerRequest>,
+    sequence: u64,
+    _interceptor: Subscription,
+}
+
+impl Contributions {
+    pub(super) fn new(window: &Window, cx: &mut Context<Workbench>) -> Self {
+        // A per-window interceptor lets us unload bindings on a host restart
+        // without leaving app-wide shortcuts in other windows' keymaps.
+        let owner = cx.weak_entity();
+        let handle = window.window_handle();
+        let subscription = cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != handle
+                || event.input_preference == gpui::InputPreference::CharacterInput
+            {
+                return;
+            }
+            let _ = owner.update(cx, |wb, cx| {
+                if wb.extension_key(&event.keystroke, window, cx) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            });
+        });
+        Self {
+            state: None,
+            palette_focus: 0,
+            shortcuts: vec![],
+            pending: None,
+            explorer: None,
+            sequence: 0,
+            _interceptor: subscription,
+        }
+    }
+
+    pub(super) fn set(&mut self, mut menus: Option<Menus>, cx: &App) {
+        if menus.is_none()
+            || menus.as_ref().map(|s| &s.path) != self.state.as_ref().map(|s| &s.path)
+        {
+            self.pending = None;
+        }
+        self.shortcuts.clear();
+        if menus.is_none() {
+            self.explorer = None;
+        }
+        if let Some(state) = &mut menus {
+            self.shortcuts.extend(
+                state
+                    .bindings
+                    .drain(..)
+                    .filter_map(|binding| Shortcut::parse(binding, cx.platform_info().os)),
+            );
+        }
+        self.state = menus;
+    }
+
+    fn shortcut(&self, id: &str, mask: u16) -> Option<&str> {
+        self.shortcuts
+            .iter()
+            .rev()
+            .find(|s| s.binding.id == id && s.binding.enabled & mask != 0)
+            .map(|s| s.label.as_str())
+    }
+
+    fn append(
+        &self,
+        entries: &[MenuEntry],
+        mask: u16,
+        path: Option<&Path>,
+        explorer: bool,
+    ) -> NativeMenu {
+        let mut menu = NativeMenu::new();
+        let mut group = None;
+        for item in entries {
+            if item.visible & mask == 0 {
+                continue;
+            }
+            let children = if item.children.is_empty() {
+                None
+            } else {
+                let submenu = self.append(&item.children, mask, path, explorer);
+                if submenu.is_empty() {
+                    continue;
+                }
+                Some(submenu)
+            };
+            if group.is_some_and(|g| g != item.group.as_str()) {
+                menu = menu.separator();
+            }
+            group = Some(item.group.as_str());
+            if let Some(children) = children {
+                menu = menu.submenu(item.title.clone(), children);
+            } else if let Some(id) = &item.id {
+                let action = MenuCommand {
+                    id: id.clone(),
+                    resource: path.map(Path::to_owned),
+                    explorer,
+                };
+                let label = match self.shortcut(id, mask) {
+                    Some(shortcut) => format!("{}    {}", item.title, shortcut),
+                    None => item.title.clone(),
+                };
+                menu = menu.menu_with_disabled(label, item.enabled & mask == 0, Box::new(action));
+            }
+        }
+        menu
+    }
+}
+
+impl Workbench {
+    // Each bit represents one combination of focus, dirty state and selection.
+    // Keep the bit order in sync with host/src/menus.mjs.
+    fn menu_mask(&self, focus: u16, cx: &App) -> u16 {
+        let Some(state) = &self.contributions.state else {
+            return 0;
+        };
+        let current = match self.tabs.get(self.active) {
+            Some(Tab::Doc(doc)) => Some(doc),
+            _ => None,
+        };
+        if state.path.as_deref() != current.and_then(|doc| doc.path.as_deref()) {
+            return 0;
+        }
+        let mut index = focus << 2;
+        if let Some(doc) = current {
+            if !doc.editor.read(cx).selected_range().is_empty() {
+                index |= 1;
+            }
+            if doc.dirty() {
+                index |= 2;
+            }
+        }
+        1 << index
+    }
+
+    pub(super) fn palette_entries<'a>(
+        &'a self,
+        cx: &App,
+    ) -> impl Iterator<Item = (&'a host::Contribution, Option<&'a str>)> {
+        let mask = self.menu_mask(self.contributions.palette_focus, cx);
+        self.extensions
+            .iter()
+            .flat_map(|ext| &ext.commands)
+            .filter_map(move |cmd| {
+                let state = self.contributions.state.as_ref()?;
+                let enabled = *state.palette.get(&cmd.id)?;
+                (enabled & mask != 0).then(|| (cmd, self.contributions.shortcut(&cmd.id, mask)))
+            })
+    }
+
+    pub(super) fn editor_menu(&self, title: bool, cx: &App) -> NativeMenu {
+        let mask = self.menu_mask(0, cx);
+        let mut menu = match &self.contributions.state {
+            Some(state) => self.contributions.append(
+                if title { &state.title } else { &state.editor },
+                mask,
+                self.active_path(),
+                false,
+            ),
+            None => NativeMenu::new(),
+        };
+        if !menu.is_empty() {
+            menu = menu.separator();
+        }
+        if title {
+            menu.menu("Show All Commands…", Box::new(Cmd("commands")))
+                .menu("Toggle Word Wrap", Box::new(Cmd("wrap")))
+                .menu("Close Editor", Box::new(Cmd("close")))
+        } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
+            let capabilities = doc
+                .editor
+                .read(cx)
+                .context_menu_capabilities()
+                .code_editor(false);
+            if self.host.is_some() {
+                // Only show commands installed in this build of the workbench.
+                for id in [
+                    "definition",
+                    "references",
+                    "renameSymbol",
+                    "codeAction",
+                    "format",
+                ] {
+                    if let Some((_, title, _)) = COMMANDS.iter().find(|entry| entry.0 == id) {
+                        menu = menu.menu(*title, Box::new(Cmd(id)));
+                    }
+                }
+                menu = menu.separator();
+            }
+            input::default_context_menu(menu, capabilities)
+        } else {
+            menu
+        }
+    }
+
+    pub(super) fn explorer_menu(
+        &mut self,
+        path: PathBuf,
+        folder: bool,
+        position: Pointer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.contributions.sequence += 1;
+        let id = self.contributions.sequence;
+        let contributed = self
+            .contributions
+            .state
+            .as_ref()
+            .is_some_and(|s| s.explorer);
+        // If the Node process is busy, still offer local actions promptly.
+        let fallback = cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(400))
+                .await;
+            let _ = this.update_in(cx, |wb, window, cx| wb.explorer_reply(id, &[], window, cx));
+        });
+        if contributed {
+            let language = (!folder).then(|| document::language(&path));
+            self.send(
+                json!({"type":"explorerMenu","id":id,"path":path,"folder":folder,
+                "languageId":language,"root":path==self.workspace.root}),
+            );
+        }
+        self.contributions.explorer = Some(ExplorerRequest {
+            id,
+            path,
+            folder,
+            position,
+            _fallback: fallback,
+        });
+        if !contributed {
+            self.explorer_reply(id, &[], window, cx);
+        }
+    }
+
+    pub(super) fn explorer_reply(
+        &mut self,
+        id: u64,
+        items: &[MenuEntry],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self
+            .contributions
+            .explorer
+            .as_ref()
+            .is_some_and(|request| request.id == id)
+        {
+            return;
+        }
+        let request = self.contributions.explorer.take().unwrap();
+        let path = request.path;
+        let relative = path.strip_prefix(&self.workspace.root).unwrap_or(&path);
+        let mut menu = self
+            .contributions
+            .append(items, self.menu_mask(3, cx), Some(&path), true);
+        if !menu.is_empty() {
+            menu = menu.separator();
+        }
+        if request.folder {
+            menu = menu.menu(
+                "Expand / Collapse",
+                Box::new(ExplorerAction::Toggle(path.clone())),
+            );
+        } else {
+            menu = menu.menu("Open", Box::new(ExplorerAction::Open(path.clone())));
+        }
+        menu = menu.menu("Copy Path", Box::new(ExplorerAction::Copy(path.clone())));
+        if !relative.as_os_str().is_empty() {
+            menu = menu.menu(
+                "Copy Relative Path",
+                Box::new(ExplorerAction::Copy(relative.to_owned())),
+            );
+        }
+        menu.menu("Refresh Explorer", Box::new(Cmd("refresh")))
+            .show(request.position, window, cx);
+    }
+
+    pub(super) fn explorer_action(
+        &mut self,
+        action: &ExplorerAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            ExplorerAction::Open(path) => {
+                self.open_file(path, None, window, cx);
+            }
+            ExplorerAction::Toggle(path) => {
+                if path == &self.workspace.root {
+                    self.expanded = !self.expanded;
+                } else {
+                    self.workspace.toggle(path);
+                }
+                cx.notify();
+            }
+            ExplorerAction::Copy(path) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                path.to_string_lossy().into_owned(),
+            )),
+        }
+    }
+
+    pub(super) fn run_menu(
+        &mut self,
+        action: &MenuCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if action.explorer || action.resource.as_deref() == self.active_path() {
+            self.invoke_binding(&action.id, None, action.resource.as_deref(), window, cx);
+        }
+    }
+
+    fn invoke_binding(
+        &mut self,
+        id: &str,
+        arg: Option<Value>,
+        resource: Option<&Path>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let native = match id {
+            "workbench.action.showCommands" => "commands",
+            "workbench.action.quickOpen" => "quick",
+            "workbench.action.files.save" => "save",
+            "workbench.action.files.saveAll" => "saveAll",
+            "workbench.action.closeActiveEditor" => "close",
+            "workbench.action.terminal.toggleTerminal" => "terminal",
+            "workbench.action.toggleSidebarVisibility" => "sidebar",
+            "editor.action.triggerSuggest" => "complete",
+            "editor.action.formatDocument" => "format",
+            "editor.action.showHover" => "hover",
+            "editor.action.revealDefinition" => "definition",
+            "editor.action.goToReferences" => "references",
+            "editor.action.rename" => "renameSymbol",
+            "editor.action.quickFix" => "codeAction",
+            _ => {
+                let args: Vec<Value> = arg.into_iter().collect();
+                self.send(json!({"type":"command","id":id,"args":args,"resource":resource}));
+                return;
+            }
+        };
+        self.command(&Cmd(native), window, cx);
+    }
+
+    pub(super) fn show_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.contributions.palette_focus = self.binding_focus(window, cx);
+        self.pick(Picker::Commands, window, cx);
+    }
+
+    fn binding_focus(&self, window: &Window, cx: &App) -> u16 {
+        if self
+            .tabs
+            .get(self.active)
+            .and_then(Tab::doc)
+            .is_some_and(|doc| doc.editor.focus_handle(cx).is_focused(window))
+        {
+            0
+        } else if self.search.focus_handle(cx).is_focused(window) {
+            1
+        } else if self
+            .terminal
+            .as_ref()
+            .is_some_and(|t| t.focus_handle(cx).is_focused(window))
+        {
+            2
+        } else {
+            3
+        }
+    }
+
+    fn extension_key(
+        &mut self,
+        key: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.contributions.shortcuts.is_empty() || self.picker.is_some() {
+            self.contributions.pending = None;
+            return false;
+        }
+        let focus = window.focused(cx);
+        let mask = self.menu_mask(self.binding_focus(window, cx), cx);
+        let mut pressed = self
+            .contributions
+            .pending
+            .take()
+            .filter(|p| p.focus == focus && p.started.elapsed() < Duration::from_secs(5))
+            .map(|p| p.strokes)
+            .unwrap_or_default();
+        if !pressed.is_empty() && key.key == "escape" {
+            return true;
+        }
+        pressed.push(key.clone());
+        let matches = |keys: &[KeybindingKeystroke]| {
+            keys.len() >= pressed.len()
+                && pressed
+                    .iter()
+                    .zip(keys)
+                    .all(|(key, target)| key.should_match(target))
+        };
+        if let Some(shortcut) = self
+            .contributions
+            .shortcuts
+            .iter()
+            .rev()
+            .find(|s| s.binding.enabled & mask != 0 && matches(&s.strokes))
+        {
+            if pressed.len() < shortcut.strokes.len() {
+                self.contributions.pending = Some(Pending {
+                    strokes: pressed,
+                    focus,
+                    started: Instant::now(),
+                });
+            } else {
+                let id = shortcut.binding.id.clone();
+                let arg = shortcut.binding.args.clone();
+                self.invoke_binding(&id, arg, None, window, cx);
+            }
+            return true;
+        }
+        if pressed.len() > 1 {
+            // A contributed chord may share its prefix with a native chord.
+            for &(id, _, keys) in COMMANDS {
+                if keys.contains(' ')
+                    && let Some(strokes) = parse_strokes(keys, cx.platform_info().os)
+                    && pressed.len() == strokes.len()
+                    && matches(&strokes)
+                {
+                    self.command(&Cmd(id), window, cx);
+                    return true;
+                }
+            }
+            self.message("info", "No command is bound to this key combination.", cx);
+            return true;
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_platform_chords_and_punctuation() {
+        let keys = parse_strokes("cmd-k cmd-7", OperatingSystem::Mac).unwrap();
+        assert_eq!(keys.len(), 2);
+        assert!(Keystroke::parse("cmd-k").unwrap().should_match(&keys[0]));
+        assert!(!Keystroke::parse("ctrl-k").unwrap().should_match(&keys[0]));
+        assert!(Keystroke::parse("cmd-7").unwrap().should_match(&keys[1]));
+        let minus = parse_strokes("ctrl--", OperatingSystem::Linux).unwrap();
+        assert!(Keystroke::parse("ctrl--").unwrap().should_match(&minus[0]));
+        assert!(parse_strokes("", OperatingSystem::Mac).is_none());
+    }
+}

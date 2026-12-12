@@ -1,0 +1,49 @@
+{
+  "publisher": "gpui",
+  "name": "test-menus",
+  "displayName": "Menu and keybinding tests",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "configuration": {
+      "properties": { "fixture.enabled": { "type": "boolean", "default": true } }
+    },
+    "commands": [
+      { "command": "menus.enable", "title": "Enable Actions" },
+      { "command": "menus.action", "title": "Selection Action", "enablement": "editorHasSelection && menus.ready" },
+      { "command": "menus.inspect", "title": "Inspect Resource" },
+      { "command": "menus.clear", "title": "Clear Actions" }
+    ],
+    "submenus": [{ "id": "menus.tools", "label": "Editor Tools" }],
+    "menus": {
+      "commandPalette": [
+        { "command": "menus.enable", "when": "editorLangId == plaintext && !menus.ready" },
+        { "command": "menus.action", "when": "resourceExtname == .txt && config.fixture.enabled" },
+        { "command": "menus.clear", "when": "menus.ready" },
+        { "command": "menus.inspect", "when": "false" }
+      ],
+      "editor/context": [
+        { "command": "menus.action", "when": "editorTextFocus && config.fixture.enabled && resourceFilename =~ /\\.txt$/i", "group": "navigation@4" },
+        { "command": "menus.inspect", "when": "resourceScheme == file", "group": "navigation@1" },
+        { "submenu": "menus.tools", "when": "editorLangId in menus.languages", "group": "tools" }
+      ],
+      "menus.tools": [
+        { "command": "menus.clear", "when": "menus.ready" },
+        { "submenu": "menus.tools" }
+      ],
+      "explorer/context": [
+        { "command": "menus.inspect", "when": "filesExplorerFocus && !explorerResourceIsFolder && resourceLangId == javascript" },
+        { "command": "menus.clear", "when": "explorerResourceIsFolder && !explorerResourceIsRoot" },
+        { "command": "menus.enable", "when": "explorerResourceIsRoot" }
+      ],
+      "editor/title": [{ "command": "menus.inspect", "when": "resourceLangId == plaintext" }]
+    },
+    "keybindings": [
+      { "command": "menus.enable", "key": "ctrl+alt+e", "mac": "cmd+alt+e", "when": "editorTextFocus && !menus.ready" },
+      { "command": "menus.action", "key": "ctrl+k ctrl+7", "mac": "cmd+k cmd+7", "args": { "mode": "chord" }, "when": "editorTextFocus && !editorReadonly" },
+      { "command": "menus.clear", "key": "ctrl+alt+h", "when": "terminalFocus && menus.ready" },
+      { "command": "menus.inspect", "key": "ctrl+alt+g", "when": "activeEditorIsDirty && editorTextFocus" }
+    ]
+  }
+}

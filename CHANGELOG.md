@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.9.0
+
+Added extension keyboard shortcuts and chords, conditional Command Palette entries, and native editor, title and Explorer menus. Conditions refresh after `setContext`, active file changes and configuration updates.
+
 ## 0.8.0
 
 Enabled bundled CommonJS browser extensions alongside desktop extensions. Added worker globals, extension-local resource fetch and classic worker messaging in Node. All extensions still require trust.

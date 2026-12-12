@@ -37,6 +37,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Workspace | One local folder, local filesystem, basic glob search, configuration defaults, JSONC updates, settings and file change events, workspace and global extension state |
 | Editor | Saved file tabs, changes, active document and selection, open and save requests, multi-buffer text edits, basic snippets and diagnostics |
 | Language providers | Manual completions and formatting, Markdown hovers, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
+| Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor and Explorer context menus, editor title menu, ordered groups and nested submenus |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items and output |
 | Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain |
@@ -54,7 +55,13 @@ Text-only workspace edits check every open buffer version and compare staged dis
 
 For [web extensions](https://code.visualstudio.com/api/extension-guides/web-extensions), the loader selects `main` when both entry points are present. Browser-only CommonJS bundles receive `require('vscode')`, worker-style globals, local asset fetch and file-based classic workers in Node threads. An extension entry runs in a Node VM context with the same privileges as other trusted extensions. This is not a security sandbox. Browser storage APIs, module workers, DOM APIs and a separate web host are unavailable.
 
-Other gaps include remote hosts, extension menus and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, extension-controlled terminals, debugging, notebook renderers, theming and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, extension-controlled terminals, debugging, notebook renderers, theming and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+
+### Menu conditions and shortcuts
+
+The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title` and `explorer/context` items. The editor’s **…** menu lists all visible title items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus.
+
+Supported contexts cover platform constants, one trusted local folder, file and language information, focus, selection, dirty state, Explorer resource type, `config.*` values and extension-defined keys set with `vscode.commands.executeCommand('setContext', key, value)`. Other keys may be undefined. Shortcuts use logical keys with per-platform overrides and a five-second chord timeout. Physical scan codes, custom keyboard layouts, modifier-only shortcuts, user keybinding files, menu icons and alternate commands are outside this implementation.
 
 ## GPUI protocol
 
@@ -66,7 +73,8 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `selection` | `path, anchor, activePosition` where both positions contain `line, character` |
 | `save`, `close` | `path` identifies the saved or closed document |
 | `blur` | No active text editor, except while a contributed view has focus |
-| `command` | `id, args` activates and executes a command |
+| `command` | `id, args, resource?` activates and executes a command. A resource path is converted to a single URI argument |
+| `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
 | `format`, `complete` | Both take `path`. Completion additionally takes `version, position` |
 | `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
 | `panelFocus` | `id` is the current panel or null and `sidebar` identifies the visible contributed view. Send before `blur` or the new active document |
@@ -78,6 +86,8 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `consent` | `requestId, extension, provider, account?, scopes` requests permission to share a session |
 | `secret` | `requestId, extension, operation` reads or writes an extension-specific Keychain dictionary. Never log the payload or result |
 | `ready` | `extensions` lists `id, name, version, commands`. Each command has `id, title` |
+| `menus` | `path?, palette, editor, title, explorer, bindings` replaces the active document’s command visibility, native menu entries and shortcut rules |
+| `explorerMenu` | `id, items` returns the Explorer context menu for that request |
 | `message`, `output` | `text`. Messages include `level` of `info`, `warn` or `error` |
 | `open`, `saveRequest` | `requestId, path` requests a native open or save |
 | `edit` | `requestId, path, version, text` proposes a full replacement against an exact base version |
@@ -90,6 +100,8 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
 | `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |
 | `completions` | `path, version, items` returns `label, detail?, insertText, start, end` suggestions |
+
+Menu visibility and enablement use 16-bit masks so GPUI can respond to a keypress or selection change without a host round trip. Test bit `4 * focus + 2 * dirty + hasSelection`, where focus values 0 through 3 mean editor, search input, terminal and other respectively. A switch of document or language, or a `setContext` call, recomputes the masks.
 
 GPUI validates proposed edits against the current buffer version. For successful opens, edits and saves, send the matching document or save event before the result. This keeps a command awaiting an edit synchronized with the updated document. Workbench state changes are serialized, while commands and provider calls may wait for replies on the same pipe.
 

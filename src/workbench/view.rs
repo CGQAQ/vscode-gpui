@@ -400,6 +400,12 @@ impl Workbench {
                         16.,
                     ))
                     .child(label(name(&self.workspace.root).to_uppercase()))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, e: &gpui::MouseDownEvent, w, cx| {
+                            this.explorer_menu(this.workspace.root.clone(), true, e.position, w, cx)
+                        }),
+                    )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.expanded = !this.expanded;
                         cx.notify();
@@ -416,6 +422,7 @@ impl Workbench {
                                     let entry = &this.workspace.rows()[ix];
                                     let path = entry.path.clone();
                                     let dir = entry.is_dir;
+                                    let resource = path.clone();
                                     let selected = this.active_path() == Some(&path);
                                     let status = this
                                         .git
@@ -448,6 +455,20 @@ impl Workbench {
                                         .when_some(status, |s, text| {
                                             s.child(label(text.to_string()))
                                         })
+                                        .on_mouse_down(
+                                            MouseButton::Right,
+                                            cx.listener(
+                                                move |this, e: &gpui::MouseDownEvent, w, cx| {
+                                                    this.explorer_menu(
+                                                        resource.clone(),
+                                                        dir,
+                                                        e.position,
+                                                        w,
+                                                        cx,
+                                                    )
+                                                },
+                                            ),
+                                        )
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             if dir {
                                                 this.workspace.toggle(&path);
@@ -719,7 +740,7 @@ impl Workbench {
                     .px(px(7.))
                     .gap(px(3.))
                     .child(tool("new", icons::ADD, "New Text File", cx))
-                    .child(tool("commands", icons::ELLIPSIS, "Show All Commands", cx)),
+                    .child(tool("more", icons::ELLIPSIS, "More Actions", cx)),
             )
     }
     fn editor_view(&self, cx: &mut Context<Self>) -> Div {
@@ -733,6 +754,7 @@ impl Workbench {
             return area.child(self.welcome(cx));
         };
         area = area.child(self.tabs_view(cx));
+        let owner = cx.weak_entity();
         match tab {
             Tab::Custom(editor) => area.child(editor.view(cx)),
             Tab::Notebook(book) => area.child(book.render(cx)),
@@ -767,6 +789,12 @@ impl Workbench {
                         .overflow_hidden()
                         .child(
                             Editor::new(&doc.editor)
+                                .context_menu(move |menu, _, cx| {
+                                    owner
+                                        .upgrade()
+                                        .map(|wb| wb.read(cx).editor_menu(false, cx))
+                                        .unwrap_or(menu)
+                                })
                                 .appearance(false)
                                 .bordered(false)
                                 .size_full()
@@ -1221,6 +1249,8 @@ impl Render for Workbench {
             .text_color(rgb(TEXT))
             .line_height(px(19.))
             .on_action(cx.listener(Self::command))
+            .on_action(cx.listener(Self::run_menu))
+            .on_action(cx.listener(Self::explorer_action))
             .capture_key_down(cx.listener(Self::capture))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
                 if let Some(side) = this.resizing {

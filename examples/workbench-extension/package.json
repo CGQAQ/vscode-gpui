@@ -20,6 +20,18 @@
         "category": "GPUI",
         "title": "Uppercase Selection"
       }
-    ]
+    ],
+    "keybindings": [
+      { "command": "gpui.inspectDocument", "key": "ctrl+alt+i", "mac": "cmd+alt+i", "when": "editorTextFocus" }
+    ],
+    "menus": {
+      "editor/context": [
+        { "command": "gpui.inspectDocument", "when": "resourceScheme == file", "group": "gpui@1" },
+        { "command": "gpui.uppercaseSelection", "when": "editorHasSelection", "group": "gpui@2" }
+      ],
+      "editor/title": [
+        { "command": "gpui.inspectDocument", "when": "resourceScheme == file" }
+      ]
+    }
   }
 }
