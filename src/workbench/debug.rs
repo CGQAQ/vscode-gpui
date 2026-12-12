@@ -233,6 +233,7 @@ impl Workbench {
                     );
                 }
             }
+            _ if !self.require_trust(cx) => {}
             _ if self.host.is_none() => {
                 self.show_side(Sidebar::Debug, window, cx);
                 self.message(

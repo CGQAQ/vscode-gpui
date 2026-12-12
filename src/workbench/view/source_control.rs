@@ -4,6 +4,9 @@ use gpui_kit::component::input::Textarea;
 
 impl Workbench {
     pub(super) fn changes(&self, cx: &mut Context<Self>) -> Div {
+        if !self.trust.trusted {
+            return self.restricted_panel("Git", cx);
+        }
         let colors = theme::palette(cx);
         let empty = col()
             .flex_1()

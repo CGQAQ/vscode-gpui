@@ -102,8 +102,8 @@ impl Workbench {
             self.show_bottom(Bottom::Tasks, window, cx);
             return;
         }
-        if self.host.is_none() {
-            self.start_host(window, cx);
+        if !self.require_trust(cx) || (self.host.is_none() && !self.start_host(window, cx)) {
+            return;
         }
         let group = match command {
             "buildTask" => Some("build"),
@@ -120,7 +120,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tasks.busy() {
+        if self.tasks.busy() || !self.trust.trusted {
             self.reply(id, false, Value::Null);
             return;
         }
@@ -136,6 +136,7 @@ impl Workbench {
         if self.tasks.reviewing() != Some(id) {
             return;
         }
+        let approved = approved && self.trust.trusted;
         self.tasks.phase = if approved {
             Phase::Running("Starting…")
         } else {

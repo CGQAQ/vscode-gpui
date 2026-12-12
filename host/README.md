@@ -2,7 +2,7 @@
 
 This workbench loads explicitly selected or workspace-installed extensions in a Node.js child process. The [Code - OSS 1.150.0 extension host](https://github.com/microsoft/vscode/tree/1.150.0/src/vs/workbench/api) provides the actual `vscode` module, activation, API objects and extension lifecycle. GPUI owns the workbench and buffers. Native webviews render extension HTML.
 
-**Trust both the extension and the workspace before launching.** Extensions can read files, start processes and use the network with your account's privileges. The child process isolates the UI from extension failures but provides no security sandbox. The workspace is reported as trusted. There is no automatic scan of your VS Code profile, workspace extension recommendations or marketplace.
+**Trust both the extension and the workspace before launching.** The GPUI workbench defers the host until folder trust is granted. Running the host directly from the command line assumes a trusted folder. Extensions can read files, start processes and use the network with your account's privileges. The child process isolates the UI from extension failures but provides no security sandbox. The workspace is reported as trusted. There is no automatic scan of your VS Code profile, workspace extension recommendations or marketplace.
 
 ## Build and test
 

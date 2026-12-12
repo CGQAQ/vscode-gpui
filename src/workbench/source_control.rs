@@ -29,6 +29,9 @@ impl Workbench {
     }
 
     pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        if !self.trust.trusted || !self.require_trust(cx) {
+            return;
+        }
         let root = self.workspace.root.clone();
         let load = cx.background_spawn(async move { Repository::load(&root) });
         self.git_task = Some(cx.spawn(async move |this, cx| {
@@ -44,6 +47,9 @@ impl Workbench {
     }
 
     pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         if command == "git.commitStaged" {
             return self.commit_staged(w, cx);
         }
@@ -92,6 +98,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.require_trust(cx) {
+            return;
+        }
         let dirty = self
             .index(&change.path)
             .and_then(|ix| self.tabs[ix].doc())
@@ -163,6 +172,9 @@ impl Workbench {
     }
 
     fn stage_change(&mut self, change: Change, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         if self.git_update.is_some() || self.git_commit.running {
             return;
         }

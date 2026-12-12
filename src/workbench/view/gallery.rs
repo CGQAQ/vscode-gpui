@@ -62,6 +62,9 @@ impl Workbench {
                         .text_color(rgb(colors.dim))
                         .child("Search terms are sent to Open VSX."),
                 )
+                .when(!self.trust.trusted, |v| {
+                    v.child(self.restricted_panel("Extension loading", cx))
+                })
                 .child(self.local_extensions(cx));
         }
 

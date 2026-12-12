@@ -40,6 +40,7 @@ mod symbols;
 mod tabs;
 mod tasks;
 mod terminals;
+mod trust;
 mod view;
 
 use crate::{
@@ -88,6 +89,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-k cmd-s",
     ),
     ("theme", "Preferences: Color Theme", "cmd-k cmd-t"),
+    ("workbench.trust.manage", "Manage Workspace Trust", ""),
     ("line", "Go to Line/Column…", "ctrl-g"),
     (
         "expandSelection",
@@ -362,6 +364,7 @@ pub struct Workbench {
     extension_paths: Vec<PathBuf>,
     installed: Vec<PathBuf>,
     disable_extensions: bool,
+    trust: trust::State,
     decorations: decorations::Decorations,
     contributions: menus::Contributions,
     themes: Vec<theme::ColorTheme>,
@@ -463,6 +466,7 @@ impl Workbench {
             extension_paths: launch.extensions,
             installed: vec![],
             disable_extensions: launch.disable_extensions,
+            trust: Default::default(),
             decorations: Default::default(),
             contributions: menus::Contributions::new(window, cx),
             themes: theme::builtins(),
@@ -474,6 +478,7 @@ impl Workbench {
             toast: None,
             toast_task: None,
         };
+        this.init_trust(window, cx);
         this.watch_settings(window, cx);
         this.watch_files(window, cx);
         this.watch_git(cx);
@@ -491,7 +496,11 @@ impl Workbench {
             }
         }
         this.start_session(window, cx);
-        if !this.extension_paths.is_empty() || !this.installed.is_empty() || this.has_script_tabs()
+        if this.trust.trusted
+            && !this.disable_extensions
+            && (!this.extension_paths.is_empty()
+                || !this.installed.is_empty()
+                || this.has_script_tabs())
         {
             this.start_host(window, cx);
         }
@@ -588,6 +597,7 @@ impl Workbench {
                 .editor_menu(true, cx)
                 .show(window.mouse_position(), window, cx),
             "commands" => self.show_commands(window, cx),
+            "workbench.trust.manage" => self.manage_trust(window, cx),
             "settings" => self.show_preferences(window, cx),
             "settings.user" | "settings.workspace" | "keybindings" => {
                 self.open_preference_file(cmd.0, window, cx)

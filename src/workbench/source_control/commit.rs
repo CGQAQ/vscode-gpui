@@ -32,6 +32,9 @@ impl CommitBox {
 
 impl Workbench {
     pub(in crate::workbench) fn commit_staged(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_trust(cx) {
+            return;
+        }
         if self.git_update.is_some()
             || self.git_commit.running
             || self.git_commit.input.read(cx).is_composing()

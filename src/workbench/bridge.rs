@@ -17,6 +17,9 @@ impl Workbench {
     }
 
     pub(super) fn can_restart_host(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.require_trust(cx) {
+            return false;
+        }
         if self.gallery.pending_install.is_some() {
             self.message(
                 "info",
@@ -66,7 +69,9 @@ impl Workbench {
         {
             return false;
         }
-        !self.disable_extensions && self.settings.get("codeGPUI.typescript.enabled", "") != false
+        self.trust.trusted
+            && !self.disable_extensions
+            && self.settings.get("codeGPUI.typescript.enabled", "") != false
     }
 
     pub(super) fn has_script_tabs(&self) -> bool {
@@ -133,7 +138,7 @@ impl Workbench {
         true
     }
 
-    fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.disconnect_saves(cx);
         self.host = None;
         self.cancel_completion(cx);

@@ -94,9 +94,13 @@ pub(super) struct Settings {
 }
 
 impl Settings {
-    pub fn load(root: &Path) -> Result<Self> {
+    pub fn load(root: &Path, trusted: bool) -> Result<Self> {
         let user = read(&profile()?.join("settings.json"), json!({}))?;
-        let workspace = read(&root.join(".vscode/settings.json"), json!({}))?;
+        let workspace = if trusted {
+            read(&root.join(".vscode/settings.json"), json!({}))?
+        } else {
+            json!({})
+        };
         ensure!(
             user.is_object() && workspace.is_object(),
             "Settings must be JSON objects"
@@ -312,6 +316,9 @@ impl Workbench {
         value: Value,
         cx: &mut Context<Self>,
     ) {
+        if workspace && !self.require_trust(cx) {
+            return;
+        }
         let result = (|| -> Result<()> {
             let path = self.preference_path(if workspace {
                 "settings.workspace"

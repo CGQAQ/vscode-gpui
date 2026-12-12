@@ -1231,6 +1231,20 @@ impl Workbench {
             )
     }
 
+    fn restricted_panel(&self, feature: &'static str, cx: &mut Context<Self>) -> Div {
+        col()
+            .mx(px(14.))
+            .my(px(8.))
+            .gap(px(10.))
+            .text_size(px(12.))
+            .child(format!("{feature} is disabled in Restricted Mode."))
+            .child(button(
+                "workbench.trust.manage",
+                "Manage Workspace Trust…",
+                cx,
+            ))
+    }
+
     fn status_bar(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let count = |s: &str| {
@@ -1262,6 +1276,18 @@ impl Workbench {
                     .child(icon(icons::REMOTE, 15., colors.button_text))
                     .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("commands"), w, cx))),
             )
+            .when(!self.trust.trusted, |s| {
+                s.child(
+                    row()
+                        .id("trust-status")
+                        .cursor_pointer()
+                        .gap(px(4.))
+                        .child(icon(icons::WARNING, 14., colors.status_text))
+                        .child("Restricted Mode")
+                        .tooltip(|w, cx| Tooltip::new("Manage Workspace Trust").build(w, cx))
+                        .on_click(cx.listener(|app, _, w, cx| app.manage_trust(w, cx))),
+                )
+            })
             .when(!self.git.branch.is_empty(), |s| {
                 s.child(
                     row()

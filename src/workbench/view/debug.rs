@@ -70,6 +70,9 @@ fn control(
 
 impl Workbench {
     pub(super) fn debug_view(&self, cx: &mut Context<Self>) -> Div {
+        if !self.trust.trusted {
+            return self.restricted_panel("Debugging", cx);
+        }
         let colors = theme::palette(cx);
         let mut list = col().flex_1().min_h_0();
         if self.debug.status == Status::Idle {

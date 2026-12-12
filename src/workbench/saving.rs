@@ -42,6 +42,15 @@ impl Reason {
 }
 
 impl Workbench {
+    pub(super) fn reload_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings = Default::default();
+        match Settings::load(&self.workspace.root, self.trust.trusted) {
+            Ok(settings) => self.settings = settings,
+            Err(e) => self.message("warn", format!("Settings ignored. {e:#}"), cx),
+        }
+        self.apply_settings(cx);
+    }
+
     pub(super) fn watch_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.workspace.root.clone();
         let Ok(user) = settings::profile() else {
@@ -52,34 +61,37 @@ impl Workbench {
             root.join(".vscode/settings.json"),
         ];
         let mut stamps = files.each_ref().map(|p| document::Stamp::read(p));
-        match Settings::load(&root) {
-            Ok(settings) => self.settings = settings,
-            Err(e) => self.message("warn", format!("Settings ignored. {e:#}"), cx),
-        }
+        self.reload_settings(cx);
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
+                let Ok(trusted) = this.read_with(cx, |app, _| app.trust.trusted) else {
+                    break;
+                };
                 let paths = files.clone();
                 let folder = root.clone();
                 let (next, updated) = cx
                     .background_spawn(async move {
                         let next = paths.each_ref().map(|p| document::Stamp::read(p));
-                        (next, (next != stamps).then(|| Settings::load(&folder)))
+                        (
+                            next,
+                            (next != stamps).then(|| Settings::load(&folder, trusted)),
+                        )
                     })
                     .await;
                 stamps = next;
                 if this
                     .update(cx, |app, cx| match updated {
-                        Some(Ok(settings)) => {
+                        Some(Ok(settings)) if app.trust.trusted == trusted => {
                             app.settings = settings;
                             app.apply_settings(cx);
                         }
                         Some(Err(e)) => {
                             app.message("warn", format!("Settings unchanged. {e:#}"), cx)
                         }
-                        None => {}
+                        Some(Ok(_)) | None => {}
                     })
                     .is_err()
                 {

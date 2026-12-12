@@ -543,6 +543,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(kind, "load" | "vsix" | "install") && !self.require_trust(cx) {
+            return;
+        }
         if self.disable_extensions && matches!(kind, "load" | "vsix" | "install") {
             self.message(
                 "info",

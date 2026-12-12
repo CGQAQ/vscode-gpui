@@ -10,7 +10,7 @@ use gpui::{App, Bounds, Keystroke, TaskExt, WindowBounds, WindowOptions, px, siz
 use std::{fs, io::Write};
 use zip::{ZipWriter, write::SimpleFileOptions};
 
-fn sample_archive(path: &Path) {
+pub(super) fn sample_archive(path: &Path) {
     let mut zip = ZipWriter::new(fs::File::create(path).unwrap());
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/workbench-extension");
     let mut manifest: Value =
@@ -130,6 +130,7 @@ pub(crate) fn run(cx: &mut App) {
     };
     let opened = gpui_kit::open_window(options, cx, |w, cx| {
         super::session::exercise_restore(w, cx);
+        super::trust::exercise(w, cx);
         cx.new(|cx| Workbench::new(launch, w, cx))
     });
     cx.spawn(async move |cx| {
@@ -2559,7 +2560,7 @@ async fn exercise_saving(
         app.set_preference(true, "editor.tabSize", json!(2), cx)
     });
     assert_eq!(
-        settings::Settings::load(&root)
+        settings::Settings::load(&root, true)
             .unwrap()
             .tab_size("javascript")
             .tab_size,

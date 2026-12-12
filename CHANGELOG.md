@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.52.0
+
+New folders open in Restricted Mode pending a trust decision. Manage Workspace Trust controls extension execution, Git, tasks, debugging and workspace settings. Text editing and draft recovery work in either mode.
+
 ## 0.51.0
 
 Bundled JavaScript and TypeScript IntelliSense starts when opening saved scripts, including JSX and TSX. It supports import-aware navigation and completion, signatures, diagnostics, rename, quick fixes and organizing imports.

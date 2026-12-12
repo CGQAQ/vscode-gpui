@@ -1,0 +1,312 @@
+//! Folder trust is stored beside the workspace's profile data, never in the
+//! repository. Restoring text buffers is independent of starting extensions.
+use super::*;
+use anyhow::{Context as _, Result, ensure};
+use std::{fs, io::Write};
+
+const GRANTED: &[u8] = b"trusted-v1\n";
+const RESTRICTED: &[u8] = b"restricted-v1\n";
+
+fn marker(root: &Path) -> Result<PathBuf> {
+    Ok(crate::installed::for_workspace(root)?.with_extension("trust"))
+}
+
+fn decision(path: &Path) -> Result<Option<bool>> {
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    ensure!(
+        meta.is_file() && meta.len() <= 32,
+        "Invalid workspace trust file"
+    );
+    Ok(Some(fs::read(path)? == GRANTED))
+}
+
+fn record(path: &Path, choice: bool) -> Result<()> {
+    let parent = path.parent().context("Missing trust directory")?;
+    fs::create_dir_all(parent)?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(if choice { GRANTED } else { RESTRICTED })?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    pub trusted: bool,
+    marker: Option<PathBuf>,
+    prompting: bool,
+}
+
+impl Workbench {
+    // Only the dedicated smoke executable invocation creates disposable test
+    // projects. Building with the feature alone grants no privileges.
+    pub(super) fn init_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let result = marker(&self.workspace.root).and_then(|path| {
+            self.trust.marker = Some(path.clone());
+            decision(&path)
+        });
+        match result {
+            Ok(Some(trusted)) => self.trust.trusted = trusted,
+            #[cfg(feature = "smoke")]
+            Ok(None)
+                if std::env::args_os()
+                    .nth(1)
+                    .is_some_and(|arg| arg == "--smoke-test") =>
+            {
+                self.trust.trusted = true;
+            }
+            Ok(None) => cx.defer_in(w, |app, w, cx| app.manage_trust(w, cx)),
+            Err(err) => self.message(
+                "warn",
+                format!("Restricted Mode. Cannot read workspace trust. {err:#}"),
+                cx,
+            ),
+        }
+    }
+
+    pub(super) fn require_trust(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.trust.trusted {
+            self.message(
+                "info",
+                "Restricted Mode. Use Manage Workspace Trust to enable this action.",
+                cx,
+            );
+            return false;
+        }
+        if marker(&self.workspace.root).ok().as_ref() != self.trust.marker.as_ref() {
+            self.message(
+                "warn",
+                "This folder changed. Reopen it to review workspace trust.",
+                cx,
+            );
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn manage_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.trust.prompting {
+            return;
+        }
+        let trusted = self.trust.trusted;
+        let (question, details, buttons) = if trusted {
+            (
+                "Switch to Restricted Mode?",
+                "This closes the extension host, its panels and extension terminals in this window. Text editors stay open. Reopen other windows for this folder to apply the change there.",
+                ["Keep Trusted", "Use Restricted Mode"],
+            )
+        } else {
+            (
+                "Do you trust the authors of this folder?",
+                "Trust allows extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code.",
+                ["Restricted Mode", "Trust Folder"],
+            )
+        };
+        let folder = self.workspace.root.display();
+        let detail =
+            format!("{folder}\n\n{details}\n\nChange this later with Manage Workspace Trust.");
+        let prompt = w.prompt(PromptLevel::Warning, question, Some(&detail), &buttons, cx);
+        self.trust.prompting = true;
+        cx.spawn_in(w, async move |this, cx| {
+            let choice = prompt.await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                app.trust.prompting = false;
+                let Ok(index) = choice else { return };
+                if app.trust.trusted == trusted && (!trusted || index == 1) {
+                    app.set_trust(!trusted && index == 1, w, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn set_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.trust.trusted && !trusted {
+            if !self.can_restart_host(cx) {
+                return;
+            }
+            if self.git_update.is_some()
+                || self.git_commit.running
+                || self.gallery.installing.is_some()
+            {
+                self.message(
+                    "info",
+                    "Finish Git and extension operations before changing workspace trust.",
+                    cx,
+                );
+                return;
+            }
+        }
+        let result = marker(&self.workspace.root).and_then(|path| {
+            ensure!(
+                self.trust.marker.as_ref() == Some(&path),
+                "The folder identity changed. Reopen it first."
+            );
+            record(&path, trusted)
+        });
+        if let Err(err) = result {
+            self.message(
+                "error",
+                format!("Could not save workspace trust. {err:#}"),
+                cx,
+            );
+            return;
+        }
+        if self.trust.trusted == trusted {
+            return;
+        }
+        self.trust.trusted = trusted;
+        self.reload_settings(cx);
+        if trusted {
+            self.refresh_git(cx);
+            if !self.disable_extensions
+                && (!self.installed.is_empty()
+                    || !self.extension_paths.is_empty()
+                    || self.has_script_tabs())
+            {
+                self.start_host(w, cx);
+            }
+        } else {
+            self.git_task = None;
+            self.git_diff = None;
+            self.git = Default::default();
+            self.host_task = None;
+            self.clear_host(w, cx);
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(feature = "smoke")]
+pub(super) fn exercise(w: &mut Window, cx: &mut gpui::App) {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap().join("trust-test");
+    fs::create_dir_all(root.join(".vscode")).unwrap();
+    fs::write(
+        root.join(".vscode/settings.json"),
+        r#"{"files.autoSave":"afterDelay"}"#,
+    )
+    .unwrap();
+    let key = marker(&root).unwrap();
+    record(&key, false).unwrap();
+    let package = project.path().join("inspector.vsix");
+    super::smoke::sample_archive(&package);
+    let dir = crate::installed::for_workspace(&root).unwrap();
+    let installed = crate::installed::stage(&package, &dir)
+        .unwrap()
+        .install()
+        .unwrap();
+    let file = root.join("notes.ts");
+    fs::write(&file, "keep this text").unwrap();
+    let view = cx.new(|cx| {
+        Workbench::new(
+            Launch {
+                root: root.clone(),
+                files: vec![file],
+                extensions: vec![
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme"),
+                ],
+                disable_extensions: false,
+            },
+            w,
+            cx,
+        )
+    });
+    view.update(cx, |app, cx| {
+        assert!(
+            !app.trust.trusted
+                && app.host.is_none()
+                && app.terminal.is_none()
+                && app.git_task.is_none()
+        );
+        assert_eq!(app.tabs.len(), 1);
+        assert_eq!(app.installed, vec![installed]);
+        let editor = app.tabs[0].doc().unwrap().editor.clone();
+        editor.update(cx, |s, cx| s.replace_all("work in progress", w, cx));
+        app.changed(0, w, cx);
+        assert!(app.tabs[0].dirty());
+        app.task_command("buildTask", w, cx);
+        app.debug_action("start", w, cx);
+        assert!(app.host.is_none());
+        assert!(app.settings.workspace.get("files.autoSave").is_none());
+        assert!(!app.has_script_tabs());
+        app.set_trust(true, w, cx);
+        assert_eq!(decision(&key).unwrap(), Some(true));
+        assert!(app.host.is_some());
+        assert!(app.settings.workspace.get("files.autoSave").is_some());
+        app.set_trust(false, w, cx);
+        assert_eq!(decision(&key).unwrap(), Some(false));
+        assert!(app.host.is_none() && app.tabs.len() == 1 && app.git_task.is_none());
+        assert!(app.settings.workspace.get("files.autoSave").is_none());
+        assert!(app.tabs[0].dirty());
+        assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "work in progress");
+        app.finish_session(false).unwrap();
+        app.session.take();
+    });
+    drop(view);
+    let restored = cx.new(|cx| {
+        Workbench::new(
+            Launch {
+                root,
+                files: vec![],
+                extensions: vec![],
+                disable_extensions: true,
+            },
+            w,
+            cx,
+        )
+    });
+    restored.update(cx, |app, cx| {
+        assert!(!app.trust.trusted && app.host.is_none() && app.terminal.is_none());
+        assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "work in progress");
+        app.set_trust(true, w, cx);
+        assert!(app.trust.trusted && app.host.is_none() && app.installed.is_empty());
+        app.finish_session(true).unwrap();
+    });
+    println!("Restricted Mode, grant and revoke passed");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn restricted_by_default_and_persists_both_decisions() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("installed/workspace.trust");
+        assert_eq!(decision(&file)?, None);
+        record(&file, false)?;
+        assert_eq!(decision(&file)?, Some(false));
+        record(&file, true)?;
+        assert_eq!(decision(&file)?, Some(true));
+        record(&file, false)?;
+        assert_eq!(decision(&file)?, Some(false));
+        fs::write(&file, b"trusted-v1\nextra")?;
+        assert_eq!(decision(&file)?, Some(false));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn aliases_share_an_identity_but_replaced_folders_do_not() -> Result<()> {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("project");
+        let alias = dir.path().join("link");
+        fs::create_dir(&root)?;
+        symlink(&root, &alias)?;
+        let key = marker(&root)?;
+        assert_eq!(marker(&alias)?, key);
+        fs::rename(&root, dir.path().join("old"))?;
+        fs::create_dir(&root)?;
+        assert_ne!(marker(&root)?, key);
+        fs::write(root.join("trust"), GRANTED)?;
+        let malicious = dir.path().join("from-repo");
+        symlink(root.join("trust"), &malicious)?;
+        assert!(decision(&malicious).is_err());
+        Ok(())
+    }
+}
