@@ -16,9 +16,9 @@ exports.activate = async context => {
       readFile: uri => uri.path === '/binary' ? Buffer.from([255]) : after,
       writeFile() {}, createDirectory() {}, delete() {}, rename() {},
     }, { isReadonly: true }),
-    command('test.diff', (left, right, preserveFocus = false) => commands.executeCommand('vscode.diff',
+    command('test.diff', (left, right, preserveFocus = false, viewColumn) => commands.executeCommand('vscode.diff',
       Uri.parse(left || '_test_left:/sample.js'), Uri.parse(right || '_test_right:/sample.js'),
-      'Review Changes', { preserveFocus })),
+      'Review Changes', { preserveFocus, viewColumn })),
     command('test.acceptDiff', action('Accepted')),
     command('test.rejectDiff', action('Rejected')),
     command('test.inspectDiff', () => {

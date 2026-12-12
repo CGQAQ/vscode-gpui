@@ -10,6 +10,7 @@ mod diagnostics;
 mod diff;
 mod files;
 mod gallery;
+mod groups;
 mod icons;
 mod installs;
 mod language;
@@ -93,6 +94,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
     ("back", "Go Back", "ctrl--"),
     ("forward", "Go Forward", "ctrl-shift--"),
+    ("split", "View: Split Editor Right", "cmd-\\"),
+    ("group.first", "View: Focus First Editor Group", "cmd-1"),
+    ("group.second", "View: Focus Second Editor Group", "cmd-2"),
+    ("group.move", "View: Move Editor into Other Group", ""),
+    ("group.join", "View: Join All Editor Groups", ""),
     ("next", "View: Open Next Editor", "ctrl-tab"),
     ("previous", "View: Open Previous Editor", "ctrl-shift-tab"),
     ("load", "Extensions: Load Extension Directory…", ""),
@@ -150,11 +156,14 @@ enum Bottom {
 #[derive(Clone, Copy)]
 enum Resize {
     Primary,
+    Divider,
     Secondary,
     Bottom,
 }
 
 struct WebPane {
+    #[cfg(target_os = "macos")]
+    _focus_subscription: Option<gpui::Subscription>,
     secondary: Option<String>,
     view_type: Option<String>,
     id: String,
@@ -221,7 +230,9 @@ pub struct Workbench {
     views: Vec<WebPane>,
     trees: Vec<(host::Tree, UniformListScrollHandle)>,
     version: u64,
-    tab_scroll: gpui::ScrollHandle,
+    groups: groups::Groups,
+    split_fraction: f32,
+    tab_scroll: [gpui::ScrollHandle; 2],
     active: usize,
     untitled: usize,
     wrap: bool,
@@ -318,6 +329,8 @@ impl Workbench {
             views: vec![],
             trees: vec![],
             version: 0,
+            groups: Default::default(),
+            split_fraction: 0.5,
             tab_scroll: Default::default(),
             active: 0,
             untitled: 0,
@@ -511,10 +524,16 @@ impl Workbench {
                     self.close(self.active, window, cx)
                 }
             }
+            "split" | "group.first" | "group.second" | "group.move" | "group.join" => {
+                self.group_command(cmd.0, window, cx)
+            }
             "next" | "previous" if !self.tabs.is_empty() => {
-                let count = self.tabs.len();
-                let ix = (self.active + if cmd.0 == "next" { 1 } else { count - 1 }) % count;
-                self.activate(ix, true, window, cx);
+                let tabs = self.groups.indices(self.groups.focused());
+                if let Some(index) = tabs.iter().position(|ix| *ix == self.active) {
+                    let count = tabs.len();
+                    let next = (index + if cmd.0 == "next" { 1 } else { count - 1 }) % count;
+                    self.activate(tabs[next], true, window, cx);
+                }
             }
             "back" | "forward" => self.navigate(cmd.0 == "back", window, cx),
             "explorer" => self.show_side(Sidebar::Explorer, window, cx),

@@ -12,6 +12,14 @@ function withinBudget(buffers, length) {
     buffers.reduce((n, buffer) => n + length(buffer), 0) <= 32 * 1024 * 1024;
 }
 
+// Code - OSS converts ViewColumn to zero-based positions before the RPC.
+// Keep Beside relative to the focused group and cap numeric requests at two groups.
+function placement({ viewColumn, preserveFocus } = {}) {
+  const column = viewColumn === -2 ? -2
+    : Number.isSafeInteger(viewColumn) && viewColumn >= 0 ? Math.min(viewColumn, 1) : undefined;
+  if (column !== undefined || preserveFocus) return { column, preserveFocus: !!preserveFocus };
+}
+
 export function createPanels({ ext, send, workspace }) {
   const panels = new Map();
   const providers = new Map();
@@ -39,9 +47,11 @@ export function createPanels({ ext, send, workspace }) {
     const { title, html = '', options, viewId } = panel;
     send({
       type: 'panel', id, title, viewId, viewType: panel.viewType, secondary: panel.secondary, custom: panel.custom,
+      ...panel.placement,
       html, enableScripts: options.enableScripts === true,
       roots: (options.localResourceRoots || []).filter(uri => uri.scheme === 'file' && !uri.authority).map(filePath),
     });
+    panel.placement = undefined;
     panel.published = true;
     if (panel.pendingMetadata) metadata(id, {});
   }
@@ -62,22 +72,36 @@ export function createPanels({ ext, send, workspace }) {
     await panel.dispose?.();
   }
 
-  async function panelFocus({ id, sidebar = id, secondary = id }) {
+  async function panelFocus({ id, sidebar = id, secondary = id, editors = [id], columns = {} }) {
     focused = id;
     const states = {};
     for (const [handle, panel] of panels) {
-      const visible = handle === (panel.secondary ? secondary : panel.viewId ? sidebar : id);
       if (panel.viewId) {
+        const visible = handle === (panel.secondary ? secondary : sidebar);
         await ext.ExtHostWebviewViews.$onDidChangeWebviewViewVisibility(handle, visible);
       } else {
-        states[handle] = { visible, active: visible, position: 0 };
+        const active = handle === id;
+        const selected = editors.indexOf(handle);
+        const position = columns[handle] ?? Math.max(0, selected);
+        states[handle] = { visible: active || selected >= 0, active, position };
       }
     }
     if (Object.keys(states).length) await ext.ExtHostWebviewPanels.$onDidChangeWebviewPanelViewStates(states);
   }
 
-  function reveal(id) {
-    if (panels.get(id)?.published) send({ type: 'reveal', id });
+  function reveal(id, showOptions) {
+    const panel = panels.get(id);
+    if (!panel) return;
+    if (panel.published) {
+      send({ type: 'reveal', id, ...(!panel.viewId && placement(showOptions)) });
+    } else if (showOptions && !panel.viewId) {
+      // reveal() may arrive between createWebviewPanel and the first HTML.
+      // Fold it into the initial publication so native never opens a second tab.
+      panel.placement = placement({
+        viewColumn: showOptions.viewColumn ?? panel.placement?.column,
+        preserveFocus: showOptions.preserveFocus,
+      });
+    }
   }
 
   async function showView({ viewId, title, secondary }) {
@@ -111,8 +135,8 @@ export function createPanels({ ext, send, workspace }) {
     },
     services: {
       MainThreadWebviewPanels: {
-        $createWebviewPanel(_extension, id, viewType, { title, webviewOptions }) {
-          create(id, { title, viewType, options: webviewOptions });
+        $createWebviewPanel(_extension, id, viewType, { title, webviewOptions }, showOptions) {
+          create(id, { title, viewType, options: webviewOptions, placement: placement(showOptions) });
         },
         $disposeWebview(id) {
           // A binary provider owns its model. Keep it available until the

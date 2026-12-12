@@ -50,6 +50,12 @@ Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or sh
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
 
+## Work in two editor groups
+
+Right-click a file in Explorer and choose **Open to the Side**. With two files open you can also press **⌘\\** to move the active tab to the right. If only one file is open, the new group starts with an untitled editor. Each file has a single editable tab and undo history. Opening an existing file to the side moves its tab.
+
+Press **⌘1** or **⌘2** to focus a group. Drag the divider to resize it and double-click to return to equal widths. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. Closing the last tab in either group expands the remaining group.
+
 ## Review changes
 
 With a file open, choose **… → Compare Active File with Saved** or use the Command Palette. The left pane shows the file on disk. The right pane shows the current buffer, including unsaved edits. Use **F7** and **⇧F7** to move between changes. Narrow editors switch to a unified view. Reopen the comparison to refresh it.
@@ -97,6 +103,8 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | --- | --- |
 | Command Palette | ⇧⌘P or F1 |
 | Quick Open | ⌘P |
+| Split editor right | ⌘\\ |
+| Focus first / second editor group | ⌘1 / ⌘2 |
 | Next / previous change in a comparison | F7 / ⇧F7 |
 | Preferences: Color Theme | ⌘K then ⌘T |
 | Go to Line/Column | ⌃G |
@@ -157,6 +165,6 @@ cargo run --locked --example webview_smoke
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
 ```
 
-The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests theme selection and restoration, editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search and an interactive preview of clangd. On macOS, setting `CODE_GPUI_CLAUDE_VSIX` to a trusted local Claude Code VSIX opens a temporary window to check the sidebar for a sign-in screen or composer. Use a disposable profile for this check. The extension can run its bundled executable.
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions, split editor groups, diff review commands and native text decorations. It also tests theme selection and restoration, editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_SPLIT_PROBE=1` to run a short visible-window test that measures the embedded WebKit viewport before and after resizing the editor groups. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search and an interactive preview of clangd. On macOS, setting `CODE_GPUI_CLAUDE_VSIX` to a trusted local Claude Code VSIX opens a temporary window to check the sidebar for a sign-in screen or composer. Use a disposable profile for this check. The extension can run its bundled executable.
 
 The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

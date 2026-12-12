@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { open, realpath } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { targetColumn } from './tabs.mjs';
 
 const limit = 16 * 1024 * 1024;
 const tooLarge = () => new Error('Diff sources are limited to 16 MiB and 100,000 lines per side');
@@ -50,6 +51,7 @@ export function createDiff({ docs, request }) {
     const message = {
       type: 'diff', original: original.toString(), modified: modified.toString(), before, after,
       title: title || [original, modified].map(uri => basename(uri.path) || uri.scheme).join(' ↔ '),
+      column: targetColumn(Array.isArray(options) ? options[0] : options?.position),
       preserveFocus: !!(Array.isArray(options) ? options[1] : options)?.preserveFocus,
     };
     pending.add(message);
@@ -77,7 +79,7 @@ export function createDiff({ docs, request }) {
     }
     const current = event.tabs[event.active];
     active = current?.kind === 'diff' ? current : undefined;
-    await docs.focusDiff(active?.modified);
+    await docs.syncEditors(event);
     await docs.virtual.releaseDiffs(retained);
   }
 

@@ -8,8 +8,11 @@
   "contributes": {
     "commands": [
       { "command": "test.document", "title": "Inspect" },
+      { "command": "test.liveGroups", "title": "Inspect Live Editor Groups" },
+      { "command": "test.showBeside", "title": "Show Cargo Manifest Beside" },
       { "command": "test.edit", "title": "Edit" },
       { "command": "test.ui", "title": "Pick" },
+      { "command": "test.panelBeside", "title": "Open Webview Beside" },
       { "command": "test.panel", "title": "Panel" },
       { "command": "test.open", "title": "Open" },
       { "command": "test.state", "title": "Read state" }

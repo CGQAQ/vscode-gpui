@@ -14,20 +14,10 @@ impl Workbench {
     fn show_diff(
         &mut self,
         editor: DiffEditor,
-        preserve_focus: bool,
+        placement: host::Placement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Preserve focus in the terminal, panel or sidebar. Don't leave a
-        // hidden text input receiving keystrokes after switching tabs.
-        let focus = window.focused(cx).filter(|_| {
-            preserve_focus
-                && !self
-                    .tabs
-                    .get(self.active)
-                    .and_then(Tab::doc)
-                    .is_some_and(|doc| doc.editor.focus_handle(cx).is_focused(window))
-        });
         let ix = if let Some((ix, current)) =
             self.tabs.iter_mut().enumerate().find_map(|(i, tab)| {
                 if let Tab::Diff(current, _) = tab
@@ -48,10 +38,7 @@ impl Workbench {
             self.tabs.push(Tab::Diff(Box::new(editor), self.version));
             self.tabs.len() - 1
         };
-        self.activate(ix, false, window, cx);
-        if let Some(focus) = focus {
-            window.focus(&focus, cx);
-        }
+        self.place_tab(ix, placement, false, window, cx);
     }
 
     pub(super) fn open_diff(
@@ -69,7 +56,7 @@ impl Workbench {
             modified,
             before,
             after,
-            preserve_focus,
+            placement,
         } = request;
         let model = cx.background_spawn(async move { Prepared::new(before, after) });
         cx.spawn_in(window, async move |this, cx| {
@@ -83,7 +70,7 @@ impl Workbench {
                 {
                     this.show_diff(
                         DiffEditor::new(title, original, modified, prepared),
-                        preserve_focus,
+                        placement,
                         window,
                         cx,
                     );
@@ -129,7 +116,7 @@ impl Workbench {
                     return;
                 }
                 match prepared {
-                    Ok(prepared) => this.show_diff(DiffEditor::new(title, original, file.into(), prepared), false, window, cx),
+                    Ok(prepared) => this.show_diff(DiffEditor::new(title, original, file.into(), prepared), Default::default(), window, cx),
                     Err(err) => this.message("error", err.to_string(), cx),
                 }
             });

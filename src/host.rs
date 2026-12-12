@@ -47,6 +47,16 @@ pub struct Binding {
     pub args: Option<Value>,
 }
 
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Placement {
+    pub column: Option<i32>,
+    #[serde(default)]
+    pub preserve_focus: bool,
+    #[serde(default)]
+    pub background: bool,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Diff {
@@ -56,7 +66,8 @@ pub struct Diff {
     pub modified: String,
     pub before: String,
     pub after: String,
-    pub preserve_focus: bool,
+    #[serde(flatten)]
+    pub placement: Placement,
 }
 
 #[derive(Debug, Deserialize)]
@@ -270,6 +281,8 @@ pub enum Event {
         text: String,
     },
     Open {
+        #[serde(flatten)]
+        placement: Placement,
         request_id: u64,
         path: PathBuf,
     },
@@ -328,6 +341,8 @@ pub enum Event {
         badge: Option<ViewBadge>,
     },
     Panel {
+        #[serde(flatten)]
+        placement: Placement,
         #[serde(default)]
         secondary: bool,
         custom: Option<Custom>,
@@ -353,6 +368,8 @@ pub enum Event {
         id: String,
     },
     Reveal {
+        #[serde(flatten)]
+        placement: Placement,
         id: String,
     },
     Diagnostics {

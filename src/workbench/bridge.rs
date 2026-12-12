@@ -398,8 +398,12 @@ impl Workbench {
                 self.problems = items;
                 self.sync_diagnostics(cx);
             }
-            Event::Open { path, request_id } => {
-                let ok = self.open_text(&path, window, cx);
+            Event::Open {
+                path,
+                request_id,
+                placement,
+            } => {
+                let ok = self.open_text(&path, placement, window, cx);
                 self.reply(request_id, ok, Value::Null);
             }
             Event::Selection {
@@ -528,6 +532,7 @@ impl Workbench {
                 }
             }
             Event::Panel {
+                placement,
                 secondary,
                 custom,
                 id,
@@ -577,7 +582,29 @@ impl Workbench {
                     if secondary {
                         panel.native().reserve_action::<Cmd>();
                     }
+                    // A click in WKWebView can bypass GPUI's mouse listeners.
+                    #[cfg(target_os = "macos")]
+                    let focus_subscription = view_id.is_none().then(|| {
+                        let panel_id = id.clone();
+                        cx.on_focus(
+                            &panel.native().focus_handle(cx),
+                            window,
+                            move |app, w, cx| {
+                                if let Some(ix) = app.panel_index(&panel_id)
+                                    && app.active != ix
+                                    && app
+                                        .groups
+                                        .group_of(ix)
+                                        .is_some_and(|g| app.groups.selected(g) == Some(ix))
+                                {
+                                    app.activate(ix, false, w, cx);
+                                }
+                            },
+                        )
+                    });
                     let pane = WebPane {
+                        #[cfg(target_os = "macos")]
+                        _focus_subscription: focus_subscription,
                         secondary: view_id.clone().filter(|_| secondary),
                         view_type,
                         id,
@@ -607,7 +634,7 @@ impl Workbench {
                         self.reveal_view(self.views.len() - 1, window, cx);
                     } else {
                         self.tabs.push(Tab::Web(Box::new(pane)));
-                        self.activate(self.tabs.len() - 1, false, window, cx);
+                        self.place_tab(self.tabs.len() - 1, placement, false, window, cx);
                     }
                 }
             }
@@ -624,11 +651,11 @@ impl Workbench {
                     view.panel.post_message_with_buffers(&message, &buffers)?;
                 }
             }
-            Event::Reveal { id } => {
+            Event::Reveal { id, placement } => {
                 if let Some(ix) = self.views.iter().position(|v| v.id == id) {
                     self.reveal_view(ix, window, cx);
                 } else if let Some(ix) = self.panel_index(&id) {
-                    self.activate(ix, false, window, cx);
+                    self.place_tab(ix, placement, false, window, cx);
                 }
             }
             Event::Dispose { id } => {
@@ -665,6 +692,25 @@ impl Workbench {
             .get(self.active)
             .and_then(Tab::pane)
             .map(|view| &view.id);
+        // One selected tab per group can be visible, but only the focused tab
+        // is active. Hidden panels also retain their column when tabs move.
+        let editors: Vec<_> = (0..=usize::from(self.groups.split()))
+            .map(|group| {
+                self.groups
+                    .selected(group)
+                    .and_then(|ix| self.tabs.get(ix))
+                    .and_then(Tab::pane)
+                    .map(|view| &view.id)
+            })
+            .collect();
+        let mut columns = BTreeMap::new();
+        for group in 0..editors.len() {
+            for &ix in self.groups.indices(group) {
+                if let Some(view) = self.tabs.get(ix).and_then(Tab::pane) {
+                    columns.insert(&view.id, group);
+                }
+            }
+        }
         let side = match self.sidebar {
             Sidebar::Contributed(ix) if self.sidebar_visible => Some(&self.views[ix].id),
             _ => None,
@@ -677,9 +723,10 @@ impl Workbench {
             .secondary_pane()
             .filter(|_| self.secondary.visible)
             .map(|v| &v.id);
-        self.send(
-            json!({"type":"panelFocus","id":id,"sidebar":side,"tree":tree,"secondary":secondary}),
-        );
+        self.send(json!({
+            "type":"panelFocus","id":id,"editors":editors,"columns":columns,
+            "sidebar":side,"tree":tree,"secondary":secondary
+        }));
     }
 
     pub(super) fn panel_index(&self, key: &str) -> Option<usize> {

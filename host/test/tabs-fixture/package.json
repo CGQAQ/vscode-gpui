@@ -7,6 +7,10 @@
   "contributes": {
     "commands": [
       { "command": "tabs.inspect", "title": "Inspect tabs" },
+      { "command": "tabs.groups", "title": "Inspect group changes" },
+      { "command": "tabs.closeGroup", "title": "Close editor group" },
+      { "command": "tabs.paint", "title": "Paint visible editors" },
+      { "command": "tabs.show", "title": "Show in Column" },
       { "command": "tabs.close", "title": "Close tabs" },
       { "command": "tabs.reveal", "title": "Reveal range" }
     ]

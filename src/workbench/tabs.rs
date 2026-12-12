@@ -39,7 +39,102 @@ impl Tab {
 }
 
 impl Workbench {
+    pub(super) fn place_tab(
+        &mut self,
+        ix: usize,
+        placement: host::Placement,
+        remember: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Code - OSS sends zero-based columns. Beside targets the other
+        // pane. Keep a single editor and undo history for every open file.
+        let previous = self.active;
+        let had_editor = self.groups.selected(self.groups.focused()).is_some();
+        let target = match placement.column {
+            Some(-2) => Some(1 - self.groups.focused()),
+            Some(0) => Some(0),
+            Some(1..) => Some(1),
+            _ => None,
+        };
+        self.groups.sync(self.tabs.len(), previous);
+        if let Some(group) = target {
+            self.groups.move_to(ix, group);
+        }
+        let still_visible = (0..2).any(|group| self.groups.selected(group) == Some(previous));
+        if had_editor
+            && (placement.background
+                || (placement.preserve_focus
+                    && still_visible
+                    && (ix == previous || (0..2).any(|g| self.groups.selected(g) == Some(ix)))))
+        {
+            // A background document load or a reveal beside the active
+            // editor must publish its model without stealing keyboard focus.
+            self.groups.sync(self.tabs.len(), previous);
+            self.sync_panels();
+            self.sync_notebook_focus();
+            self.title(w);
+            if let Some(doc) = self.tabs[ix].doc().filter(|doc| doc.path.is_some()) {
+                self.send(doc.snapshot(ix == previous));
+            }
+            cx.notify();
+            return;
+        }
+        let focus = w.focused(cx).filter(|_| {
+            placement.preserve_focus
+                && !self.tabs.get(previous).is_some_and(|tab| {
+                    #[cfg(target_os = "macos")]
+                    if let Some(pane) = tab.pane() {
+                        return pane.panel.native().focus_handle(cx).is_focused(w);
+                    }
+                    tab.doc()
+                        .is_some_and(|doc| doc.editor.focus_handle(cx).is_focused(w))
+                })
+        });
+        self.activate(ix, remember, w, cx);
+        if let Some(focus) = focus {
+            w.focus(&focus, cx)
+        }
+    }
+
+    pub(super) fn group_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            "group.first" => self.activate(self.groups.selected(0).unwrap_or(0), false, w, cx),
+            "group.join" => {
+                self.groups.merge();
+                self.activate(self.active, false, w, cx);
+            }
+            "group.move" if self.groups.split() => {
+                self.groups.move_to(self.active, 1 - self.groups.focused());
+                self.activate(self.active, false, w, cx);
+            }
+            "split" | "group.second" | "group.move" => {
+                if let Some(ix) = self.groups.selected(1) {
+                    self.activate(ix, false, w, cx);
+                    return;
+                }
+                // Each editor owns its own undo history. Keep one editable
+                // instance per file. A lone file stays beside a new editor.
+                if self.tabs.is_empty() {
+                    self.new_file(w, cx);
+                }
+                let ix = if self.tabs.len() == 1 {
+                    self.untitled += 1;
+                    let index = self.add_doc(None, Default::default(), w, cx);
+                    self.groups.sync(self.tabs.len(), self.active);
+                    index
+                } else {
+                    self.active
+                };
+                self.groups.move_to(ix, 1);
+                self.activate(ix, false, w, cx);
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn sync_tabs(&mut self) {
+        self.groups.sync(self.tabs.len(), self.active);
         let Some(host) = &self.host else { return };
         let tabs = self.tabs.iter().map(Tab::tab_snapshot).collect::<Vec<_>>();
         let active = if tabs.is_empty() {
@@ -47,7 +142,8 @@ impl Workbench {
         } else {
             self.active as i64
         };
-        let snapshot = json!({"type":"tabs","active":active,"tabs":tabs});
+        let snapshot =
+            json!({"type":"tabs","active":active,"tabs":tabs,"groups":self.groups.snapshot()});
         if self.last_tabs.as_ref() != Some(&snapshot) {
             host.send(snapshot.clone());
             self.last_tabs = Some(snapshot);
@@ -96,11 +192,10 @@ impl Workbench {
         kind: u8,
         cx: &mut Context<Self>,
     ) {
-        let Some(doc) = self
-            .tabs
-            .get(self.active)
-            .and_then(Tab::doc)
-            .filter(|doc| doc.path.as_deref() == Some(path))
+        let Some(doc) = (0..2)
+            .filter_map(|group| self.groups.selected(group))
+            .filter_map(|ix| self.tabs.get(ix).and_then(Tab::doc))
+            .find(|doc| doc.path.as_deref() == Some(path))
         else {
             return;
         };

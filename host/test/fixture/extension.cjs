@@ -1,11 +1,22 @@
 // A black-box test fixture. Uses only ordinary public VS Code APIs.
 const { commands, languages, workspace, window, Position, Range, Diagnostic, Selection,
   CompletionItem, SnippetString, TextEdit, WorkspaceEdit, Uri, ViewColumn } = require('vscode');
+const { basename } = require('node:path');
 
 exports.activate = context => {
   console.log('Fixture activated');
   const register = (id, fn) => context.subscriptions.push(commands.registerCommand('test.' + id, fn));
   const message = value => window.showInformationMessage(JSON.stringify(value));
+  register('liveGroups', () => window.showInformationMessage('Live groups ' + JSON.stringify({
+    groups: window.tabGroups.all.map(g => [g.viewColumn, g.isActive, g.activeTab?.label ?? null, g.tabs.map(t => t.label)]),
+    visible: window.visibleTextEditors.map(e => [e.viewColumn, basename(e.document.fileName)]).sort((a, b) => a[0] - b[0]),
+    active: window.activeTextEditor ? basename(window.activeTextEditor.document.fileName) : null,
+  })));
+  register('showBeside', async () => {
+    const uri = Uri.joinPath(workspace.workspaceFolders[0].uri, 'Cargo.toml');
+    const editor = await window.showTextDocument(uri, { viewColumn: ViewColumn.Beside, preserveFocus: true });
+    return window.showInformationMessage('Opened beside ' + editor.document.fileName);
+  });
   register('open', async () => {
     const uri = Uri.joinPath(workspace.workspaceFolders[0].uri, 'test.js');
     const document = await workspace.openTextDocument(uri);
@@ -31,6 +42,22 @@ exports.activate = context => {
     const label = await window.showQuickPick(['a', 'b'], { title: 'Choose' });
     const text = await window.showInputBox({ placeHolder: 'Text' });
     return message([label, text]);
+  });
+  register('panelBeside', () => {
+    const panel = window.createWebviewPanel('test.beside', 'Beside', {
+      viewColumn: ViewColumn.Beside, preserveFocus: true,
+    }, { enableScripts: true });
+    panel.webview.onDidReceiveMessage(({ width, height }) =>
+      window.showInformationMessage('Beside viewport ' + width + 'x' + height));
+    panel.webview.html = `<p>Extension webview beside the active file</p>
+      <script>
+        const api = acquireVsCodeApi();
+        const report = () => api.postMessage({ width: innerWidth, height: innerHeight });
+        addEventListener('resize', report);
+        report();
+      </script>`;
+    panel.onDidChangeViewState(({ webviewPanel: p }) =>
+      window.showInformationMessage('Beside panel ' + JSON.stringify([p.viewColumn, p.visible, p.active])));
   });
   register('panel', () => {
     const panel = window.createWebviewPanel('test', 'Panel', ViewColumn.One, { enableScripts: true });

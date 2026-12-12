@@ -52,7 +52,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 
 User settings live under `CODE_GPUI_DATA_DIR/settings.json` and workspace settings under `.vscode/settings.json`. Extensions can update both and receive configuration change events. These settings feed the extension API. Native editor preferences are separate. File watchers coalesce bursts of changes. Where recursive OS events are unavailable, a polling fallback checks up to 5,000 entries and skips `.git`, `target` and `node_modules`. Rapid changes and atomic replacements can be coalesced or classified as creates.
 
-The native bridge currently tracks one visible editor and one selection. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webviews retain state when hidden during a session. They do not restore across restarts. The host mirrors one editor group. A request to close a group of tabs fails if any tab has unsaved changes or a notebook save is in progress. External HTTPS links require approval. Custom URL callbacks to the app are unavailable. Output channels share one log. Clipboard requests through the extension API require approval for each read and write. Native open dialogs validate file filters after selection. Save dialogs choose a local path and leave writing to the caller.
+The native bridge tracks two side-by-side editor groups with one selection per text editor. Each file has one editable tab. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webviews retain state when hidden during a session. They do not restore across restarts. The host mirrors both group selections and the focused group. A request for a column beyond the second uses the right group. A request to close a group of tabs fails if any tab has unsaved changes or a notebook save is in progress. External HTTPS links require approval. Custom URL callbacks to the app are unavailable. Output channels share one log. Clipboard requests through the extension API require approval for each read and write. Native open dialogs validate file filters after selection. Save dialogs choose a local path and leave writing to the caller.
 
 The [language adapter](src/language.mjs) routes provider registrations and requests through Code - OSS. Extensions can also invoke `vscode.executeHoverProvider`, `vscode.executeDefinitionProvider`, `vscode.executeDeclarationProvider`, `vscode.executeTypeDefinitionProvider`, `vscode.executeImplementationProvider`, `vscode.executeReferenceProvider` and `vscode.executeDocumentRenameProvider`. Navigation opens local files only.
 
@@ -66,7 +66,7 @@ Other gaps include remote hosts, additional menu locations and context keys, tre
 
 `vscode.diff` resolves unsaved buffers, local UTF-8 files and registered virtual document or filesystem providers into native read-only snapshots. Reopening the same URI pair refreshes its tab. Extensions see `TabInputTextDiff` and can use the modified virtual document as the active editor. Local comparison panes are snapshots without a separate text editor API. The workbench evaluates `editor/title` against the modified URI and passes that URI to the selected command. Review actions and writes belong to the contributing extension.
 
-`TextEditor.setDecorations` supports up to 100,000 ranges per call on the active local text editor. Native colors, line backgrounds, emphasis, underlining, strikethrough, overview ruler marks and gutter strips follow light and dark themes. Gutter images, hover text, attachments, CSS borders, per-range overrides and decorations on comparison panes are unsupported.
+`TextEditor.setDecorations` supports up to 100,000 ranges per call on each visible local text editor. Native colors, line backgrounds, emphasis, underlining, strikethrough, overview ruler marks and gutter strips follow light and dark themes. Gutter images, hover text, attachments, CSS borders, per-range overrides and decorations on comparison panes are unsupported.
 
 ### Menu conditions and shortcuts
 
@@ -84,6 +84,8 @@ The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-si
 
 One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdout. Console logs are forwarded on stderr. Closing stdin starts extension deactivation. Editor coordinates use zero-based lines and UTF-16 characters. Debug messages use one-based DAP lines and columns. Paths are absolute. The numeric `requestId` correlates workbench replies. IDs for commands, panels and status entries are strings.
 
+Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `preserveFocus` fields. Use 0 for left, 1 for right and −2 for the opposite group. A document load with `background` set keeps the current tab selected until the extension requests an editor.
+
 | From GPUI | Fields and behavior |
 | --- | --- |
 | `document` | `path, text, languageId, version, dirty, active, anchor, activePosition` opens or updates a snapshot |
@@ -96,9 +98,9 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `format`, `complete` | Both take `path`. Completion additionally takes `version, position` |
 | `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
 | `colorTheme` | `id, kind, persist?` updates the Code - OSS color theme and optionally saves the ID in user settings |
-| `tabs` | `active, tabs` describes the tab strip. Tabs have stable IDs, titles, dirty flags and typed inputs. An active index of -1 means no active tab |
+| `tabs` | `active, tabs, groups` describes the layout. Each group has a one-based `id`, ordered `indices` into the global tab list and a global `active` index. Tabs have stable IDs, titles, dirty flags and typed inputs. An active index of -1 means no active tab |
 | `cancelProgress` | `id` requests cancellation of a running operation |
-| `panelFocus` | `id` is the current panel or null and `sidebar` and `secondary` identify the visible views in each side bar. Send before `blur` or the new active document |
+| `panelFocus` | `id` is the current panel or null. `editors` lists visible panel IDs by group, `columns` maps panel IDs to zero-based columns, and `sidebar` and `secondary` identify the visible views in each side bar. Send before `blur` or the new active document |
 | `webviewMessage`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |
 | `result` | `requestId, ok, value?` replies to an open, edit, save request or picker |
 

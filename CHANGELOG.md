@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.21.0
+
+Added two resizable editor groups, Explorer’s **Open to the Side**, group focus and tab movement. Extensions can inspect both visible editors, show a document or panel beside the active file, and retain keyboard focus.
+
 ## 0.20.0
 
 Added a native text diff editor with synchronized panes, a unified layout for narrow windows and change navigation. Compare unsaved edits with the file on disk. Extensions can open virtual comparisons, contribute review actions and highlight text, lines and gutters.

@@ -79,7 +79,8 @@ pub(crate) fn run(cx: &mut App) {
             size(px(1180.), px(760.)),
             cx,
         ))),
-        show: false,
+        // WebKit keeps its bootstrap size until macOS presents a real frame.
+        show: std::env::var_os("CODE_GPUI_SPLIT_PROBE").is_some(),
         focus: false,
         ..Default::default()
     };
@@ -150,6 +151,34 @@ async fn exercise(
         && a.extensions
             .iter()
             .any(|ext| ext.id == "code-gpui.workbench-extension"));
+    if std::env::var_os("CODE_GPUI_SPLIT_PROBE").is_some() {
+        view.read_with(cx, |a, _| a.execute("test.panelBeside"));
+        wait_for!(|a: &Workbench, _: &App| a.groups.split() && a.active == 0);
+        for fraction in [0.5_f32, 0.375] {
+            let (width, height) = handle
+                .update(cx, |_, w, cx| {
+                    view.update(cx, |app, cx| {
+                        app.split_fraction = fraction;
+                        cx.notify();
+                        let size = w.viewport_size();
+                        let width =
+                            (f32::from(size.width) - 48. - app.sidebar_width) * (1. - fraction);
+                        (width as i32, f32::from(size.height) as i32 - 92)
+                    })
+                })
+                .unwrap();
+            wait_for!(|a: &Workbench, _: &App| a
+                .output
+                .iter()
+                .filter_map(|line| line.strip_prefix("Beside viewport "))
+                .any(|size| size.split_once('x').is_some_and(|(x, y)| x
+                    .parse::<i32>()
+                    .is_ok_and(|w| w.abs_diff(width) <= 3)
+                    && y.parse::<i32>().is_ok_and(|h| h.abs_diff(height) <= 3))));
+            println!("Verified native split webview at {width} × {height} (±3 px).");
+        }
+        return;
+    }
     key(cx, "cmd-shift-p");
     wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Commands)));
     draw(cx, "palette");
@@ -326,11 +355,124 @@ async fn exercise(
         .timer(Duration::from_millis(350))
         .await;
     draw(cx, "editor");
+    let click = |cx: &mut gpui::AsyncApp, x, y| {
+        use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
+        let position = point(px(x), px(y));
+        handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                w.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: MouseButton::Left,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: MouseButton::Left,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+    };
+
+    // Split the two existing text editors, then switch groups with the mouse,
+    // keyboard and extension events. Both editor entities must stay alive.
+    click(cx, 1135., 52.);
+    wait_for!(|a: &Workbench, _: &App| a.groups.split()
+        && a.groups.focused() == 1
+        && a.active == 1);
+    draw(cx, "split");
+    view.read_with(cx, |a, _| a.execute("test.liveGroups"));
+    wait_for!(|a: &Workbench, _: &App| {
+        a.output.iter().any(|s| s.contains(r#"Live groups {"groups":[[1,false,"notes.txt",["notes.txt"]],[2,true,"main.rs",["main.rs"]]],"visible":[[1,"notes.txt"],[2,"main.rs"]],"active":"main.rs"}"#))
+    });
+    click(cx, 460., 102.);
+    wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 0 && a.active == 0);
+    let original = view.read_with(cx, |a, _| a.tabs[0].doc().unwrap().text.clone());
+    key(cx, "q");
+    wait_for!(
+        |a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text != original && !a.tabs[1].dirty()
+    );
+    key(cx, "cmd-z");
+    wait_for!(
+        |a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text == original && a.tabs[0].dirty()
+    );
+    key(cx, "cmd-2");
+    wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 1);
+    key(cx, "cmd-1");
+    wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 0);
+    view.read_with(cx, |a, _| a.execute("test.liveGroups"));
+    wait_for!(|a: &Workbench, _: &App| {
+        a.output.iter().any(|s| s.contains(r#"Live groups {"groups":[[1,true,"notes.txt",["notes.txt"]],[2,false,"main.rs",["main.rs"]]],"visible":[[1,"notes.txt"],[2,"main.rs"]],"active":"notes.txt"}"#))
+    });
+    key(cx, "cmd-2");
+    handle
+        .update(cx, |_, w, cx| {
+            use gpui::{
+                MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point,
+            };
+            w.draw(cx).clear(cx);
+            let left = MouseButton::Left;
+            let position = point(px(740.), px(240.));
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: left,
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            let end = point(px(630.), px(240.));
+            w.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: end,
+                    pressed_button: Some(left),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: left,
+                    position: end,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| (a.split_fraction - 0.375).abs() < 0.01);
+    draw(cx, "split-resized");
     let decorate = |cx: &mut gpui::AsyncApp, action: &str| {
         view.read_with(cx, |a, _| {
             a.send(json!({"type":"command","id":"decorations.test","args":[action]}))
         })
     };
+    key(cx, "cmd-1");
+    decorate(cx, "rich");
+    wait_for!(|a: &Workbench, _: &App| a.decorations.active_layers() == 1);
+    key(cx, "cmd-2");
+    decorate(cx, "rich");
+    wait_for!(|a: &Workbench, _: &App| a.decorations.active_layers() == 2);
+    view.downgrade()
+        .update_in(cx, |a, w, cx| a.command(&Cmd("group.join"), w, cx))
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| !a.groups.split()
+        && a.decorations.active_layers() == 1
+        && a.active == 1);
+    println!(
+        "Verified two visible editors, focus, independent edits, undo, decorations, resizing and merge."
+    );
     decorate(cx, "line");
     decorate(cx, "rich");
     wait_for!(|a: &Workbench, _: &App| a.decorations.active_layers() == 2);
@@ -339,6 +481,51 @@ async fn exercise(
     decorate(cx, "dispose");
     wait_for!(|a: &Workbench, _: &App| a.decorations.active_layers() == 0);
     println!("Verified range and line decorations, clearing and disposal.");
+    view.read_with(cx, |a, _| a.execute("test.showBeside"));
+    wait_for!(|a: &Workbench, _: &App| a.active == 1
+        && a.groups.selected(1) == Some(2)
+        && a.tabs[2].title() == "Cargo.toml"
+        && a.output
+            .iter()
+            .any(|s| s.contains("Opened beside ") && s.contains("Cargo.toml")));
+    handle
+        .update(cx, |_, w, cx| {
+            let focus = view.read(cx).tabs[1].doc().unwrap().editor.focus_handle(cx);
+            assert!(focus.is_focused(w));
+        })
+        .unwrap();
+    draw(cx, "show-beside");
+    key(cx, "cmd-2");
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| !a.groups.split() && a.active == 1 && a.tabs.len() == 2);
+    view.read_with(cx, |a, _| a.execute("test.panelBeside"));
+    wait_for!(|a: &Workbench, _: &App| a.active == 1
+        && a.groups.selected(1) == Some(2)
+        && matches!(a.tabs[2], Tab::Web(_))
+        && a.output
+            .iter()
+            .any(|s| s.contains("Beside panel [2,true,false]")));
+    draw(cx, "panel-beside");
+    wait_for!(|a: &Workbench, _: &App| a
+        .output
+        .iter()
+        .any(|line| line.starts_with("Beside viewport ")));
+    key(cx, "cmd-2");
+    wait_for!(|a: &Workbench, _: &App| a.active == 2
+        && a.output
+            .iter()
+            .any(|s| s.contains("Beside panel [2,true,true]")));
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| !a.groups.split() && a.active == 1 && a.tabs.len() == 2);
+    key(cx, "cmd-\\");
+    wait_for!(|a: &Workbench, _: &App| a.groups.split() && a.active == 1);
+    view.downgrade()
+        .update_in(cx, |a, w, cx| a.command(&Cmd("group.move"), w, cx))
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| !a.groups.split() && a.active == 1);
+    println!(
+        "Verified ViewColumn.Beside, preserveFocus, webview visibility, tab movement and group collapse."
+    );
     view.read_with(cx, |app, _| app.execute("test.theme"));
     wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains("Theme kind 2")));
     key(cx, "cmd-k");
@@ -417,33 +604,6 @@ async fn exercise(
         let doc = app.tabs[app.active].doc().unwrap();
         assert_eq!(doc.editor.read(cx).diagnostics().unwrap().len(), 1);
     });
-    let click = |cx: &mut gpui::AsyncApp, x, y| {
-        use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
-        let position = point(px(x), px(y));
-        handle
-            .update(cx, |_, w, cx| {
-                w.draw(cx).clear(cx);
-                w.dispatch_event(
-                    PlatformInput::MouseDown(MouseDownEvent {
-                        button: MouseButton::Left,
-                        position,
-                        click_count: 1,
-                        ..Default::default()
-                    }),
-                    cx,
-                );
-                w.dispatch_event(
-                    PlatformInput::MouseUp(MouseUpEvent {
-                        button: MouseButton::Left,
-                        position,
-                        click_count: 1,
-                        ..Default::default()
-                    }),
-                    cx,
-                );
-            })
-            .unwrap();
-    };
     key(cx, "cmd-shift-x");
     draw(cx, "extensions");
     // Real pointer events over the installed VSIX and session directory rows.

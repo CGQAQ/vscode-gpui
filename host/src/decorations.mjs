@@ -29,14 +29,14 @@ function style(options, variant) {
   };
 }
 
-export function createDecorations({ docs, active, send }) {
+export function createDecorations({ docs, visible, send }) {
   const types = new Set();
-  const painted = new Set();
+  const painted = new Map();
   const publish = update => send({ type: 'decorations', update });
 
   function set(path, key, ranges, fast) {
     const doc = docs.get(path);
-    if (!doc || path !== active() || !types.has(key)) return;
+    if (!doc || !visible(path) || !types.has(key)) return;
     const spans = [];
     // Both upstream entry points use one-based UTF-16 positions. Bound each
     // publication even for an extension painting one decoration per character.
@@ -47,18 +47,17 @@ export function createDecorations({ docs, active, send }) {
         : [range.startLineNumber, range.startColumn, range.endLineNumber, range.endColumn];
       if (span.every(n => Number.isSafeInteger(n) && n > 0)) spans.push(span.map(n => n - 1));
     }
-    if (spans.length) painted.add(key);
-    else painted.delete(key);
+    const keys = painted.get(path) ?? new Set();
+    if (spans.length) keys.add(key);
+    else keys.delete(key);
+    if (keys.size) painted.set(path, keys);
+    else painted.delete(path);
     publish({ kind: 'set', path, key, version: doc.version, ranges: spans });
   }
 
   return {
     clear(path) {
-      // The workbench has one visible text editor. When upstream removes it,
-      // the editor's decorations go away, but the type can still be reused.
-      if (!painted.size || !path || path !== active()) return;
-      painted.clear();
-      publish({ kind: 'clear', path });
+      if (painted.delete(path)) publish({ kind: 'clear', path });
     },
     services: {
       $registerTextEditorDecorationType(extensionId, key, options) {
@@ -69,7 +68,10 @@ export function createDecorations({ docs, active, send }) {
         });
       },
       $removeTextEditorDecorationType(key) {
-        painted.delete(key);
+        for (const [path, keys] of painted) {
+          keys.delete(key);
+          if (!keys.size) painted.delete(path);
+        }
         if (types.delete(key)) publish({ kind: 'dispose', key });
       },
       $trySetDecorations: (path, key, ranges) => set(path, key, ranges, false),

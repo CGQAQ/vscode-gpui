@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
+import { targetColumn } from './tabs.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
@@ -73,29 +74,58 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const docs = new Map();
   const virtual = createVirtualDocuments({ ext, activate, change });
   let active = null;
-  const decorations = createDecorations({ docs, send, active: () => active });
+  let layout;
+  let visible = new Map();
+  const decorations = createDecorations({ docs, send, visible: path => visible.has(path) });
   const formatters = new Map();
   const completions = new Map();
 
-  async function focus(path, delta = {}, virtualDoc) {
-    if (active !== path) {
-      delta.newActiveEditor = path;
-      if (active) {
-        decorations.clear(active);
-        delta.removedEditors = [active];
-      }
-      if (path) {
-        const doc = virtualDoc ?? docs.get(path);
-        delta.addedEditors = [{
-          id: path, documentUri: virtualDoc?.uri ?? URI.file(path), options, editorPosition: 0,
+  // Native layout and document snapshots can arrive in either order. Keep
+  // desired positions even if the corresponding document has not arrived yet.
+  async function focus(path, delta = {}) {
+    const positions = layout?.positions ?? (path ? [[path, 0]] : []);
+    const selected = layout ? layout.selected : path;
+    const next = new Map();
+    const moved = Object.create(null);
+    for (const [id, editorPosition] of positions) {
+      const doc = id.startsWith('diff:') ? virtual.get(id.slice(5)) : docs.get(id);
+      if (!doc) continue;
+      next.set(id, editorPosition);
+      if (!visible.has(id)) {
+        (delta.addedEditors ??= []).push({
+          id, documentUri: doc.uri ?? URI.file(id), options, editorPosition,
           selections: [selection(doc)], visibleRanges: [new PositionOffsetTransformer(doc.text).textLength.toRange()],
-        }];
+        });
+      } else if (visible.get(id) !== editorPosition) moved[id] = editorPosition;
+    }
+    for (const id of visible.keys()) {
+      if (next.has(id)) continue;
+      decorations.clear(id);
+      (delta.removedEditors ??= []).push(id);
+    }
+    visible = next;
+    const focused = next.has(selected) ? selected : null;
+    if (focused !== active) delta.newActiveEditor = active = focused;
+    if (Object.keys(moved).length) await ext.ExtHostEditors.$acceptEditorPositionData(moved);
+    if (Object.keys(delta).length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
+  }
+
+  function syncEditors({ tabs, groups, active: index }) {
+    const editor = tab => tab?.kind === 'text' ? tab.path : tab?.kind === 'diff' ? 'diff:' + tab.modified : null;
+    const selected = editor(tabs[index]);
+    if (groups) {
+      const positions = new Map();
+      for (const [column, group] of groups.entries()) {
+        const id = editor(tabs[group.active]);
+        if (id) positions.set(id, column);
       }
-      active = path;
+      layout = { selected, positions };
+    } else {
+      // Older workbenches drive normal editor visibility via document/blur.
+      if (!layout && tabs[index]?.kind !== 'diff' && !active?.startsWith('diff:')) return;
+      layout = undefined;
     }
-    if (Object.keys(delta).length) {
-      await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
-    }
+    return focus(selected);
   }
 
   async function acceptSelection(event, prior) {
@@ -104,7 +134,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     const previous = selection(prior ?? doc);
     Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition });
     const next = selection(doc);
-    if (event.path === active && Object.keys(next).some(k => previous[k] !== next[k])) {
+    if (visible.has(event.path) && Object.keys(next).some(k => previous[k] !== next[k])) {
       await ext.ExtHostEditors.$acceptEditorPropertiesChanged(event.path, {
         selections: { selections: [next], source: 'keyboard' }, visibleRanges: null, options: null,
       });
@@ -156,10 +186,18 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     }
   }
 
-  async function open(resource, show = false) {
+  async function open(resource, show = false, options) {
     const path = filePath(resource);
-    if (!docs.has(path) || (show && active !== path)) {
-      if (!(await request({ type: 'open', path })).ok || !docs.has(path)) throw new Error('Cannot open ' + path);
+    const column = targetColumn(options?.position);
+    if (!docs.has(path) || (show && active !== path) || column !== undefined) {
+      const event = { type: 'open', path };
+      if (options?.background) {
+        event.background = true;
+      } else if (column !== undefined || options?.preserveFocus) {
+        event.column = column;
+        event.preserveFocus = !!options?.preserveFocus;
+      }
+      if (!(await request(event)).ok || !docs.has(path)) throw new Error('Cannot open ' + path);
     }
     return path;
   }
@@ -272,11 +310,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   return {
     activeDocument: () => docs.get(active),
     virtual, text: path => docs.get(path)?.text,
-    focusDiff(modified) {
-      const doc = virtual.get(modified);
-      if (doc) return focus('diff:' + modified, {}, doc);
-      if (modified || active?.startsWith('diff:')) return focus(null);
-    },
+    syncEditors,
     format, save, open, complete, language, api, runApi,
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,
@@ -312,7 +346,12 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         $tokensAtPosition() {},
       },
       MainThreadDocuments: {
-        $tryOpenDocument: async uri => uri.scheme === 'file' ? URI.file(await open(uri)) : virtual.open(uri),
+        async $tryOpenDocument(uri) {
+          if (uri.scheme !== 'file') return virtual.open(uri);
+          // showTextDocument(uri) first asks for the model without column
+          // information. Keep the current pane selected until the show call.
+          return URI.file(await open(uri, false, { background: !!(layout && active) }));
+        },
         $trySaveDocument: uri => uri.scheme === 'file' && save(filePath(uri)),
       },
       MainThreadTextEditors: {
@@ -323,7 +362,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
           return edit(path, version, ranges.map(range => ({ range, text })));
         },
         async $tryShowTextDocument(resource, opts) {
-          const path = await open(resource, true);
+          const path = await open(resource, true, opts);
           const range = opts?.selection;
           if (range) send({
             type: 'selection', path,
@@ -333,7 +372,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
           return path;
         },
         $tryRevealRange(path, range, kind) {
-          if (path !== active || !docs.has(path)) return;
+          if (!visible.has(path) || !docs.has(path)) return;
           send({
             type: 'revealRange', path, kind,
             start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },

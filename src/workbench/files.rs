@@ -11,8 +11,8 @@ impl Workbench {
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
-        if let Some(Tab::Custom(editor)) = self.tabs.get(self.active) {
-            window.focus(&editor.pane.panel.native().focus_handle(cx), cx);
+        if let Some(pane) = self.tabs.get(self.active).and_then(Tab::pane) {
+            window.focus(&pane.panel.native().focus_handle(cx), cx);
             return;
         }
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
@@ -31,10 +31,17 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.active = ix.min(self.tabs.len().saturating_sub(1));
+        self.groups.sync(self.tabs.len(), self.active);
         self.sync_panels();
         self.sync_notebook_focus();
-        if !self.tabs.is_empty() {
-            self.tab_scroll.scroll_to_item(self.active);
+        let group = self.groups.focused();
+        if let Some(local) = self
+            .groups
+            .indices(group)
+            .iter()
+            .position(|ix| *ix == self.active)
+        {
+            self.tab_scroll[group].scroll_to_item(local);
         }
         self.title(window);
         self.focus_editor(window, cx);
@@ -89,6 +96,7 @@ impl Workbench {
     pub(super) fn open_text(
         &mut self,
         path: &Path,
+        placement: host::Placement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -100,7 +108,7 @@ impl Workbench {
             }
             self.detach_custom(ix, window, cx);
         }
-        self.open_file_as(path, None, false, window, cx)
+        self.open_file_as(path, None, false, placement, window, cx)
     }
 
     pub(super) fn open_file(
@@ -110,7 +118,33 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.open_file_as(path, position, position.is_none(), window, cx)
+        self.open_file_as(
+            path,
+            position,
+            position.is_none(),
+            Default::default(),
+            window,
+            cx,
+        )
+    }
+
+    pub(super) fn open_to_side(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_file_as(
+            path,
+            None,
+            true,
+            host::Placement {
+                column: Some(-2),
+                ..Default::default()
+            },
+            window,
+            cx,
+        );
     }
 
     fn open_file_as(
@@ -118,15 +152,12 @@ impl Workbench {
         path: &Path,
         position: Option<Pos>,
         auto: bool,
+        placement: host::Placement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-        if let Some(ix) = self.notebook_index(&path) {
-            self.activate(ix, true, window, cx);
-            return true;
-        }
-        let existing = self.index(&path);
+        let existing = self.notebook_index(&path).or_else(|| self.index(&path));
         let try_custom = auto && existing.is_none() && self.host.is_some();
         let ix = if let Some(ix) = existing {
             ix
@@ -145,7 +176,7 @@ impl Workbench {
             };
             self.add_doc(Some(path.clone()), contents, window, cx)
         };
-        self.activate(ix, true, window, cx);
+        self.place_tab(ix, placement, true, window, cx);
         if try_custom {
             self.send(json!({"type":"openEditor","path":path,"auto":true}));
         }
@@ -202,12 +233,20 @@ impl Workbench {
             },
         );
         let selection = cx.observe(&editor, |this, editor, cx| {
-            let Some(doc) = this.tabs.get_mut(this.active).and_then(Tab::doc_mut) else {
+            let Some(ix) = (0..2)
+                .filter_map(|group| this.groups.selected(group))
+                .find(|&ix| {
+                    this.tabs
+                        .get(ix)
+                        .and_then(Tab::doc)
+                        .is_some_and(|d| d.editor == editor)
+                })
+            else {
                 return;
             };
-            if doc.editor != editor {
+            let Some(doc) = this.tabs.get_mut(ix).and_then(Tab::doc_mut) else {
                 return;
-            }
+            };
             let next = doc.current_selection(cx);
             if next == doc.selection {
                 return;
@@ -542,12 +581,8 @@ impl Workbench {
         {
             self.send(json!({"type":"close","path":path}));
         }
-        self.activate(
-            self.active - usize::from(ix < self.active),
-            false,
-            window,
-            cx,
-        )
+        let next = self.groups.removed(ix);
+        self.activate(next, false, window, cx)
     }
 
     pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {

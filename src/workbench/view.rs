@@ -737,17 +737,19 @@ impl Workbench {
 }
 
 impl Workbench {
-    fn tabs_view(&self, cx: &mut Context<Self>) -> Div {
+    fn tabs_view(&self, group: usize, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let mut tabs = row()
-            .id("tabs")
-            .track_scroll(&self.tab_scroll)
+            .id(("tabs", group))
+            .track_scroll(&self.tab_scroll[group])
             .h_full()
             .flex_1()
             .min_w_0()
             .overflow_x_scroll();
-        for (ix, tab) in self.tabs.iter().enumerate() {
-            let active = self.active == ix;
+        let focused = self.groups.focused() == group;
+        for &ix in self.groups.indices(group) {
+            let tab = &self.tabs[ix];
+            let active = self.groups.selected(group) == Some(ix);
             let glyph = match tab {
                 Tab::Diff(..) => icon(icons::DIFF, 16., colors.link),
                 Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link),
@@ -784,7 +786,11 @@ impl Workbench {
                                 .left_0()
                                 .right_0()
                                 .h(px(1.))
-                                .bg(rgb(colors.accent)),
+                                .bg(rgb(if focused {
+                                    colors.accent
+                                } else {
+                                    colors.border
+                                })),
                         )
                     })
                     .when(!active, |s| s.hover(|s| s.bg(rgb(colors.hover))))
@@ -823,7 +829,7 @@ impl Workbench {
             );
         }
         let mut tools = row().px(px(7.)).gap(px(3.)).flex_shrink_0();
-        if let Some(uri) = self.diff_uri() {
+        if focused && let Some(uri) = self.diff_uri() {
             for (index, (item, glyph)) in self.diff_actions(cx).into_iter().enumerate() {
                 let (Some(id), Some(svg)) = (&item.id, icons::codicon(glyph)) else {
                     continue;
@@ -842,6 +848,9 @@ impl Workbench {
             }
         } else {
             tools = tools.child(tool("new", icons::ADD, "New Text File", cx));
+            if !self.groups.split() {
+                tools = tools.child(tool("split", icons::SPLIT, "Split Editor Right", cx));
+            }
         }
         row()
             .h(px(35.))
@@ -850,7 +859,87 @@ impl Workbench {
             .child(tabs)
             .child(tools.child(tool("more", icons::ELLIPSIS, "More Actions", cx)))
     }
-    fn editor_view(&self, cx: &mut Context<Self>) -> Div {
+    fn editor_bounds(&self, window: &Window) -> (f32, f32) {
+        let left = 48.
+            + if self.sidebar_visible {
+                self.sidebar_width
+            } else {
+                0.
+            };
+        let right = if self.secondary.visible {
+            self.secondary.width
+        } else {
+            0.
+        };
+        (
+            left,
+            (f32::from(window.viewport_size().width) - left - right).max(1.),
+        )
+    }
+
+    fn editor_view(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        if !self.groups.split() {
+            return self.group_view(0, cx);
+        }
+        let colors = theme::palette(cx);
+        let (_, width) = self.editor_bounds(window);
+        let min = (190. / width).min(0.5);
+        let fraction = self.split_fraction.clamp(min, 1. - min);
+        let mut area = row()
+            .relative()
+            .items_stretch()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .overflow_hidden();
+        for group in 0..2 {
+            area = area.child(
+                col()
+                    .id(("editor-group", group))
+                    .min_h_0()
+                    .min_w_0()
+                    .when(group == 0, |s| s.w(relative(fraction)).flex_shrink_0())
+                    .when(group == 1, |s| {
+                        s.flex_1().border_l_1().border_color(rgb(colors.border))
+                    })
+                    .capture_any_mouse_down(cx.listener(move |this, _, w, cx| {
+                        if this.groups.focused() != group
+                            && let Some(ix) = this.groups.selected(group)
+                        {
+                            this.activate(ix, false, w, cx);
+                        }
+                    }))
+                    .child(self.group_view(group, cx)),
+            );
+        }
+        area.child(
+            div()
+                .id("editor-divider")
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(relative(fraction))
+                .ml(px(-2.))
+                .w(px(5.))
+                .cursor_col_resize()
+                .occlude()
+                .hover(|s| s.bg(rgb(colors.accent)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                        if event.click_count == 2 {
+                            this.split_fraction = 0.5;
+                            this.resizing = None;
+                        } else {
+                            this.resizing = Some(Resize::Divider);
+                        }
+                        cx.notify();
+                    }),
+                ),
+        )
+    }
+
+    fn group_view(&self, group: usize, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let mut area = col()
             .flex_1()
@@ -858,10 +947,10 @@ impl Workbench {
             .min_w_0()
             .overflow_hidden()
             .bg(rgb(colors.editor));
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(tab) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix)) else {
             return area.child(self.welcome(cx));
         };
-        area = area.child(self.tabs_view(cx));
+        area = area.child(self.tabs_view(group, cx));
         let owner = cx.weak_entity();
         match tab {
             Tab::Diff(editor, _) => area.child(editor.render(cx)),
@@ -1490,6 +1579,11 @@ impl Render for Workbench {
                                 (f32::from(window.viewport_size().height - e.position.y) - 22.)
                                     .max(95.)
                         }
+                        Resize::Divider => {
+                            let (left, width) = this.editor_bounds(window);
+                            this.split_fraction =
+                                ((f32::from(e.position.x) - left) / width).clamp(0.0, 1.0);
+                        }
                         Resize::Secondary => {
                             this.secondary.width =
                                 f32::from(window.viewport_size().width - e.position.x).max(260.)
@@ -1516,7 +1610,7 @@ impl Render for Workbench {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .child(self.editor_view(cx))
+                            .child(self.editor_view(window, cx))
                             .when(self.bottom_visible, |s| s.child(self.bottom_view(cx))),
                     )
                     .when(self.secondary.visible, |s| {

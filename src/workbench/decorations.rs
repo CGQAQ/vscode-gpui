@@ -165,13 +165,56 @@ impl Layer {
 #[derive(Default)]
 pub(super) struct Decorations {
     kinds: BTreeMap<String, Kind>,
+    editors: BTreeMap<WeakEntity<EditorState>, EditorLayers>,
+}
+
+#[derive(Default)]
+struct EditorLayers {
+    path: PathBuf,
     layers: BTreeMap<String, Layer>,
-    owner: Option<(PathBuf, WeakEntity<EditorState>)>,
     // Text collections have clear() but no dispose(). Reuse them across editor switches.
-    spare: BTreeMap<WeakEntity<EditorState>, Vec<TextDecorationCollection>>,
+    spare: Vec<TextDecorationCollection>,
 }
 
 impl Decorations {
+    pub(super) fn clear(&mut self, cx: &mut App) {
+        self.editors.retain(|editor, layers| {
+            layers.reset(cx);
+            editor.is_upgradable()
+        });
+        self.kinds.clear();
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn active_layers(&self) -> usize {
+        self.editors
+            .values()
+            .map(|editor| editor.layers.len())
+            .sum()
+    }
+
+    pub(super) fn edited(&self, doc: &Document, cx: &mut App) {
+        let Some(editor) = self.editors.get(&doc.editor.downgrade()) else {
+            return;
+        };
+        // GPUI tracks byte ranges through edits. Only whole-row providers need a fresh index.
+        for layer in editor.layers.values() {
+            if let Some((lines, color)) = &layer.lines {
+                let bands = Bands::new(doc.editor.read(cx).text(), &layer.ranges(cx), *color);
+                lines.set_provider(Rc::new(bands), cx);
+            }
+        }
+    }
+
+    fn remove_type(&mut self, key: &str, cx: &mut App) {
+        self.kinds.remove(key);
+        for editor in self.editors.values_mut() {
+            editor.remove(key, cx);
+        }
+    }
+}
+
+impl EditorLayers {
     fn remove(&mut self, key: &str, cx: &mut App) {
         let Some(layer) = self.layers.remove(key) else {
             return;
@@ -187,9 +230,7 @@ impl Decorations {
         }
         if let Some(text) = layer.text {
             text.clear(cx);
-            if let Some((_, editor)) = &self.owner {
-                self.spare.entry(editor.clone()).or_default().push(text);
-            }
+            self.spare.push(text);
         }
     }
 
@@ -197,41 +238,13 @@ impl Decorations {
         for key in self.layers.keys().cloned().collect::<Vec<_>>() {
             self.remove(&key, cx);
         }
-        self.owner = None;
-        self.spare.retain(|editor, _| editor.is_upgradable());
-    }
-
-    pub(super) fn clear(&mut self, cx: &mut App) {
-        self.reset(cx);
-        self.kinds.clear();
-    }
-
-    #[cfg(feature = "smoke")]
-    pub(super) fn active_layers(&self) -> usize {
-        self.layers.len()
-    }
-
-    pub(super) fn edited(&self, doc: &Document, cx: &mut App) {
-        if !self
-            .owner
-            .as_ref()
-            .is_some_and(|(_, editor)| editor == &doc.editor)
-        {
-            return;
-        }
-        // GPUI tracks byte ranges through edits. Only whole-row providers need a fresh index.
-        for layer in self.layers.values() {
-            if let Some((lines, color)) = &layer.lines {
-                let bands = Bands::new(doc.editor.read(cx).text(), &layer.ranges(cx), *color);
-                lines.set_provider(Rc::new(bands), cx);
-            }
-        }
     }
 
     fn paint(
         &mut self,
         editor: &Entity<EditorState>,
         key: String,
+        kind: &Kind,
         ranges: Vec<Range<usize>>,
         themes: &[theme::ColorTheme],
         cx: &mut App,
@@ -240,9 +253,6 @@ impl Decorations {
         if ranges.is_empty() {
             return;
         }
-        let Some(kind) = self.kinds.get(&key) else {
-            return;
-        };
         let active = cx.global::<theme::Active>();
         let current = themes.iter().find(|t| t.id == active.id);
         let style = if matches!(active.kind.as_str(), "light" | "hcLight") {
@@ -277,14 +287,12 @@ impl Decorations {
                 .cloned()
                 .map(|r| TextDecoration::new(r, highlight))
                 .collect();
-            layer.text = Some(
-                if let Some(text) = self.spare.get_mut(&editor.downgrade()).and_then(Vec::pop) {
-                    text.set(marks, cx);
-                    text
-                } else {
-                    editor.update(cx, |s, cx| s.create_decorations_collection(marks, cx))
-                },
-            );
+            layer.text = Some(if let Some(text) = self.spare.pop() {
+                text.set(marks, cx);
+                text
+            } else {
+                editor.update(cx, |s, cx| s.create_decorations_collection(marks, cx))
+            });
         }
         editor.update(cx, |s, cx| {
             if style.gutter {
@@ -327,23 +335,23 @@ impl Decorations {
 
 impl Workbench {
     pub(super) fn refresh_decorations(&mut self, cx: &mut Context<Self>) {
-        let Some(editor) = self
-            .decorations
-            .owner
-            .as_ref()
-            .and_then(|(_, e)| e.upgrade())
-        else {
-            return;
-        };
-        for key in self.decorations.layers.keys().cloned().collect::<Vec<_>>() {
-            let ranges = self.decorations.layers[&key].ranges(cx);
-            self.decorations
-                .paint(&editor, key, ranges, &self.themes, cx);
+        for (handle, owner) in &mut self.decorations.editors {
+            let Some(editor) = handle.upgrade() else {
+                continue;
+            };
+            for key in owner.layers.keys().cloned().collect::<Vec<_>>() {
+                let ranges = owner.layers[&key].ranges(cx);
+                let kind = &self.decorations.kinds[&key];
+                owner.paint(&editor, key, kind, ranges, &self.themes, cx);
+            }
         }
     }
 
     pub(super) fn decorate(&mut self, update: Update, cx: &mut Context<Self>) {
         let decorations = &mut self.decorations;
+        decorations
+            .editors
+            .retain(|editor, _| editor.is_upgradable());
         match update {
             Update::Register {
                 key,
@@ -351,16 +359,13 @@ impl Workbench {
                 dark,
                 light,
             } => {
-                decorations.remove(&key, cx);
+                decorations.remove_type(&key, cx);
                 decorations.kinds.insert(key, Kind { whole, dark, light });
             }
-            Update::Dispose { key } => {
-                decorations.remove(&key, cx);
-                decorations.kinds.remove(&key);
-            }
+            Update::Dispose { key } => decorations.remove_type(&key, cx),
             Update::Clear { path } => {
-                if decorations.owner.as_ref().is_some_and(|(p, _)| p == &path) {
-                    decorations.reset(cx);
+                for owner in decorations.editors.values_mut().filter(|e| e.path == path) {
+                    owner.reset(cx);
                 }
             }
             Update::Set {
@@ -372,15 +377,19 @@ impl Workbench {
                 // Clearing has no coordinates. A late clear after typing must still
                 // remove this editor's old layer, even if the version has advanced.
                 if ranges.is_empty() {
-                    if decorations.owner.as_ref().is_some_and(|(p, _)| p == &path) {
-                        decorations.remove(&key, cx);
+                    for owner in decorations.editors.values_mut().filter(|e| e.path == path) {
+                        owner.remove(&key, cx);
                     }
                     return;
                 }
-                let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+                let Some(doc) = (0..2)
+                    .filter_map(|group| self.groups.selected(group))
+                    .filter_map(|ix| self.tabs.get(ix).and_then(Tab::doc))
+                    .find(|doc| doc.path.as_ref() == Some(&path))
+                else {
                     return;
                 };
-                if doc.path.as_ref() != Some(&path) || version != doc.version {
+                if version != doc.version {
                     return;
                 }
                 let Some(kind) = decorations.kinds.get(&key) else {
@@ -391,15 +400,15 @@ impl Workbench {
                     .into_iter()
                     .filter_map(|r| bytes(r, text, kind.whole))
                     .collect();
-                if !decorations
-                    .owner
-                    .as_ref()
-                    .is_some_and(|(_, e)| e == &doc.editor)
-                {
-                    decorations.reset(cx);
-                    decorations.owner = Some((path, doc.editor.downgrade()));
+                let owner = decorations
+                    .editors
+                    .entry(doc.editor.downgrade())
+                    .or_default();
+                if owner.path != path {
+                    owner.reset(cx);
+                    owner.path = path;
                 }
-                decorations.paint(&doc.editor, key, marks, &self.themes, cx);
+                owner.paint(&doc.editor, key, kind, marks, &self.themes, cx);
             }
         }
     }

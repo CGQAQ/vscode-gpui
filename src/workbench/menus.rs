@@ -18,6 +18,7 @@ pub(super) struct MenuCommand {
 #[action(no_json)]
 pub(super) enum ExplorerAction {
     Open(PathBuf),
+    OpenToSide(PathBuf),
     Toggle(PathBuf),
     Copy(PathBuf),
 }
@@ -278,6 +279,13 @@ impl Workbench {
                 }
                 menu = menu.menu("Toggle Word Wrap", Box::new(Cmd("wrap")));
             }
+            if self.groups.split() {
+                menu = menu
+                    .menu("Move Editor into Other Group", Box::new(Cmd("group.move")))
+                    .menu("Join All Editor Groups", Box::new(Cmd("group.join")));
+            } else {
+                menu = menu.menu("Split Editor Right", Box::new(Cmd("split")));
+            }
             menu.menu("Close Editor", Box::new(Cmd("close")))
         } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
             let capabilities = doc
@@ -377,7 +385,12 @@ impl Workbench {
                 Box::new(ExplorerAction::Toggle(path.clone())),
             );
         } else {
-            menu = menu.menu("Open", Box::new(ExplorerAction::Open(path.clone())));
+            menu = menu
+                .menu("Open", Box::new(ExplorerAction::Open(path.clone())))
+                .menu(
+                    "Open to the Side",
+                    Box::new(ExplorerAction::OpenToSide(path.clone())),
+                );
         }
         menu = menu.menu("Copy Path", Box::new(ExplorerAction::Copy(path.clone())));
         if !relative.as_os_str().is_empty() {
@@ -400,6 +413,7 @@ impl Workbench {
             ExplorerAction::Open(path) => {
                 self.open_file(path, None, window, cx);
             }
+            ExplorerAction::OpenToSide(path) => self.open_to_side(path, window, cx),
             ExplorerAction::Toggle(path) => {
                 if path == &self.workspace.root {
                     self.expanded = !self.expanded;
@@ -443,6 +457,10 @@ impl Workbench {
         let native = match id {
             "workbench.action.showCommands" => "commands",
             "workbench.action.quickOpen" => "quick",
+            "workbench.action.splitEditor" | "workbench.action.splitEditorRight" => "split",
+            "workbench.action.focusFirstEditorGroup" => "group.first",
+            "workbench.action.focusSecondEditorGroup" => "group.second",
+            "workbench.action.joinAllGroups" => "group.join",
             "workbench.action.files.save" => "save",
             "workbench.action.files.saveAll" => "saveAll",
             "workbench.action.closeActiveEditor" => "close",

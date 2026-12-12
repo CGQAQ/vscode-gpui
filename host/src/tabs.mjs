@@ -4,7 +4,10 @@ import { URI } from 'vs/base/common/uri.js';
 import { TabInputKind as Input, TabModelOperationKind as Op } from 'vs/workbench/api/common/extHost.protocol.js';
 
 const resource = path => isAbsolute(path) ? URI.file(path) : URI.parse(path, true);
-const groupId = 1;
+
+// Upstream converts ViewColumn.One and Two to zero-based columns and
+// preserves the Beside sentinel. The default active group needs no hint.
+export const targetColumn = position => [-2, 0, 1].includes(position) ? position : undefined;
 
 function input({ kind, path, title, viewType, original, modified }) {
   switch (kind) {
@@ -24,58 +27,101 @@ function input({ kind, path, title, viewType, original, modified }) {
   }
 }
 
+function model({ tabs, active, groups }) {
+  const ids = new Set(tabs.map(tab => tab.id));
+  if (ids.size !== tabs.length || tabs.some(tab => !tab.id)) throw new Error('Expected unique tab IDs');
+  const layout = groups ?? [{ id: 1, active, indices: tabs.map((_, i) => i) }];
+  const indices = layout.flatMap(group => group.indices);
+  if (!layout.length || layout.length > 2 || new Set(indices).size !== tabs.length ||
+      indices.length !== tabs.length || indices.some(i => !Number.isInteger(i) || !tabs[i])) {
+    throw new Error('Invalid editor group layout');
+  }
+  return layout.map((group, viewColumn) => {
+    if (group.id !== viewColumn + 1 || (group.active !== -1 && !group.indices.includes(group.active))) {
+      throw new Error('Invalid editor group');
+    }
+    return {
+      groupId: group.id, viewColumn, isActive: active === -1 ? viewColumn === 0 : group.indices.includes(active),
+      tabs: group.indices.map(index => {
+        const tab = tabs[index];
+        return {
+          id: tab.id, label: tab.title, input: input(tab), isActive: index === group.active,
+          isDirty: !!tab.dirty, isPinned: false, isPreview: false,
+        };
+      }),
+    };
+  });
+}
+
 export function createTabs({ ext, request }) {
   const api = ext.ExtHostEditorTabs;
-  const current = [];
+  let groups = model({ tabs: [], active: -1 });
+  const apply = (groupId, kind, index, tabDto, oldIndex) =>
+    api.$acceptTabOperation({ groupId, kind, index, tabDto, oldIndex });
 
-  // A full model update fires only onDidChangeTabGroups. Granular operations
-  // preserve Tab identity and notify onDidChangeTabs for the affected tabs.
-  async function sync({ tabs, active }) {
-    const ids = new Set(tabs.map(tab => tab.id));
-    if (ids.size !== tabs.length || tabs.some(tab => !tab.id)) throw new Error('Expected unique tab IDs');
-    const next = tabs.map((tab, index) => ({
-      id: tab.id, label: tab.title, input: input(tab), isActive: index === active,
-      isDirty: !!tab.dirty, isPinned: false, isPreview: false,
-    }));
-    const apply = (kind, index, tabDto, oldIndex) =>
-      api.$acceptTabOperation({ groupId, kind, index, tabDto, oldIndex });
-
-    for (let i = current.length - 1; i >= 0; i--) {
-      if (!ids.has(current[i].id)) await apply(Op.TAB_CLOSE, i, current.splice(i, 1)[0]);
-    }
+  async function update({ groupId, tabs: current }, next) {
+    const hasActive = next.some(tab => tab.isActive);
     for (const [i, tab] of next.entries()) {
       if (current[i]?.id !== tab.id) {
         const oldIndex = current.findIndex(old => old.id === tab.id);
         if (oldIndex === -1) {
           current.splice(i, 0, tab);
-          await apply(Op.TAB_OPEN, i, tab);
+          await apply(groupId, Op.TAB_OPEN, i, tab);
           continue;
         }
         current.splice(i, 0, current.splice(oldIndex, 1)[0]);
-        await apply(Op.TAB_MOVE, i, current[i], oldIndex);
+        await apply(groupId, Op.TAB_MOVE, i, current[i], oldIndex);
       }
       const previous = current[i];
       current[i] = tab;
       // Code - OSS derives every Tab.isActive from the group's one active id.
       // Activating a different tab implicitly clears the old one.
-      if (next[active] && previous.isActive && !tab.isActive) previous.isActive = false;
-      if (!isDeepStrictEqual(previous, tab)) await apply(Op.TAB_UPDATE, i, tab);
+      if (hasActive && previous.isActive && !tab.isActive) previous.isActive = false;
+      if (!isDeepStrictEqual(previous, tab)) await apply(groupId, Op.TAB_UPDATE, i, tab);
+    }
+  }
+
+  async function sync(event) {
+    const next = model(event);
+    const focused = next.find(group => group.isActive);
+    if (!focused) throw new Error('Unknown active editor group');
+    // A Tab's group is immutable. Complete removals before moving a tab to
+    // another group so no observer ever sees two tabs with the same id.
+    for (const { groupId, tabs } of groups) {
+      const kept = new Set(next[groupId - 1]?.tabs.map(tab => tab.id));
+      for (let i = tabs.length - 1; i >= 0; i--) {
+        if (!kept.has(tabs[i].id)) await apply(groupId, Op.TAB_CLOSE, i, tabs.splice(i, 1)[0]);
+      }
+    }
+    // A full model update fires only onDidChangeTabGroups. Send it only
+    // for splits and merges, then publish individual tab changes.
+    if (groups.length !== next.length) {
+      groups = next.map((group, i) => ({ ...group, tabs: groups[i]?.tabs ?? [] }));
+      await api.$acceptEditorTabModel(groups);
+    }
+    for (const [i, group] of groups.entries()) await update(group, next[i].tabs);
+    if (!groups[focused.viewColumn].isActive) {
+      for (const group of groups) group.isActive = group.groupId === focused.groupId;
+      await api.$acceptTabGroupUpdate(groups[focused.viewColumn]);
     }
   }
 
   async function close(ids, preserveFocus) {
     if (!ids.length) return true;
-    if (ids.some(id => !current.some(tab => tab.id === id))) return false;
+    if (ids.some(id => !groups.some(group => group.tabs.some(tab => tab.id === id)))) return false;
     const reply = await request({ type: 'closeTabs', ids: [...new Set(ids)], preserveFocus: !!preserveFocus });
     return reply.ok;
   }
 
   return {
-    initialize: () => api.$acceptEditorTabModel([{ groupId, viewColumn: 0, isActive: true, tabs: [] }]),
+    initialize: () => api.$acceptEditorTabModel(groups),
     sync,
     service: {
       $closeTab: close,
-      $closeGroup: (groups, preserveFocus) => groups.includes(groupId) && close(current.map(tab => tab.id), preserveFocus),
+      $closeGroup(ids, preserveFocus) {
+        if (ids.some(id => !groups.some(group => group.groupId === id))) return false;
+        return close(groups.filter(group => ids.includes(group.groupId)).flatMap(group => group.tabs.map(tab => tab.id)), preserveFocus);
+      },
     },
   };
 }
