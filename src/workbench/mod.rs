@@ -16,8 +16,10 @@ mod notebook;
 mod picker;
 mod reload;
 mod secondary;
+mod services;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
+mod tabs;
 mod tasks;
 mod terminals;
 mod view;
@@ -148,6 +150,7 @@ enum Resize {
 
 struct WebPane {
     secondary: Option<String>,
+    view_type: Option<String>,
     id: String,
     title: String,
     description: Option<String>,
@@ -194,10 +197,19 @@ struct Git {
     changes: Vec<(PathBuf, String)>,
 }
 
+struct StatusItem {
+    text: String,
+    command: Option<String>,
+    icon: Option<Vec<u8>>,
+    tooltip: Option<String>,
+}
+
 pub struct Workbench {
     focus: FocusHandle,
     workspace: Workspace,
     tabs: Vec<Tab>,
+    last_tabs: Option<Value>,
+    progress: BTreeMap<u64, host::Progress>,
     views: Vec<WebPane>,
     trees: Vec<(host::Tree, UniformListScrollHandle)>,
     version: u64,
@@ -245,7 +257,7 @@ pub struct Workbench {
     extensions: Vec<host::Extension>,
     modes: Vec<String>,
     problems: Vec<host::Problem>,
-    status: BTreeMap<String, (String, Option<String>)>,
+    status: BTreeMap<String, StatusItem>,
     output: VecDeque<String>,
     toast: Option<(String, String)>,
     toast_task: Option<Task<()>>,
@@ -291,6 +303,8 @@ impl Workbench {
             focus,
             workspace: Workspace::new(launch.root),
             tabs: vec![],
+            last_tabs: None,
+            progress: Default::default(),
             views: vec![],
             trees: vec![],
             version: 0,
@@ -367,7 +381,8 @@ impl Workbench {
         this
     }
 
-    fn title(&self, window: &mut Window) {
+    fn title(&mut self, window: &mut Window) {
+        self.sync_tabs();
         let file = self
             .tabs
             .get(self.active)

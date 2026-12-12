@@ -38,7 +38,7 @@ export function createPanels({ ext, send, workspace }) {
     if (!reveal && panel.html === undefined) return;
     const { title, html = '', options, viewId } = panel;
     send({
-      type: 'panel', id, title, viewId, secondary: panel.secondary, custom: panel.custom,
+      type: 'panel', id, title, viewId, viewType: panel.viewType, secondary: panel.secondary, custom: panel.custom,
       html, enableScripts: options.enableScripts === true,
       roots: (options.localResourceRoots || []).filter(uri => uri.scheme === 'file' && !uri.authority).map(filePath),
     });
@@ -111,8 +111,8 @@ export function createPanels({ ext, send, workspace }) {
     },
     services: {
       MainThreadWebviewPanels: {
-        $createWebviewPanel(_extension, id, _viewType, { title, webviewOptions }) {
-          create(id, { title, options: webviewOptions });
+        $createWebviewPanel(_extension, id, viewType, { title, webviewOptions }) {
+          create(id, { title, viewType, options: webviewOptions });
         },
         $disposeWebview(id) {
           // A binary provider owns its model. Keep it available until the

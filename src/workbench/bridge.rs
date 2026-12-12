@@ -90,6 +90,7 @@ impl Workbench {
                 self.send(doc.snapshot(ix == self.active))
             }
         }
+        self.sync_tabs();
         self.host_task = Some(cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 if this
@@ -110,6 +111,8 @@ impl Workbench {
 
     fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.host = None;
+        self.last_tabs = None;
+        self.progress.clear();
         self.language = Default::default();
         self.disconnect_notebooks();
         self.tasks.disconnected();
@@ -145,6 +148,33 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         match event {
+            Event::RevealRange {
+                path,
+                start,
+                end,
+                kind,
+            } => self.reveal_range(&path, start, end, kind, cx),
+            Event::CloseTabs {
+                request_id,
+                ids,
+                preserve_focus,
+            } => {
+                let closed = self.close_tabs(&ids, preserve_focus, window, cx);
+                self.reply(request_id, closed, json!(closed));
+            }
+            Event::Clipboard {
+                request_id,
+                operation,
+                text,
+            } => self.clipboard_request(request_id, &operation, text, window, cx),
+            Event::FileDialog(dialog) => self.file_dialog(dialog, window, cx),
+            Event::Progress(progress) => {
+                if progress.done {
+                    self.progress.remove(&progress.id);
+                } else {
+                    self.progress.insert(progress.id, progress);
+                }
+            }
             Event::Debug { update } => self.handle_debug(update, window, cx),
             Event::Tree { tree, show, reveal } => {
                 let ix = if let Some(ix) = self.trees.iter().position(|(t, _)| t.id == tree.id) {
@@ -337,11 +367,26 @@ impl Workbench {
             Event::Terminal { event } => self.terminal_event(event, window, cx)?,
             Event::Output { text } => self.log(text),
             Event::Message { level, text } => self.message(&level, text, cx),
-            Event::Status { id, text, command } => {
-                if text.is_empty() {
+            Event::Status {
+                id,
+                text,
+                command,
+                icon,
+                tooltip,
+            } => {
+                let icon = icon.and_then(icons::codicon);
+                if text.is_empty() && icon.is_none() {
                     self.status.remove(&id);
                 } else {
-                    self.status.insert(id, (text, command));
+                    self.status.insert(
+                        id,
+                        StatusItem {
+                            text,
+                            command,
+                            icon,
+                            tooltip,
+                        },
+                    );
                 }
             }
             Event::Diagnostics { items } => {
@@ -486,6 +531,7 @@ impl Workbench {
                 enable_scripts,
                 roots,
                 view_id,
+                view_type,
             } => {
                 let tab = self.panel_index(&id);
                 let side = self.views.iter().position(|v| v.id == id);
@@ -528,6 +574,7 @@ impl Workbench {
                     }
                     let pane = WebPane {
                         secondary: view_id.clone().filter(|_| secondary),
+                        view_type,
                         id,
                         title,
                         // The view survives a change of WebKit resource roots or permissions.

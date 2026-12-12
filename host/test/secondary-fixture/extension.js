@@ -34,6 +34,15 @@ exports.activate = async context => {
     const links = await execute('vscode.executeLinkProvider', window.activeTextEditor.document.uri);
     window.showInformationMessage(JSON.stringify([doc.getText(), file.getText(), links.map(link => link.target.scheme)]));
   });
+  register('test.liveTabs', async action => {
+    const group = window.tabGroups.activeTabGroup;
+    if (action === 'closeActive') {
+      const closed = !!group.activeTab && await window.tabGroups.close(group.activeTab);
+      return window.showInformationMessage('Tab closed ' + closed);
+    }
+    const tabs = group.tabs.map(tab => [tab.label, tab.isActive, tab.isDirty]);
+    return window.showInformationMessage('Live tabs ' + JSON.stringify(tabs));
+  });
   register('test.groups', () => window.showInformationMessage(JSON.stringify(
     window.tabGroups.all.map(group => [group.isActive, group.viewColumn, group.activeTab?.label]),
   )));

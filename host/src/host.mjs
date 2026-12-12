@@ -15,6 +15,7 @@ import { createWatchers } from './watchers.mjs';
 import { createAccounts } from './accounts.mjs';
 import { createMenus } from './menus.mjs';
 import { createThemes } from './themes.mjs';
+import { createTabs } from './tabs.mjs';
 import { setup } from './extensions.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createTrees } from './trees.mjs';
@@ -52,7 +53,8 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const timer = ['pick', 'consent', 'secret', 'taskConfirm', 'openExternal'].includes(message.type) ? undefined : setTimeout(finish, 30000);
+    const interactive = ['pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'closeTabs'];
+    const timer = interactive.includes(message.type) ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => finish());
     requests.set(requestId, finish);
     send({ ...message, requestId });
@@ -73,6 +75,7 @@ const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) =
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const docs = createDocuments({ ext, request, send, languages, activate, report, execute });
 const ui = createUI({ ext, request, send, log, workspace });
+const tabs = createTabs({ ext, request });
 
 const trees = createTrees({ ext, views, send, execute });
 const custom = createCustomEditors({
@@ -140,6 +143,7 @@ async function findFiles(folder, options, token) {
 const extensionError = (id, error) => report(new Error(`${id.value}: ${error.message}`));
 const services = {
   ...docs.services, ...ui.services,
+  MainThreadEditorTabs: tabs.service,
   ...createAccounts({ ext, activate, request }),
   MainThreadTreeViews: trees.service,
   MainThreadConfiguration: settings.service,
@@ -206,7 +210,7 @@ const host = new ExtensionHostMain({
 await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
 // Extensions may wait for the active editor group during activation, before
 // the workbench has opened its first document.
-await ext.ExtHostEditorTabs.$acceptEditorTabModel([{ groupId: 1, viewColumn: 0, isActive: true, tabs: [] }]);
+await tabs.initialize();
 settings.start(ext.ExtHostConfiguration, () => { menus.refresh(); themes.refresh(); });
 await themes.initialize();
 const profile = { profileName: 'Default', path: process.env.SHELL || '/bin/sh', isDefault: true };
@@ -227,6 +231,7 @@ function dispatch(task) {
 
 const events = {
   ...docs.events, ...ui.events,
+  tabs: tabs.sync,
   treeAction(event) { dispatch(trees.act(event)); },
   panelFocus(event) {
     dispatch(trees.focus(event.tree));

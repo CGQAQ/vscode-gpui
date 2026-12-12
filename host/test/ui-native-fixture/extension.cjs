@@ -1,0 +1,55 @@
+const { commands, env, ProgressLocation, Uri, window } = require('vscode');
+
+exports.activate = context => {
+  const status = window.createStatusBarItem('test-native');
+  status.name = 'Test status';
+  status.tooltip = 'Open status';
+  status.command = 'uiTest.status';
+  context.subscriptions.push(status, commands.registerCommand('uiTest.status', text => {
+    if (text == null) return status.hide();
+    status.text = text;
+    status.show();
+  }));
+
+  function register(name, action) {
+    context.subscriptions.push(commands.registerCommand('uiTest.' + name, async (...args) => {
+      let reply;
+      try { reply = await action(...args); }
+      catch (error) { reply = { error: error.message }; }
+      return window.showInformationMessage(JSON.stringify(reply ?? null));
+    }));
+  }
+
+  register('clipboard', async (operation, text) => {
+    if (operation === 'write') return env.clipboard.writeText(text);
+    return env.clipboard.readText();
+  });
+
+  register('dialog', async (operation, options) => {
+    if (options?.defaultUri) options.defaultUri = Uri.parse(options.defaultUri);
+    const path = uri => {
+      if (!(uri instanceof Uri) || uri.scheme !== 'file') throw new Error('Expected a local URI');
+      return uri.fsPath;
+    };
+    if (operation === 'save') {
+      const destination = await window.showSaveDialog(options);
+      return destination && path(destination);
+    }
+    const selected = await window.showOpenDialog(options);
+    return selected?.map(path);
+  });
+
+  register('progress', mode => window.withProgress({
+    location: mode === 'wait' ? ProgressLocation.Notification : ProgressLocation.Window,
+    title: 'Indexing', cancellable: mode === 'wait',
+  }, async (progress, token) => {
+    progress.report({ message: 'Preparing', increment: 12.5 });
+    if (mode === 'fail') throw new Error('Test interruption');
+    if (mode !== 'wait') return 'complete';
+    await new Promise(resolve => {
+      token.onCancellationRequested(resolve);
+      progress.report({ message: 'Waiting', increment: 25 });
+    });
+    return token.isCancellationRequested ? 'cancelled' : 'complete';
+  }));
+};

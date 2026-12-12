@@ -68,6 +68,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/secondary-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/ui-native-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -278,13 +279,18 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Completions { .. })));
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.ends_with("TODO: "));
+    view.read_with(cx, |a, _| {
+        a.send(json!({"type":"command","id":"test.liveTabs","args":["closeActive"]}))
+    });
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|line| line == "Tab closed false"));
+    view.read_with(cx, |a, _| assert!(a.tabs[0].dirty()));
     key(cx, "cmd-alt-i");
     wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.last(), Some(Tab::Web(_))));
     draw(cx, "");
     wait_for!(|a: &Workbench, _: &App| a
         .status
         .values()
-        .any(|(s, _)| s == "Document Inspector updated"));
+        .any(|item| item.text == "Document Inspector updated"));
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             app.close(1, w, cx);
@@ -447,8 +453,36 @@ async fn exercise(
     key(cx, "cmd-alt-b");
     wait_for!(|a: &Workbench, _: &App| !a.secondary.visible);
     println!("Verified Open in Side Bar from extension details.");
-    key(cx, "cmd-w");
+    let expected = view.read_with(cx, |a, _| {
+        a.execute("test.liveTabs");
+        let tabs = a
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(ix, tab)| json!([tab.title(), ix == a.active, tab.dirty()]))
+            .collect::<Vec<_>>();
+        format!("Live tabs {}", json!(tabs))
+    });
+    wait_for!(|a: &Workbench, _: &App| a.output.contains(&expected));
+    view.read_with(cx, |a, _| {
+        a.send(json!({"type":"command","id":"test.liveTabs","args":["closeActive"]}))
+    });
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|line| line == "Tab closed true"));
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == tab_count);
+    println!("Verified live tab labels, dirty state, active tab and extension-requested close.");
+    view.read_with(cx, |a, _| {
+        a.send(json!({"type":"command","id":"uiTest.progress","args":["wait"]}))
+    });
+    wait_for!(|a: &Workbench, _: &App| a
+        .progress
+        .values()
+        .any(|p| p.cancellable && p.message == "Waiting"));
+    draw(cx, "extension-progress");
+    view.read_with(cx, |a, _| {
+        a.send(json!({"type":"cancelProgress","id":a.progress.values().next().unwrap().id}))
+    });
+    wait_for!(|a: &Workbench, _: &App| a.progress.is_empty()
+        && a.output.iter().any(|s| s.contains("cancelled")));
     key(cx, "cmd-shift-x");
     key(cx, "x");
     wait_for!(|a: &Workbench, cx: &App| a.gallery.term(cx) == "x" && a.gallery.searching);

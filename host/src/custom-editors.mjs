@@ -116,7 +116,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       editors.set(path, entry);
       const title = basename(path);
       panels.create(id, {
-        title, options: {}, custom: { path, binary: provider.binary, auto: !!auto },
+        title, viewType, options: {}, custom: { path, binary: provider.binary, auto: !!auto },
         dirty: entry.model?.dirty,
         dispose() {
           source.dispose(true);

@@ -1,0 +1,16 @@
+{
+  "publisher": "gpui",
+  "name": "native-ui-test",
+  "displayName": "Native UI test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "contributes": {
+    "commands": [
+      { "command": "uiTest.clipboard", "title": "Test Clipboard" },
+      { "command": "uiTest.dialog", "title": "Test File Dialog" },
+      { "command": "uiTest.progress", "title": "Test Progress" },
+      { "command": "uiTest.status", "title": "Test Status" }
+    ]
+  }
+}

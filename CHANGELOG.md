@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.19.0
+
+Extensions now see live editor tabs, unsaved changes and selection-independent range reveals. Added close requests for clean tabs, clipboard consent, native file dialogs, cancellable progress and status bar icons.
+
 ## 0.18.3
 
 Replaced the blue command links in the secondary side bar with compact icon buttons and hover tooltips. Extra commands and actions without a supported icon are available under **More Actions**.

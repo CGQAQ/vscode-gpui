@@ -16,7 +16,7 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const read = path => JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
 
 // Only built-in Codicon glyphs can be rendered in the native toolbar.
-function codicon(value) {
+export function codicon(value) {
   const icon = typeof value === 'string' && ThemeIcon.fromString(value);
   if (!icon) return;
   const code = getCodiconFontCharacters()[icon.id];

@@ -1,6 +1,19 @@
+import { createNativeUI } from './ui-native.mjs';
 import { createPanels } from './panels.mjs';
+import { codicon } from './extensions.mjs';
 import { filePath } from './documents.mjs';
 import { URI } from 'vs/base/common/uri.js';
+import { stripIcons } from 'vs/base/common/iconLabels.js';
+
+function statusLabel(text, name) {
+  const plain = stripIcons(text);
+  if (plain === text) return { text };
+  // Native status items have one glyph slot. Keep the base icon for animated
+  // modifiers and leave literal, escaped markers to Code - OSS's label parser.
+  const leading = /^\s*\$\(([A-Za-z0-9-]+)(?:~[A-Za-z]+)?\)/.exec(text);
+  const icon = leading ? codicon('$(' + leading[1] + ')') : undefined;
+  return { icon, text: plain.trim() || (icon ? '' : name) };
+}
 
 function quickOpen({ request, ext, send }) {
   const waiting = new Map();
@@ -72,6 +85,7 @@ function diagnostics(send) {
 
 export function createUI({ ext, request, send, log, workspace }) {
   const channels = new Map();
+  const native = createNativeUI({ ext, request, send });
   const panels = createPanels({ ext, send, workspace });
   const handlers = new Map();
   async function openExternal(resource, original) {
@@ -83,11 +97,11 @@ export function createUI({ ext, request, send, log, workspace }) {
   }
   return {
     panels, openExternal,
-    events: panels.events,
+    events: { ...panels.events, ...native.events },
     showView: panels.showView,
     isViewFocused: panels.isViewFocused,
     services: {
-      ...panels.services,
+      ...panels.services, ...native.services,
       MainThreadWindow: {
         $getInitialState: () => ({ isFocused: true, isActive: true }),
         $asExternalUri: uri => uri,
@@ -114,8 +128,9 @@ export function createUI({ ext, request, send, log, workspace }) {
         },
       },
       MainThreadStatusBar: {
-        $setEntry(id, _statusId, _extension, _name, text, tooltip, _provider, command) {
-          send({ type: 'status', id: String(id), text, command: command?.id, tooltip: tooltip?.value ?? tooltip });
+        $setEntry(id, _statusId, _extension, name, text, tooltip, _provider, command) {
+          send({ type: 'status', id: String(id), ...statusLabel(text, name),
+            command: command?.id, tooltip: tooltip?.value ?? tooltip });
         },
         $disposeEntry: id => send({ type: 'status', id: String(id), text: '' }),
       },

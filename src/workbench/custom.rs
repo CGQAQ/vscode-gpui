@@ -165,6 +165,7 @@ impl Workbench {
             self.activate(index, false, window, cx);
         } else {
             self.sync_panels();
+            self.sync_tabs();
         }
     }
 
@@ -175,6 +176,8 @@ impl Workbench {
                 self.tabs[ix] = Tab::Doc(doc);
                 if self.active == ix {
                     self.activate(ix, false, window, cx);
+                } else {
+                    self.sync_tabs();
                 }
             } else {
                 self.remove(ix, window, cx);

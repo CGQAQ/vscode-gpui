@@ -35,12 +35,12 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | --- | --- |
 | Activation | Desktop CommonJS and ES modules, bundled CommonJS browser entries, manifest commands, startup, workspaceContains, language events, tree and webview views and explicitly supplied dependencies |
 | Workspace | One local folder, local filesystem, basic glob search, configuration defaults, JSONC updates, settings and file change events, workspace and global extension state |
-| Editor | Saved file tabs, changes, active document and selection, open and save requests, multi-buffer text edits, basic snippets and diagnostics |
+| Editor | Live editor tabs and tab events, closing clean tabs, saved file changes, active document and selection, range reveal, open and save requests, multi-buffer text edits, basic snippets and diagnostics |
 | Languages | Contributed extensions, filenames, filename patterns and first-line rules, startup `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses the shipped grammars |
 | Language providers | Manual completions and formatting, Markdown hovers, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
 | Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor and Explorer context menus, editor title menu, ordered groups and nested submenus |
 | Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, the native picker, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
-| UI | Notifications, action prompts, single-choice quick picks, plain text input, status items and output |
+| UI | Notifications, action prompts, single-choice quick picks, plain text input, status items with leading Codicons, cancellable progress, clipboard consent, native file/folder dialogs and output |
 | [Tasks](../docs/tasks.md) | JSONC workspace tasks, extension providers, shell, process and custom executions, lifecycle events and cancellation |
 | Terminals | Extension-created processes and pseudoterminals, session-scoped environment variable collections for new processes, input, output, resize and lifecycle events |
 | Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
@@ -52,7 +52,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 
 User settings live under `CODE_GPUI_DATA_DIR/settings.json` and workspace settings under `.vscode/settings.json`. Extensions can update both and receive configuration change events. These settings feed the extension API. Native editor preferences are separate. File watchers coalesce bursts of changes. Where recursive OS events are unavailable, a polling fallback checks up to 5,000 entries and skips `.git`, `target` and `node_modules`. Rapid changes and atomic replacements can be coalesced or classified as creates.
 
-The native bridge currently tracks one visible editor and one selection. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webviews retain state when hidden during a session. They do not restore across restarts. The host supplies an initial editor group for activation but does not yet mirror open tabs. External HTTPS links require approval. Custom URL callbacks to the app are unavailable. Output channels share one log.
+The native bridge currently tracks one visible editor and one selection. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webviews retain state when hidden during a session. They do not restore across restarts. The host mirrors one editor group. A request to close a group of tabs fails if any tab has unsaved changes or a notebook save is in progress. External HTTPS links require approval. Custom URL callbacks to the app are unavailable. Output channels share one log. Clipboard requests through the extension API require approval for each read and write. Native open dialogs validate file filters after selection. Save dialogs choose a local path and leave writing to the caller.
 
 The [language adapter](src/language.mjs) routes provider registrations and requests through Code - OSS. Extensions can also invoke `vscode.executeHoverProvider`, `vscode.executeDefinitionProvider`, `vscode.executeDeclarationProvider`, `vscode.executeTypeDefinitionProvider`, `vscode.executeImplementationProvider`, `vscode.executeReferenceProvider` and `vscode.executeDocumentRenameProvider`. Navigation opens local files only.
 
@@ -90,6 +90,8 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `format`, `complete` | Both take `path`. Completion additionally takes `version, position` |
 | `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
 | `colorTheme` | `id, kind, persist?` updates the Code - OSS color theme and optionally saves the ID in user settings |
+| `tabs` | `active, tabs` describes the tab strip. Tabs have stable IDs, titles, dirty flags and typed inputs. An active index of -1 means no active tab |
+| `cancelProgress` | `id` requests cancellation of a running operation |
 | `panelFocus` | `id` is the current panel or null and `sidebar` and `secondary` identify the visible views in each side bar. Send before `blur` or the new active document |
 | `webviewMessage`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |
 | `result` | `requestId, ok, value?` replies to an open, edit, save request or picker |
@@ -112,6 +114,10 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `pick` | `requestId, title?, placeholder?, initialValue?, items?`. Return the selected numeric handle, or a string when items are absent. Cancel with `ok: false` |
 | `secondaryViews` | `views` lists available secondary webviews with `viewId, title, extensionId, actions?`. Each action has `id, title` and an optional `icon` containing a single Codicon character |
 | `secondaryBar` | `visible?` sets visibility or toggles the secondary side bar when omitted |
+| `clipboard`, `fileDialog` | `requestId, operation` asks for a clipboard read or write, or a native path selection |
+| `progress` | `id, title, message, percent?, cancellable, done` reports the current state of an operation |
+| `closeTabs` | `requestId, ids, preserveFocus` requests closure by stable tab ID |
+| `revealRange` | `path, start, end, kind` scrolls the active document while retaining its selection |
 | `openExternal` | `requestId, url` asks for approval to open an HTTPS link in the system browser |
 | `panel` | `id, title, html, enableScripts, roots, viewId?, secondary?` creates or updates a webview |
 | `viewMetadata` | `id, title, description, badge` updates a sidebar view without reloading it. `badge` holds `value, tooltip`. A null description or badge clears it |

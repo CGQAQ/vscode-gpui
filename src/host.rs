@@ -99,6 +99,29 @@ pub struct ViewBadge {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Progress {
+    pub id: u64,
+    pub title: String,
+    pub message: String,
+    pub cancellable: bool,
+    pub percent: Option<f64>,
+    pub done: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDialog {
+    pub request_id: u64,
+    pub operation: String,
+    pub files: bool,
+    pub directories: bool,
+    pub multiple: bool,
+    pub default_path: Option<PathBuf>,
+    pub title: Option<String>,
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct TreeRow {
     pub handle: String,
     pub label: String,
@@ -213,6 +236,8 @@ pub enum Event {
         id: String,
         text: String,
         command: Option<String>,
+        icon: Option<char>,
+        tooltip: Option<String>,
     },
     Lookup(Lookup),
     WorkspaceEdit {
@@ -238,6 +263,24 @@ pub enum Event {
         anchor: Pos,
         active_position: Pos,
     },
+    RevealRange {
+        path: PathBuf,
+        start: Pos,
+        end: Pos,
+        kind: u8,
+    },
+    CloseTabs {
+        request_id: u64,
+        ids: Vec<String>,
+        preserve_focus: bool,
+    },
+    Clipboard {
+        request_id: u64,
+        operation: String,
+        text: Option<String>,
+    },
+    FileDialog(FileDialog),
+    Progress(Progress),
     Pick {
         request_id: u64,
         title: Option<String>,
@@ -270,6 +313,7 @@ pub enum Event {
         secondary: bool,
         custom: Option<Custom>,
         view_id: Option<String>,
+        view_type: Option<String>,
         id: String,
         title: String,
         html: String,

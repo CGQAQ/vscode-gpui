@@ -1,0 +1,141 @@
+// The upstream extension host owns the public Clipboard, Dialog and Progress
+// APIs. Keep OS interaction on the native side of the workbench pipe.
+import { stat } from 'node:fs/promises';
+import { basename, isAbsolute } from 'node:path';
+import { URI } from 'vs/base/common/uri.js';
+
+function local(path) {
+  return typeof path === 'string' && isAbsolute(path) && !path.includes('\0');
+}
+
+function defaultPath(resource) {
+  if (resource === undefined) return;
+  const uri = URI.revive(resource);
+  if (uri?.scheme !== 'file' || uri.authority || !local(uri.fsPath)) {
+    throw new Error('File dialogs require a local file URI');
+  }
+  return uri.fsPath;
+}
+
+function fileFilters(filters = {}) {
+  return Object.fromEntries(Object.entries(filters).map(([name, extensions]) => {
+    if (!Array.isArray(extensions)) throw new Error('Invalid file dialog filters');
+    return [name, extensions.map(extension => {
+      if (typeof extension !== 'string' || !extension || /[\/\\\0]/.test(extension)) {
+        throw new Error('Invalid file dialog filter extension');
+      }
+      const suffix = extension.replace(/^\*?\./, '');
+      if (!suffix || (suffix !== '*' && suffix.includes('*'))) {
+        throw new Error('Invalid file dialog filter extension');
+      }
+      return suffix;
+    })];
+  }));
+}
+
+async function selected(path, options) {
+  if (!local(path)) return false;
+  const info = await stat(path).catch(() => undefined);
+  if (info?.isDirectory()) return options.directories;
+  if (!options.files || !info?.isFile()) return false;
+  const extensions = Object.values(options.filters).flat();
+  const name = basename(path).toLowerCase();
+  return !extensions.length || extensions.some(ext => ext === '*' || name.endsWith('.' + ext.toLowerCase()));
+}
+
+export function createNativeUI({ ext, request, send }) {
+  // Serialize modal prompts, including consent for every clipboard operation.
+  // MainThreadClipboard does not carry the calling extension's identity.
+  let pending = Promise.resolve();
+  function prompt(event) {
+    const result = pending.then(() => request(event));
+    // Retain only settlement, never keep the last clipboard value in this queue.
+    pending = result.then(() => {}, () => {});
+    return result;
+  }
+
+  async function dialog(operation, options = {}) {
+    const save = operation === 'save';
+    const directories = !save && !!options.canSelectFolders;
+    const label = save ? options.saveLabel : options.openLabel;
+    const event = {
+      type: 'fileDialog', operation,
+      files: !directories || !!options.canSelectFiles, directories,
+      multiple: !save && !!options.canSelectMany,
+      defaultPath: defaultPath(options.defaultUri),
+      title: typeof options.title === 'string' ? options.title : undefined,
+      label: typeof label === 'string' ? label : undefined,
+      filters: fileFilters(options.filters),
+    };
+    const { ok, value } = await prompt(event);
+    if (!ok) return;
+    // A save dialog only selects a destination. Never change or write it.
+    if (save) return local(value) ? URI.file(value) : undefined;
+    if (!Array.isArray(value) || !value.length || (!event.multiple && value.length > 1)) return;
+    for (const path of value) {
+      if (!await selected(path, event)) {
+        send({ type: 'message', level: 'warn', text: 'The selection does not match the requested file types.' });
+        return;
+      }
+    }
+    return value.map(path => URI.file(path));
+  }
+
+  const active = new Map();
+  const publish = state => send({ type: 'progress', ...state });
+  return {
+    services: {
+      MainThreadClipboard: {
+        async $readText() {
+          const { ok, value } = await prompt({ type: 'clipboard', operation: 'read' });
+          if (!ok || typeof value !== 'string') throw new Error('Clipboard read was not approved');
+          return value;
+        },
+        async $writeText(text) {
+          if (typeof text !== 'string') throw new Error('Clipboard text must be a string');
+          const { ok } = await prompt({ type: 'clipboard', operation: 'write', text });
+          if (!ok) throw new Error('Clipboard write was not approved');
+        },
+      },
+      MainThreadDialogs: {
+        $showOpenDialog: options => dialog('open', options),
+        $showSaveDialog: options => dialog('save', options),
+      },
+      MainThreadProgress: {
+        $startProgress(id, { title, source, cancellable }, extension) {
+          const label = typeof source === 'string' ? source : source?.label;
+          const state = {
+            id, title: String(title || label || extension || 'Extension'),
+            message: '', cancellable: !!cancellable, done: false,
+          };
+          active.set(id, state);
+          publish(state);
+        },
+        $progressReport(id, { message, increment }) {
+          const state = active.get(id);
+          if (!state) return; // A throttled report can arrive after completion.
+          if (typeof message === 'string') state.message = message;
+          if (Number.isFinite(increment)) {
+            state.percent = Math.max(0, Math.min(100, (state.percent ?? 0) + increment));
+          }
+          publish(state);
+        },
+        $progressEnd(id) {
+          const state = active.get(id);
+          if (!state) return;
+          active.delete(id);
+          publish({ ...state, done: true, cancellable: false });
+        },
+      },
+    },
+    events: {
+      cancelProgress({ id }) {
+        const state = active.get(id);
+        if (!state?.cancellable) return;
+        state.cancellable = false;
+        publish(state);
+        return ext.ExtHostProgress.$acceptProgressCanceled(id);
+      },
+    },
+  };
+}

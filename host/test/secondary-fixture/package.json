@@ -23,6 +23,7 @@
       { "command": "test.hideSidebar", "title": "Hide View" },
       { "command": "test.resources", "title": "Inspect extension resources" },
       { "command": "test.external", "title": "Open external URL" },
+      { "command": "test.liveTabs", "title": "Inspect Live Tabs" },
       { "command": "test.groups", "title": "Read Editor Groups" }
     ],
     "menus": {

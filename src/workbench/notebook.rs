@@ -21,8 +21,8 @@ pub(super) struct Notebook {
     pub(super) id: String,
     pub(super) title: String,
     pub(super) dirty: bool,
-    path: PathBuf,
-    view_type: String,
+    pub(super) path: PathBuf,
+    pub(super) view_type: String,
     language: String,
     cells: Vec<Cell>,
     next_handle: u64,
@@ -34,6 +34,10 @@ pub(super) struct Notebook {
 }
 
 impl Notebook {
+    pub(super) fn saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
     pub(super) fn focus(
         &self,
         fallback: &FocusHandle,

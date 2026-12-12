@@ -1217,15 +1217,55 @@ impl Workbench {
                         cx.listener(|this, _, w, cx| this.show_bottom(Bottom::Problems, w, cx)),
                     ),
             );
-        for (ix, (text, cmd)) in self.status.values().enumerate() {
-            let cmd = cmd.clone();
+        for progress in self.progress.values().rev() {
+            let id = progress.id;
+            let mut label = progress.title.clone();
+            if let Some(percent) = progress.percent {
+                label.push_str(&format!("  {percent:.0}%"));
+            }
+            if !progress.message.is_empty() {
+                label.push_str(" · ");
+                label.push_str(&progress.message);
+            }
             status = status.child(
-                div()
+                row()
+                    .gap(px(5.))
+                    .min_w_0()
+                    .max_w(px(300.))
+                    .child(icon(icons::REFRESH, 13., colors.status_text))
+                    .child(
+                        div()
+                            .id(("progress", id as usize))
+                            .truncate()
+                            .child(label.clone())
+                            .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx)),
+                    )
+                    .when(progress.cancellable, |s| {
+                        s.child(
+                            tool_button(("cancel-progress", id as usize), "Cancel", cx)
+                                .size(px(16.))
+                                .child(icon(icons::CLOSE, 13., colors.status_text))
+                                .on_click(cx.listener(move |app, _, _, _| {
+                                    app.send(json!({"type":"cancelProgress","id":id}))
+                                })),
+                        )
+                    }),
+            );
+        }
+        for (ix, item) in self.status.values().enumerate() {
+            status = status.child(
+                row()
                     .id(("status", ix))
+                    .gap(px(4.))
                     .max_w(px(200.))
-                    .truncate()
-                    .child(text.clone())
-                    .when_some(cmd, |s, cmd| {
+                    .when_some(item.icon.as_deref(), |s, glyph| {
+                        s.child(icon(glyph, 14., colors.status_text))
+                    })
+                    .child(div().truncate().child(item.text.clone()))
+                    .when_some(item.tooltip.clone(), |s, text| {
+                        s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+                    })
+                    .when_some(item.command.clone(), |s, cmd| {
                         s.cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, _| this.execute(&cmd)))
                     }),

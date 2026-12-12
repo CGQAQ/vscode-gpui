@@ -319,6 +319,14 @@ export function createDocuments({ ext, request, send, languages, activate, repor
           });
           return path;
         },
+        $tryRevealRange(path, range, kind) {
+          if (path !== active) return;
+          send({
+            type: 'revealRange', path, kind,
+            start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
+            end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
+          });
+        },
         $trySetSelections(path, [s]) {
           if (s) send({
             type: 'selection', path,

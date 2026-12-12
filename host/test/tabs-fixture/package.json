@@ -1,0 +1,14 @@
+{
+  "publisher": "test",
+  "name": "tabs-fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "tabs.inspect", "title": "Inspect tabs" },
+      { "command": "tabs.close", "title": "Close tabs" },
+      { "command": "tabs.reveal", "title": "Reveal range" }
+    ]
+  }
+}
