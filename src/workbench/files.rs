@@ -352,18 +352,15 @@ impl Workbench {
                     }
                 });
             }
-            let next = doc.current_selection(cx);
-            if next == doc.selection {
+            if !doc.capture_selections(cx) {
                 return;
             }
-            doc.selection = next;
             if let Some(host) = &this.host
-                && let Some(path) = &doc.path
+                && doc.path.is_some()
             {
-                host.send(
-                    json!({"type":"selection","path":path,"anchor":next.0,"activePosition":next.1}),
-                );
+                host.send(doc.selection_event());
             }
+            let next = doc.selection;
             if ix == this.active {
                 this.check_smart_select(next);
                 this.refresh_highlights(false, cx);
@@ -389,6 +386,7 @@ impl Workbench {
             mode: None,
             text,
             selection: Default::default(),
+            secondary: Vec::new(),
             snippet: None,
             _subscriptions: vec![edits, changes, selection],
         })));
@@ -429,7 +427,7 @@ impl Workbench {
         doc.text = text;
         self.version += 1;
         doc.version = self.version;
-        doc.selection = doc.current_selection(cx);
+        doc.capture_selections(cx);
         if let Some(host) = &self.host
             && doc.path.is_some()
         {

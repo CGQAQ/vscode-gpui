@@ -160,7 +160,7 @@ impl Contributions {
         self.state = menus;
     }
 
-    fn shortcut(&self, id: &str, mask: u16) -> Option<&str> {
+    fn shortcut(&self, id: &str, mask: u32) -> Option<&str> {
         self.shortcuts
             .iter()
             .rev()
@@ -171,7 +171,7 @@ impl Contributions {
     fn append(
         &self,
         entries: &[MenuEntry],
-        mask: u16,
+        mask: u32,
         path: Option<&Path>,
         explorer: bool,
     ) -> NativeMenu {
@@ -192,7 +192,7 @@ impl Contributions {
 
     fn build_menu(
         entries: &[MenuEntry],
-        mask: u16,
+        mask: u32,
         make_action: &impl Fn(&MenuEntry, &str) -> (String, Box<dyn gpui::Action>),
     ) -> NativeMenu {
         let mut menu = NativeMenu::new();
@@ -235,7 +235,7 @@ impl Workbench {
 
     // Each bit represents one combination of focus, dirty state and selection.
     // Keep the bit order in sync with host/src/menus.mjs.
-    fn menu_mask(&self, focus: u16, cx: &App) -> u16 {
+    fn menu_mask(&self, focus: u16, cx: &App) -> u32 {
         let Some(state) = &self.contributions.state else {
             return 0;
         };
@@ -249,6 +249,14 @@ impl Workbench {
             return 0;
         }
         let mut index = focus << 2;
+        if self
+            .tabs
+            .get(self.active)
+            .and_then(Tab::editor)
+            .is_some_and(|editor| editor.read(cx).selections().len() > 1)
+        {
+            index |= 16;
+        }
         if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
             if !doc.editor.read(cx).selected_range().is_empty() {
                 index |= 1;

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.105.0
+
+Select matching occurrences or add cursors above, below or at selected line ends. Extensions can read and set multiple selections and respond to cursor changes in local and provider editors.
+
 ## 0.104.0
 
 While paused, add a data breakpoint to a variable or Watch expression. Choose a supported access type, edit conditions and hit counts, and keep persistent breakpoints for the matching debugger.

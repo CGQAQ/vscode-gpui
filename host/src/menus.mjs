@@ -125,14 +125,14 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     // Precompute the small set of local editor states. GPUI can then handle
     // selection changes, dirty buffers and focus synchronously on keydown or
     // right click, while Code - OSS parses and evaluates the real when clauses.
-    const contexts = Array.from({ length: scm || tab ? 1 : 16 }, (_, i) => {
-      const focus = scm || tab ? 3 : i >> 2;
+    const contexts = Array.from({ length: scm || tab ? 1 : 32 }, (_, i) => {
+      const focus = scm || tab ? 3 : (i >> 2) & 3;
       const editor = !explorer && !!(diff || editorPath) && focus === 0;
       const dirty = !readonly && !!editorPath && !!(i & 2);
       const values = {
         editorFocus: editor, editorTextFocus: editor, textInputFocus: editor || focus === 1,
         inputFocus: editor || focus === 1, terminalFocus: focus === 2,
-        editorHasSelection: !!editorPath && !!(i & 1), editorHasMultipleSelections: false,
+        editorHasSelection: !!editorPath && !!(i & 1), editorHasMultipleSelections: !!editorPath && !!(i & 16),
         editorReadonly: readonly, editorLangId: editorLanguage, resourceLangId: language,
         isInDiffEditor: !!diff, textCompareEditorVisible: !!diff, textCompareEditorActive: !!diff,
         resourceScheme: resource?.scheme, resourcePath: path, resourceFilename: path && basename(path),
@@ -157,7 +157,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       };
     });
     function mask(raw, viewId) {
-      if (raw == null || raw === '') return 0xffff;
+      if (raw == null || raw === '') return 0xffffffff;
       if (typeof raw !== 'string') return 0;
       if (!viewId && masks.has(raw)) return masks.get(raw);
       if (!expressions.has(raw)) expressions.set(raw, ContextKeyExpr.deserialize(raw));
@@ -169,6 +169,9 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
           if (expr.evaluate(scoped)) result |= 1 << i;
         }
       }
+      // JS bitwise operators produce signed integers. The upper 16 bits
+      // describe the same focus states when secondary cursors exist.
+      result >>>= 0;
       if (!viewId) masks.set(raw, result);
       return result;
     }
@@ -203,15 +206,15 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     const rules = menus.get('commandPalette') ?? [];
     for (const id of commands.keys()) {
       const entries = rules.filter(entry => entry?.command === id);
-      const visible = entries.length ? entries.reduce((m, entry) => m | mask(entry.when), 0) : 0xffff;
-      palette[id] = visible & enabled(id);
+      const visible = entries.length ? entries.reduce((m, entry) => m | mask(entry.when), 0) : 0xffffffff;
+      palette[id] = (visible & enabled(id)) >>> 0;
     }
     const secondary = [];
     visibleViews.clear();
     for (const [id, view] of views) {
       const { viewId, title, extensionId } = view;
       const visible = mask(view.containerWhen) & mask(view.when);
-      palette[id] &= visible;
+      palette[id] = (palette[id] & visible) >>> 0;
       if (!visible) continue;
       visibleViews.add(view);
       if (!view.secondary) continue;
@@ -231,7 +234,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     send({
       type: 'menus', tab: menus.has('editor/title/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: build('editor/title'),
-      bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: mask(when) & enabled(id) })),
+      bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: (mask(when) & enabled(id)) >>> 0 })),
     });
   }
 

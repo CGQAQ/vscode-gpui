@@ -129,10 +129,20 @@ fn main() -> Result<()> {
                     } else {
                         key.replace("cmd-", "ctrl-")
                     };
+                    let editor = matches!(
+                        id,
+                        "editor.action.addSelectionToNextFindMatch"
+                            | "editor.action.selectHighlights"
+                            | "editor.action.insertCursorAtEndOfEachLineSelected"
+                    );
                     cx.bind_keys([KeyBinding::load(
                         &key,
                         Box::new(Cmd(id)),
-                        None,
+                        editor.then(|| {
+                            gpui::KeyBindingContextPredicate::parse("CodeTextEditor")
+                                .unwrap()
+                                .into()
+                        }),
                         false,
                         None,
                         cx,
@@ -225,6 +235,23 @@ fn main() -> Result<()> {
                 Menu::new("Selection").items([
                     item("Expand Selection", "expandSelection"),
                     item("Shrink Selection", "shrinkSelection"),
+                    MenuItem::separator(),
+                    item("Add Cursor Above", "editor.action.insertCursorAbove"),
+                    item("Add Cursor Below", "editor.action.insertCursorBelow"),
+                    item(
+                        "Add Cursors to Line Ends",
+                        "editor.action.insertCursorAtEndOfEachLineSelected",
+                    ),
+                    item(
+                        "Add Next Occurrence",
+                        "editor.action.addSelectionToNextFindMatch",
+                    ),
+                    item(
+                        "Add Previous Occurrence",
+                        "editor.action.addSelectionToPreviousFindMatch",
+                    ),
+                    item("Select All Occurrences", "editor.action.selectHighlights"),
+                    item("Remove Secondary Cursors", "removeSecondaryCursors"),
                 ]),
                 Menu::new("View").items([
                     item("Explorer", "explorer"),

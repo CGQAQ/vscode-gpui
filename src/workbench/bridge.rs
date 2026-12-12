@@ -258,13 +258,9 @@ impl Workbench {
                     self.virtual_written(ix,error,window,cx);
                 }
             }
-            Event::VirtualSelection {
-                uri,
-                anchor,
-                active_position,
-            } => {
-                if let Some(doc) = self.virtual_editor(&uri) {
-                    doc.select(anchor, active_position, cx);
+            Event::VirtualSelection {uri, version, model, anchor, active_position, secondary} => {
+                if let Some(doc) = self.virtual_editor(&uri) && doc.version == version && doc.model == model {
+                    super::multi_cursor::set(&doc.editor, (anchor,active_position), &secondary, cx);
                 }
             }
             Event::VirtualReveal {
@@ -553,14 +549,23 @@ impl Workbench {
                 let ok = self.open_text(&path, placement, window, cx);
                 self.reply(request_id, ok, Value::Null);
             }
-            Event::Selection {
-                path,
-                anchor,
-                active_position,
-            } => {
-                if let Some(ix) = self.index(&path) {
-                    self.set_selection(ix, anchor, active_position, cx);
+            Event::Selection {path, version, anchor, active_position, secondary} => {
+                if let Some(ix) = self.index(&path)
+                    && let Some(doc) = self.tabs[ix].doc()
+                    && version.is_none_or(|v|v == doc.version && doc.editor.read(cx).value() == doc.text) {
+                    super::multi_cursor::set(&doc.editor, (anchor,active_position), &secondary, cx);
                 }
+            }
+            Event::MultiCursor { path, uri, model, version, command, request_id } => {
+                let current = match self.tabs.get(self.active) {
+                    Some(Tab::Doc(doc)) => doc.path.is_some() && doc.path == path
+                        && doc.version == version && doc.editor.read(cx).value() == doc.text,
+                    Some(Tab::Virtual(doc)) => uri.as_ref() == Some(&doc.uri) && Some(doc.model) == model
+                        && doc.version == version && doc.editor.read(cx).value() == doc.text,
+                    _ => false,
+                };
+                let ok = current && self.multi_cursor(&command, window, cx);
+                self.reply(request_id,ok,Value::Null);
             }
             Event::SaveRequest { path, request_id } => {
                 if let Some(ix) = self.index(&path) {

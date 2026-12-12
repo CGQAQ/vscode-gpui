@@ -1291,6 +1291,7 @@ impl Workbench {
                         .min_h_0()
                         .pl(px(10.))
                         .relative()
+                        .key_context("CodeTextEditor")
                         .capture_any_mouse_down(cx.listener(Self::editor_mouse_down))
                         .overflow_hidden()
                         .child(

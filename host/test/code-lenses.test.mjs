@@ -44,7 +44,7 @@ async function setup(t, text = sample, settings) {
   const api = (...args) => h.send({ type: 'command', id: 'test.lensesApi', args });
   async function selection(from, to) {
     assert.deepEqual(await h.next('selection'), {
-      type: 'selection', path: doc.path, anchor: pos(from), activePosition: pos(to),
+      type: 'selection', path: doc.path, version: doc.version, secondary: [], anchor: pos(from), activePosition: pos(to),
     });
   }
   return { h, doc, lenses, wait, run, dismiss, api, selection };

@@ -25,6 +25,8 @@ struct Entry {
     draft: Option<Draft>,
     mode: Option<String>,
     selection: (Pos, Pos),
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    secondary: Vec<(Pos, Pos)>,
     selected: bool,
     #[serde(default)]
     pinned: bool,
@@ -153,6 +155,7 @@ impl Workbench {
                             pinned: slot < self.groups.pinned_count(group),
                             preview: self.groups.preview(group) == Some(ix),
                             selection: doc.selection,
+                            secondary: doc.secondary.clone(),
                             mode: doc.mode.clone(),
                         })
                     })
@@ -240,9 +243,9 @@ impl Workbench {
                     });
                     doc.mode = Some(mode);
                 }
-                self.set_selection(ix, entry.selection.0, entry.selection.1, cx);
+                super::multi_cursor::set(&doc.editor, entry.selection, &entry.secondary, cx);
                 let doc = self.tabs[ix].doc_mut().unwrap();
-                doc.selection = doc.current_selection(cx);
+                doc.capture_selections(cx);
                 self.groups.sync(self.tabs.len(), ix);
                 if split {
                     self.groups.split_tab(ix, false);
@@ -522,6 +525,7 @@ mod tests {
             }),
             mode: None,
             selection: Default::default(),
+            secondary: Vec::new(),
             selected: true,
             pinned: true,
             preview: false,

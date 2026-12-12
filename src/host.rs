@@ -110,7 +110,7 @@ pub struct Change {
 pub struct Binding {
     pub id: String,
     pub key: String,
-    pub enabled: u16,
+    pub enabled: u32,
     pub args: Option<Value>,
 }
 
@@ -177,9 +177,9 @@ pub struct MenuEntry {
     pub id: Option<String>,
     pub title: String,
     pub group: String,
-    pub visible: u16,
+    pub visible: u32,
     #[serde(default)]
-    pub enabled: u16,
+    pub enabled: u32,
     #[serde(default)]
     pub children: Vec<MenuEntry>,
 }
@@ -192,7 +192,7 @@ pub struct Menus {
     #[serde(default)]
     pub tab: bool,
     pub path: Option<PathBuf>,
-    pub palette: std::collections::BTreeMap<String, u16>,
+    pub palette: std::collections::BTreeMap<String, u32>,
     pub editor: Vec<MenuEntry>,
     pub title: Vec<MenuEntry>,
     pub bindings: Vec<Binding>,
@@ -386,6 +386,10 @@ pub enum Event {
     },
     VirtualSelection {
         uri: String,
+        version: u64,
+        model: u64,
+        #[serde(default)]
+        secondary: Vec<(Pos, Pos)>,
         anchor: Pos,
         active_position: Pos,
     },
@@ -510,6 +514,9 @@ pub enum Event {
     },
     Selection {
         path: PathBuf,
+        version: Option<u64>,
+        #[serde(default)]
+        secondary: Vec<(Pos, Pos)>,
         anchor: Pos,
         active_position: Pos,
     },
@@ -670,6 +677,14 @@ pub enum Event {
     },
     SmartSelect {
         shrink: bool,
+    },
+    MultiCursor {
+        path: Option<PathBuf>,
+        uri: Option<String>,
+        model: Option<u64>,
+        version: u64,
+        command: String,
+        request_id: u64,
     },
     SelectionRanges {
         session: u64,

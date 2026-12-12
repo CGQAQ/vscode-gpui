@@ -16,6 +16,7 @@ pub(super) struct ProviderTab {
     delay: Option<Task<()>>,
     _changes: gpui::Subscription,
     selection: (Pos, Pos),
+    secondary: Vec<(Pos, Pos)>,
     _observer: gpui::Subscription,
 }
 
@@ -69,17 +70,18 @@ impl Workbench {
         })
     }
 
-    fn virtual_selection(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(super) fn virtual_selection(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(Tab::Virtual(doc)) = self.tabs.get_mut(ix) else {
             return;
         };
-        let selection = doc.current(cx);
-        if doc.selection == selection {
+        let (selection, secondary) = document::selections(doc.editor.read(cx));
+        if doc.selection == selection && doc.secondary == secondary {
             return;
         }
         doc.selection = selection;
+        doc.secondary = secondary;
         let event = json!({"type":"virtualSelection", "uri":doc.uri, "version":doc.version,
-            "anchor":selection.0,"activePosition":selection.1});
+            "anchor":selection.0,"activePosition":selection.1,"secondary":doc.secondary,"model":doc.model});
         self.send(event);
         cx.notify();
     }
@@ -128,7 +130,7 @@ impl Workbench {
                     state.set_value(text, window, cx);
                     state.set_scroll_y_f64(y, cx);
                 });
-                doc.select(a, b, cx);
+                super::multi_cursor::set(&doc.editor, (a, b), &doc.secondary, cx);
             }
             // A change event never reopens, repositions or activates an editor.
             if request_id.is_none() {
@@ -195,6 +197,7 @@ impl Workbench {
                 editor,
                 version,
                 selection: Default::default(),
+                secondary: Vec::new(),
                 _observer: observer,
             })));
             self.tabs.len() - 1
@@ -268,7 +271,7 @@ impl Workbench {
                 state.replace_all(text, w, cx);
             }
         });
-        doc.select(a, b, cx);
+        super::multi_cursor::set(&doc.editor, (a, b), &doc.secondary, cx);
         self.virtual_changed(ix, edit.reload, w, cx);
     }
 

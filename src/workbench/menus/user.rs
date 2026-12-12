@@ -92,7 +92,7 @@ impl Rule {
                 id: id.strip_prefix('-').unwrap_or(id).to_owned(),
                 args: value.get("args").cloned(),
                 key,
-                enabled: u16::MAX,
+                enabled: u32::MAX,
             },
             os,
         )?;

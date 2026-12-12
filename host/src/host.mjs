@@ -123,6 +123,11 @@ const acceptSuggestion = new Map([
   ['acceptSelectedSuggestion', false], ['acceptSelectedSuggestionOnEnter', false],
   ['acceptAlternativeSelectedSuggestion', true],
 ]);
+const cursorCommands = new Set([
+  'editor.action.addSelectionToNextFindMatch', 'editor.action.addSelectionToPreviousFindMatch',
+  'editor.action.selectHighlights', 'editor.action.insertCursorAtEndOfEachLineSelected',
+  'editor.action.insertCursorAbove', 'editor.action.insertCursorBelow', 'removeSecondaryCursors',
+]);
 const editorPickers = new Set([
   'workbench.action.showAllEditors', 'workbench.action.showAllEditorsByMostRecentlyUsed',
   'workbench.action.showEditorsInActiveGroup', 'workbench.action.quickOpenPreviousRecentlyUsedEditor',
@@ -154,6 +159,13 @@ async function execute(id, args = []) {
     return send({ type: 'smartSelect', shrink: false });
   }
   if (id === 'editor.action.smartSelect.shrink') return send({ type: 'smartSelect', shrink: true });
+  if (cursorCommands.has(id)) {
+    const doc = docs.activeDocument();
+    if (doc?.path || doc?.uri) await request({
+      type: 'multiCursor', command: id, path: doc.path, uri: doc.uri?.toString(), model: doc.model, version: doc.version,
+    });
+    return;
+  }
   if (editorPickers.has(id)) return send({ type: 'editorPicker', id });
   if (id === 'workbench.action.reopenClosedEditor') return send({ type: 'reopenClosedEditor' });
   if (id === 'workbench.action.showAllSymbols') return send({ type: 'showAllSymbols' });
@@ -242,7 +254,7 @@ const services = {
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile',
       'editor.action.formatDocument', 'editor.action.formatSelection',
-      ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
+      ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],

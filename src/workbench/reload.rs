@@ -168,7 +168,7 @@ impl Workbench {
             doc.snippet = None;
             doc.editor
                 .update(cx, |state, cx| state.replace_all(text, window, cx));
-            self.set_selection(ix, anchor, position, cx);
+            super::multi_cursor::set(&doc.editor, (anchor, position), &doc.secondary, cx);
             self.changed(ix, window, cx);
         } else {
             // A BOM or newline-only change still needs a new host snapshot.

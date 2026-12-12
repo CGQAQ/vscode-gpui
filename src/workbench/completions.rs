@@ -566,11 +566,9 @@ impl Workbench {
         if changed {
             self.changed(self.active, window, cx);
         } else {
-            doc.selection = doc.current_selection(cx);
-            let (anchor, position) = doc.selection;
-            let path = doc.path.clone();
-            self.send(json!({"type":"selection","path":path,
-                "anchor":anchor,"activePosition":position}));
+            doc.capture_selections(cx);
+            let event = doc.selection_event();
+            self.send(event);
         }
         true
     }

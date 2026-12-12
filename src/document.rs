@@ -27,6 +27,7 @@ pub struct Document {
     pub mode: Option<String>,
     pub text: SharedString,
     pub selection: (Pos, Pos),
+    pub secondary: Vec<(Pos, Pos)>,
     pub snippet: Option<snippets::Snippet>,
     pub _subscriptions: Vec<Subscription>,
 }
@@ -46,7 +47,7 @@ impl Document {
             "type":"document","path":self.path,"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
             "dirty":self.dirty(),"text":self.wire_text(),"active":active,
             "encoding":self.saved.encoding.id(self.saved.bom),
-            "anchor":self.selection.0,"activePosition":self.selection.1
+            "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
         })
     }
 
@@ -56,6 +57,21 @@ impl Document {
         } else {
             self.text.as_ref().into()
         }
+    }
+
+    pub fn capture_selections(&mut self, cx: &App) -> bool {
+        let (first, others) = selections(self.editor.read(cx));
+        if self.selection == first && self.secondary == others {
+            return false;
+        }
+        self.selection = first;
+        self.secondary = others;
+        true
+    }
+
+    pub fn selection_event(&self) -> serde_json::Value {
+        serde_json::json!({"type":"selection","path":self.path,"version":self.version,
+            "anchor":self.selection.0, "activePosition":self.selection.1, "secondary":self.secondary})
     }
 
     pub fn current_selection(&self, cx: &App) -> (Pos, Pos) {
@@ -69,6 +85,17 @@ impl Document {
             (start, end)
         }
     }
+}
+
+// GPUI returns the active selection first, then the remaining selections
+// in document order. Anchor and active offsets preserve each direction.
+pub fn selections(editor: &EditorState) -> ((Pos, Pos), Vec<(Pos, Pos)>) {
+    let mut all = editor.selections().into_iter().map(|(range, reversed)| {
+        let a = Pos::at(editor.text(), range.start);
+        let b = Pos::at(editor.text(), range.end);
+        if reversed { (b, a) } else { (a, b) }
+    });
+    (all.next().unwrap_or_default(), all.collect())
 }
 
 // Extension positions count UTF-16 code units. Editor selections are byte offsets.

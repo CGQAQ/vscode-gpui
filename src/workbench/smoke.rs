@@ -168,6 +168,11 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/virtual-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_MULTI_CURSOR_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/multi-cursor-fixture")];
+        fs::write(&file, "red 😀\nred").unwrap();
+    }
     if std::env::var_os("CODE_GPUI_FOLDING_PROBE").is_some() {
         launch
             .extensions
@@ -1300,6 +1305,55 @@ async fn exercise(
         assert_eq!(fs::read(&file).unwrap(), original);
         println!(
             "Verified read-only snapshots and writable providers, editor and workspace edits, native typing, save, UTF-16, reload and local file isolation."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MULTI_CURSOR_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.read_with(cx, |app, _| app.execute("test.selectCursors"));
+        let editor = view.read_with(cx, |app, _| {
+            app.tabs[app.active].doc().unwrap().editor.clone()
+        });
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).selections().len() == 3);
+        assert_eq!(
+            view.read_with(cx, |_, cx| editor.read(cx).selections()),
+            vec![(9..12, true), (0..3, false), (4..8, true)]
+        );
+        view.read_with(cx, |app, cx| {
+            assert!(
+                app.palette_entries(cx)
+                    .any(|(item, _)| item.id == "test.inspectCursors")
+            );
+            app.execute("test.inspectCursors");
+        });
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#""cursors":[[1,3,1,0],[0,0,0,3],[0,6,0,4]]"#)));
+        draw(cx, "multi-cursor");
+        key(cx, "x");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "x x\nx");
+        key(cx, "cmd-z");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "red 😀\nred");
+        view.read_with(cx, |app, _| app.execute("removeSecondaryCursors"));
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).selections().len() == 1);
+        view.read_with(cx, |app, cx| {
+            assert!(
+                !app.palette_entries(cx)
+                    .any(|(item, _)| item.id == "test.inspectCursors")
+            );
+        });
+        view.update(cx, |app, cx| {
+            app.set_selection(app.active, Pos::default(), Pos::default(), cx)
+        });
+        key(cx, "cmd-d");
+        key(cx, "cmd-d");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).selections().len() == 2);
+        key(cx, "y");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "y 😀\ny");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "red 😀\nred");
+        println!(
+            "Verified multi-cursor selection direction, UTF-16 events, menu contexts, typing, undo, extension commands and Add Next Occurrence."
         );
         return;
     }

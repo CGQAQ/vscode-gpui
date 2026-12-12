@@ -46,6 +46,21 @@ function selection({ anchor = start, activePosition = anchor }) {
   };
 }
 
+function selections(doc) {
+  return [selection(doc), ...(doc.secondary ?? []).map(([anchor, activePosition]) => selection({ anchor, activePosition }))];
+}
+
+function sameSelections(a, b) {
+  return a.length === b.length && a.every((item, i) => Object.keys(item).every(k => item[k] === b[i][k]));
+}
+
+function endpoints(s) {
+  return [
+    { line: s.selectionStartLineNumber - 1, character: s.selectionStartColumn - 1 },
+    { line: s.positionLineNumber - 1, character: s.positionColumn - 1 },
+  ];
+}
+
 // Both APIs use UTF-16. Keep CRLF and surrogate pairs intact when deriving
 // the changed span from two full snapshots.
 export function change(before, after) {
@@ -163,7 +178,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       if (!visible.has(id)) {
         (delta.addedEditors ??= []).push({
           id, documentUri: doc.uri ?? URI.file(id), options, editorPosition,
-          selections: [selection(doc)], visibleRanges: [new PositionOffsetTransformer(doc.text).textLength.toRange()],
+          selections: selections(doc), visibleRanges: [new PositionOffsetTransformer(doc.text).textLength.toRange()],
         });
       } else if (visible.get(id) !== editorPosition) moved[id] = editorPosition;
     }
@@ -200,14 +215,15 @@ export function createDocuments({ ext, request, send, languages, activate, repor
 
   async function acceptSelection(event, prior) {
     const doc = docs.get(event.path) ?? virtualEditor(event.path);
-    if (!doc || (doc.uri && event.version !== doc.version)) return;
-    const previous = selection(prior ?? doc);
-    Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition });
+    if (!doc || ((doc.uri || event.version != null) && event.version !== doc.version)
+      || (event.model != null && doc.model !== event.model)) return;
+    const previous = selections(prior ?? doc);
+    Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition, secondary: event.secondary });
     invalidateQueries();
-    const next = selection(doc);
-    if (visible.has(event.path) && Object.keys(next).some(k => previous[k] !== next[k])) {
+    const next = selections(doc);
+    if (visible.has(event.path) && !sameSelections(previous, next)) {
       await ext.ExtHostEditors.$acceptEditorPropertiesChanged(event.path, {
-        selections: { selections: [next], source: 'keyboard' }, visibleRanges: null, options: null,
+        selections: { selections: next, source: 'keyboard' }, visibleRanges: null, options: null,
       });
     }
   }
@@ -307,12 +323,11 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     const doc = docs.get(active);
     if (!doc) return;
     const { path, version, text, languageId } = doc;
-    const before = selection(doc);
+    const before = selections(doc);
     const current = () => {
       const next = docs.get(active);
       if (next?.path !== path || next.version !== version || next.text !== text || next.languageId !== languageId) return false;
-      const after = selection(next);
-      return Object.keys(before).every(key => before[key] === after[key]);
+      return sameSelections(before, selections(next));
     };
     let template = options?.snippet;
     if (typeof template !== 'string') {
@@ -336,9 +351,9 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     if (typeof template !== 'string') return;
     // Range normalizes reversed selections. Never apply an old picker choice
     // to a newer selection, even if the file version is unchanged.
-    const range = new Range(before.selectionStartLineNumber, before.selectionStartColumn,
-      before.positionLineNumber, before.positionColumn);
-    return edit(path, version, [{ range, template }]);
+    return edit(path, version, before.map(s => ({
+      range: new Range(s.selectionStartLineNumber, s.selectionStartColumn, s.positionLineNumber, s.positionColumn), template,
+    })));
   }
 
   function providers(registry, doc) {
@@ -506,12 +521,13 @@ export function createDocuments({ ext, request, send, languages, activate, repor
             end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
           });
         },
-        $trySetSelections(path, [s]) {
-          const doc = virtualEditor(path);
-          if (s && (docs.has(path) || doc)) send({
-            ...(doc ? { type: 'virtualSelection', uri: doc.uri.toString() } : { type: 'selection', path }),
-            anchor: { line: s.selectionStartLineNumber - 1, character: s.selectionStartColumn - 1 },
-            activePosition: { line: s.positionLineNumber - 1, character: s.positionColumn - 1 },
+        $trySetSelections(path, [first, ...others]) {
+          const doc = docs.get(path) ?? virtualEditor(path);
+          if (!doc || !visible.has(path) || !first) return;
+          const [anchor, activePosition] = endpoints(first);
+          send({
+            ...(doc.uri ? { type: 'virtualSelection', uri: doc.uri.toString(), model: doc.model } : { type: 'selection', path }),
+            version: doc.version, anchor, activePosition, secondary: others.map(endpoints),
           });
         },
       },

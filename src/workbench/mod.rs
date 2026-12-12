@@ -26,6 +26,7 @@ mod language;
 mod layers;
 mod lenses;
 mod menus;
+mod multi_cursor;
 mod notebook;
 mod picker;
 mod projects;
@@ -124,6 +125,29 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
             "alt-shift-left"
         },
     ),
+    (
+        "editor.action.addSelectionToNextFindMatch",
+        "Add Next Occurrence",
+        "cmd-d",
+    ),
+    (
+        "editor.action.addSelectionToPreviousFindMatch",
+        "Add Previous Occurrence",
+        "",
+    ),
+    (
+        "editor.action.selectHighlights",
+        "Select All Occurrences",
+        "cmd-shift-l",
+    ),
+    (
+        "editor.action.insertCursorAtEndOfEachLineSelected",
+        "Add Cursors to Line Ends",
+        "alt-shift-i",
+    ),
+    ("editor.action.insertCursorAbove", "Add Cursor Above", ""),
+    ("editor.action.insertCursorBelow", "Add Cursor Below", ""),
+    ("removeSecondaryCursors", "Remove Secondary Cursors", ""),
     ("gotoSymbol", "Go to Symbol in Editor…", "cmd-shift-o"),
     ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
@@ -899,6 +923,9 @@ impl Workbench {
             self.dismiss(window, cx);
         }
         match cmd.0 {
+            id if multi_cursor::is_command(id) => {
+                self.multi_cursor(id, window, cx);
+            }
             id if folding::is_command(id) => self.fold_command(id, window, cx),
             id if hierarchy::command(id).is_some() => self.hierarchy_command(id, window, cx),
             id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
