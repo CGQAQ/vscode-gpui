@@ -72,7 +72,7 @@ Other gaps include remote hosts, additional menu locations and context keys, lan
 
 ### Hierarchies and editor providers
 
-The host implements `vscode.prepareCallHierarchy`, `vscode.provideIncomingCalls`, `vscode.provideOutgoingCalls`, `vscode.prepareTypeHierarchy`, `vscode.provideSupertypes` and `vscode.provideSubtypes`. The native hierarchy sidebar keeps provider items in the host, supports changing direction and navigating back, and drops stale results when the view closes. Commands also expose folding ranges, inline values and format-on-type edits. Folding and inline values are provider queries only. The linked editing command uses matching non-overlapping ranges with identical text.
+The host implements `vscode.prepareCallHierarchy`, `vscode.provideIncomingCalls`, `vscode.provideOutgoingCalls`, `vscode.prepareTypeHierarchy`, `vscode.provideSupertypes` and `vscode.provideSubtypes`. The native hierarchy sidebar keeps provider items in the host, supports changing direction and navigating back, and drops stale results when the view closes. Commands also expose folding ranges, inline values and format-on-type edits. GPUI uses folding ranges for the active and visible editors, invalidates stale requests on document changes and reveals folded lines during navigation. Inline values are provider queries only. The linked editing command uses matching non-overlapping ranges with identical text.
 
 ### Saving text files
 

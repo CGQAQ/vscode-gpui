@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.88.0
+
+Fold and unfold code with native keyboard shortcuts, the editor menu or the Command Palette. Language extensions can supply folding regions. Navigating into a folded block reveals the target without editing the file.
+
 ## 0.87.0
 
 Notebook outputs can load inherited renderers, resolve other renderer APIs and use static and kernel preloads. Messages stay scoped to the selected controller and renderer. A failing optional extension no longer prevents the base renderer from showing output.

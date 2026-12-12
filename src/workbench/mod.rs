@@ -12,6 +12,7 @@ mod diff;
 mod explorer;
 mod file_icons;
 mod files;
+mod folding;
 mod gallery;
 mod groups;
 mod hierarchy;
@@ -224,6 +225,71 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("signature", "Trigger Parameter Hints", "cmd-shift-space"),
     ("insertSnippet", "Snippets: Insert Snippet", ""),
     ("languageMode", "Change Language Mode", "cmd-k m"),
+    (
+        "editor.fold",
+        "Fold",
+        if cfg!(target_os = "macos") {
+            "cmd-alt-["
+        } else {
+            "cmd-shift-["
+        },
+    ),
+    (
+        "editor.unfold",
+        "Unfold",
+        if cfg!(target_os = "macos") {
+            "cmd-alt-]"
+        } else {
+            "cmd-shift-]"
+        },
+    ),
+    ("editor.toggleFold", "Toggle Fold", "cmd-k cmd-l"),
+    ("editor.foldRecursively", "Fold Recursively", "cmd-k cmd-["),
+    (
+        "editor.unfoldRecursively",
+        "Unfold Recursively",
+        "cmd-k cmd-]",
+    ),
+    (
+        "editor.toggleFoldRecursively",
+        "Toggle Fold Recursively",
+        "cmd-k cmd-shift-l",
+    ),
+    ("editor.foldAll", "Fold All", "cmd-k cmd-0"),
+    ("editor.unfoldAll", "Unfold All", "cmd-k cmd-j"),
+    (
+        "editor.foldAllExcept",
+        "Fold All Except Selected",
+        "cmd-k cmd--",
+    ),
+    (
+        "editor.unfoldAllExcept",
+        "Unfold All Except Selected",
+        "cmd-k cmd-=",
+    ),
+    (
+        "editor.foldAllBlockComments",
+        "Fold All Block Comments",
+        "cmd-k cmd-/",
+    ),
+    (
+        "editor.foldAllMarkerRegions",
+        "Fold All Regions",
+        "cmd-k cmd-8",
+    ),
+    (
+        "editor.unfoldAllMarkerRegions",
+        "Unfold All Regions",
+        "cmd-k cmd-9",
+    ),
+    ("editor.toggleImportFold", "Toggle Import Fold", ""),
+    ("editor.foldLevel1", "Fold Level 1", "cmd-k cmd-1"),
+    ("editor.foldLevel2", "Fold Level 2", "cmd-k cmd-2"),
+    ("editor.foldLevel3", "Fold Level 3", "cmd-k cmd-3"),
+    ("editor.foldLevel4", "Fold Level 4", "cmd-k cmd-4"),
+    ("editor.foldLevel5", "Fold Level 5", "cmd-k cmd-5"),
+    ("editor.foldLevel6", "Fold Level 6", "cmd-k cmd-6"),
+    ("editor.foldLevel7", "Fold Level 7", "cmd-k cmd-7"),
     ("hover", "Show Hover", "cmd-k cmd-i"),
     (
         "editor.showCallHierarchy",
@@ -441,6 +507,7 @@ pub struct Workbench {
     signatures: signatures::Signatures,
     smart_select: smart_select::SmartSelect,
     layers: layers::Layers,
+    folding: folding::Folding,
     lenses: lenses::Lenses,
     highlights: highlights::Highlights,
     picker: Option<Picker>,
@@ -546,6 +613,7 @@ impl Workbench {
             signatures: Default::default(),
             smart_select: Default::default(),
             layers: Default::default(),
+            folding: Default::default(),
             lenses: Default::default(),
             highlights: Default::default(),
             picker: None,
@@ -706,6 +774,7 @@ impl Workbench {
             self.dismiss(window, cx);
         }
         match cmd.0 {
+            id if folding::is_command(id) => self.fold_command(id, window, cx),
             id if hierarchy::command(id).is_some() => self.hierarchy_command(id, window, cx),
             id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
             "quit" => self.request_close(window, cx),

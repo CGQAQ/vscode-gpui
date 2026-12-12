@@ -14,6 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isWithin } from './workspace.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createAccounts } from './accounts.mjs';
+import { foldingCommands } from './folding.mjs';
 import { hierarchyCommands } from './hierarchies.mjs';
 import { createMenus } from './menus.mjs';
 import { createThemes } from './themes.mjs';
@@ -130,6 +131,7 @@ async function execute(id, args = []) {
   if (id === 'editor.action.wordHighlight.next' || id === 'editor.action.wordHighlight.prev') {
     return send({ type: 'navigateHighlight', previous: id.endsWith('.prev') });
   }
+  if (foldingCommands.includes(id)) return send({ type: 'foldingCommand', id });
   if (id === 'editor.action.wordHighlight.trigger') return send({ type: 'triggerHighlight' });
   if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest' });
   if (id === 'editor.action.smartSelect.expand' || id === 'editor.action.smartSelect.grow') {
@@ -220,7 +222,7 @@ const services = {
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile',
       'editor.action.formatDocument', 'editor.action.formatSelection',
-      ...hierarchyCommands, 'editor.action.linkedEditing',
+      ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],
@@ -285,6 +287,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   themes.refresh();
   docs.documentColors.refresh();
   docs.semanticTokens.refresh();
+  docs.folding.refresh();
   docs.codeLenses.refresh();
   docs.inline.refresh();
   docs.inlayHints.refresh();
@@ -350,6 +353,8 @@ const events = {
   dismissDocumentColors: docs.documentColors.dismiss,
   semanticTokens(event) { dispatch(docs.semanticTokens.request(event)); },
   dismissSemanticTokens: docs.semanticTokens.dismiss,
+  foldingRanges(event) { dispatch(docs.folding.request(event)); },
+  dismissFolding: docs.folding.dismiss,
   codeLenses(event) { dispatch(docs.codeLenses.request(event)); },
   dismissCodeLenses: docs.codeLenses.dismiss,
   runCodeLens(event) { dispatch(docs.codeLenses.run(event)); },

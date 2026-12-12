@@ -155,6 +155,11 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/tree-drag-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_FOLDING_PROBE").is_some() {
+        launch
+            .extensions
+            .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/hierarchy-fixture"));
+    }
     if std::env::var_os("CODE_GPUI_SCM_PROBE").is_some() {
         launch
             .extensions
@@ -428,6 +433,85 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_FOLDING_PROBE").is_some() {
+        let sample = root.join("fold.js");
+        let text = "first();\nsecond();\nthird();\nlast();";
+        fs::write(&sample, text).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&sample, Some(Pos::default()), w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+        let editor = view.read_with(cx, |app, _| {
+            app.tabs[app.active].doc().unwrap().editor.clone()
+        });
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).fold_candidates().len() == 2);
+        key(
+            cx,
+            if cfg!(target_os = "macos") {
+                "cmd-alt-["
+            } else {
+                "cmd-shift-["
+            },
+        );
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).display_map().is_folded_at(0));
+        draw(cx, "folded-editor");
+        editor.read_with(cx, |state, _| {
+            assert!(state.display_map().is_buffer_line_hidden(1));
+            assert!(state.display_map().is_buffer_line_hidden(2));
+            assert!(!state.display_map().is_buffer_line_hidden(3));
+        });
+        key(
+            cx,
+            if cfg!(target_os = "macos") {
+                "cmd-alt-]"
+            } else {
+                "cmd-shift-]"
+            },
+        );
+        wait_for!(|_: &Workbench, cx: &App| editor
+            .read(cx)
+            .display_map()
+            .folded_ranges()
+            .is_empty());
+        key(cx, "cmd-k");
+        key(cx, "cmd-0");
+        wait_for!(
+            |_: &Workbench, cx: &App| editor.read(cx).display_map().folded_ranges().len() == 2
+        );
+        view.update(cx, |app, cx| {
+            let point = Pos {
+                line: 2,
+                character: 2,
+            };
+            app.set_selection(app.active, point, point, cx);
+        });
+        wait_for!(|_: &Workbench, cx: &App| editor
+            .read(cx)
+            .display_map()
+            .folded_ranges()
+            .is_empty());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("editor.foldAllBlockComments"), w, cx)
+            })
+            .unwrap();
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).display_map().is_folded_at(1));
+        key(cx, "cmd-k");
+        key(cx, "cmd-j");
+        wait_for!(|_: &Workbench, cx: &App| editor
+            .read(cx)
+            .display_map()
+            .folded_ranges()
+            .is_empty());
+        view.read_with(cx, |app, _| {
+            assert!(!app.tabs[app.active].dirty());
+            assert_eq!(app.tabs[app.active].doc().unwrap().text.as_ref(), text);
+        });
+        println!("Verified native folding, extension regions, keyboard chords and source reveal.");
+        return;
+    }
     if std::env::var_os("CODE_GPUI_PREVIEW_PROBE").is_some() {
         wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
         let cargo = root.join("Cargo.toml");

@@ -11,6 +11,7 @@ import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
 import { createSemanticTokens } from './semantic-tokens.mjs';
+import { createFolding } from './folding.mjs';
 import { createCodeLenses } from './code-lenses.mjs';
 import { createInlayHints } from './inlay-hints.mjs';
 import { createSelectionRanges } from './selection-ranges.mjs';
@@ -114,6 +115,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const selectionRanges = createSelectionRanges(context);
   const documentColors = createDocumentColors({ ...context, configuration });
   const semanticTokens = createSemanticTokens({ ...context, configuration });
+  const folding = createFolding(context);
   const codeLenses = createCodeLenses({ ...context, configuration, execute });
   const inlayHints = createInlayHints({ ...context, configuration });
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
@@ -123,7 +125,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     ...context, request, execute, snippetFiles, configuration,
   });
   const background = {
-    codeLenses,
+    folding, codeLenses,
     semanticTokens,
     documentColors,
     completion: completions, signature: signatures, documentSymbols, selectionRanges, inlayHints, documentHighlights,
@@ -382,7 +384,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     format: formatting.format, save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
     semanticTokens,
-    codeLenses,
+    folding, codeLenses,
     selectionRanges, inlayHints, documentHighlights, insertSnippet, language, hierarchies, api, runApi,
     cancelQueries() {
       saves.shutdown();
@@ -474,6 +476,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...selectionRanges.services,
         ...documentColors.services,
         ...semanticTokens.services,
+        ...folding.services,
         ...codeLenses.services,
         ...inline.services,
         ...inlayHints.services,

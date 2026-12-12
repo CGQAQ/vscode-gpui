@@ -343,7 +343,12 @@ impl Workbench {
                         Box::new(Cmd("compareSaved")),
                     );
                 }
-                menu = menu.menu("Toggle Word Wrap", Box::new(Cmd("wrap")));
+                menu = menu
+                    .menu("Toggle Word Wrap", Box::new(Cmd("wrap")))
+                    .menu("Fold", Box::new(Cmd("editor.fold")))
+                    .menu("Unfold", Box::new(Cmd("editor.unfold")))
+                    .menu("Fold All", Box::new(Cmd("editor.foldAll")))
+                    .menu("Unfold All", Box::new(Cmd("editor.unfoldAll")));
             }
             if self.groups.split() {
                 menu = menu

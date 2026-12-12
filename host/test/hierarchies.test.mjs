@@ -220,3 +220,37 @@ test('manual linked editing requires identical ranges and maps CRLF to LF offset
   h.result(edit);
   await h.stop();
 });
+
+test('native folding uses validated exclusive GPUI boundaries and preserves language and editor identity', async t => {
+  const { h, doc, other } = await setup(t);
+  h.command('hierarchy.ready');
+  assert.equal(await h.message(), 'ready');
+  assert.equal((await h.next('refreshFolding')).enabled, true);
+  const request = (session, file) => h.send({ type: 'foldingRanges', session, version: file.version, path: file.path });
+  request(1, doc);
+  assert.deepEqual(await h.next('foldingRanges'), {
+    type: 'foldingRanges', session: 1, path: doc.path, version: 1,
+    items: [{ start: 0, end: 3, kind: 'region' }, { start: 1, end: 3, kind: 'comment' }],
+  });
+  h.send(other);
+  request(2, other);
+  assert.equal((await h.next('foldingRanges')).items, null);
+  request(3, { ...doc, version: 0 });
+  request(4, doc);
+  assert.equal((await h.next('foldingRanges')).session, 4);
+  h.command('editor.foldAll');
+  assert.deepEqual(await h.next('foldingCommand'), { type: 'foldingCommand', id: 'editor.foldAll' });
+  await h.stop();
+});
+
+test('a replaced editor cancels a pending folding provider without returning stale candidates', async t => {
+  const { h, doc } = await setup(t);
+  h.send({ ...doc, text: 'waiting for folds', version: 2 });
+  h.send({ type: 'foldingRanges', session: 3, path: doc.path, version: 2 });
+  assert.equal(await h.message(), 'folding started');
+  h.send({ ...doc, version: 3 });
+  assert.equal(await h.message(), 'folding cancelled');
+  h.send({ type: 'foldingRanges', session: 4, path: doc.path, version: 3 });
+  assert.equal((await h.next('foldingRanges')).session, 4);
+  await h.stop();
+});

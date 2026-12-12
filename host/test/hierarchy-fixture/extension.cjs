@@ -53,7 +53,14 @@ exports.activate = context => {
   let refreshed = false;
   const folds = languages.registerFoldingRangeProvider('javascript', {
     onDidChangeFoldingRanges: changed.event,
-    provideFoldingRanges() {
+    provideFoldingRanges(doc, _context, token) {
+      if (doc.getText() === 'waiting for folds') {
+        report('folding started');
+        return new Promise(resolve => token.onCancellationRequested(() => {
+          report('folding cancelled');
+          resolve([]);
+        }));
+      }
       if (!refreshed) {
         refreshed = true;
         changed.fire();

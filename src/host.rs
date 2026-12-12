@@ -34,6 +34,13 @@ pub struct Lookup {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct FoldingRange {
+    pub start: usize,
+    pub end: usize,
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct CodeLens {
     pub line: usize,
     pub title: String,
@@ -530,6 +537,18 @@ pub enum Event {
         path: PathBuf,
         version: u64,
         items: Vec<Highlight>,
+    },
+    FoldingCommand {
+        id: String,
+    },
+    RefreshFolding {
+        enabled: bool,
+    },
+    FoldingRanges {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Option<Vec<FoldingRange>>,
     },
     RefreshCodeLenses {
         enabled: bool,

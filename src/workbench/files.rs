@@ -392,6 +392,12 @@ impl Workbench {
     pub(super) fn set_selection(&self, ix: usize, anchor: Pos, at: Pos, cx: &mut Context<Self>) {
         if let Some(doc) = self.tabs.get(ix).and_then(Tab::doc) {
             doc.editor.update(cx, |state, cx| {
+                for position in [anchor, at] {
+                    state.unfold_at(
+                        lsp_types::Position::new(position.line as u32, position.character as u32),
+                        cx,
+                    );
+                }
                 let a = anchor.byte(state.text());
                 let b = at.byte(state.text());
                 state.set_selected_range_with_direction(a.min(b)..a.max(b), a > b, cx);

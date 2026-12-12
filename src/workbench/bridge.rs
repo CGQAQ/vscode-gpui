@@ -157,6 +157,7 @@ impl Workbench {
         self.refresh_layer(|l| &mut l.inlays, false, cx);
         self.refresh_layer(|l| &mut l.colors, false, cx);
         self.refresh_layer(|l| &mut l.tokens, false, cx);
+        self.refresh_folding(false, cx);
         self.refresh_lenses(false, cx);
         self.highlights.enabled = false;
         self.refresh_highlights(true, cx);
@@ -615,6 +616,19 @@ impl Workbench {
                 version,
                 items,
             } => self.receive_highlights(session, &path, version, items, cx),
+            Event::FoldingCommand { id } => self.fold_command(&id, window, cx),
+            Event::RefreshFolding { enabled } => {
+                self.refresh_folding(enabled, cx);
+                // Registration can arrive after layout, even in a background
+                // window. Start the request without waiting for another frame.
+                self.sync_folding(window, cx);
+            }
+            Event::FoldingRanges {
+                session,
+                path,
+                version,
+                items,
+            } => self.receive_folding(session, &path, version, items, cx),
             Event::RefreshCodeLenses { enabled } => self.refresh_lenses(enabled, cx),
             Event::CodeLenses {
                 session,

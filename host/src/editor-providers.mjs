@@ -4,10 +4,8 @@ import { Position } from 'vs/editor/common/core/position.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { TextEdit, TextReplacement } from 'vs/editor/common/core/edits/textEdit.js';
 import { TextLength } from 'vs/editor/common/core/text/textLength.js';
-import { createFolding } from './folding.mjs';
 import { EditPositions } from './text-edits.mjs';
 
-const foldingCommand = '_executeFoldingRangeProvider';
 const valuesCommand = '_executeInlineValueProvider';
 const formatCommand = '_executeFormatOnTypeProvider';
 const linkedCommand = '_executeLinkedEditingProvider';
@@ -48,7 +46,6 @@ function linkedStops(text, ranges, position) {
 export function createEditorProviders(context) {
   const { ext, docs, activate, providers, active, configuration, edit, request, send } = context;
   const features = ext.ExtHostLanguageFeatures;
-  const folding = createFolding(context);
   const values = new Map(), events = new Map();
   const formatters = new Map(), triggers = new Map();
   const linked = new Map();
@@ -152,7 +149,6 @@ export function createEditorProviders(context) {
 
   return {
     services: {
-      ...folding.services,
       $registerLinkedEditingRangeProvider(handle, selector) { linked.set(handle, selector); },
       $registerOnTypeFormattingSupport(handle, selector, characters) {
         formatters.set(handle, selector);
@@ -167,7 +163,6 @@ export function createEditorProviders(context) {
       },
     },
     unregister(handle) {
-      folding.unregister(handle);
       linked.delete(handle);
       formatters.delete(handle);
       triggers.delete(handle);
@@ -176,13 +171,12 @@ export function createEditorProviders(context) {
       }
     },
     typed, linkedEditing,
-    api: new Set([foldingCommand, valuesCommand, formatCommand, linkedCommand]),
+    api: new Set([valuesCommand, formatCommand, linkedCommand]),
     async execute(id, resource, ...args) {
       const doc = docs.get(URI.revive(resource).fsPath);
       if (!doc) return;
       await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
       if (!fresh(doc)) return id === formatCommand ? undefined : [];
-      if (id === foldingCommand) return folding.query(doc, fresh);
       if (id === valuesCommand) return inlineValues(doc, ...args);
       if (id === linkedCommand) return linkedRanges(doc, ...args);
       return format(doc, args[0], args[1], args[2], none);

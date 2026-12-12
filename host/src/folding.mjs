@@ -1,15 +1,45 @@
-import { CancellationToken } from 'vs/base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { MAX_FOLDING_REGIONS } from 'vs/editor/contrib/folding/browser/foldingRanges.js';
 import { computeRanges } from 'vs/editor/contrib/folding/browser/indentRangeProvider.js';
 import { sanitizeRanges } from 'vs/editor/contrib/folding/browser/syntaxRangeProvider.js';
 
-export function createFolding({ ext, providers, configuration }) {
+export const foldingCommands = [
+  'editor.fold', 'editor.unfold', 'editor.toggleFold',
+  'editor.foldRecursively', 'editor.unfoldRecursively', 'editor.toggleFoldRecursively',
+  'editor.foldAll', 'editor.unfoldAll', 'editor.foldAllExcept', 'editor.unfoldAllExcept',
+  'editor.foldAllBlockComments', 'editor.foldAllMarkerRegions', 'editor.unfoldAllMarkerRegions',
+  'editor.toggleImportFold', ...Array.from({ length: 7 }, (_, i) => 'editor.foldLevel' + (i + 1)),
+];
+
+export function createFolding({ ext, providers, configuration, docs, activate, send }) {
   const registry = new Map();
   const events = new Map();
   let revision = 0;
 
-  async function query(doc, fresh) {
+  const pending = new Map();
+
+  function fresh(doc) {
+    const current = docs.get(doc.path);
+    return current?.version === doc.version && current.text === doc.text && current.languageId === doc.languageId;
+  }
+
+  function dismiss({ session }) {
+    pending.get(session)?.source.dispose(true);
+    pending.delete(session);
+  }
+
+  function refresh() {
+    revision++;
+    send({ type: 'refreshFolding', enabled: !!registry.size });
+  }
+
+  async function query(doc, token, native = false) {
+    await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
+    if (!fresh(doc) || token.isCancellationRequested) return [];
+    // GPUI already has a local highlighter. An unmatched selector must not
+    // replace its syntax folds with an unrelated provider's fallback.
+    if (native && !providers(registry, doc).length) return null;
     const { defaults, userLocal, workspace } = configuration;
     const settings = defaults.merge(userLocal, workspace).override(doc.languageId);
     if (settings.getValue('editor.folding') === false) return [];
@@ -26,14 +56,14 @@ export function createFolding({ ext, providers, configuration }) {
         const start = revision;
         const lists = await Promise.all(providers(registry, doc).map(async (handle, rank) => {
           try {
-            const ranges = await ext.ExtHostLanguageFeatures.$provideFoldingRanges(handle, uri, {}, CancellationToken.None);
+            const ranges = await ext.ExtHostLanguageFeatures.$provideFoldingRanges(handle, uri, {}, token);
             return ranges?.filter(r => Number.isInteger(r.start) && Number.isInteger(r.end)
               && r.start > 0 && r.end > r.start && r.end <= lines.length).map(r => ({ ...r, rank }));
           } catch (error) {
-            console.warn(error);
+            if (!token.isCancellationRequested) console.warn(error);
           }
         }));
-        if (!fresh(doc)) return [];
+        if (token.isCancellationRequested || !fresh(doc)) return [];
         if (start !== revision) continue;
         // Returning [] suppresses the indentation fallback. Returning null or
         // undefined lets the remaining providers or indentation supply ranges.
@@ -59,22 +89,52 @@ export function createFolding({ ext, providers, configuration }) {
     });
   }
 
+  async function request({ path, session, version }) {
+    const doc = docs.get(path);
+    if (!doc || doc.version !== version) return;
+    const source = new CancellationTokenSource();
+    pending.set(session, { source, doc });
+    try {
+      const ranges = await query(doc, source.token, true);
+      if (!pending.has(session) || !fresh(doc)) return;
+      // The public API uses inclusive one-based lines. GPUI keeps its
+      // terminal line visible, so the one-based end is already exclusive.
+      const items = ranges?.map(r => ({ start: r.start - 1, end: r.end, kind: r.kind?.value })) ?? null;
+      send({ type: 'foldingRanges', path, session, version, items });
+    } finally {
+      pending.delete(session);
+      source.dispose();
+    }
+  }
+
   return {
+    request, dismiss, refresh,
+    cancel() { for (const session of pending.keys()) dismiss({ session }); },
+    invalidate() {
+      for (const [session, state] of pending) if (!fresh(state.doc)) dismiss({ session });
+    },
+    async execute(resource) {
+      const doc = docs.get(URI.revive(resource).fsPath);
+      return doc ? query(doc, CancellationToken.None) : [];
+    },
     services: {
       $registerFoldingRangeProvider(handle, selector, _extension, event) {
         registry.set(handle, selector);
         if (event != null) events.set(event, handle);
-        revision++;
+        refresh();
       },
       $emitFoldingRangeEvent(event) {
-        if (events.has(event)) revision++;
+        if (!events.has(event)) return;
+        // Active queries already retry on revision changes. Asking the
+        // workbench to restart them here could create a refresh loop.
+        if (pending.size) revision++;
+        else refresh();
       },
     },
     unregister(handle) {
       if (!registry.delete(handle)) return;
       for (const [id, owner] of events) if (owner === handle) events.delete(id);
-      revision++;
+      refresh();
     },
-    query,
   };
 }

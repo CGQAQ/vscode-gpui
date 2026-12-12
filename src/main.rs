@@ -240,6 +240,12 @@ fn main() -> Result<()> {
                     item("Toggle Secondary Side Bar", "secondary"),
                     item("Toggle Panel", "panel"),
                     item("Word Wrap", "wrap"),
+                    MenuItem::separator(),
+                    item("Fold", "editor.fold"),
+                    item("Unfold", "editor.unfold"),
+                    item("Toggle Fold", "editor.toggleFold"),
+                    item("Fold All", "editor.foldAll"),
+                    item("Unfold All", "editor.unfoldAll"),
                 ]),
                 Menu::new("Run").items([
                     item("Start Debugging / Continue", "debug.start"),

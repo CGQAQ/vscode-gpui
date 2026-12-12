@@ -20,6 +20,7 @@ const providerCommands = new Map([
   ['_executeSignatureHelpProvider', 'signature'],
   ['_executeCompletionItemProvider', 'completion'],
   ['_executeDocumentSymbolProvider', 'documentSymbols'],
+  ['_executeFoldingRangeProvider', 'folding'],
   ['_executeSelectionRangeProvider', 'selectionRanges'],
   ['_executeInlayHintProvider', 'inlayHints'],
   ['_executeCodeLensProvider', 'codeLenses'],
