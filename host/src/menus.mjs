@@ -45,7 +45,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ info, init, configuration, send, activeDocument, activeDiff = () => undefined, views, viewActions }) {
+export function createMenus({ info, init, configuration, send, activeDocument, activeDiff = () => undefined, views, viewActions, scmChanged }) {
   const custom = new Map();
   const expressions = new Map();
   const commands = new Map(info.flatMap(ext => ext.commands.map(c => [c.id, c.title])));
@@ -77,7 +77,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     return [doc?.path, doc?.languageId, activeDiff()?.modified];
   };
 
-  function refresh(explorer) {
+  function refresh(explorer, scm) {
     const [file, editorLanguage, diffUri] = active();
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
     const editorPath = diff ? diff.path : file;
@@ -87,13 +87,13 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     const folder = resource?.scheme === 'file' && configuration.folders.length
       ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
     const folderSettings = folder && configuration.folders[folder.index][1];
-    if (!explorer) last = [file, language, diffUri];
+    if (!explorer && !scm) last = [file, language, diffUri];
     const masks = new Map();
     // Precompute the small set of local editor states. GPUI can then handle
     // selection changes, dirty buffers and focus synchronously on keydown or
     // right click, while Code - OSS parses and evaluates the real when clauses.
-    const contexts = Array.from({ length: 16 }, (_, i) => {
-      const focus = i >> 2;
+    const contexts = Array.from({ length: scm ? 1 : 16 }, (_, i) => {
+      const focus = scm ? 3 : i >> 2;
       const editor = !explorer && !!(diff || editorPath) && focus === 0;
       const dirty = !diff && !!editorPath && !!(i & 2);
       const values = {
@@ -115,6 +115,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       };
       return {
         getValue(key) {
+          if (scm && Object.hasOwn(scm.values, key)) return scm.values[key];
           if (Object.hasOwn(values, key)) return values[key];
           if (key.startsWith('config.')) return setting(configuration, key.slice(7), language, folderSettings);
           return custom.get(key);
@@ -151,16 +152,18 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
           if (children.length) items.push({ title: labels.get(entry.submenu), visible, children, ...order });
         } else if (commands.has(entry.command)) {
           const id = entry.command;
-          const action = diff && name === 'editor/title' ? viewActions.get(id) : undefined;
+          const action = scm || (diff && name === 'editor/title') ? viewActions.get(id) : undefined;
           items.push({ id, title: commands.get(id), ...action, visible, enabled: enabled(id), ...order });
         }
       }
       return items.sort(compare);
     }
+    if (scm) return build(scm.name);
     if (explorer) {
       send({ type: 'explorerMenu', id: explorer.id, items: build('explorer/context') });
       return;
     }
+    scmChanged?.();
     const palette = Object.create(null);
     const rules = menus.get('commandPalette') ?? [];
     for (const id of commands.keys()) {
@@ -212,6 +215,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     },
     refresh: () => refresh(),
     explorer: event => refresh(event),
+    scm: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     changed() {
       if (!last || active().some((value, i) => value !== last[i])) refresh();
     },

@@ -233,6 +233,11 @@ impl Workbench {
                     self.progress.insert(progress.id, progress);
                 }
             }
+            Event::ScmMenus { handle, actions } => {
+                if let Some(entry) = self.scm.entries.get_mut(&handle) {
+                    entry.model.actions = actions;
+                }
+            }
             Event::Scm { handle, provider } => self.update_provider(handle, provider, window, cx),
             Event::Testing { snapshot } => self.testing = snapshot,
             Event::Debug { update } => self.handle_debug(update, window, cx),

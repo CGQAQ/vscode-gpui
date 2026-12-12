@@ -1,9 +1,11 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
+mod scm;
 mod user;
 use super::*;
 use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};
 use gpui_kit::component::{input, native_menu::NativeMenu};
 use host::{Binding, MenuEntry, Menus};
+pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -163,6 +165,26 @@ impl Contributions {
         path: Option<&Path>,
         explorer: bool,
     ) -> NativeMenu {
+        Self::build_menu(entries, mask, &|item, id| {
+            let action = MenuCommand {
+                id: id.to_owned(),
+                resource: path.map(Path::to_owned),
+                diff_uri: self.state.as_ref().and_then(|s| s.diff_uri.clone()),
+                explorer,
+            };
+            let label = match self.shortcut(id, mask) {
+                Some(shortcut) => format!("{}    {}", item.title, shortcut),
+                None => item.title.clone(),
+            };
+            (label, Box::new(action))
+        })
+    }
+
+    fn build_menu(
+        entries: &[MenuEntry],
+        mask: u16,
+        make_action: &impl Fn(&MenuEntry, &str) -> (String, Box<dyn gpui::Action>),
+    ) -> NativeMenu {
         let mut menu = NativeMenu::new();
         let mut group = None;
         for item in entries {
@@ -172,7 +194,7 @@ impl Contributions {
             let children = if item.children.is_empty() {
                 None
             } else {
-                let submenu = self.append(&item.children, mask, path, explorer);
+                let submenu = Self::build_menu(&item.children, mask, make_action);
                 if submenu.is_empty() {
                     continue;
                 }
@@ -185,17 +207,8 @@ impl Contributions {
             if let Some(children) = children {
                 menu = menu.submenu(item.title.clone(), children);
             } else if let Some(id) = &item.id {
-                let action = MenuCommand {
-                    id: id.clone(),
-                    resource: path.map(Path::to_owned),
-                    diff_uri: self.state.as_ref().and_then(|s| s.diff_uri.clone()),
-                    explorer,
-                };
-                let label = match self.shortcut(id, mask) {
-                    Some(shortcut) => format!("{}    {}", item.title, shortcut),
-                    None => item.title.clone(),
-                };
-                menu = menu.menu_with_disabled(label, item.enabled & mask == 0, Box::new(action));
+                let (label, action) = make_action(item, id);
+                menu = menu.menu_with_disabled(label, item.enabled & mask == 0, action);
             }
         }
         menu

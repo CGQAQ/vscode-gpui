@@ -1,3 +1,4 @@
+mod actions;
 mod providers;
 use super::*;
 use crate::workbench::source_control::Change;

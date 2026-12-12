@@ -1,14 +1,15 @@
 // Keep command objects (including opaque, converted arguments) in Code - OSS.
 // Only provider/group/resource handles cross the native input boundary.
+import { createScmMenus, scmArgument } from './scm-menus.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { basename, dirname, relative } from 'node:path';
 
-function resource(root, [handle, source, , tooltip, strike, faded, , command]) {
+function resource(root, [handle, source, , tooltip, strike, faded, contextValue, command]) {
   const uri = URI.revive(source);
   const path = uri.scheme === 'file' ? uri.fsPath : uri.path;
   const folder = root && root.scheme === uri.scheme && root.authority === uri.authority
     ? relative(root.fsPath, dirname(path)) : dirname(path);
-  return { command, row: { handle, path, name: basename(path) || uri.toString(), folder,
+  return { command, contextValue, row: { handle, path, name: basename(path) || uri.toString(), folder,
     tooltip: [uri.scheme === 'file' ? path : uri.toString(), tooltip].filter(Boolean).join('\n'),
     strike: !!strike, faded: !!faded } };
 }
@@ -31,7 +32,7 @@ function splice(provider, splices) {
   }
 }
 
-export function createScm({ ext, activate, execute, send, dispatch }) {
+export function createScm({ ext, activate, execute, send, dispatch, menus }) {
   const providers = new Map();
   const api = ext.ExtHostSCM;
   function update(handle, change) {
@@ -42,19 +43,23 @@ export function createScm({ ext, activate, execute, send, dispatch }) {
     p.pending = setImmediate(() => {
       p.pending = undefined;
       const groups = [];
+      const table = createScmMenus(p, menus);
       for (const g of p.groups.values()) {
         if (g.hideWhenEmpty && !g.items.length) continue;
-        groups.push({ handle: g.handle, label: g.label, resources: g.items.map(item => item.row) });
+        groups.push(table.group(g));
       }
+      p.buildMenus = table.build;
+      const actions = p.buildMenus();
+      p.previousMenus = JSON.stringify(actions);
       const count = p.count ?? groups.reduce((n, g) => n + g.resources.length, 0);
       send({ type: 'scm', handle, provider: { label: p.label, root: p.root?.fsPath,
-        groups, count, input: p.input, accept: p.accept?.title, commandVersion: p.commandVersion } });
+        groups, count, actions, input: p.input, accept: p.accept?.title, commandVersion: p.commandVersion } });
     });
   }
 
   const service = {
     $registerSourceControl(handle, _parent, id, label, root) {
-      providers.set(handle, { label: label || id, root: URI.revive(root), groups: new Map(),
+      providers.set(handle, { id, label: label || id, root: URI.revive(root), groups: new Map(),
         input: { text: '', placeholder: '', revision: 0, enabled: true, visible: true }, commandVersion: 0 });
       update(handle, () => {});
     },
@@ -65,6 +70,7 @@ export function createScm({ ext, activate, execute, send, dispatch }) {
     },
     $updateSourceControl(handle, features) {
       update(handle, p => {
+        if ('contextValue' in features) p.contextValue = features.contextValue;
         if ('count' in features) p.count = features.count;
         // JSON RPC drops undefined keys. An empty feature delta can be an
         // unregistered command, so fail closed rather than invoke a stale one.
@@ -85,8 +91,8 @@ export function createScm({ ext, activate, execute, send, dispatch }) {
     },
     $registerGroups(handle, groups, splices) {
       update(handle, p => {
-        for (const [group, , label, features] of groups) {
-          p.groups.set(group, { handle: group, label, ...features, items: [] });
+        for (const [group, id, label, features] of groups) {
+          p.groups.set(group, { handle: group, id, label, ...features, items: [] });
         }
         splice(p, splices);
       });
@@ -107,7 +113,8 @@ export function createScm({ ext, activate, execute, send, dispatch }) {
     $setInputBoxEnablement(handle, enabled) { update(handle, p => { p.input.enabled = enabled; }); },
   };
 
-  async function action({ op, handle, group, resource, text, revision, commandVersion }) {
+  async function action(event) {
+    const { op, handle, group, resource, text, revision, commandVersion } = event;
     if (op === 'open') {
       await activate('onView:workbench.scm');
       return activate('onView:workbench.view.scm');
@@ -116,6 +123,11 @@ export function createScm({ ext, activate, execute, send, dispatch }) {
     const p = providers.get(handle);
     if (!p) return;
     if (op === 'select') return api.$setSelectedSourceControl(handle);
+    if (op === 'menu') {
+      const arg = scmArgument(p, event, menus);
+      if (arg) return execute(event.command, [arg]);
+      return;
+    }
     if (op === 'resource') {
       const item = p.groups.get(group)?.items.find(r => r.row.handle === resource);
       if (!item) return;
@@ -133,5 +145,17 @@ export function createScm({ ext, activate, execute, send, dispatch }) {
       return execute(p.accept.id, p.accept.arguments);
     }
   }
-  return { service, action };
+  function refreshMenus() {
+    // Configuration, active editor and setContext can change independently
+    // of a provider. Update only its menu table, not the entire resource list.
+    for (const [handle, p] of providers) {
+      if (p.pending || !p.buildMenus) continue;
+      const actions = p.buildMenus();
+      const serialized = JSON.stringify(actions);
+      if (serialized === p.previousMenus) continue;
+      p.previousMenus = serialized;
+      send({ type: 'scmMenus', handle, actions });
+    }
+  }
+  return { service, action, refreshMenus };
 }

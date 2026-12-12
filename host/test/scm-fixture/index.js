@@ -5,11 +5,12 @@ exports.activate = context => {
   const repo = vscode.scm.createSourceControl('fixture', 'Fixture SCM', root);
   const group = repo.createResourceGroup('changes', 'Pending');
   const empty = repo.createResourceGroup('empty', 'Empty');
+  group.contextValue = 'pending';
   empty.hideWhenEmpty = true;
   const command = (id, fn) => context.subscriptions.push(vscode.commands.registerCommand('fixture.' + id, fn));
   const file = name => vscode.Uri.joinPath(root, name);
   const item = name => ({
-    resourceUri: file(name),
+    resourceUri: file(name), contextValue: 'removed',
     command: { command: 'fixture.inspect', title: 'Inspect', arguments: [file(name)] },
     decorations: { strikeThrough: true, faded: true, tooltip: 'Removed locally' },
   });
@@ -29,6 +30,22 @@ exports.activate = context => {
     vscode.window.showInformationMessage('Submitted ' + source.inputBox.value);
     repo.inputBox.value = '';
   });
+  const report = text => vscode.window.showInformationMessage(text);
+  command('repoAction', target => {
+    if (target !== repo) throw new Error('Expected original source control');
+    report('SCM provider ' + target.id);
+  });
+  command('groupAction', target => {
+    if (target !== group) throw new Error('Expected original resource group');
+    report('SCM group ' + target.id);
+  });
+  const inspectRow = target => {
+    if (!group.resourceStates.includes(target)) throw new Error('Expected original resource state');
+    report('SCM resource ' + target.resourceUri.path.split('/').pop());
+  };
+  command('rowAction', inspectRow);
+  command('nestedAction', inspectRow);
+  command('lock', () => vscode.commands.executeCommand('setContext', 'fixture.locked', true));
   command('splice', () => {
     group.label = 'Updated';
     group.resourceStates = [item('a'), item('b'), item('e'), item('f')];

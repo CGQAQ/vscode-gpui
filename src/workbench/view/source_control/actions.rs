@@ -1,0 +1,67 @@
+use super::*;
+use menus::{ScmCommand, ScmTarget};
+
+impl Workbench {
+    pub(super) fn scm_row_actions(
+        &self,
+        mut row: Stateful<Div>,
+        target: ScmTarget,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let actions = self.scm_actions(target);
+        if actions.is_empty() {
+            return row;
+        }
+        let title = target.group.is_none();
+        let primary = if title { "navigation" } else { "inline" };
+        let colors = theme::palette(cx);
+        row = row.group("scm-actions").on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                app.scm_menu(target).show(event.position, w, cx);
+            }),
+        );
+        let mut visible = 0;
+        for (index, item) in actions.iter().enumerate() {
+            if visible == 2 || item.group != primary {
+                continue;
+            }
+            let (Some(id), Some(svg)) = (&item.id, item.icon.and_then(icons::codicon)) else {
+                continue;
+            };
+            let command = ScmCommand {
+                target,
+                id: id.clone(),
+            };
+            let enabled = item.enabled != 0;
+            visible += 1;
+            row = row.child(
+                tool_button(("scm-action", index), item.title.clone(), cx)
+                    .size(px(18.))
+                    .child(icon(&svg, 15., colors.sidebar_text))
+                    .when(!title, |s| {
+                        s.invisible().group_hover("scm-actions", |s| s.visible())
+                    })
+                    .when(!enabled, |s| s.opacity(0.5))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        if enabled {
+                            app.run_scm_menu(&command, w, cx);
+                        }
+                    })),
+            );
+        }
+        if title && visible < actions.len() {
+            row = row.child(
+                tool_button("scm-more", "More Actions", cx)
+                    .size(px(18.))
+                    .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.scm_menu(target).show(w.mouse_position(), w, cx);
+                    })),
+            );
+        }
+        row
+    }
+}

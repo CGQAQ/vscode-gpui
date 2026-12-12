@@ -328,6 +328,10 @@ pub enum Event {
         id: u64,
         items: Vec<MenuEntry>,
     },
+    ScmMenus {
+        handle: usize,
+        actions: Vec<Vec<MenuEntry>>,
+    },
     Scm {
         handle: usize,
         provider: Option<Box<scm::Provider>>,

@@ -4,5 +4,34 @@
   "version": "1.0.0",
   "engines": { "vscode": "^1.90.0" },
   "activationEvents": ["onView:workbench.scm"],
-  "main": "index.js"
+  "main": "index.js",
+  "contributes": {
+    "commands": [
+      { "command": "fixture.repoAction", "title": "Inspect Repository", "icon": "$(info)" },
+      { "command": "fixture.groupAction", "title": "Inspect Group", "icon": "$(list-tree)" },
+      { "command": "fixture.rowAction", "title": "Inspect Removal", "icon": "$(eye)", "enablement": "!fixture.locked" },
+      { "command": "fixture.nestedAction", "title": "Review Resource" }
+    ],
+    "submenus": [{ "id": "fixture.scmTools", "label": "Tools" }],
+    "menus": {
+      "scm/title": [
+        { "command": "fixture.repoAction", "when": "scmProvider == fixture && scmProviderHasRootUri", "group": "navigation" },
+        { "command": "fixture.rowAction", "when": "scmProvider == other" }
+      ],
+      "scm/resourceGroup/context": [
+        { "command": "fixture.groupAction", "when": "scmResourceGroup == changes && scmResourceGroupState == pending", "group": "inline" }
+      ],
+      "scm/resourceState/context": [
+        { "command": "fixture.rowAction", "when": "scmProvider == fixture && scmResourceGroup == changes && scmResourceState == removed", "group": "inline" },
+        { "submenu": "fixture.scmTools", "when": "scmResourceState == removed && !fixture.locked", "group": "tools" }
+      ],
+      "fixture.scmTools": [{ "command": "fixture.nestedAction" }],
+      "commandPalette": [
+        { "command": "fixture.repoAction", "when": "false" },
+        { "command": "fixture.groupAction", "when": "false" },
+        { "command": "fixture.rowAction", "when": "false" },
+        { "command": "fixture.nestedAction", "when": "false" }
+      ]
+    }
+  }
 }

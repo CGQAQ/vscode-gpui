@@ -8,6 +8,7 @@ pub struct Provider {
     pub root: Option<PathBuf>,
     pub count: u64,
     pub groups: Vec<Group>,
+    pub actions: Vec<Vec<super::MenuEntry>>,
     pub input: Input,
     pub accept: Option<String>,
     pub command_version: u64,
@@ -24,6 +25,7 @@ pub struct Input {
 
 #[derive(Debug, Deserialize)]
 pub struct Group {
+    pub menu: usize,
     pub handle: usize,
     pub label: String,
     pub resources: Vec<Resource>,
@@ -31,6 +33,7 @@ pub struct Group {
 
 #[derive(Debug, Deserialize)]
 pub struct Resource {
+    pub menu: usize,
     pub handle: usize,
     pub path: PathBuf,
     pub name: String,

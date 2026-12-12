@@ -64,3 +64,43 @@ test('SCM provider splices, command delegation, input and disposal through Code 
   await until(r => !r);
   await h.stop();
 });
+
+test('SCM menus forward original objects and revalidate conditions before executing', async t => {
+  const h = await launch(t, project(t), resolve('test/scm-fixture'));
+  h.send({ type: 'scm', op: 'open' });
+  let update;
+  do { update = await h.next('scm'); } while (!update.provider.groups.length);
+  const { handle, provider: { groups, actions } } = update;
+  const group = groups[0];
+  const [b, d, , diff] = group.resources;
+  const menu = (command, target, row) => h.send({ type: 'scm', op: 'menu', handle,
+    command: 'fixture.' + command, group: target?.handle, resource: row?.handle });
+  assert.deepEqual(actions[0].map(i => i.id), ['fixture.repoAction']);
+  assert.equal(actions[group.menu][0].id, 'fixture.groupAction');
+  assert.ok(actions[group.menu][0].icon);
+  assert.equal(b.menu, d.menu);
+  assert.equal(actions[d.menu][0].id, 'fixture.rowAction');
+  assert.ok(actions[d.menu][0].enabled);
+  assert.equal(actions[d.menu][1].children[0].id, 'fixture.nestedAction');
+  assert.deepEqual(actions[diff.menu], []);
+  menu('repoAction');
+  assert.equal((await h.next('message')).text, 'SCM provider fixture');
+  menu('groupAction', group);
+  assert.equal((await h.next('message')).text, 'SCM group changes');
+  menu('rowAction', group, diff); // Wrong context.
+  menu('rowAction', group, d);
+  assert.equal((await h.next('message')).text, 'SCM resource d');
+  menu('nestedAction', group, b);
+  assert.equal((await h.next('message')).text, 'SCM resource b');
+  h.command('fixture.lock');
+  const locked = await h.next('scmMenus');
+  assert.equal(locked.handle, handle);
+  assert.equal(locked.actions[d.menu].length, 1);
+  assert.equal(locked.actions[d.menu][0].enabled, 0);
+  menu('rowAction', group, d);
+  menu('nestedAction', group, b);
+  menu('repoAction', group, d);
+  menu('groupAction', group);
+  assert.equal((await h.next('message')).text, 'SCM group changes');
+  await h.stop();
+});

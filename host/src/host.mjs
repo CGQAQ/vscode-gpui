@@ -96,7 +96,7 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
-const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions });
+const menus = createMenus({ info, init, configuration, send, scmChanged: () => scm.refreshMenus(), activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions });
 const terminals = createTerminals({
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
   report, activate, request, extensions: init.extensions.allExtensions,
@@ -105,7 +105,7 @@ const tasks = createTasks({ ext, activate, workspace: init.workspace, terminals,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, send, request, report, dispatch });
 
-const scm = createScm({ ext, activate, execute, send, dispatch });
+const scm = createScm({ ext, activate, execute, send, dispatch, menus });
 const testing = createTesting({ ext, activate, send, dispatch });
 const debug = createDebug({
   ext, init, docs, request, send, report, workspace: init.workspace, activate, dispatch,

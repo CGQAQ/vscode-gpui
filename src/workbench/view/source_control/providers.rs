@@ -1,4 +1,5 @@
 use super::*;
+use menus::ScmTarget;
 
 impl Workbench {
     pub(super) fn provider_picker(&self, cx: &mut Context<Self>) -> Div {
@@ -46,6 +47,18 @@ impl Workbench {
                         )
                     })
                     .child(spacer())
+                    .when_some(handle, |s, handle| {
+                        self.scm_row_actions(
+                            s,
+                            ScmTarget {
+                                handle,
+                                group: None,
+                                resource: None,
+                                menu: 0,
+                            },
+                            cx,
+                        )
+                    })
                     .when(count > 0, |s| s.child(count_badge(count, colors)))
                     .on_click(cx.listener(move |app, _, _, cx| app.select_provider(handle, cx))),
             );
@@ -156,6 +169,18 @@ impl Workbench {
                                     .child(icon(chevron, 16., colors.sidebar_text))
                                     .child(label(group.label.to_uppercase()))
                                     .child(spacer())
+                                    .map(|s| {
+                                        app.scm_row_actions(
+                                            s,
+                                            ScmTarget {
+                                                handle,
+                                                group: Some(id),
+                                                resource: None,
+                                                menu: group.menu,
+                                            },
+                                            cx,
+                                        )
+                                    })
                                     .child(count_badge(group.resources.len() as u64, colors))
                                     .on_click(cx.listener(move |app, _, _, cx| {
                                         if let Some(e) = app.scm.entries.get_mut(&handle) {
@@ -190,6 +215,18 @@ impl Workbench {
                                         .text_color(rgb(colors.dim))
                                         .child(resource.folder.clone()),
                                 )
+                                .map(|s| {
+                                    app.scm_row_actions(
+                                        s,
+                                        ScmTarget {
+                                            handle,
+                                            group: Some(id),
+                                            resource: Some(item),
+                                            menu: resource.menu,
+                                        },
+                                        cx,
+                                    )
+                                })
                                 .on_click(cx.listener(move |app, _, _, cx| {
                                     app.scm_resource(handle, id, item, cx)
                                 }))

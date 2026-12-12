@@ -1902,6 +1902,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::command))
             .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::run_menu))
+            .on_action(cx.listener(Self::run_scm_menu))
             .on_action(
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),
             )

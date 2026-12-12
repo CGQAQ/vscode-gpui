@@ -617,6 +617,57 @@ async fn exercise(
             .iter()
             .any(|line| line.contains("Inspected d false")));
         draw(cx, "scm-provider");
+        let (provider, group, item) = view.read_with(cx, |app, _| {
+            let g = &app.scm.entries[&id].model.groups[0];
+            let resource = &g.resources[1];
+            let provider = menus::ScmTarget {
+                handle: id,
+                group: None,
+                resource: None,
+                menu: 0,
+            };
+            let group = menus::ScmTarget {
+                group: Some(g.handle),
+                menu: g.menu,
+                ..provider
+            };
+            let item = menus::ScmTarget {
+                resource: Some(resource.handle),
+                menu: resource.menu,
+                ..group
+            };
+            for target in [provider, group, item] {
+                assert!(!app.scm_menu(target).is_empty());
+            }
+            assert_eq!(app.scm_actions(item)[1].children.len(), 1);
+            (provider, group, item)
+        });
+        for (target, command, expected) in [
+            (provider, "fixture.repoAction", "SCM provider fixture"),
+            (group, "fixture.groupAction", "SCM group changes"),
+            (item, "fixture.nestedAction", "SCM resource d"),
+        ] {
+            handle
+                .update(cx, |_, w, cx| {
+                    w.dispatch_action(
+                        Box::new(menus::ScmCommand {
+                            target,
+                            id: command.into(),
+                        }),
+                        cx,
+                    )
+                })
+                .unwrap();
+            wait_for!(|app: &Workbench, _: &App| app
+                .output
+                .iter()
+                .any(|line| line.contains(expected)));
+        }
+        view.read_with(cx, |app, _| app.execute("fixture.lock"));
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.scm_actions(item), [action] if action.enabled == 0)
+        );
+        println!("Verified native SCM menus, original source control objects and live enablement.");
         handle
             .update(cx, |_, w, cx| {
                 w.focus(&view.read(cx).scm.entries[&id].input.focus_handle(cx), cx);

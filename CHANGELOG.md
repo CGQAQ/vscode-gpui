@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.81.0
+
+Source Control extensions can add toolbar buttons and context menus to groups and individual resources. Actions respect current context and enablement and receive the original provider object when invoked.
+
 ## 0.80.0
 
 Browse call and type hierarchies in a persistent sidebar. Switch directions, drill into related symbols and retrace your steps without closing the results. Source links work across files and workspace folders.
