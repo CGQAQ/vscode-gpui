@@ -46,6 +46,7 @@ function loadExtension(root) {
   for (const notebook of many(contributes.notebooks)) {
     if (notebook.type) events.add('onNotebookSerializer:' + notebook.type);
   }
+  for (const task of many(contributes.taskDefinitions)) events.add('onTaskType:' + task.type);
   const views = new Map();
   for (const view of Object.values(contributes.views ?? {}).flat()) {
     if (!view.id) continue;

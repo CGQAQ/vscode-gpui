@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { resolve } from 'node:path';
+import { launch, project } from './helpers.mjs';
+
+const fixture = resolve('test/terminal-fixture');
+async function next(h, op) {
+  const { event } = await h.next('terminal');
+  assert.equal(event.op, op);
+  return event;
+}
+
+test('CustomExecution callbacks use their upstream task ID, finish with output and run again by handle', async t => {
+  const h = await launch(t, project(t), fixture);
+  for (const fromExtension of [false, true]) {
+    if (fromExtension) h.command('fixture.customTask');
+    else {
+      h.send({ type: 'task', op: 'pick' });
+      h.result(await h.next('pick'), 0);
+    }
+    const confirm = await h.next('taskConfirm');
+    assert.equal(confirm.name, 'Custom');
+    assert.match(confirm.definition, /sample-pty/);
+    h.result(confirm, true);
+    assert.equal((await h.next('task')).event.op, 'started');
+    assert.deepEqual(await h.message(), { opened: 'Custom' });
+    assert.match((await h.next('task')).event.text, /Task output/);
+    assert.deepEqual(await h.message(), { closed: 'Custom', code: 4 });
+    assert.deepEqual((await h.next('task')).event, { op: 'ended', code: 4, cancelled: false });
+  }
+  await h.stop();
+});
+
+test('Extension pseudoterminal creation, early show/sendText, input, resize and disposal', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command('fixture.pty');
+  const opened = await next(h, 'open');
+  const { id } = opened;
+  assert.equal(opened.custom, true);
+  assert.equal((await next(h, 'show')).preserveFocus, true);
+  assert.deepEqual(await h.message(), { opened: 'Virtual' });
+  let text = '';
+  while (!text.includes('input echo')) text += (await next(h, 'data')).text;
+  assert.match(text, /Ready/);
+  h.send({ type: 'terminal', id, op: 'select' });
+  h.send({ type: 'terminal', id, op: 'resize', columns: 115, rows: 40 });
+  h.send({ type: 'terminal', id, op: 'input', text: 'native' });
+  while (!text.includes('input native')) text += (await next(h, 'data')).text;
+  assert.match(text, /size 115x40/);
+  h.command('fixture.dispose');
+  assert.equal((await next(h, 'close')).id, id);
+  assert.deepEqual(await h.message(), { closed: 'Virtual' });
+  await h.stop();
+});
+
+test('Process terminal delegates its PTY to the workbench and forwards PID, input and exit', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  h.command('fixture.shell');
+  const opened = await next(h, 'open');
+  assert.equal(opened.custom, false);
+  assert.equal(opened.shell, '/bin/cat');
+  assert.equal(opened.cwd, p.root);
+  assert.equal(opened.env.TEST_GPUI, 'yes');
+  assert.equal((await next(h, 'show')).preserveFocus, false);
+  assert.equal((await next(h, 'input')).text, 'hello\r');
+  assert.deepEqual(await h.message(), { opened: 'Shell' });
+  h.send({ type: 'terminal', op: 'pid', id: opened.id, pid: 12345 });
+  assert.deepEqual(await h.message(), { pid: 12345 });
+  h.send({ type: 'terminal', op: 'exit', id: opened.id, code: 7 });
+  assert.equal((await next(h, 'close')).id, opened.id);
+  assert.deepEqual(await h.message(), { closed: 'Shell', code: 7 });
+  await h.stop();
+});
+
+test('Cancelling an extension-created CustomExecution closes the pseudoterminal and finishes the task', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command('fixture.watch');
+  h.result(await h.next('taskConfirm'), true);
+  assert.equal((await h.next('task')).event.op, 'started');
+  assert.deepEqual(await h.message(), { opened: 'Watch' });
+  assert.match((await h.next('task')).event.text, /Watching/);
+  h.send({ type: 'task', op: 'stop' });
+  assert.deepEqual(await h.message(), { closed: 'Watch' });
+  assert.deepEqual((await h.next('task')).event, { op: 'ended', cancelled: true });
+  await h.stop();
+});

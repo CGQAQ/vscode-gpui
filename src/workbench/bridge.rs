@@ -32,9 +32,6 @@ impl Workbench {
     }
 
     pub(super) fn start_host(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.extension_paths.is_empty() {
-            return false;
-        }
         if self
             .tabs
             .iter()
@@ -94,6 +91,8 @@ impl Workbench {
         self.host = None;
         self.language = Default::default();
         self.disconnect_notebooks();
+        self.tasks.disconnected();
+        self.drop_extension_terminals();
         self.extensions.clear();
         self.modes.clear();
         self.contributions.set(None, cx);
@@ -238,6 +237,11 @@ impl Workbench {
                     cx,
                 );
             }
+            Event::TaskConfirm { request_id, review } => {
+                self.review_task(request_id, review, window, cx)
+            }
+            Event::Task { event } => self.task_event(event, cx),
+            Event::Terminal { event } => self.terminal_event(event, window, cx)?,
             Event::Output { text } => self.log(text),
             Event::Message { level, text } => self.message(&level, text, cx),
             Event::Status { id, text, command } => {

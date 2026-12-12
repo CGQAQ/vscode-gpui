@@ -1,0 +1,87 @@
+use super::*;
+use crate::host::terminals::Launch;
+
+pub enum TerminalEvent {
+    Input(String),
+    Resize { rows: u16, columns: u16 },
+    Exit(Option<u32>),
+}
+
+impl gpui::EventEmitter<TerminalEvent> for Terminal {}
+
+impl Terminal {
+    pub fn open_extension(
+        workspace: &Path,
+        config: &Launch,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> anyhow::Result<Entity<Self>> {
+        let cwd = workspace.join(&config.cwd);
+        let size = PtySize::default();
+        let (session, changed) = if config.custom {
+            // An extension pseudoterminal has no underlying shell or PTY. Feed
+            // its output into the same VT parser used by the local session.
+            let (input, _) = mpsc::channel();
+            let parser = Arc::new(Mutex::new(Parser::new_with_callbacks(
+                size.rows,
+                size.cols,
+                3000,
+                Replies(input.clone()),
+            )));
+            (
+                Session {
+                    master: None,
+                    child: None,
+                    input,
+                    parser,
+                },
+                None,
+            )
+        } else {
+            let shell = config
+                .shell
+                .clone()
+                .or_else(|| std::env::var_os("SHELL").map(PathBuf::from))
+                .unwrap_or_else(|| "/bin/sh".into());
+            let mut command = CommandBuilder::new(shell);
+            command.args(&config.args);
+            if config.strict {
+                command.env_clear();
+            }
+            for (name, value) in &config.env {
+                match value {
+                    Some(value) => command.env(name, value),
+                    None => command.env_remove(name),
+                }
+            }
+            let (session, changed) = Session::spawn(&cwd, size, command)?;
+            (session, Some(changed))
+        };
+        if let Some(text) = &config.message {
+            session.parser.lock().unwrap().process(text.as_bytes());
+        }
+        Ok(Self::from_session(None, session, changed, window, cx))
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.session.child.as_ref()?.process_id()
+    }
+
+    pub fn write_data(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.session.master.is_none() {
+            self.session.parser.lock().unwrap().process(text.as_bytes());
+            cx.notify();
+        }
+    }
+
+    pub fn send_text(&mut self, text: String, cx: &mut Context<Self>) {
+        if self.session.master.is_some() {
+            self.send(text, cx);
+        }
+    }
+
+    #[cfg(feature = "smoke")]
+    pub fn contents(&self) -> String {
+        self.session.parser.lock().unwrap().screen().contents()
+    }
+}

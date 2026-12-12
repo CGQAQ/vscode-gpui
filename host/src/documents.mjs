@@ -265,6 +265,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     activeDocument: () => docs.get(active),
     format, save, open, complete, language, api, runApi,
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
+    activeFile: () => active,
     events: {
       document, selection: acceptSelection,
       blur: () => focus(null),

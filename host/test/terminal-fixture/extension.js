@@ -1,0 +1,53 @@
+const vscode = require('vscode');
+
+function virtual(text, finish) {
+  const write = new vscode.EventEmitter();
+  const closed = new vscode.EventEmitter();
+  return {
+    onDidWrite: write.event, onDidClose: closed.event,
+    open() {
+      write.fire(text + '\r\n');
+      if (finish) closed.fire(4);
+    },
+    handleInput(data) { write.fire('input ' + data + '\r\n'); },
+    setDimensions({ columns, rows }) { write.fire('size ' + columns + 'x' + rows + '\r\n'); },
+    close() { closed.fire(0); },
+  };
+}
+
+exports.activate = context => {
+  let terminal;
+  const command = vscode.commands.registerCommand;
+  const message = value => vscode.window.showInformationMessage(JSON.stringify(value));
+  const task = new vscode.Task({ type: 'sample-pty', text: 'Task output' },
+    vscode.TaskScope.Workspace, 'Custom', 'Sample',
+    new vscode.CustomExecution(async definition => virtual(definition.text, true)));
+  context.subscriptions.push(
+    vscode.tasks.registerTaskProvider('sample-pty', { provideTasks: () => [task] }),
+    command('fixture.watch', async () => {
+      const execution = new vscode.CustomExecution(async () => virtual('Watching'));
+      await vscode.tasks.executeTask(new vscode.Task({ type: 'sample-pty' },
+        vscode.TaskScope.Workspace, 'Watch', 'Sample', execution));
+    }),
+    command('fixture.customTask', async () => {
+      const [fetched] = await vscode.tasks.fetchTasks({ type: 'sample-pty' });
+      await vscode.tasks.executeTask(fetched);
+    }),
+    command('fixture.pty', () => {
+      terminal = vscode.window.createTerminal({ name: 'Virtual', pty: virtual('Ready') });
+      terminal.show(true);
+      terminal.sendText('echo', false);
+    }),
+    command('fixture.shell', () => {
+      terminal = vscode.window.createTerminal({
+        name: 'Shell', shellPath: '/bin/cat', shellArgs: [], env: { TEST_GPUI: 'yes' },
+      });
+      terminal.show();
+      terminal.sendText('hello');
+      terminal.processId.then(pid => message({ pid }));
+    }),
+    command('fixture.dispose', () => terminal.dispose()),
+    vscode.window.onDidOpenTerminal(term => message({ opened: term.name })),
+    vscode.window.onDidCloseTerminal(term => message({ closed: term.name, code: term.exitStatus?.code })),
+  );
+};

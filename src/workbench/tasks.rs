@@ -1,0 +1,196 @@
+//! A local task must have its exact launch plan reviewed in this workbench.
+//! There is deliberately no command or key binding that approves a task.
+mod view;
+
+use super::*;
+use host::tasks::{Review, TaskEvent};
+
+const MAX_LINES: usize = 2_000;
+const MAX_LINE_BYTES: usize = 4096;
+
+#[derive(Default)]
+enum Phase {
+    #[default]
+    Idle,
+    Review(u64, Box<Review>),
+    Running(&'static str),
+    Cancelled,
+    Failed(&'static str),
+    Exited(Option<i32>),
+}
+
+#[derive(Default)]
+pub(super) struct Tasks {
+    phase: Phase,
+    name: String,
+    lines: VecDeque<String>,
+    scroll: UniformListScrollHandle,
+}
+
+impl Tasks {
+    pub(super) fn reviewing(&self) -> Option<u64> {
+        match self.phase {
+            Phase::Review(id, _) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        matches!(self.phase, Phase::Review(..) | Phase::Running(_))
+    }
+
+    pub(super) fn disconnected(&mut self) {
+        if self.busy() {
+            self.phase = Phase::Failed("Task host disconnected");
+        }
+    }
+
+    // Chunks can end in the middle of a line or CRLF sequence. Keep a bounded
+    // tail so a long-running compiler cannot grow the native panel indefinitely.
+    fn append(&mut self, text: &str) {
+        if self.lines.is_empty() {
+            self.lines.push_back(String::new());
+        }
+        for c in text.chars() {
+            if c == '\n' {
+                if self.lines.len() == MAX_LINES {
+                    self.lines.pop_front();
+                }
+                self.lines.push_back(String::new());
+                continue;
+            }
+            if c.is_control() && c != '\t' {
+                continue;
+            }
+            let line = self.lines.back_mut().unwrap();
+            if line.len() < MAX_LINE_BYTES {
+                line.push(c);
+                if line.len() >= MAX_LINE_BYTES {
+                    line.push('…');
+                }
+            }
+        }
+        self.scroll.scroll_to_bottom();
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn contains(&self, text: &str) -> bool {
+        self.lines.iter().any(|line| line.contains(text))
+    }
+}
+
+impl Workbench {
+    pub(super) fn task_command(
+        &mut self,
+        command: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if command == "stopTask" {
+            if let Some(id) = self.tasks.reviewing() {
+                self.answer_task(id, false, cx);
+            } else if self.tasks.busy() {
+                self.send(json!({"type":"task", "op":"stop"}));
+                self.tasks.phase = Phase::Running("Stopping…");
+                cx.notify();
+            } else {
+                self.message("info", "No task is running.", cx);
+            }
+            return;
+        }
+        if self.tasks.busy() || command == "showTasks" {
+            self.show_bottom(Bottom::Tasks, window, cx);
+            return;
+        }
+        if self.host.is_none() {
+            self.start_host(window, cx);
+        }
+        let group = match command {
+            "buildTask" => Some("build"),
+            "testTask" => Some("test"),
+            _ => None,
+        };
+        self.send(json!({"type":"task", "op":"pick", "group":group}));
+    }
+
+    pub(super) fn review_task(
+        &mut self,
+        id: u64,
+        review: Box<Review>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.tasks.busy() {
+            self.reply(id, false, Value::Null);
+            return;
+        }
+        self.tasks = Tasks {
+            name: review.name.clone(),
+            phase: Phase::Review(id, review),
+            ..Default::default()
+        };
+        self.show_bottom(Bottom::Tasks, window, cx);
+    }
+
+    pub(super) fn answer_task(&mut self, id: u64, approved: bool, cx: &mut Context<Self>) {
+        if self.tasks.reviewing() != Some(id) {
+            return;
+        }
+        self.tasks.phase = if approved {
+            Phase::Running("Starting…")
+        } else {
+            Phase::Cancelled
+        };
+        self.reply(id, approved, json!(approved));
+        cx.notify();
+    }
+
+    pub(super) fn task_event(&mut self, event: TaskEvent, cx: &mut Context<Self>) {
+        let tasks = &mut self.tasks;
+        match event {
+            TaskEvent::Started { name } => {
+                tasks.name = name;
+                tasks.phase = Phase::Running("Running");
+            }
+            TaskEvent::Output { text } => tasks.append(&text),
+            TaskEvent::Ended {
+                code,
+                error,
+                cancelled,
+            } => {
+                tasks.phase = if cancelled {
+                    Phase::Cancelled
+                } else if let Some(error) = error {
+                    tasks.append(&error);
+                    Phase::Failed("Failed")
+                } else {
+                    Phase::Exited(code)
+                };
+                self.workspace.refresh();
+                self.refresh_git(cx);
+            }
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_stream_boundaries_and_bounds_task_output() {
+        let mut tasks = Tasks::default();
+        tasks.append("hello ");
+        tasks.append("🌍\r");
+        tasks.append("\nnext line");
+        assert_eq!(tasks.lines, ["hello 🌍", "next line"]);
+        tasks.append(&"😀".repeat(MAX_LINE_BYTES));
+        assert!(tasks.lines[1].ends_with('…'));
+        assert!(tasks.lines[1].len() < MAX_LINE_BYTES + 8);
+        tasks.append(&"\n".repeat(MAX_LINES));
+        tasks.append("end");
+        assert_eq!(tasks.lines.len(), MAX_LINES);
+        assert_eq!(tasks.lines.back().unwrap(), "end");
+    }
+}

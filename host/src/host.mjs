@@ -19,6 +19,8 @@ import { createDocuments, filePath } from './documents.mjs';
 import { createTrees } from './trees.mjs';
 import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
+import { createTerminals } from './terminals.mjs';
+import { createTasks } from './tasks/index.mjs';
 import { createUI } from './ui.mjs';
 
 // The upstream console forwarder replaces both stream.write methods. Preserve
@@ -48,7 +50,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const timer = ['pick', 'consent', 'secret'].includes(message.type) ? undefined : setTimeout(finish, 30000);
+    const timer = ['pick', 'consent', 'secret', 'taskConfirm'].includes(message.type) ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => finish());
     requests.set(requestId, finish);
     send({ ...message, requestId });
@@ -79,6 +81,10 @@ const notebooks = createNotebooks({
 });
 
 const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument });
+const terminals = createTerminals({ ext, send, dispatch, workspace, report });
+const tasks = createTasks({ ext, activate, workspace, terminals, extensions: init.extensions.allExtensions,
+  activeFile: docs.activeFile, send, request, report, dispatch });
+
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
@@ -98,6 +104,10 @@ async function execute(id, args = []) {
   if (id === 'editor.action.formatDocument') return docs.format();
   if (id === 'vscode.open' || id === '_workbench.open') return custom.open({ path: filePath(args[0]) });
   if (id === 'setContext' || id === '_setContext') return menus.setContext(...args);
+  if (id === 'workbench.action.tasks.runTask') return tasks.choose(undefined, args[0]);
+  if (id === 'workbench.action.tasks.build') return tasks.choose('build');
+  if (id === 'workbench.action.tasks.test') return tasks.choose('test');
+  if (id === 'workbench.action.tasks.terminate') return tasks.handle({ op: 'stop' });
   await activate('onCommand:' + id);
   return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
 }
@@ -164,8 +174,8 @@ const services = {
   MainThreadLanguageModelTools: { $getTools: () => [] },
   MainThreadDebugService: { $registerDebugTypes() {} },
   MainThreadSearch: { $registerTextSearchProvider() {} },
-  MainThreadTask: { $registerTaskSystem() {}, $registerSupportedExecutions() {} },
-  MainThreadTerminalService: { $registerProcessSupport() {} },
+  MainThreadTask: tasks.service,
+  MainThreadTerminalService: terminals.service,
 };
 for (const [name, service] of Object.entries(services)) rpc.set(MainContext[name], service);
 
@@ -184,6 +194,8 @@ const host = new ExtensionHostMain({
 
 await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
 settings.start(ext.ExtHostConfiguration, menus.refresh);
+const profile = { profileName: 'Default', path: process.env.SHELL || '/bin/sh', isDefault: true };
+await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace({
   ...init.workspace, folders: [{ uri: URI.file(workspace), index: 0, name: init.workspace.name }],
@@ -205,6 +217,7 @@ const events = {
     return ui.events.panelFocus(event);
   },
   notebook: notebooks.handle,
+  task: tasks.handle, terminal: terminals.handle,
   // A contributed view retains the text editor context just as it would
   // when opened in a sidebar. A standalone webview panel takes it over.
   blur() { if (!ui.isViewFocused()) return docs.events.blur(); },
@@ -231,6 +244,7 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
+tasks.shutdown();
 for (const finish of requests.values()) finish();
 await Promise.race([Promise.allSettled(pending), delay(250, null, { ref: false })]);
 host.terminate('Workbench disconnected');

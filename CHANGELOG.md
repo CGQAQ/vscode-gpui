@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.12.0
+
+Added task discovery, review, execution and cancellation for local tasks.json files and extension task providers. GPUI now renders extension-created process terminals and pseudoterminals. Running a task can start the host on demand.
+
 ## 0.11.0
 
 Added extension-defined language matching, workspace file associations and Change Language Mode. The native status bar and extension API share the selected language. Syntax highlighting remains limited to the bundled grammars.

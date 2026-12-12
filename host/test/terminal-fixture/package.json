@@ -1,0 +1,17 @@
+{
+  "publisher": "gpui",
+  "name": "terminal-fixture",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "contributes": {
+    "taskDefinitions": [{ "type": "sample-pty" }],
+    "commands": [
+      { "command": "fixture.pty", "title": "Open sample pseudoterminal" },
+      { "command": "fixture.shell", "title": "Open sample process terminal" },
+      { "command": "fixture.dispose", "title": "Dispose sample terminal" },
+      { "command": "fixture.watch", "title": "Start custom watcher" },
+      { "command": "fixture.customTask", "title": "Run sample pseudoterminal task" }
+    ]
+  }
+}

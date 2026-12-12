@@ -48,6 +48,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/notebook-extension"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/menus-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/terminal-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
         ],
     };
@@ -301,6 +302,62 @@ async fn exercise(
         })
         .unwrap();
     draw(cx, "welcome");
+    fs::create_dir_all(root.join(".vscode")).unwrap();
+    fs::write(
+        root.join(".vscode/tasks.json"),
+        json!({"version":"2.0.0", "tasks":[{
+            "label":"Build sample","type":"process","group":"build",
+            "command":"/usr/bin/printf","args":["%s\\n", "Build complete"]
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    key(cx, "cmd-shift-b");
+    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. })));
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());
+    draw(cx, "task-review");
+    view.update(cx, |app, cx| {
+        let request = app.tasks.reviewing().unwrap();
+        assert!(!app.tasks.contains("Build complete"));
+        app.answer_task(request, true, cx);
+    });
+    wait_for!(|a: &Workbench, _: &App| !a.tasks.busy() && a.tasks.contains("Build complete"));
+    draw(cx, "task-output");
+    view.update(cx, |app, _| app.execute("fixture.customTask"));
+    wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());
+    view.update(cx, |app, cx| {
+        let request = app.tasks.reviewing().unwrap();
+        app.answer_task(request, true, cx);
+    });
+    wait_for!(|a: &Workbench, _: &App| !a.tasks.busy() && a.tasks.contains("Task output"));
+    view.update(cx, |app, _| app.execute("fixture.pty"));
+    wait_for!(|a: &Workbench, cx: &App| a
+        .active_terminal()
+        .is_some_and(|term| term.read(cx).contents().contains("input echo")));
+    view.downgrade()
+        .update_in(cx, |app, window, cx| {
+            app.show_bottom(Bottom::Terminal, window, cx);
+        })
+        .unwrap();
+    key(cx, "x");
+    wait_for!(|a: &Workbench, cx: &App| a
+        .active_terminal()
+        .is_some_and(|term| term.read(cx).contents().contains("input x")));
+    draw(cx, "extension-terminal");
+    view.update(cx, |app, _| app.execute("fixture.dispose"));
+    wait_for!(|a: &Workbench, _: &App| a.active_terminal().is_none());
+    view.update(cx, |app, _| app.execute("fixture.shell"));
+    wait_for!(
+        |a: &Workbench, cx: &App| a.active_terminal().is_some_and(|term| term
+            .read(cx)
+            .pid()
+            .is_some()
+            && term.read(cx).contents().contains("hello"))
+    );
+    view.update(cx, |app, _| app.execute("fixture.dispose"));
+    wait_for!(|a: &Workbench, _: &App| a.active_terminal().is_none());
+    println!("Verified task review, execution, output, extension PTY input and process terminals.");
     let notebook = root.join("notes.gpnb");
     fs::write(
         &notebook,

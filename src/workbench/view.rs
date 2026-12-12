@@ -910,6 +910,14 @@ impl Workbench {
             (Bottom::Problems, "PROBLEMS"),
             (Bottom::Output, "OUTPUT"),
             (Bottom::Terminal, "TERMINAL"),
+            (
+                Bottom::Tasks,
+                if self.tasks.busy() {
+                    "TASKS ●"
+                } else {
+                    "TASKS"
+                },
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -941,17 +949,14 @@ impl Workbench {
         strip = strip
             .child(spacer())
             .when(self.bottom == Bottom::Terminal, |s| {
-                s.child(
+                s.child(self.terminal_tabs(cx)).child(
                     row()
                         .id("kill")
                         .cursor_pointer()
                         .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
                         .child(icon(icons::TRASH, 15.))
                         .on_click(cx.listener(|this, _, w, cx| {
-                            this.terminal = None;
-                            this.bottom_visible = false;
-                            this.focus_editor(w, cx);
-                            cx.notify();
+                            this.close_terminal(w, cx);
                         })),
                 )
             })
@@ -961,8 +966,9 @@ impl Workbench {
                 .size_full()
                 .px(px(14.))
                 .pb(px(4.))
-                .children(self.terminal.clone())
+                .children(self.active_terminal().cloned())
                 .into_any_element(),
+            Bottom::Tasks => self.tasks_view(cx).into_any_element(),
             Bottom::Output => div()
                 .id("output-body")
                 .px(px(18.))

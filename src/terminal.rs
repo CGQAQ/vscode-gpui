@@ -1,5 +1,8 @@
 //! A PTY running the user's shell, drawn as styled rows in the GPUI workbench.
-//! Only opening the terminal starts a process. Hiding it preserves the session.
+//! Local and extension-owned terminals share the VT renderer. Hiding a
+//! terminal preserves its session. A virtual terminal never spawns a shell.
+mod extension;
+pub use extension::TerminalEvent;
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, FontStyle,
@@ -50,7 +53,7 @@ impl vt100::Callbacks for Replies {
 }
 
 struct Session {
-    master: Box<dyn MasterPty + Send>,
+    master: Option<Box<dyn MasterPty + Send>>,
     child: Option<Box<dyn Child + Send + Sync>>,
     input: mpsc::Sender<String>,
     parser: Arc<Mutex<Parser<Replies>>>,
@@ -117,7 +120,7 @@ impl Session {
         });
         Ok((
             Self {
-                master: pair.master,
+                master: Some(pair.master),
                 child: Some(child),
                 input,
                 parser,
@@ -148,7 +151,7 @@ impl Drop for Session {
 type Position = (u16, u16);
 
 pub struct Terminal {
-    root: PathBuf,
+    restart_dir: Option<PathBuf>,
     focus: FocusHandle,
     session: Session,
     bounds: Bounds<Pixels>,
@@ -161,14 +164,32 @@ pub struct Terminal {
 impl Terminal {
     pub fn open(root: &Path, window: &mut Window, cx: &mut App) -> anyhow::Result<Entity<Self>> {
         let (session, changed) = Session::start(root, PtySize::default())?;
+        Ok(Self::from_session(
+            Some(root.to_owned()),
+            session,
+            Some(changed),
+            window,
+            cx,
+        ))
+    }
+
+    fn from_session(
+        restart_dir: Option<PathBuf>,
+        session: Session,
+        changed: Option<async_channel::Receiver<()>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
         let text = window.text_system();
         let advance = text
             .layout_width(text.resolve_font(&font(FONT)), px(FONT_SIZE), '0')
             .max(px(1.));
-        Ok(cx.new(|cx| {
-            Self::watch(changed, cx);
+        cx.new(|cx| {
+            if let Some(changed) = changed {
+                Self::watch(changed, cx);
+            }
             Self {
-                root: root.to_owned(),
+                restart_dir,
                 focus: cx.focus_handle(),
                 session,
                 bounds: Bounds::default(),
@@ -177,7 +198,7 @@ impl Terminal {
                 anchor: None,
                 selection: (0, 0)..(0, 0),
             }
-        }))
+        })
     }
 
     fn watch(changed: async_channel::Receiver<()>, cx: &mut Context<Self>) {
@@ -188,7 +209,14 @@ impl Terminal {
                 }
             }
             let _ = this.update(cx, |this, cx| {
+                let code = this
+                    .session
+                    .child
+                    .as_mut()
+                    .and_then(|child| child.try_wait().ok().flatten())
+                    .map(|status| status.exit_code());
                 this.session.close();
+                cx.emit(TerminalEvent::Exit(code));
                 cx.notify();
             });
         })
@@ -211,7 +239,13 @@ impl Terminal {
         if parser.screen().size() == (size.rows, size.cols) {
             return;
         }
-        let _ = self.session.master.resize(size);
+        if let Some(master) = &self.session.master {
+            let _ = master.resize(size);
+        }
+        cx.emit(TerminalEvent::Resize {
+            rows: size.rows,
+            columns: size.cols,
+        });
         parser.screen_mut().set_size(size.rows, size.cols);
         self.selection = (0, 0)..(0, 0);
         self.anchor = None;
@@ -234,8 +268,11 @@ impl Terminal {
         let key = stroke.key.as_str();
         let m = stroke.modifiers;
         let clipboard = m.platform || m.control && m.shift;
-        if self.session.child.is_none() && key == "enter" {
-            match Session::start(&self.root, self.size()) {
+        if let Some(root) = &self.restart_dir
+            && self.session.child.is_none()
+            && key == "enter"
+        {
+            match Session::start(root, self.size()) {
                 Ok((session, changed)) => {
                     self.session = session;
                     Self::watch(changed, cx);
@@ -301,7 +338,11 @@ impl Terminal {
             .unwrap()
             .screen_mut()
             .set_scrollback(0);
-        let _ = self.session.input.send(text);
+        if self.session.master.is_some() {
+            let _ = self.session.input.send(text);
+        } else {
+            cx.emit(TerminalEvent::Input(text));
+        }
         self.selection = (0, 0)..(0, 0);
         cx.notify();
     }
@@ -329,7 +370,7 @@ impl Focusable for Terminal {
 
 impl Render for Terminal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let closed = self.session.child.is_none();
+        let closed = self.restart_dir.is_some() && self.session.child.is_none();
         let parser = self.session.parser.lock().unwrap();
         let screen = parser.screen();
         let show_cursor = !closed

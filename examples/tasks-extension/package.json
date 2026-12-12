@@ -1,0 +1,17 @@
+{
+  "publisher": "code-gpui",
+  "name": "greeting-task",
+  "displayName": "Greeting Task",
+  "description": "A local task provider that prints a greeting.",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./extension.js",
+  "contributes": {
+    "taskDefinitions": [{
+      "type": "gpui-greeting",
+      "required": ["text"],
+      "properties": { "text": { "type": "string", "description": "Greeting to print" } }
+    }],
+    "commands": [{ "command": "gpui.runGreeting", "title": "GPUI: Run Greeting Task" }]
+  }
+}

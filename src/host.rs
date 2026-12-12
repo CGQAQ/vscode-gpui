@@ -2,6 +2,8 @@
 pub mod notebook;
 mod queue;
 pub mod secrets;
+pub mod tasks;
+pub mod terminals;
 
 use crate::document::Pos;
 use anyhow::{Context, Result, ensure};
@@ -254,6 +256,17 @@ pub enum Event {
     },
     Notebook {
         event: notebook::NotebookEvent,
+    },
+    TaskConfirm {
+        request_id: u64,
+        #[serde(flatten)]
+        review: Box<tasks::Review>,
+    },
+    Task {
+        event: tasks::TaskEvent,
+    },
+    Terminal {
+        event: terminals::TerminalEvent,
     },
     Stopped,
 }

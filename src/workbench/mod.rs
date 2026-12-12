@@ -10,6 +10,8 @@ mod picker;
 mod reload;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
+mod tasks;
+mod terminals;
 mod view;
 
 use crate::{
@@ -62,6 +64,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("refresh", "File: Refresh Explorer", ""),
     ("problems", "View: Show Problems", "cmd-shift-m"),
     ("output", "View: Show Output", "cmd-shift-u"),
+    ("runTask", "Tasks: Run Task", ""),
+    ("buildTask", "Tasks: Run Build Task", "cmd-shift-b"),
+    ("testTask", "Tasks: Run Test Task", ""),
+    ("stopTask", "Tasks: Terminate Task", ""),
+    ("showTasks", "Tasks: Show Task Output", ""),
     ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
     ("panel", "View: Toggle Panel", "cmd-j"),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
@@ -104,6 +111,7 @@ enum Sidebar {
 enum Bottom {
     Problems,
     Output,
+    Tasks,
     Terminal,
 }
 
@@ -172,6 +180,8 @@ pub struct Workbench {
     bottom_height: f32,
     resizing: Option<bool>,
     terminal: Option<Entity<Terminal>>,
+    tasks: tasks::Tasks,
+    terminals: terminals::Terminals,
     git: Git,
     git_task: Option<Task<()>>,
     tree_scroll: UniformListScrollHandle,
@@ -251,6 +261,8 @@ impl Workbench {
             bottom_height: 245.,
             resizing: None,
             terminal: None,
+            tasks: Default::default(),
+            terminals: Default::default(),
             git: Git::default(),
             git_task: None,
             tree_scroll: Default::default(),
@@ -279,7 +291,9 @@ impl Workbench {
         };
         this.watch_files(window, cx);
         this.refresh_git(cx);
-        this.start_host(window, cx);
+        if !this.extension_paths.is_empty() {
+            this.start_host(window, cx);
+        }
         this.title(window);
         for path in launch.files {
             this.open_file(&path, None, window, cx);
@@ -338,7 +352,7 @@ impl Workbench {
 
     fn show_bottom(&mut self, tab: Bottom, window: &mut Window, cx: &mut Context<Self>) {
         if tab == Bottom::Terminal {
-            if self.terminal.is_none() {
+            if self.active_terminal().is_none() {
                 match Terminal::open(&self.workspace.root, window, cx) {
                     Ok(t) => self.terminal = Some(t),
                     Err(e) => {
@@ -347,12 +361,13 @@ impl Workbench {
                     }
                 }
             }
-            window.focus(&self.terminal.as_ref().unwrap().focus_handle(cx), cx);
+            window.focus(&self.active_terminal().unwrap().focus_handle(cx), cx);
         } else {
             self.focus_editor(window, cx)
         }
         self.bottom = tab;
         self.bottom_visible = true;
+        self.sync_terminal_selection();
         cx.notify();
     }
 
@@ -424,7 +439,11 @@ impl Workbench {
                 if self.bottom_visible && (cmd.0 == "panel" || self.bottom == Bottom::Terminal) =>
             {
                 self.bottom_visible = false;
+                self.sync_terminal_selection();
                 self.focus_editor(window, cx);
+            }
+            "runTask" | "buildTask" | "testTask" | "stopTask" | "showTasks" => {
+                self.task_command(cmd.0, window, cx)
             }
             "terminal" => self.show_bottom(Bottom::Terminal, window, cx),
             "panel" => self.show_bottom(self.bottom, window, cx),

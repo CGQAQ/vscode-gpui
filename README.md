@@ -19,7 +19,7 @@ From this directory, launch the bundled app with a saved Rust file and the [exam
 3. Run **Show Open Documents** to try a native tree view. Click a row to switch to its document.
 4. Open a saved `.txt` file. Type `TO` and run **Trigger Suggest** to complete `TODO: `. **Format Document** trims trailing whitespace in plain text files.
 
-Launch with a folder alone to use the editor without a Node process. In the Extensions view, choose **Load Extension Directory…** or **Load from VSIX…**. Each command-line `--extension` takes one extension root or local VSIX. Load dependencies explicitly. Extensions are enabled for this session. Loading another extension in the UI restarts the host and closes extension panels.
+Launching with a folder alone leaves Node stopped until a task or extension needs it. In the Extensions view, choose **Load Extension Directory…** or **Load from VSIX…**. Each command-line `--extension` takes one extension root or local VSIX. Load dependencies explicitly. Extensions are enabled for this session. Loading another extension in the UI restarts the host and closes extension panels.
 
 **Trust matters.** The host reports the workspace as trusted. Extensions can read files and run commands as your user. Only load extensions you trust in a workspace you trust. Browser-only bundles also run with local user privileges. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
 
@@ -72,14 +72,15 @@ Language commands require a loaded extension that provides the feature for the c
 
 ## Architecture and limits
 
-- [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. Git operations are read-only. The terminal supports one session.
+- [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. Git operations are read-only. A local shell and extension-created terminals share the panel.
 - [Documents](src/document.rs) support UTF-8 text up to 16 MiB. The save path checks the original bytes before replacement, preserves a UTF-8 BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. Clean text tabs reload when a file changes on disk. Dirty tabs keep their edits and warn about conflicts. Use **Save As** to keep both versions or **File: Revert File** to reload from disk. Session recovery is unavailable. Workspace search returns the first hit per line, up to 500 lines, and skips files over 5 MiB.
 - [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host sees one active file-backed editor and its primary selection. Unsaved untitled buffers stay local until saved.
 - [Extension menus](src/workbench/menus.rs) support the Command Palette, the editor’s context and **…** menus, and the Explorer context menu. Code - OSS evaluates menu conditions and parses chords. The palette shows active extension shortcuts.
+- [Tasks and extension terminals](docs/tasks.md) support JSONC workspace tasks, extension task providers, shell and process tasks, custom executions and extension-created terminals. **Tasks: Run Task** opens a review panel before execution. **⇧⌘B** filters build tasks.
 - [Native notebooks](docs/notebooks.md) use extension serializers and controllers. Use **Notebook: Open Notebook…** or **Notebook: Reopen Active File as Notebook**, then **Shift+Enter** to run the selected cell. Close notebooks before changing extensions.
 - [Custom editors](examples/custom-editors) support file selectors, Reopen Editor With, shared text documents and extension-owned binary models.
 - [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON messages, session state and theme variables. Native webviews currently require macOS.
-- Full parity still requires more workbench services, including debugger and task integration, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
+- Full parity still requires more workbench services, including debugger integration, advanced task features, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
 
 ## Releases
 
