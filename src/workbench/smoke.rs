@@ -2119,7 +2119,11 @@ async fn exercise(
     fs::write(
         root.join(".vscode/tasks.json"),
         json!({"version":"2.0.0", "tasks":[{
+            "label":"Prepare sample","type":"process","hide":true,
+            "command":"/usr/bin/printf","args":["%s\\n", "Preparation complete"]
+        },{
             "label":"Build sample","type":"process","group":"build",
+            "dependsOn":"Prepare sample",
             "command":"/usr/bin/printf","args":["%s\\n", "Build complete"]
         }]})
         .to_string(),
@@ -2132,10 +2136,20 @@ async fn exercise(
     draw(cx, "task-review");
     view.update(cx, |app, cx| {
         let request = app.tasks.reviewing().unwrap();
+        app.answer_task(request, true, cx);
+    });
+    wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());
+    draw(cx, "task-review-final");
+    view.update(cx, |app, cx| {
+        let request = app.tasks.reviewing().unwrap();
+        assert!(!app.tasks.contains("Preparation complete"));
         assert!(!app.tasks.contains("Build complete"));
         app.answer_task(request, true, cx);
     });
     wait_for!(|a: &Workbench, _: &App| !a.tasks.busy() && a.tasks.contains("Build complete"));
+    view.read_with(cx, |app, _| {
+        assert!(app.tasks.contains("Preparation complete"))
+    });
     draw(cx, "task-output");
     view.update(cx, |app, _| app.execute("fixture.customTask"));
     wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());

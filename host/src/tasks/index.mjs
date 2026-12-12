@@ -1,6 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { workspaceTasks, plan } from './configuration.mjs';
-import { run, stop } from './runner.mjs';
+import { createHash } from 'node:crypto';
+import { workspaceTasks } from './configuration.mjs';
+import { prepareGroup, runGroup, stopGroup } from './dependencies.mjs';
 
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -8,6 +8,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
   const api = ext.ExtHostTask;
   const providers = new Map();
   const known = new Map();
+  const catalogs = new WeakMap();
   const definitions = extensions.flatMap(e => e.contributes?.taskDefinitions ?? []);
   const emit = event => send({ type: 'task', event });
   const warn = error => send({ type: 'message', level: 'warn', text: error.message });
@@ -17,23 +18,26 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
   async function fetchTasks(filter) {
     const include = type => !filter?.type || type === filter.type;
     let configured = [];
-    try { configured = (await workspaceTasks(workspace)).filter(t => include(t.definition.type)); }
+    try { configured = await workspaceTasks(workspace); }
     catch (error) { warn(error); }
 
-    const types = new Set(['*', ...definitions.map(d => d.type).filter(include),
+    const needed = configured.some(t => t.dependencies && include(t.definition.type)) ? () => true : include;
+    configured = configured.filter(t => needed(t.definition.type));
+    const types = new Set(['*', ...definitions.map(d => d.type).filter(needed),
       ...configured.map(t => t.definition.type)]);
     if (filter?.type) types.add(filter.type);
     await Promise.all([...types].map(type => activate('onTaskType:' + type)));
     const valid = Object.fromEntries([...types, ...providers.values()].map(type => [type, true]));
     const collected = [];
     for (let task of configured) {
-      if (!task.execution && !task.unsupported) {
+      if (!task.execution && !task.compound) {
         for (const [handle, type] of providers) {
           if (type !== task.definition.type) continue;
           const resolved = await api.$resolveTask(handle, task).catch(warn);
           if (resolved) {
             task = { ...resolved, _id: fingerprint(resolved), name: task.name, group: task.group ?? resolved.group,
-              detail: task.detail ?? resolved.detail };
+              isBackground: task.isBackground ?? resolved.isBackground,
+              detail: task.detail ?? resolved.detail, dependencies: task.dependencies, order: task.order, hidden: task.hidden };
             break;
           }
         }
@@ -41,9 +45,9 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
       collected.push(task);
     }
     for (const [handle, type] of providers) {
-      if (!include(type)) continue;
+      if (!needed(type)) continue;
       const provided = await api.$provideTasks(handle, valid).catch(warn);
-      if (provided) collected.push(...provided.tasks.filter(t => include(t.definition.type)));
+      if (provided) collected.push(...provided.tasks.filter(t => needed(t.definition.type)));
     }
     const result = new Map();
     for (const task of collected) {
@@ -53,7 +57,9 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
     }
     // Preserve handles returned by recent fetchTasks calls across refreshes.
     while (known.size > Math.max(1024, result.size)) known.delete(known.keys().next().value);
-    return [...result.values()];
+    const catalog = [...result.values()];
+    for (const task of catalog) if (task.dependencies) catalogs.set(task, catalog);
+    return catalog.filter(task => !task.hidden && include(task.definition.type));
   }
 
   // Always bind consent to one immutable launch plan. Even executeTask calls
@@ -63,23 +69,27 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
     if (current) throw new Error('A task is already running or awaiting review');
     const task = value.definition ? value : known.get(value.id);
     if (!task) throw new Error('Task is no longer available. Refresh the task list.');
-    const prepared = plan(task, workspace, activeFile());
-    // CustomExecution callbacks are stored upstream under the $createTaskId key.
-    const id = prepared.custom ? (task._id ?? fingerprint(task)) : randomUUID();
-    const execution = { id, task };
-    const job = { execution, plan: prepared, key: fingerprint(value) };
-    current = job;
+    const group = prepareGroup(task, catalogs.get(task), workspace, activeFile(), fingerprint);
+    group.key = fingerprint(value);
+    current = group;
     try {
-      const result = await request({
-        type: 'taskConfirm', name: task.name, source: task.source.extensionId ?? task.source.label,
-        cwd: prepared.cwd, command: prepared.custom ? [] : [prepared.executable, ...prepared.args],
-        definition: prepared.custom ? JSON.stringify(task.definition) : undefined, environment: prepared.keys,
-      });
-      if (!result.ok || result.value !== true || disconnected || job.cancelled) return;
-      job.approved = true;
-      return execution;
+      for (const [index, job] of group.reviews.entries()) {
+        const { plan: prepared, execution: { task } } = job;
+        const result = await request({
+          type: 'taskConfirm', name: task.name, source: task.source.extensionId ?? task.source.label,
+          more: index + 1 < group.reviews.length,
+          ...(group.reviews.length > 1 ? { step: index + 1, total: group.reviews.length } : {}),
+          cwd: prepared.cwd, command: prepared.custom ? [] : [prepared.executable, ...prepared.args],
+          definition: prepared.custom ? JSON.stringify(task.definition) : undefined, environment: prepared.keys,
+        }, group.consent.token);
+        if (!result.ok || result.value !== true || disconnected || group.cancelled) return;
+      }
+      group.approved = true;
+      return group.execution;
     } finally {
-      if (!job.approved) current = undefined;
+      group.consent.dispose();
+      if (group.cancelled && !disconnected) emit({ op: 'ended', cancelled: true });
+      if (!group.approved) current = undefined;
     }
   }
 
@@ -89,7 +99,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
       throw new Error('Task execution was not approved');
     }
     job.started = true;
-    dispatch(run(job, api, emit, terminals).finally(() => { current = undefined; }));
+    dispatch(runGroup(job, api, emit, terminals).finally(() => { current = undefined; }));
     return job.execution;
   }
 
@@ -113,12 +123,12 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
   return {
     choose,
     handle(event) {
-      if (event.op === 'stop') return stop(current);
+      if (event.op === 'stop') return stopGroup(current);
       if (event.op === 'pick') dispatch(choose(event.group));
     },
     shutdown() {
       disconnected = true;
-      try { stop(current, true)?.catch(report); } catch (error) { report(error); }
+      try { stopGroup(current, true)?.catch(report); } catch (error) { report(error); }
     },
     service: {
       $registerTaskSystem() {}, $registerSupportedExecutions() {},
@@ -133,7 +143,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
       },
       $executeTask: execute,
       $terminateTask(id) {
-        if (current?.execution.id === id) return stop(current);
+        if (current?.ids.has(id)) return stopGroup(current);
       },
     },
   };

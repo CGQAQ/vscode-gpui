@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.53.0
+
+Run compound tasks with parallel or sequential dependencies. Review all commands before launch, stop the group from the Tasks panel and see the combined output. A shared dependency runs once.
+
 ## 0.52.0
 
 New folders open in Restricted Mode pending a trust decision. Manage Workspace Trust controls extension execution, Git, tasks, debugging and workspace settings. Text editing and draft recovery work in either mode.

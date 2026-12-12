@@ -57,6 +57,23 @@ impl Workbench {
             .h(px(30.));
         if let Phase::Review(id, review) = &tasks.phase {
             let id = *id;
+            let (title, accept, note) = if review.total > 1 {
+                (
+                    format!("Review {} of {}", review.step, review.total),
+                    if review.more {
+                        "Approve & Continue"
+                    } else {
+                        "Run All"
+                    },
+                    "No task starts until you approve every step. Cancel skips the entire group.",
+                )
+            } else {
+                (
+                    "Review task".to_owned(),
+                    "Run",
+                    "Run only if you trust this task and its workspace.",
+                )
+            };
             // Debug quoting makes control characters and argument boundaries visible.
             let command = review
                 .command
@@ -94,20 +111,16 @@ impl Workbench {
             return panel
                 .child(
                     heading
-                        .child(div().text_color(rgb(colors.modified)).child("Review task"))
+                        .child(div().text_color(rgb(colors.modified)).child(title))
                         .child(div().flex_1().truncate().child(review.name.clone()))
                         .child(button(colors, "task-decline", "Cancel", false).on_click(
                             cx.listener(move |this, _, _, cx| this.answer_task(id, false, cx)),
                         ))
-                        .child(button(colors, "task-approve", "Run", true).on_click(
+                        .child(button(colors, "task-approve", accept, true).on_click(
                             cx.listener(move |this, _, _, cx| this.answer_task(id, true, cx)),
                         )),
                 )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .child("Run only if you trust this task and its workspace."),
-                )
+                .child(div().text_size(px(12.)).child(note))
                 .child(details);
         }
         let (status, color) = match &tasks.phase {

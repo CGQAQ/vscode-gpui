@@ -31,7 +31,7 @@ function outputBuffer(send) {
   };
 }
 
-// One foreground execution at a time. A process group lets Stop reach both
+// Each execution has its own process group so Stop reaches both
 // the shell and its child processes. Never signal the workbench's own group.
 export function stop(job, force = false) {
   if (!job) return;

@@ -136,8 +136,12 @@ impl Workbench {
         if self.tasks.reviewing() != Some(id) {
             return;
         }
-        let approved = approved && self.trust.trusted;
-        self.tasks.phase = if approved {
+        let approved = approved && self.require_trust(cx);
+        let more = matches!(&self.tasks.phase, Phase::Review(_, review) if review.more);
+        self.tasks.phase = if approved && more {
+            // The host only starts a group after the last review succeeds.
+            Phase::Idle
+        } else if approved {
             Phase::Running("Starting…")
         } else {
             Phase::Cancelled

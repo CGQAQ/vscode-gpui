@@ -27,7 +27,7 @@ export async function workspaceTasks(workspace) {
   }
   if (config.version && config.version !== '2.0.0') throw new Error('Only tasks.json version 2.0.0 is supported');
   const defaults = override(config);
-  return defaults.tasks.map(override).filter(task => !task.hide).map(task => {
+  return defaults.tasks.map(override).map(task => {
     const { group, type = 'shell', label, detail, isBackground } = task;
     const builtIn = type === 'shell' || type === 'process';
     const definition = builtIn ? { type, task: label } :
@@ -41,7 +41,15 @@ export async function workspaceTasks(workspace) {
       group: group && { _id: group.kind ?? group, isDefault: group.isDefault },
       isBackground, detail, problemMatchers: matches, presentationOptions: task.presentation,
     };
-    if (list(task.dependsOn).length) dto.unsupported = 'Task dependencies are not supported';
+    if (task.hide) dto.hidden = true;
+    if (list(task.dependsOn).length) {
+      dto.dependencies = list(task.dependsOn);
+      dto.order = task.dependsOrder ?? 'parallel';
+      if (builtIn && task.command == null) {
+        dto.compound = true;
+        return dto;
+      }
+    }
     if (builtIn) {
       const command = task.command ?? defaults.command;
       const args = task.args ?? defaults.args;
@@ -85,7 +93,6 @@ function quoted(input, substitute) {
 }
 
 export function plan(task, workspace, file) {
-  if (task.unsupported) throw new Error(task.unsupported);
   const execution = task.execution;
   if (execution?.customExecution) return { custom: true, cwd: workspace, keys: [] };
   if (!execution) throw new Error('No task provider resolved ' + task.name);
