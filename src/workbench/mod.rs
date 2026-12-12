@@ -28,6 +28,7 @@ mod lenses;
 mod menus;
 mod multi_cursor;
 mod notebook;
+mod output;
 mod picker;
 mod projects;
 mod recent;
@@ -228,7 +229,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("explorer.collapse", "Explorer: Collapse Folders", ""),
     ("refresh", "File: Refresh Explorer", ""),
     ("problems", "View: Show Problems", "cmd-shift-m"),
-    ("output", "View: Show Output", "cmd-shift-u"),
+    ("output", "View: Toggle Output", "cmd-shift-u"),
+    (
+        "workbench.action.showOutputChannels",
+        "Output: Show Output Channels…",
+        "",
+    ),
+    (
+        "workbench.output.action.clearOutput",
+        "Output: Clear Output",
+        "",
+    ),
+    ("output.level", "Output: Set Log Level…", ""),
+    ("output.lock", "Output: Toggle Auto Scrolling", ""),
     ("runTask", "Tasks: Run Task", ""),
     ("buildTask", "Tasks: Run Build Task", "cmd-shift-b"),
     ("testTask", "Tasks: Run Test Task", ""),
@@ -741,6 +754,7 @@ pub struct Workbench {
     problems: Vec<host::Problem>,
     status: Vec<StatusItem>,
     output: VecDeque<String>,
+    channels: output::Channels,
     toast: Option<(String, String)>,
     toast_task: Option<Task<()>>,
 }
@@ -860,6 +874,7 @@ impl Workbench {
             problems: vec![],
             status: Default::default(),
             output: Default::default(),
+            channels: Default::default(),
             toast: None,
             toast_task: None,
         };
@@ -915,6 +930,7 @@ impl Workbench {
     }
 
     fn log(&mut self, text: String) {
+        self.channels.dirty |= self.channels.selected.is_none();
         for line in text.lines() {
             if self.output.len() >= 1000 {
                 self.output.pop_front();
@@ -977,6 +993,9 @@ impl Workbench {
     }
 
     fn show_bottom(&mut self, tab: Bottom, window: &mut Window, cx: &mut Context<Self>) {
+        if tab == Bottom::Output {
+            return self.choose_output(self.channels.selected.clone(), false, window, cx);
+        }
         if tab == Bottom::Terminal {
             let Some(terminal) = self.active_terminal() else {
                 return self.new_shell(window, cx);
@@ -1148,8 +1167,11 @@ impl Workbench {
                 self.sync_panels();
                 self.focus_editor(window, cx);
             }
-            "terminal" | "panel"
-                if self.bottom_visible && (cmd.0 == "panel" || self.bottom == Bottom::Terminal) =>
+            "terminal" | "panel" | "output"
+                if self.bottom_visible
+                    && (cmd.0 == "panel"
+                        || (cmd.0 == "terminal" && self.bottom == Bottom::Terminal)
+                        || (cmd.0 == "output" && self.bottom == Bottom::Output)) =>
             {
                 self.bottom_visible = false;
                 self.sync_terminal_selection();
@@ -1170,6 +1192,10 @@ impl Workbench {
             "terminal" => self.show_bottom(Bottom::Terminal, window, cx),
             "panel" => self.show_bottom(self.bottom, window, cx),
             "output" => self.show_bottom(Bottom::Output, window, cx),
+            "workbench.action.showOutputChannels"
+            | "workbench.output.action.clearOutput"
+            | "output.level"
+            | "output.lock" => self.output_command(cmd.0, window, cx),
             "problems" => self.show_bottom(Bottom::Problems, window, cx),
             "wrap" => {
                 self.wrap = !self.wrap;

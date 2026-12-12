@@ -1723,6 +1723,82 @@ impl Workbench {
         }
         strip = strip
             .child(spacer())
+            .when(self.bottom == Bottom::Output, |s| {
+                static CLEAR: std::sync::LazyLock<Vec<u8>> =
+                    std::sync::LazyLock::new(|| icons::codicon('\u{eabf}').unwrap());
+                static LOCK: std::sync::LazyLock<Vec<u8>> =
+                    std::sync::LazyLock::new(|| icons::codicon('\u{ea75}').unwrap());
+                static UNLOCK: std::sync::LazyLock<Vec<u8>> =
+                    std::sync::LazyLock::new(|| icons::codicon('\u{eb74}').unwrap());
+                s.child(
+                    row()
+                        .id("channel-list")
+                        .gap(px(5.))
+                        .min_w_0()
+                        .max_w(px(220.))
+                        .px(px(6.))
+                        .h(px(22.))
+                        .cursor_pointer()
+                        .bg(rgb(colors.input))
+                        .border_1()
+                        .border_color(rgb(colors.input_border))
+                        .text_size(px(12.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .child(self.channels.label().to_owned()),
+                        )
+                        .child(icon(
+                            self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
+                            14.,
+                            colors.text,
+                        ))
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            app.command(&Cmd("workbench.action.showOutputChannels"), w, cx)
+                        })),
+                )
+                .when_some(
+                    self.channels
+                        .active()
+                        .and_then(|c| c.level)
+                        .and_then(|i| output::LEVELS.get(i)),
+                    |s, level| {
+                        s.child(
+                            row()
+                                .id("output.level")
+                                .text_size(px(11.))
+                                .cursor_pointer()
+                                .child(*level)
+                                .tooltip(|w, cx| Tooltip::new("Set Log Level").build(w, cx))
+                                .on_click(cx.listener(|app, _, w, cx| {
+                                    app.command(&Cmd("output.level"), w, cx)
+                                })),
+                        )
+                    },
+                )
+                .child(tool(
+                    "workbench.output.action.clearOutput",
+                    self.product_icons.get("clear-all", &CLEAR),
+                    "Clear Output",
+                    cx,
+                ))
+                .child(if self.channels.locked {
+                    tool(
+                        "output.lock",
+                        self.product_icons.get("lock", &LOCK),
+                        "Enable Auto Scrolling",
+                        cx,
+                    )
+                } else {
+                    tool(
+                        "output.lock",
+                        self.product_icons.get("unlock", &UNLOCK),
+                        "Disable Auto Scrolling",
+                        cx,
+                    )
+                })
+            })
             .when(self.bottom == Bottom::Terminal, |s| {
                 s.child(self.terminal_tabs(cx))
                     .child(tool(
@@ -1784,11 +1860,20 @@ impl Workbench {
             Bottom::Output => div()
                 .id("output-body")
                 .px(px(18.))
-                .overflow_y_scroll()
                 .size_full()
-                .font_family("Menlo")
-                .text_size(px(12.))
-                .children(self.output.iter().map(|line| div().child(line.clone())))
+                .when_some(self.channels.editor.as_ref(), |s, editor| {
+                    s.child(
+                        Editor::new(editor)
+                            .readonly(true)
+                            .appearance(false)
+                            .bordered(false)
+                            .size_full()
+                            .font_family("Menlo")
+                            .text_color(rgb(colors.text))
+                            .text_size(px(12.))
+                            .line_height(px(18.)),
+                    )
+                })
                 .into_any_element(),
             Bottom::Problems if self.problems.is_empty() => div()
                 .px(px(18.))
@@ -2240,6 +2325,7 @@ impl Workbench {
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
+        self.sync_output(window, cx);
         self.sync_gutters(cx);
         self.sync_folding(window, cx);
         self.sync_lenses(cx);

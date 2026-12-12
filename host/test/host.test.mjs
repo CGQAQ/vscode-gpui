@@ -50,7 +50,7 @@ test('Language activation, UTF-16, document edits, save, diagnostics, formatting
   h.send(doc);
   assert.equal((await h.next('status')).command, 'test.document');
   assert.equal((await h.next('diagnostics')).items[0].character, 2);
-  assert.match((await h.next('output')).text, /output ready/);
+  assert.match((await h.next('channelAppend')).text, /output ready/);
   h.command('test.document');
   assert.deepEqual(await h.message(), [doc.text, 'javascript', 1, false, 4]);
   h.command('test.edit');
@@ -68,7 +68,7 @@ test('Language activation, UTF-16, document edits, save, diagnostics, formatting
   h.send({ type: 'save', path });
   h.result(save);
   assert.deepEqual(await h.message(), [doc.text, false]);
-  assert.match((await h.next('output')).text, /saved 3/);
+  assert.match((await h.next('channelAppend')).text, /saved 3/);
   h.send({ type: 'complete', version: doc.version, path, position: selection.activePosition });
   const suggestions = await h.next('completions');
   assert.deepEqual(suggestions.items[0], {

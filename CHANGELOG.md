@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.126.0
+
+Switch between independent extension output channels and the workbench log. Select and copy output, clear a channel, pause automatic scrolling or change its log level. Extension requests to reveal, replace and hide a channel honor focus and preserve other channels.
+
 ## 0.125.0
 
 Extension status items respect alignment and priority, show inline icons and follow theme colors. Clicking an item preserves its original command arguments. A stale click cannot run a replacement command.

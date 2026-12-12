@@ -398,6 +398,39 @@ pub struct Problem {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum OutputChannel {
+    Register {
+        id: String,
+        label: String,
+        extension: String,
+        language: Option<String>,
+        level: Option<usize>,
+    },
+    Dispose {
+        id: String,
+    },
+    Truncate {
+        id: String,
+        till: u64,
+    },
+    Show {
+        id: String,
+        preserve_focus: bool,
+    },
+    Hide {
+        id: String,
+    },
+    Level {
+        id: String,
+        level: usize,
+    },
+    Toggle,
+    Pick,
+    ClearActive,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum StatusPart {
     Text {
@@ -542,6 +575,12 @@ pub enum Event {
         text: String,
     },
     Output {
+        text: String,
+    },
+    OutputChannel(OutputChannel),
+    ChannelAppend {
+        id: String,
+        offset: u64,
         text: String,
     },
     Status(Box<StatusEntry>),

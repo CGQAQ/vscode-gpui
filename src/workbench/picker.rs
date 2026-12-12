@@ -15,6 +15,8 @@ pub(super) enum Picker {
     Debug(debug::DebugInput),
     Modes(Vec<String>),
     TerminalFolder,
+    OutputChannels(Vec<Option<String>>),
+    LogLevel(String),
     Themes,
     IconThemes {
         kind: file_icons::Kind,
@@ -77,6 +79,8 @@ impl Picker {
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalFolder => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
+            Self::OutputChannels(_) => "Show Output Channel",
+            Self::LogLevel(_) => "Set Log Level",
             Self::IconThemes {
                 kind: file_icons::Kind::Product,
                 ..
@@ -371,6 +375,32 @@ impl Workbench {
                     add(i, &item.label, &format!("{mark}{}", item.detail));
                 }
             }
+            Picker::OutputChannels(items) => {
+                for (i, id) in items.iter().enumerate() {
+                    let mark = if *id == self.channels.selected {
+                        "✓ "
+                    } else {
+                        ""
+                    };
+                    if let Some(key) = id {
+                        if let Some(ch) = self.channels.items.get(key) {
+                            add(i, &ch.label, &format!("{mark}{}", ch.extension));
+                        }
+                    } else {
+                        add(i, "Code GPUI", &format!("{mark}Workbench"));
+                    }
+                }
+            }
+            Picker::LogLevel(id) => {
+                let active = self
+                    .channels
+                    .items
+                    .get(id)
+                    .and_then(|channel| channel.level);
+                for (ix, level) in output::LEVELS.iter().enumerate() {
+                    add(ix, level, if active == Some(ix) { "✓" } else { "" });
+                }
+            }
             Picker::Themes => {
                 let active = &cx.global::<theme::Active>().id;
                 for (i, theme) in self.themes.iter().enumerate() {
@@ -534,6 +564,19 @@ impl Workbench {
             Picker::IconThemes { kind, items, .. } => {
                 if let Some(choice) = item.and_then(|i| items.get(i)) {
                     self.select_icon_theme(kind, choice, cx);
+                }
+            }
+            Picker::OutputChannels(items) => {
+                if let Some(entry) = item.and_then(|i| items.get(i)) {
+                    self.choose_output(entry.clone(), false, window, cx)
+                }
+            }
+            Picker::LogLevel(id) => {
+                if let Some(level) = item
+                    && self.channels.items.contains_key(&id)
+                {
+                    self.send(json!({"type":"outputLevel","id":id,"level":level}));
+                    self.show_bottom(Bottom::Output, window, cx);
                 }
             }
             Picker::Themes => {

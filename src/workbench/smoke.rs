@@ -225,6 +225,10 @@ pub(crate) fn run(cx: &mut App) {
         )
         .unwrap();
     }
+    if std::env::var_os("CODE_GPUI_OUTPUT_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/output-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_COLOR_SETTINGS_PROBE").is_some() {
         launch.disable_extensions = true;
         fs::create_dir_all(root.join(".vscode")).unwrap();
@@ -623,6 +627,98 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_OUTPUT_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let invoke = |cx: &mut gpui::AsyncApp, channel: usize, calls: Value| {
+            view.read_with(cx, |app, _| {
+                app.send(json!({"type":"command","id":"test.output","args":[channel,calls]}))
+            })
+        };
+        let command = |cx: &mut gpui::AsyncApp, id: &'static str| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+                .unwrap();
+        };
+        let body = |app: &Workbench, cx: &App| {
+            app.channels
+                .editor
+                .as_ref()
+                .map(|e| e.read(cx).value().to_string())
+                .unwrap_or_default()
+        };
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.focus_editor(w, cx))
+            .unwrap();
+        invoke(
+            cx,
+            0,
+            json!([
+                ["append", "const answer = "],
+                ["appendLine", "42;"],
+                ["show", true]
+            ]),
+        );
+        wait_for!(|app: &Workbench, cx: &App| app.bottom_visible
+            && app.bottom == Bottom::Output
+            && body(app, cx) == "const answer = 42;\n");
+        handle
+            .update(cx, |_, w, cx| {
+                let editor = view.read(cx).tabs[0].editor().unwrap();
+                assert!(editor.focus_handle(cx).is_focused(w));
+            })
+            .unwrap();
+        invoke(cx, 1, json!([["appendLine", "other"], ["hide"]]));
+        invoke(cx, 0, json!([["replace", "retained 😺"], ["append", "!"]]));
+        // Hidden smoke windows do not redraw until explicitly requested.
+        // The editor snapshot coalesces all pending fragments at render time.
+        wait_for!(|app: &Workbench, _: &App| app.bottom_visible
+            && app
+                .channels
+                .active()
+                .is_some_and(|ch| ch.text() == "retained 😺!"));
+        draw(cx, "");
+        view.read_with(cx, |app, cx| assert_eq!(body(app, cx), "retained 😺!"));
+        command(cx, "workbench.action.showOutputChannels");
+        for ch in ["t", "o", "o", "l", "s", "enter"] {
+            key(cx, ch);
+        }
+        wait_for!(|app: &Workbench, cx: &App| body(app, cx) == "other\n");
+        key(cx, "x");
+        draw(cx, "output-channels");
+        view.read_with(cx, |app, cx| assert_eq!(body(app, cx), "other\n"));
+        command(cx, "workbench.output.action.clearOutput");
+        draw(cx, "");
+        view.read_with(cx, |app, cx| assert_eq!(body(app, cx), ""));
+        invoke(cx, 2, json!([["warn", "Attention"], ["show"]]));
+        wait_for!(|app: &Workbench, cx: &App| body(app, cx).contains("[warning] Attention"));
+        command(cx, "output.level");
+        for ch in ["t", "r", "a", "c", "e", "enter"] {
+            key(cx, ch);
+        }
+        wait_for!(
+            |app: &Workbench, _: &App| app.channels.active().and_then(|c| c.level) == Some(1)
+        );
+        invoke(cx, 2, json!([["trace", "Enabled"]]));
+        wait_for!(|app: &Workbench, _: &App| app
+            .channels
+            .active()
+            .is_some_and(|ch| ch.text().contains("[trace] Enabled")));
+        draw(cx, "output-log");
+        view.read_with(cx, |app, cx| {
+            assert!(body(app, cx).contains("[trace] Enabled"))
+        });
+        invoke(cx, 2, json!([["hide"]]));
+        wait_for!(|app: &Workbench, _: &App| !app.bottom_visible);
+        invoke(cx, 0, json!([["show"]]));
+        wait_for!(|app: &Workbench, cx: &App| app.bottom_visible && body(app, cx) == "retained 😺!");
+        invoke(cx, 0, json!([["dispose"]]));
+        wait_for!(|app: &Workbench, _: &App| app.channels.selected.is_none()
+            && app.channels.items.len() == 2);
+        println!(
+            "Verified isolated output channels, focus, read-only selection, replacement, clear, hide, disposal and log levels."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TASK_INPUTS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         fs::create_dir_all(root.join(".vscode")).unwrap();

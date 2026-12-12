@@ -223,6 +223,7 @@ impl Workbench {
         self.secondary.width = width;
         self.trees.clear();
         self.status.clear();
+        self.channels = Default::default();
         for i in (0..self.tabs.len()).rev() {
             if let Tab::Virtual(doc) = &self.tabs[i]
                 && doc.dirty()
@@ -529,6 +530,8 @@ impl Workbench {
             Event::Task { event } => self.task_event(event, cx),
             Event::Terminal { event } => self.terminal_event(event, window, cx)?,
             Event::Output { text } => self.log(text),
+            Event::OutputChannel(event)=>self.channel_event(event,window,cx),
+            Event::ChannelAppend{id,offset,text}=>self.append_output(id,offset,text),
             Event::Message { level, text } => self.message(&level, text, cx),
             Event::Status(entry) => self.update_status(*entry),
             Event::Diagnostics { items } => {

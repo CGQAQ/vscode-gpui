@@ -32,6 +32,7 @@ import { createTasks } from './tasks/index.mjs';
 import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
 import { createDebug } from './debug/index.mjs';
+import { outputCommands } from './output.mjs';
 import { createUI } from './ui.mjs';
 
 // The upstream console forwarder replaces both stream.write methods. Preserve
@@ -143,6 +144,7 @@ const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
 async function execute(id, args = []) {
+  if (outputCommands.has(id)) return send({ type: 'outputChannel', op: outputCommands.get(id) });
   if (id === 'workbench.action.editor.nextChange' || id === 'workbench.action.editor.previousChange') {
     return send({ type: 'navigateScmChange', previous: id.endsWith('.previousChange') });
   }
@@ -254,7 +256,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, ...inlineActions.keys(), ...acceptSuggestion.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
       'workbench.action.selectProductIconTheme',
       ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),

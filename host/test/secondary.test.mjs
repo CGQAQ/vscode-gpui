@@ -37,7 +37,7 @@ test('Editor group exists on activation, virtual providers open documents and on
   assert.deepEqual(await h.message(), [[true, 1, null]]);
   h.send({ type: 'document', path: p.path, active: true, text: 'fixture-fs:/example', languageId: 'plaintext', version: 1 });
   h.command('test.resources');
-  assert.match((await h.next('output')).text, /\[Sidebar\] Providers registered/);
+  assert.match((await h.next('channelAppend')).text, /\[info\] Providers registered/);
   assert.deepEqual(await h.message(), ['extension document', 'bytes', ['fixture-fs']]);
   for (const url of ['http://example.org/', 'https://secret@example.org/', 'https://example.org/']) {
     h.send({ type: 'command', id: 'test.external', args: [url] });

@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { resolve } from 'node:path';
+import { launch, project } from './helpers.mjs';
+
+async function setup(t) {
+  const h = await launch(t, project(t), resolve('test/output-fixture'));
+  const invoke = (index, ...calls) => h.send({ type: 'command', id: 'test.output', args: [index, calls] });
+  const event = () => h.next('outputChannel');
+  const append = () => h.next('channelAppend');
+  invoke(0);
+  const registered = [];
+  for (let i = 0; i < 3; i++) registered[i] = await event();
+  assert.ok(registered.every(item => item.op === 'register' && item.extension === 'test.output'));
+  const [build, tools, diagnostics] = ['Build', 'Tools', 'Diagnostics'].map(label => registered.find(item => item.label === label));
+  return { h, invoke, event, append, build, tools, diagnostics };
+}
+
+test('output channel offsets cover raw UTF-8 fragments, replace, clear, reveal and hide', async t => {
+  const { h, invoke, event, append, build, tools } = await setup(t);
+  assert.equal(build.language, 'javascript');
+  assert.notEqual(build.id, tools.id);
+  invoke(0, ['append', '中🙂'], ['appendLine', 'suffix'], ['show', true]);
+  assert.deepEqual(await append(), { type:'channelAppend', id: build.id, offset:0, text:'中🙂' });
+  assert.deepEqual(await append(), { type:'channelAppend', id: build.id, offset:7, text:'suffix\n' });
+  assert.deepEqual(await event(), { type:'outputChannel', op:'show', id: build.id, preserveFocus:true });
+  h.send({ type: 'visibleOutput', id: build.id });
+  invoke(1, ['appendLine', 'other'], ['hide']);
+  assert.equal((await append()).id, tools.id);
+  assert.deepEqual(await event(), { type:'outputChannel', op:'hide', id: tools.id });
+  invoke(0, ['replace', 'π'], ['clear'], ['append', 'kept'], ['hide']);
+  assert.equal((await append()).offset, 14);
+  assert.equal((await event()).till, 14);
+  assert.equal((await event()).till, 16);
+  assert.deepEqual(await append(), { type:'channelAppend', id: build.id, offset:16, text:'kept' });
+  assert.equal((await event()).op, 'hide');
+  invoke(0, ['dispose']);
+  assert.deepEqual(await event(), { type:'outputChannel', op:'dispose', id: build.id });
+  await h.stop();
+});
+
+test('log channels use their upstream id and honor per-channel log level changes', async t => {
+  const { h, invoke, event, append, diagnostics: { id, level } } = await setup(t);
+  assert.equal(level, 3);
+  invoke(2, ['debug', 'skip'], ['warn', 'check'], ['show']);
+  assert.match((await append()).text, /\[warning\] check\n$/);
+  assert.deepEqual(await event(), { type:'outputChannel', op:'show', id, preserveFocus:false });
+  h.send({ type: 'outputLevel', id, level: 1 });
+  assert.deepEqual(await event(), { type:'outputChannel', op:'level', id, level:1 });
+  invoke(2, ['level'], ['trace', 'visible']);
+  assert.match((await append()).text, /\[info\] level 1/);
+  assert.match((await append()).text, /\[trace\] visible/);
+  invoke(2, ['dispose']);
+  assert.deepEqual(await event(), { type:'outputChannel', op:'dispose', id });
+  await h.stop();
+});
+
+test('extensions can run native Output commands', async t => {
+  const { h, event } = await setup(t);
+  for (const [id, op] of [['workbench.action.showOutputChannels','pick'],['workbench.output.action.clearOutput','clearActive'],['workbench.action.output.toggleOutput','toggle']]) {
+    h.command(id);
+    assert.equal((await event()).op, op);
+  }
+  await h.stop();
+});

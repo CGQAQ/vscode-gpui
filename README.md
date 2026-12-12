@@ -266,6 +266,10 @@ The terminal follows theme changes without restarting the shell. Themes can set 
 
 ![Paper color theme applied to the native editor](docs/paper.png)
 
+## Output channels
+
+Press **⇧⌘U** to toggle Output. Use the channel name in the panel header or run **Output: Show Output Channels…** to switch between Code GPUI messages and extension output. Each channel has separate scrollback. Copy text from the read-only editor, clear the current channel or lock scrolling while inspecting an earlier line. Click the log level next to a log channel’s name to change the events it receives.
+
 ## Extension status items
 
 Extensions can place clickable status items on either side of the status bar. Higher priorities appear farther left on each side. An item can combine text and multiple icons and use theme colors, including warning and error backgrounds. The extension host keeps command arguments until the item is updated or hidden.

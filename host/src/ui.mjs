@@ -1,3 +1,4 @@
+import { createOutput } from './output.mjs';
 import { createNativeUI } from './ui-native.mjs';
 import { createPanels } from './panels.mjs';
 import { codicon } from './extensions.mjs';
@@ -156,7 +157,7 @@ function diagnostics(send) {
 }
 
 export function createUI({ ext, request, send, log, workspace, execute, dispatch }) {
-  const channels = new Map();
+  const output = createOutput({ ext, send, log });
   const native = createNativeUI({ ext, request, send });
   const panels = createPanels({ ext, send, workspace });
   const status = statusBar({ send, execute, dispatch });
@@ -170,7 +171,7 @@ export function createUI({ ext, request, send, log, workspace, execute, dispatch
   }
   return {
     panels, openExternal,
-    events: { ...panels.events, ...native.events, statusClick: status.click },
+    events: { ...panels.events, ...native.events, ...output.events, statusClick: status.click },
     showView: panels.showView,
     isViewFocused: panels.isViewFocused,
     services: {
@@ -201,29 +202,7 @@ export function createUI({ ext, request, send, log, workspace, execute, dispatch
         },
       },
       MainThreadStatusBar: status.service,
-      MainThreadOutputService: {
-        $register(label, resource) {
-          channels.set(resource.path, label);
-          return resource.path;
-        },
-        $dispose(id) { channels.delete(id); },
-        $reveal: id => ext.ExtHostOutputService.$setVisibleChannel(id),
-        $close: () => ext.ExtHostOutputService.$setVisibleChannel(null),
-        $update() {},
-      },
-      MainThreadLogger: {
-        $createLogger(resource, options) {
-          if (options?.extensionId && options.name) channels.set(resource.path, options.name);
-        },
-        $registerLogger() {}, $deregisterLogger(resource) { channels.delete(resource.path); }, $flush() {}, $setVisibility() {},
-        $log(resource, entries) {
-          const channel = channels.get(resource.path);
-          for (const [level, text] of entries) {
-            if (channel) send({ type: 'output', text: '[' + channel + '] ' + text });
-            else if (level >= 4) log(text);
-          }
-        },
-      },
+      ...output.services,
     },
   };
 }
