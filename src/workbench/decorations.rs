@@ -1,0 +1,453 @@
+//! Extension decorations use separate GPUI collections from breakpoints and diagnostics.
+use super::{Document, EditorState, Pos, Tab, Workbench, theme};
+use gpui::{
+    App, Context, Entity, FontStyle, FontWeight, HighlightStyle, Hsla, StrikethroughStyle,
+    UnderlineStyle, WeakEntity, px, rgba,
+};
+use gpui_kit::component::input::{
+    GutterDecoration, GutterDecorationCollection, LineDecoration, LineDecorationCollection,
+    LineDecorationProvider, OverviewRulerDecoration, OverviewRulerDecorationCollection, Rope,
+    RopeExt, TextDecoration, TextDecorationCollection,
+};
+use serde::Deserialize;
+use std::{collections::BTreeMap, ops::Range, path::PathBuf, rc::Rc};
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum Update {
+    Register {
+        key: String,
+        whole: bool,
+        dark: Style,
+        light: Style,
+    },
+    Set {
+        key: String,
+        path: PathBuf,
+        version: u64,
+        ranges: Vec<[usize; 4]>,
+    },
+    Dispose {
+        key: String,
+    },
+    Clear {
+        path: PathBuf,
+    },
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Style {
+    background: Option<String>,
+    foreground: Option<String>,
+    overview: Option<String>,
+    gutter: bool,
+    underline: bool,
+    wavy: bool,
+    strike: bool,
+    italic: bool,
+    bold: bool,
+}
+
+fn color(value: &str, theme: Option<&theme::ColorTheme>) -> Option<Hsla> {
+    let value = theme
+        .and_then(|t| t.colors.get(value))
+        .map_or(value, String::as_str);
+    let value = match value {
+        "diffEditor.insertedLineBackground" | "diffEditor.insertedTextBackground" => "#2ea04338",
+        "diffEditor.removedLineBackground" | "diffEditor.removedTextBackground" => "#f8514938",
+        "editorGutter.addedBackground" | "gitDecoration.addedResourceForeground" => "#3fb950",
+        "editorGutter.deletedBackground" | "gitDecoration.deletedResourceForeground" => "#f85149",
+        "editorGutter.modifiedBackground" | "editorInfo.foreground" => "#3794ff",
+        "editorWarning.foreground" => "#cca700",
+        "editorError.foreground" => "#f14c4c",
+        "editor.selectionBackground" | "editor.rangeHighlightBackground" => "#3794ff40",
+        _ => value,
+    };
+    let hex = value.strip_prefix('#')?;
+    let n = u32::from_str_radix(hex, 16).ok()?;
+    match hex.len() {
+        6 => Some(rgba((n << 8) | 255).into()),
+        8 => Some(rgba(n).into()),
+        _ => None,
+    }
+}
+
+fn bytes(
+    [line, character, last, end]: [usize; 4],
+    text: &Rope,
+    whole: bool,
+) -> Option<Range<usize>> {
+    if line >= text.lines_len() || (line, character) > (last, end) {
+        return None;
+    }
+    if whole {
+        return Some(
+            text.line_start_offset(line)..text.line_end_offset(last.min(text.lines_len() - 1)),
+        );
+    }
+    Some(
+        Pos { line, character }.byte(text)..Pos {
+            line: last,
+            character: end,
+        }
+        .byte(text),
+    )
+}
+
+// Keep disjoint intervals rather than expanding a large selection to one object per line.
+struct Bands {
+    rows: Vec<Range<usize>>,
+    color: Hsla,
+}
+
+impl Bands {
+    fn new(text: &Rope, ranges: &[Range<usize>], color: Hsla) -> Self {
+        let mut rows: Vec<_> = ranges
+            .iter()
+            .map(|range| {
+                text.offset_to_point(range.start).row..text.offset_to_point(range.end).row + 1
+            })
+            .collect();
+        rows.sort_unstable_by_key(|r| r.start);
+        rows.dedup_by(|next, previous| {
+            if next.start > previous.end {
+                return false;
+            }
+            previous.end = previous.end.max(next.end);
+            true
+        });
+        Self { rows, color }
+    }
+}
+
+impl LineDecorationProvider for Bands {
+    fn line_decorations(&self, rows: Range<usize>, _: &App) -> Vec<LineDecoration> {
+        let first = self.rows.partition_point(|r| r.end <= rows.start);
+        self.rows[first..]
+            .iter()
+            .take_while(|r| r.start < rows.end)
+            .flat_map(|r| r.start.max(rows.start)..r.end.min(rows.end))
+            .map(|row| LineDecoration::new(row).with_background(self.color))
+            .collect()
+    }
+}
+
+struct Kind {
+    whole: bool,
+    dark: Style,
+    light: Style,
+}
+
+#[derive(Default)]
+struct Layer {
+    text: Option<TextDecorationCollection>,
+    gutter: Option<GutterDecorationCollection>,
+    ruler: Option<OverviewRulerDecorationCollection>,
+    lines: Option<(LineDecorationCollection, Hsla)>,
+}
+
+impl Layer {
+    fn ranges(&self, cx: &App) -> Vec<Range<usize>> {
+        if let Some(ruler) = &self.ruler {
+            ruler.get_ranges(cx)
+        } else if let Some(gutter) = &self.gutter {
+            gutter.get_ranges(cx)
+        } else {
+            self.text
+                .as_ref()
+                .map(|t| t.get_ranges(cx))
+                .unwrap_or_default()
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Decorations {
+    kinds: BTreeMap<String, Kind>,
+    layers: BTreeMap<String, Layer>,
+    owner: Option<(PathBuf, WeakEntity<EditorState>)>,
+    // Text collections have clear() but no dispose(). Reuse them across editor switches.
+    spare: BTreeMap<WeakEntity<EditorState>, Vec<TextDecorationCollection>>,
+}
+
+impl Decorations {
+    fn remove(&mut self, key: &str, cx: &mut App) {
+        let Some(layer) = self.layers.remove(key) else {
+            return;
+        };
+        if let Some((lines, _)) = layer.lines {
+            lines.dispose(cx);
+        }
+        if let Some(gutter) = layer.gutter {
+            gutter.dispose(cx);
+        }
+        if let Some(ruler) = layer.ruler {
+            ruler.dispose(cx);
+        }
+        if let Some(text) = layer.text {
+            text.clear(cx);
+            if let Some((_, editor)) = &self.owner {
+                self.spare.entry(editor.clone()).or_default().push(text);
+            }
+        }
+    }
+
+    fn reset(&mut self, cx: &mut App) {
+        for key in self.layers.keys().cloned().collect::<Vec<_>>() {
+            self.remove(&key, cx);
+        }
+        self.owner = None;
+        self.spare.retain(|editor, _| editor.is_upgradable());
+    }
+
+    pub(super) fn clear(&mut self, cx: &mut App) {
+        self.reset(cx);
+        self.kinds.clear();
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn active_layers(&self) -> usize {
+        self.layers.len()
+    }
+
+    pub(super) fn edited(&self, doc: &Document, cx: &mut App) {
+        if !self
+            .owner
+            .as_ref()
+            .is_some_and(|(_, editor)| editor == &doc.editor)
+        {
+            return;
+        }
+        // GPUI tracks byte ranges through edits. Only whole-row providers need a fresh index.
+        for layer in self.layers.values() {
+            if let Some((lines, color)) = &layer.lines {
+                let bands = Bands::new(doc.editor.read(cx).text(), &layer.ranges(cx), *color);
+                lines.set_provider(Rc::new(bands), cx);
+            }
+        }
+    }
+
+    fn paint(
+        &mut self,
+        editor: &Entity<EditorState>,
+        key: String,
+        ranges: Vec<Range<usize>>,
+        themes: &[theme::ColorTheme],
+        cx: &mut App,
+    ) {
+        self.remove(&key, cx);
+        if ranges.is_empty() {
+            return;
+        }
+        let Some(kind) = self.kinds.get(&key) else {
+            return;
+        };
+        let active = cx.global::<theme::Active>();
+        let current = themes.iter().find(|t| t.id == active.id);
+        let style = if matches!(active.kind.as_str(), "light" | "hcLight") {
+            &kind.light
+        } else {
+            &kind.dark
+        };
+        let resolve = |v: &String| color(v, current);
+        let foreground = style.foreground.as_ref().and_then(resolve);
+        let background = style.background.as_ref().and_then(resolve);
+        let overview = style.overview.as_ref().and_then(resolve);
+        let highlight = HighlightStyle {
+            color: foreground,
+            background_color: if kind.whole { None } else { background },
+            font_weight: style.bold.then_some(FontWeight::BOLD),
+            font_style: style.italic.then_some(FontStyle::Italic),
+            underline: style.underline.then_some(UnderlineStyle {
+                thickness: px(1.),
+                color: foreground,
+                wavy: style.wavy,
+            }),
+            strikethrough: style.strike.then_some(StrikethroughStyle {
+                thickness: px(1.),
+                color: foreground,
+            }),
+            ..Default::default()
+        };
+        let mut layer = Layer::default();
+        if highlight != HighlightStyle::default() {
+            let marks = ranges
+                .iter()
+                .cloned()
+                .map(|r| TextDecoration::new(r, highlight))
+                .collect();
+            layer.text = Some(
+                if let Some(text) = self.spare.get_mut(&editor.downgrade()).and_then(Vec::pop) {
+                    text.set(marks, cx);
+                    text
+                } else {
+                    editor.update(cx, |s, cx| s.create_decorations_collection(marks, cx))
+                },
+            );
+        }
+        editor.update(cx, |s, cx| {
+            if style.gutter {
+                // Never fetch the extension's icon URI. The native gutter has a color strip.
+                let color = overview
+                    .or(foreground)
+                    .unwrap_or_else(|| gpui::rgb(theme::palette(cx).accent).into());
+                let marks = ranges
+                    .iter()
+                    .cloned()
+                    .map(|r| GutterDecoration::new(r).with_color(color))
+                    .collect();
+                layer.gutter = Some(s.create_gutter_decorations_collection(marks, cx));
+            }
+            if kind.whole
+                && let Some(color) = background
+            {
+                let bands = Bands::new(s.text(), &ranges, color);
+                layer.lines = Some((
+                    s.create_line_decorations_collection(Rc::new(bands), cx),
+                    color,
+                ));
+            }
+            // Unlike text highlights, ruler ranges keep empty lines and track edits.
+            // A transparent ruler acts as an anchor for otherwise untracked row bands.
+            if overview.is_some()
+                || (!style.gutter && (layer.lines.is_some() || layer.text.is_none()))
+            {
+                let color = overview.unwrap_or_else(|| rgba(0).into());
+                let marks = ranges
+                    .into_iter()
+                    .map(|r| OverviewRulerDecoration::new(r).with_color(color))
+                    .collect();
+                layer.ruler = Some(s.create_overview_ruler_decorations_collection(marks, cx));
+            }
+        });
+        self.layers.insert(key, layer);
+    }
+}
+
+impl Workbench {
+    pub(super) fn refresh_decorations(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self
+            .decorations
+            .owner
+            .as_ref()
+            .and_then(|(_, e)| e.upgrade())
+        else {
+            return;
+        };
+        for key in self.decorations.layers.keys().cloned().collect::<Vec<_>>() {
+            let ranges = self.decorations.layers[&key].ranges(cx);
+            self.decorations
+                .paint(&editor, key, ranges, &self.themes, cx);
+        }
+    }
+
+    pub(super) fn decorate(&mut self, update: Update, cx: &mut Context<Self>) {
+        let decorations = &mut self.decorations;
+        match update {
+            Update::Register {
+                key,
+                whole,
+                dark,
+                light,
+            } => {
+                decorations.remove(&key, cx);
+                decorations.kinds.insert(key, Kind { whole, dark, light });
+            }
+            Update::Dispose { key } => {
+                decorations.remove(&key, cx);
+                decorations.kinds.remove(&key);
+            }
+            Update::Clear { path } => {
+                if decorations.owner.as_ref().is_some_and(|(p, _)| p == &path) {
+                    decorations.reset(cx);
+                }
+            }
+            Update::Set {
+                key,
+                path,
+                version,
+                ranges,
+            } => {
+                // Clearing has no coordinates. A late clear after typing must still
+                // remove this editor's old layer, even if the version has advanced.
+                if ranges.is_empty() {
+                    if decorations.owner.as_ref().is_some_and(|(p, _)| p == &path) {
+                        decorations.remove(&key, cx);
+                    }
+                    return;
+                }
+                let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+                    return;
+                };
+                if doc.path.as_ref() != Some(&path) || version != doc.version {
+                    return;
+                }
+                let Some(kind) = decorations.kinds.get(&key) else {
+                    return;
+                };
+                let text = doc.editor.read(cx).text();
+                let marks = ranges
+                    .into_iter()
+                    .filter_map(|r| bytes(r, text, kind.whole))
+                    .collect();
+                if !decorations
+                    .owner
+                    .as_ref()
+                    .is_some_and(|(_, e)| e == &doc.editor)
+                {
+                    decorations.reset(cx);
+                    decorations.owner = Some((path, doc.editor.downgrade()));
+                }
+                decorations.paint(&doc.editor, key, marks, &self.themes, cx);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn ranges_keep_utf16_columns_and_whole_lines_include_empty_rows() {
+        let text = Rope::from("😀ab\n\nb\n");
+        assert_eq!(bytes([0, 2, 0, 4], &text, false), Some(4..6));
+        assert_eq!(bytes([0, 2, 0, 2], &text, true), Some(0..6));
+        assert_eq!(bytes([1, 0, 1, 0], &text, true), Some(7..7));
+        assert_eq!(bytes([2, 0, usize::MAX, 0], &text, true), Some(8..10));
+        assert_eq!(bytes([4, 0, 5, 0], &text, false), None);
+        assert_eq!(bytes([0, 4, 0, 2], &text, true), None);
+        let bands = Bands::new(&text, &[8..9, 7..7, 7..7, 0..7], rgba(0).into());
+        assert_eq!(bands.rows, vec![0..3]);
+    }
+
+    #[test]
+    fn styles_deserialize_and_preserve_theme_colors_and_alpha() {
+        let event: crate::host::Event = serde_json::from_value(json!({
+            "type": "decorations", "update": {
+                "kind": "register", "key": "a", "whole": true,
+                "light": { "background": "diffEditor.insertedLineBackground" },
+                "dark": { "gutter": true, "background": "#1e784033" }
+            }
+        }))
+        .unwrap();
+        let crate::host::Event::Decorations {
+            update: Update::Register { dark, light, .. },
+        } = event
+        else {
+            panic!("unexpected registration")
+        };
+        assert!(dark.gutter);
+        assert_eq!(
+            color(dark.background.as_deref().unwrap(), None),
+            Some(rgba(0x1e784033).into())
+        );
+        let mut theme = theme::builtins().remove(0);
+        let token = light.background.unwrap();
+        theme.colors.insert(token.clone(), "#aa1122".into());
+        assert_eq!(color(&token, Some(&theme)), Some(rgba(0xaa1122ff).into()));
+        assert_eq!(color("url(https://invalid.example/image)", None), None);
+    }
+}

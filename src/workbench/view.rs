@@ -749,6 +749,7 @@ impl Workbench {
         for (ix, tab) in self.tabs.iter().enumerate() {
             let active = self.active == ix;
             let glyph = match tab {
+                Tab::Diff(..) => icon(icons::DIFF, 16., colors.link),
                 Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link),
                 Tab::Notebook(_) => icon(icons::CODE, 16., colors.added),
                 Tab::Web(_) | Tab::Custom(_) => icon(icons::PREVIEW, 16., colors.link),
@@ -821,18 +822,33 @@ impl Workbench {
                     .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, true, w, cx))),
             );
         }
+        let mut tools = row().px(px(7.)).gap(px(3.)).flex_shrink_0();
+        if let Some(uri) = self.diff_uri() {
+            for (index, (item, glyph)) in self.diff_actions(cx).into_iter().enumerate() {
+                let (Some(id), Some(svg)) = (&item.id, icons::codicon(glyph)) else {
+                    continue;
+                };
+                let action = menus::MenuCommand {
+                    id: id.clone(),
+                    resource: None,
+                    explorer: false,
+                    diff_uri: Some(uri.to_owned()),
+                };
+                tools = tools.child(
+                    tool_button(("review", index), item.title.clone(), cx)
+                        .child(icon(&svg, 16., colors.text))
+                        .on_click(cx.listener(move |this, _, w, cx| this.run_menu(&action, w, cx))),
+                );
+            }
+        } else {
+            tools = tools.child(tool("new", icons::ADD, "New Text File", cx));
+        }
         row()
             .h(px(35.))
             .flex_shrink_0()
             .bg(rgb(colors.chrome))
             .child(tabs)
-            .child(
-                row()
-                    .px(px(7.))
-                    .gap(px(3.))
-                    .child(tool("new", icons::ADD, "New Text File", cx))
-                    .child(tool("more", icons::ELLIPSIS, "More Actions", cx)),
-            )
+            .child(tools.child(tool("more", icons::ELLIPSIS, "More Actions", cx)))
     }
     fn editor_view(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
@@ -848,6 +864,7 @@ impl Workbench {
         area = area.child(self.tabs_view(cx));
         let owner = cx.weak_entity();
         match tab {
+            Tab::Diff(editor, _) => area.child(editor.render(cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Custom(editor) => area.child(editor.view(cx)),
             Tab::Notebook(book) => area.child(book.render(cx)),

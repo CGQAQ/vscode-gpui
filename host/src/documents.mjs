@@ -2,6 +2,7 @@ import { detectMode } from './modes.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
+import { createDecorations } from './decorations.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
@@ -71,18 +72,22 @@ function editedText(source, edits, endOfLine) {
 export function createDocuments({ ext, request, send, languages, activate, report, execute }) {
   const docs = new Map();
   const virtual = createVirtualDocuments({ ext, activate, change });
+  let active = null;
+  const decorations = createDecorations({ docs, send, active: () => active });
   const formatters = new Map();
   const completions = new Map();
-  let active = null;
 
-  async function focus(path, delta = {}) {
+  async function focus(path, delta = {}, virtualDoc) {
     if (active !== path) {
       delta.newActiveEditor = path;
-      if (active) delta.removedEditors = [active];
+      if (active) {
+        decorations.clear(active);
+        delta.removedEditors = [active];
+      }
       if (path) {
-        const doc = docs.get(path);
+        const doc = virtualDoc ?? docs.get(path);
         delta.addedEditors = [{
-          id: path, documentUri: URI.file(path), options, editorPosition: 0,
+          id: path, documentUri: virtualDoc?.uri ?? URI.file(path), options, editorPosition: 0,
           selections: [selection(doc)], visibleRanges: [new PositionOffsetTransformer(doc.text).textLength.toRange()],
         }];
       }
@@ -93,10 +98,10 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     }
   }
 
-  async function acceptSelection(event) {
+  async function acceptSelection(event, prior) {
     const doc = docs.get(event.path);
     if (!doc) return;
-    const previous = selection(doc);
+    const previous = selection(prior ?? doc);
     Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition });
     const next = selection(doc);
     if (event.path === active && Object.keys(next).some(k => previous[k] !== next[k])) {
@@ -118,8 +123,10 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       send({ type: 'mode', path, languageId, version });
     }
     const changedLanguage = prev?.languageId !== languageId;
+    // Change listeners can call setDecorations (or edit) before the upstream
+    // notification resolves. Their coordinates belong to this new snapshot.
+    docs.set(path, event);
     if (!prev) {
-      docs.set(path, event);
       await focus(event.active ? path : active, {
         addedDocuments: [{
           uri, versionId: version, lines: text.split(/\r\n|\r|\n/), EOL: eol(text),
@@ -135,8 +142,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       } else if (prev.dirty !== dirty) {
         await ext.ExtHostDocuments.$acceptDirtyStateChanged(uri, dirty);
       }
-      await acceptSelection(event);
-      docs.set(path, event);
+      await acceptSelection(event, prev);
       if (event.active) await focus(path);
     }
     if (changedLanguage) {
@@ -220,7 +226,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   }
 
   async function save(path = active) {
-    return !!path && (await request({ type: 'saveRequest', path })).ok;
+    return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
 
   // Keep all changes in editors. The native transaction validates these
@@ -265,9 +271,15 @@ export function createDocuments({ ext, request, send, languages, activate, repor
 
   return {
     activeDocument: () => docs.get(active),
+    virtual, text: path => docs.get(path)?.text,
+    focusDiff(modified) {
+      const doc = virtual.get(modified);
+      if (doc) return focus('diff:' + modified, {}, doc);
+      if (modified || active?.startsWith('diff:')) return focus(null);
+    },
     format, save, open, complete, language, api, runApi,
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
-    activeFile: () => active,
+    activeFile: () => docs.get(active)?.path,
     events: {
       document, selection: acceptSelection,
       blur: () => focus(null),
@@ -301,9 +313,10 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       },
       MainThreadDocuments: {
         $tryOpenDocument: async uri => uri.scheme === 'file' ? URI.file(await open(uri)) : virtual.open(uri),
-        $trySaveDocument: uri => save(filePath(uri)),
+        $trySaveDocument: uri => uri.scheme === 'file' && save(filePath(uri)),
       },
       MainThreadTextEditors: {
+        ...decorations.services,
         $tryApplyEdits: edit,
         $tryInsertSnippet(path, version, template, ranges) {
           const text = SnippetParser.asInsertText(template);
@@ -320,7 +333,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
           return path;
         },
         $tryRevealRange(path, range, kind) {
-          if (path !== active) return;
+          if (path !== active || !docs.has(path)) return;
           send({
             type: 'revealRange', path, kind,
             start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
@@ -328,7 +341,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
           });
         },
         $trySetSelections(path, [s]) {
-          if (s) send({
+          if (s && docs.has(path)) send({
             type: 'selection', path,
             anchor: { line: s.selectionStartLineNumber - 1, character: s.selectionStartColumn - 1 },
             activePosition: { line: s.positionLineNumber - 1, character: s.positionColumn - 1 },

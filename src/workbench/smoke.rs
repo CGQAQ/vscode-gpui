@@ -69,6 +69,8 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/secondary-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/ui-native-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/diff-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/decorations-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -203,6 +205,7 @@ async fn exercise(
             window.dispatch_action(
                 Box::new(menus::MenuCommand {
                     id: "menus.inspect".into(),
+                    diff_uri: None,
                     explorer: false,
                     resource: Some(file.clone()),
                 }),
@@ -216,6 +219,7 @@ async fn exercise(
             window.dispatch_action(
                 Box::new(menus::MenuCommand {
                     id: "menus.inspect".into(),
+                    diff_uri: None,
                     explorer: true,
                     resource: Some(root.join("Cargo.toml")),
                 }),
@@ -284,6 +288,26 @@ async fn exercise(
     });
     wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|line| line == "Tab closed false"));
     view.read_with(cx, |a, _| assert!(a.tabs[0].dirty()));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.command(&Cmd("compareSaved"), w, cx))
+        .unwrap();
+    wait_for!(
+        |a: &Workbench, _: &App| matches!(a.tabs.get(a.active), Some(Tab::Diff(editor,_)) if editor.original.starts_with("code-gpui-saved:"))
+    );
+    draw(cx, "compare-saved");
+    key(cx, "f7");
+    key(cx, "shift-f7");
+    key(cx, "cmd-w");
+    wait_for!(
+        |a: &Workbench, cx: &App| a.active_path() == Some(file.as_path())
+            && a.tabs[0].dirty()
+            && a.palette_entries(cx)
+                .any(|(command, _)| command.id == "gpui.inspectDocument")
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "ABC 😀\n");
+    println!(
+        "Verified Compare Active File with Saved preserves unsaved work and the file on disk."
+    );
     key(cx, "cmd-alt-i");
     wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.last(), Some(Tab::Web(_))));
     draw(cx, "");
@@ -302,6 +326,19 @@ async fn exercise(
         .timer(Duration::from_millis(350))
         .await;
     draw(cx, "editor");
+    let decorate = |cx: &mut gpui::AsyncApp, action: &str| {
+        view.read_with(cx, |a, _| {
+            a.send(json!({"type":"command","id":"decorations.test","args":[action]}))
+        })
+    };
+    decorate(cx, "line");
+    decorate(cx, "rich");
+    wait_for!(|a: &Workbench, _: &App| a.decorations.active_layers() == 2);
+    draw(cx, "decorations");
+    decorate(cx, "empty");
+    decorate(cx, "dispose");
+    wait_for!(|a: &Workbench, _: &App| a.decorations.active_layers() == 0);
+    println!("Verified range and line decorations, clearing and disposal.");
     view.read_with(cx, |app, _| app.execute("test.theme"));
     wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains("Theme kind 2")));
     key(cx, "cmd-k");
@@ -483,6 +520,32 @@ async fn exercise(
     });
     wait_for!(|a: &Workbench, _: &App| a.progress.is_empty()
         && a.output.iter().any(|s| s.contains("cancelled")));
+    view.read_with(cx, |a, _| a.execute("test.diff"));
+    wait_for!(
+        |a: &Workbench, cx: &App| a.diff_uri() == Some("_test_right:/sample.js")
+            && a.diff_actions(cx).len() == 2
+    );
+    draw(cx, "diff");
+    click(cx, 1110., 52.);
+    wait_for!(|a: &Workbench, _: &App| a
+        .output
+        .iter()
+        .any(|s| s.contains("Accepted _test_right:/sample.js")));
+    click(cx, 1135., 52.);
+    wait_for!(|a: &Workbench, _: &App| a
+        .output
+        .iter()
+        .any(|s| s.contains("Rejected _test_right:/sample.js")));
+    view.read_with(cx, |a, _| a.execute("test.inspectDiff"));
+    wait_for!(|a: &Workbench, _: &App| a
+        .output
+        .iter()
+        .any(|s| s.contains("new text") && s.contains("_test_left:/sample.js")));
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == tab_count && a.diff_uri().is_none());
+    println!(
+        "Verified a virtual diff tab, active editor contents and both extension review buttons."
+    );
     key(cx, "cmd-shift-x");
     key(cx, "x");
     wait_for!(|a: &Workbench, cx: &App| a.gallery.term(cx) == "x" && a.gallery.searching);

@@ -1,0 +1,428 @@
+//! Read-only snapshots. One virtualized list keeps the two panes aligned,
+//! including insertions and deletions that have no row in the other file.
+mod model;
+
+use super::{Workbench, icons};
+use crate::theme::{self, Palette};
+use gpui::{
+    Context, Div, HighlightStyle, Pixels, ScrollStrategy, StyledText, UniformListScrollHandle, div,
+    pattern_slash, prelude::*, px, rgb, rgba, svg, uniform_list,
+};
+use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement, tooltip::Tooltip};
+use model::{Layout, Model};
+use std::{cell::Cell, ops::Range, rc::Rc};
+
+const LINE: f32 = 20.;
+
+/// Compute matches off the UI thread, before attaching GPUI scroll state.
+pub(super) struct Prepared(Model);
+
+impl Prepared {
+    pub(super) fn new(before: String, after: String) -> Self {
+        Self(Model::new(before, after))
+    }
+}
+
+pub(super) struct DiffEditor {
+    pub title: String,
+    pub original: String,
+    pub modified: String,
+    state: Rc<State>,
+}
+
+struct State {
+    model: Model,
+    scroll: UniformListScrollHandle,
+    width: Cell<Pixels>,
+    horizontal: Cell<Pixels>,
+    current: Cell<usize>,
+}
+
+impl State {
+    fn layout(&self) -> Layout {
+        if self.width.get() < px(620.) {
+            Layout::Unified
+        } else {
+            Layout::Split
+        }
+    }
+
+    fn navigate(&self, next: bool) {
+        let count = self.model.changes.len();
+        if count == 0 {
+            return;
+        }
+        let index = (self.current.get() + if next { 1 } else { count - 1 }) % count;
+        self.current.set(index);
+        self.horizontal.set(px(0.));
+        self.scroll.scroll_to_item_strict(
+            self.model.changes[index].start(self.layout()),
+            ScrollStrategy::Center,
+        );
+    }
+}
+
+impl DiffEditor {
+    pub(super) fn new(
+        title: String,
+        original: String,
+        modified: String,
+        Prepared(model): Prepared,
+    ) -> Self {
+        let scroll = UniformListScrollHandle::new();
+        if let Some(first) = model.changes.first() {
+            scroll.scroll_to_item_strict(first.start(Layout::Split), ScrollStrategy::Center);
+        }
+        Self {
+            title,
+            original,
+            modified,
+            state: Rc::new(State {
+                model,
+                scroll,
+                width: Cell::new(px(800.)),
+                horizontal: Cell::new(px(0.)),
+                current: Cell::new(0),
+            }),
+        }
+    }
+
+    pub(super) fn navigate(&self, next: bool) {
+        self.state.navigate(next);
+    }
+
+    pub(super) fn render(&self, cx: &mut Context<Workbench>) -> Div {
+        let colors = theme::palette(cx);
+        let state = &self.state;
+        let model = &state.model;
+        let layout = state.layout();
+        let key = Rc::as_ptr(state) as usize;
+        let style = Style {
+            colors,
+            layout,
+            x: state.horizontal.get(),
+            current: model
+                .changes
+                .get(state.current.get())
+                .map(|h| h.start(layout)),
+            removed: if cx.theme().is_dark() {
+                0xf48771
+            } else {
+                0xb42318
+            },
+            gutter: px(
+                12. + 8. * (model.old.len().max(model.new.len()).max(100).ilog10() + 1) as f32
+            ),
+        };
+        let mut header = row()
+            .h(px(30.))
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(rgb(colors.border))
+            .text_size(px(12.))
+            .text_color(rgb(colors.dim))
+            .overflow_hidden();
+        if model.changes.is_empty() {
+            header = header.child(div().pl(px(12.)).child(if model.limited {
+                "No changes in preview"
+            } else {
+                "No changes"
+            }));
+        } else {
+            let removed = div()
+                .text_color(rgb(style.removed))
+                .child(format!("−{}", model.removed));
+            let added = div()
+                .text_color(rgb(colors.added))
+                .child(format!("+{}", model.added));
+            let mut right = row()
+                .h_full()
+                .flex_1()
+                .min_w_0()
+                .pl(px(10.))
+                .pr(px(6.))
+                .gap(px(6.));
+            if layout == Layout::Split {
+                header = header.child(
+                    row()
+                        .h_full()
+                        .flex_1()
+                        .min_w_0()
+                        .pl(px(12.))
+                        .gap(px(6.))
+                        .child("Original")
+                        .child(removed),
+                );
+                right = right
+                    .border_l_1()
+                    .border_color(rgb(colors.border))
+                    .child("Modified");
+            } else {
+                right = right.child("Unified").child(removed);
+            }
+            right = right.child(added).child(div().flex_1()).child(format!(
+                "{} of {}",
+                state.current.get() + 1,
+                model.changes.len()
+            ));
+            for (label, glyph, next) in [
+                ("Previous Change", '\u{eaa1}', false),
+                ("Next Change", '\u{ea9a}', true),
+            ] {
+                let nav = Rc::clone(state);
+                right = right.child(
+                    row()
+                        .id((label, key))
+                        .size(px(22.))
+                        .flex_shrink_0()
+                        .justify_center()
+                        .cursor_pointer()
+                        .rounded(px(3.))
+                        .text_color(rgb(colors.text))
+                        .hover(move |s| s.bg(rgb(colors.hover)))
+                        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+                        .child(
+                            svg()
+                                .data(&icons::codicon(glyph).unwrap_or_default())
+                                .text_color(rgb(colors.text))
+                                .size(px(16.)),
+                        )
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            nav.navigate(next);
+                            cx.notify();
+                        })),
+                );
+            }
+            header = header.child(right);
+        }
+        let mut area = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .bg(rgb(colors.editor))
+            .child(header);
+        if model.limited || model.simplified {
+            area = area.child(
+                div()
+                    .px(px(12.))
+                    .py(px(3.))
+                    .text_size(px(12.))
+                    .text_color(rgb(colors.modified))
+                    .child(if model.limited {
+                        "Preview limited to the first 100,000 lines of each file."
+                    } else {
+                        "Simplified comparison for highly repetitive content."
+                    }),
+            );
+        }
+        if model.rows(layout) == 0 {
+            return area;
+        }
+        let render = Rc::clone(state);
+        let pan = Rc::clone(state);
+        let mut list = uniform_list(
+            ("diff-lines", key),
+            model.rows(layout),
+            move |range, _, _| range.map(|i| style.line(&render.model, i)).collect(),
+        )
+        .track_scroll(&state.scroll)
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_color(rgb(colors.editor_text))
+        .text_size(px(13.))
+        .line_height(px(LINE))
+        .on_scroll(cx.listener(move |_, event: &gpui::ScrollEvent, _, cx| {
+            let delta = event.delta.pixel_delta(px(LINE));
+            if delta.x.abs() > delta.y.abs() {
+                let x = (pan.horizontal.get() - delta.x).clamp(px(0.), style.max_x(&pan));
+                pan.horizontal.set(x);
+                cx.stop_propagation();
+                cx.notify();
+            }
+        }));
+        list.style().restrict_scroll_to_axis = Some(true);
+        let resize = Rc::clone(state);
+        let owner = cx.weak_entity();
+        let body = div()
+            .id(("diff-body", key))
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .child(list)
+            .vertical_scrollbar(&state.scroll);
+        area.child(body)
+            .on_children_prepainted(move |bounds, window, _| {
+                let width = bounds[0].size.width;
+                if width == resize.width.replace(width) {
+                    return;
+                }
+                let changed = resize.layout() != layout;
+                if changed {
+                    let top =
+                        (-resize.scroll.0.borrow().base_handle.offset().y / px(LINE)) as usize;
+                    let row = resize.model.translate(top, layout, resize.layout());
+                    resize
+                        .scroll
+                        .scroll_to_item_strict(row, ScrollStrategy::Top);
+                }
+                let x = resize.horizontal.get().min(style.max_x(&resize));
+                if x != resize.horizontal.replace(x) || changed {
+                    let owner = owner.clone();
+                    window.on_next_frame(move |_, cx| {
+                        let _ = owner.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            })
+    }
+}
+
+fn row() -> Div {
+    div().flex().flex_row().items_center()
+}
+
+#[derive(Clone, Copy)]
+struct Style {
+    colors: Palette,
+    removed: u32,
+    layout: Layout,
+    gutter: Pixels,
+    x: Pixels,
+    current: Option<usize>,
+}
+
+impl Style {
+    fn max_x(&self, state: &State) -> Pixels {
+        let columns = state.model.old.columns.max(state.model.new.columns);
+        let available = match state.layout() {
+            Layout::Split => state.width.get() / 2. - self.gutter,
+            Layout::Unified => state.width.get() - 2. * self.gutter,
+        };
+        (px(8. * columns as f32 + 40.) - available).max(px(0.))
+    }
+
+    fn line(&self, model: &Model, index: usize) -> Div {
+        let item = model.row(index, self.layout);
+        let old = item.old.map(|i| model.old.display(i, item.changed));
+        let new = item.new.map(|i| model.new.display(i, item.changed));
+        let (red, green) = match (&old, &new) {
+            (Some(a), Some(b)) if item.changed => model::highlight(a, b),
+            _ => (0..0, 0..0),
+        };
+        let line = row().relative().w_full().h(px(LINE)).whitespace_nowrap();
+        let old_no = self.number(item.old);
+        let new_no = self.number(item.new);
+        let minus = item.changed.then_some(("−", self.removed, red));
+        let plus = item.changed.then_some(("+", self.colors.added, green));
+        let line = if self.layout == Layout::Split {
+            line.child(self.pane(old_no, old, minus))
+                .child(
+                    div()
+                        .w(px(1.))
+                        .flex_shrink_0()
+                        .h_full()
+                        .bg(rgb(self.colors.border)),
+                )
+                .child(self.pane(new_no, new, plus))
+        } else if !item.changed {
+            line.child(self.pane(row().child(old_no).child(new_no), new, None))
+        } else if item.insertion {
+            line.child(self.pane(row().child(self.number(None)).child(new_no), new, plus))
+        } else {
+            line.child(self.pane(row().child(old_no).child(self.number(None)), old, minus))
+        };
+        line.when(self.current == Some(index), |line| {
+            line.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .w(px(2.))
+                    .h_full()
+                    .bg(rgb(self.colors.accent)),
+            )
+        })
+    }
+
+    fn number(&self, number: Option<usize>) -> Div {
+        div()
+            .w(self.gutter)
+            .flex_shrink_0()
+            .pr(px(4.))
+            .text_right()
+            .text_size(px(12.))
+            .text_color(rgb(self.colors.line_number))
+            .when_some(number, |el, i| el.child((i + 1).to_string()))
+    }
+
+    fn pane(
+        &self,
+        numbers: Div,
+        text: Option<String>,
+        change: Option<(&'static str, u32, Range<usize>)>,
+    ) -> Div {
+        let mut pane = row().flex_1().min_w_0().h_full().overflow_hidden();
+        let Some(text) = text else {
+            return pane.bg(pattern_slash(
+                rgba(self.colors.line_number << 8 | 0x30),
+                1.,
+                5.,
+            ));
+        };
+        let mut code = StyledText::new(text);
+        let mut sign = div().flex_shrink_0().w(px(20.)).text_center();
+        if let Some((symbol, color, range)) = change {
+            sign = sign.text_color(rgb(color)).child(symbol);
+            pane = pane.bg(rgba(color << 8 | 0x27));
+            if !range.is_empty() {
+                code = code.with_highlights([(
+                    range,
+                    HighlightStyle {
+                        background_color: Some(rgba(color << 8 | 0x52).into()),
+                        ..Default::default()
+                    },
+                )]);
+            }
+        }
+        pane.child(numbers).child(sign).child(
+            row()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .child(div().relative().left(-self.x).flex_shrink_0().child(code)),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preparation_crosses_threads_and_navigation_wraps() {
+        let prepared =
+            std::thread::spawn(|| Prepared::new("a\nmatch\nb\n".into(), "c\nd\nmatch\ne\n".into()))
+                .join()
+                .unwrap();
+        let editor = DiffEditor::new("Diff".into(), "a".into(), "b".into(), prepared);
+        editor.state.width.set(px(400.));
+        editor.navigate(false);
+        assert_eq!(editor.state.current.get(), 1);
+        let target = editor
+            .state
+            .scroll
+            .0
+            .borrow()
+            .deferred_scroll_to_item
+            .unwrap();
+        assert_eq!(target.item_index, 4);
+        editor.navigate(true);
+        assert_eq!(editor.state.current.get(), 0);
+    }
+}

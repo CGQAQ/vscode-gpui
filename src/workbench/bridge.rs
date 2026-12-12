@@ -113,6 +113,7 @@ impl Workbench {
         self.host = None;
         self.last_tabs = None;
         self.progress.clear();
+        self.decorations.clear(cx);
         self.language = Default::default();
         self.disconnect_notebooks();
         self.tasks.disconnected();
@@ -135,7 +136,9 @@ impl Workbench {
         for i in (0..self.tabs.len()).rev() {
             if matches!(self.tabs[i], Tab::Custom(_)) {
                 self.detach_custom(i, window, cx);
-            } else if matches!(self.tabs[i], Tab::Web(_)) {
+            } else if matches!(self.tabs[i], Tab::Web(_))
+                || matches!(&self.tabs[i], Tab::Diff(editor, _) if !editor.original.starts_with("code-gpui-saved:"))
+            {
                 self.remove(i, window, cx);
             }
         }
@@ -148,6 +151,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         match event {
+            Event::Diff(request) => self.open_diff(*request, window, cx),
+            Event::Decorations { update } => self.decorate(update, cx),
             Event::RevealRange {
                 path,
                 start,

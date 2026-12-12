@@ -4,8 +4,10 @@ mod debug;
 #[cfg(feature = "smoke")]
 mod debug_smoke;
 pub(crate) use debug::EditorAssets;
+pub(crate) mod decorations;
 mod details;
 mod diagnostics;
+mod diff;
 mod files;
 mod gallery;
 mod icons;
@@ -15,6 +17,7 @@ mod menus;
 mod notebook;
 mod picker;
 mod reload;
+mod review;
 mod secondary;
 mod services;
 #[cfg(feature = "smoke")]
@@ -62,6 +65,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("save", "File: Save", "cmd-s"),
     ("saveAs", "File: Save As…", "cmd-shift-s"),
     ("revert", "File: Revert File", ""),
+    ("compareSaved", "File: Compare Active File with Saved", ""),
+    ("diff.next", "Go to Next Change", "f7"),
+    ("diff.prev", "Go to Previous Change", "shift-f7"),
     ("saveAll", "File: Save All", "cmd-alt-s"),
     ("close", "View: Close Editor", "cmd-w"),
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
@@ -162,6 +168,7 @@ struct WebPane {
 }
 enum Tab {
     Doc(Box<Document>),
+    Diff(Box<diff::DiffEditor>, u64),
     Extension(Box<details::ExtensionPage>),
     Web(Box<WebPane>),
     Custom(Box<custom::CustomEditor>),
@@ -172,12 +179,13 @@ impl Tab {
         match self {
             Self::Doc(doc) => Some(doc),
             Self::Custom(editor) => editor.document.as_deref(),
-            Self::Web(_) | Self::Notebook(_) | Self::Extension(_) => None,
+            Self::Diff(..) | Self::Web(_) | Self::Notebook(_) | Self::Extension(_) => None,
         }
     }
     fn title(&self) -> &str {
         match self {
             Self::Doc(doc) => &doc.title,
+            Self::Diff(editor, _) => &editor.title,
             Self::Extension(page) => &page.title,
             Self::Web(view) => &view.title,
             Self::Notebook(book) => &book.title,
@@ -252,6 +260,7 @@ pub struct Workbench {
     extension_paths: Vec<PathBuf>,
     installed: Vec<PathBuf>,
     disable_extensions: bool,
+    decorations: decorations::Decorations,
     contributions: menus::Contributions,
     themes: Vec<theme::ColorTheme>,
     extensions: Vec<host::Extension>,
@@ -294,6 +303,7 @@ impl Workbench {
             }
         });
         cx.observe_global::<theme::Active>(|this, cx| {
+            this.refresh_decorations(cx);
             let active = cx.global::<theme::Active>();
             this.send(json!({"type":"colorTheme","id":active.id,"kind":active.kind}));
             cx.notify();
@@ -347,6 +357,7 @@ impl Workbench {
             extension_paths: launch.extensions,
             installed: vec![],
             disable_extensions: launch.disable_extensions,
+            decorations: Default::default(),
             contributions: menus::Contributions::new(window, cx),
             themes: theme::builtins(),
             extensions: vec![],
@@ -476,6 +487,13 @@ impl Workbench {
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),
+            "compareSaved" => self.compare_saved(window, cx),
+            "diff.next" | "diff.prev" => {
+                if let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) {
+                    editor.navigate(cmd.0 == "diff.next");
+                    cx.notify();
+                }
+            }
             "revert" => self.revert(window, cx),
             "saveAll" => {
                 for ix in 0..self.tabs.len() {

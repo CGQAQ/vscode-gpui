@@ -260,6 +260,7 @@ impl Workbench {
         if doc.text == text {
             return;
         }
+        self.decorations.edited(doc, cx);
         doc.text = text;
         self.version += 1;
         doc.version = self.version;

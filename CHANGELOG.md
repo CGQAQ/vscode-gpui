@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.20.0
+
+Added a native text diff editor with synchronized panes, a unified layout for narrow windows and change navigation. Compare unsaved edits with the file on disk. Extensions can open virtual comparisons, contribute review actions and highlight text, lines and gutters.
+
 ## 0.19.0
 
 Extensions now see live editor tabs, unsaved changes and selection-independent range reveals. Added close requests for clean tabs, clipboard consent, native file dialogs, cancellable progress and status bar icons.

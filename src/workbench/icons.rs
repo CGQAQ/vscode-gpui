@@ -1,5 +1,6 @@
 //! Microsoft Codicons, see assets/codicons/LICENSE.
 use std::fmt::Write;
+pub const DIFF: &[u8] = include_bytes!("../../assets/codicons/diff.svg");
 
 // GPUI on macOS requires text fonts to contain a lowercase 'm'. Draw
 // extension Codicons through the same SVG renderer as the built-in tools.

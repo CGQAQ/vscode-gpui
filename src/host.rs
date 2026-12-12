@@ -48,7 +48,20 @@ pub struct Binding {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Diff {
+    pub request_id: u64,
+    pub title: String,
+    pub original: String,
+    pub modified: String,
+    pub before: String,
+    pub after: String,
+    pub preserve_focus: bool,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct MenuEntry {
+    pub icon: Option<char>,
     pub id: Option<String>,
     pub title: String,
     pub group: String,
@@ -61,6 +74,8 @@ pub struct MenuEntry {
 
 #[derive(Debug, Deserialize)]
 pub struct Menus {
+    #[serde(rename = "diffUri")]
+    pub diff_uri: Option<String>,
     pub explorer: bool,
     pub path: Option<PathBuf>,
     pub palette: std::collections::BTreeMap<String, u16>,
@@ -184,6 +199,10 @@ pub struct Problem {
 )]
 pub enum Event {
     Menus(Menus),
+    Diff(Box<Diff>),
+    Decorations {
+        update: crate::workbench::decorations::Update,
+    },
     ExplorerMenu {
         id: u64,
         items: Vec<MenuEntry>,

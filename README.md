@@ -50,6 +50,14 @@ Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or sh
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
 
+## Review changes
+
+With a file open, choose **… → Compare Active File with Saved** or use the Command Palette. The left pane shows the file on disk. The right pane shows the current buffer, including unsaved edits. Use **F7** and **⇧F7** to move between changes. Narrow editors switch to a unified view. Reopen the comparison to refresh it.
+
+Extensions can also open a comparison with `vscode.diff`. When the extension contributes review actions, use the icons beside **…** or choose a command from that menu. The extension decides how to apply or reject the proposal. Closing the comparison leaves the files untouched.
+
+These comparisons are read-only UTF-8 snapshots up to 16 MiB and 100,000 lines per side. The preview shortens lines longer than 4,096 UTF-8 bytes and may simplify alignment for highly repetitive files.
+
 ## Build from source
 
 Use macOS with Xcode and the Metal toolchain, Rust via rustup, and Node.js 24 with npm. The project pins Rust 1.100.0. The first host build uses curl and tar to fetch and verify the pinned upstream sources.
@@ -89,6 +97,7 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | --- | --- |
 | Command Palette | ⇧⌘P or F1 |
 | Quick Open | ⌘P |
+| Next / previous change in a comparison | F7 / ⇧F7 |
 | Preferences: Color Theme | ⌘K then ⌘T |
 | Go to Line/Column | ⌃G |
 | Open file / folder in a new window | ⌘O / ⇧⌘O |

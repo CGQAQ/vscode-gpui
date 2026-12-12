@@ -11,6 +11,7 @@ pub(super) struct MenuCommand {
     pub id: String,
     pub resource: Option<PathBuf>,
     pub explorer: bool,
+    pub diff_uri: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -112,7 +113,8 @@ impl Contributions {
 
     pub(super) fn set(&mut self, mut menus: Option<Menus>, cx: &App) {
         if menus.is_none()
-            || menus.as_ref().map(|s| &s.path) != self.state.as_ref().map(|s| &s.path)
+            || menus.as_ref().map(|s| (&s.path, &s.diff_uri))
+                != self.state.as_ref().map(|s| (&s.path, &s.diff_uri))
         {
             self.pending = None;
         }
@@ -171,6 +173,7 @@ impl Contributions {
                 let action = MenuCommand {
                     id: id.clone(),
                     resource: path.map(Path::to_owned),
+                    diff_uri: self.state.as_ref().and_then(|s| s.diff_uri.clone()),
                     explorer,
                 };
                 let label = match self.shortcut(id, mask) {
@@ -195,7 +198,9 @@ impl Workbench {
             Some(Tab::Doc(doc)) => Some(doc),
             _ => None,
         };
-        if state.path.as_deref() != current.and_then(|doc| doc.path.as_deref()) {
+        if state.path.as_deref() != current.and_then(|doc| doc.path.as_deref())
+            || state.diff_uri.as_deref() != self.diff_uri()
+        {
             return 0;
         }
         let mut index = focus << 2;
@@ -225,6 +230,25 @@ impl Workbench {
             })
     }
 
+    pub(super) fn diff_actions(&self, cx: &App) -> Vec<(&MenuEntry, char)> {
+        if self.diff_uri().is_none() {
+            return Vec::new();
+        }
+        let mask = self.menu_mask(0, cx);
+        self.contributions
+            .state
+            .iter()
+            .flat_map(|state| &state.title)
+            .filter(|item| {
+                item.group == "navigation"
+                    && item.id.is_some()
+                    && item.enabled & item.visible & mask != 0
+            })
+            .filter_map(|item| Some((item, item.icon?)))
+            .take(5)
+            .collect()
+    }
+
     pub(super) fn editor_menu(&self, title: bool, cx: &App) -> NativeMenu {
         let mask = self.menu_mask(0, cx);
         let mut menu = match &self.contributions.state {
@@ -240,9 +264,21 @@ impl Workbench {
             menu = menu.separator();
         }
         if title {
-            menu.menu("Show All Commands…", Box::new(Cmd("commands")))
-                .menu("Toggle Word Wrap", Box::new(Cmd("wrap")))
-                .menu("Close Editor", Box::new(Cmd("close")))
+            menu = menu.menu("Show All Commands…", Box::new(Cmd("commands")));
+            if self.diff_uri().is_some() {
+                menu = menu
+                    .menu("Go to Previous Change", Box::new(Cmd("diff.prev")))
+                    .menu("Go to Next Change", Box::new(Cmd("diff.next")));
+            } else {
+                if self.active_path().is_some() {
+                    menu = menu.menu(
+                        "Compare Active File with Saved",
+                        Box::new(Cmd("compareSaved")),
+                    );
+                }
+                menu = menu.menu("Toggle Word Wrap", Box::new(Cmd("wrap")));
+            }
+            menu.menu("Close Editor", Box::new(Cmd("close")))
         } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
             let capabilities = doc
                 .editor
@@ -384,7 +420,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if action.explorer || action.resource.as_deref() == self.active_path() {
+        if !action.explorer && action.diff_uri.as_deref() != self.diff_uri() {
+            return;
+        }
+        if !action.explorer
+            && let Some(uri) = &action.diff_uri
+        {
+            self.send(json!({"type":"command","id":action.id,"args":[],"resourceUri":uri}));
+        } else if action.explorer || action.resource.as_deref() == self.active_path() {
             self.invoke_binding(&action.id, None, action.resource.as_deref(), window, cx);
         }
     }
@@ -427,11 +470,12 @@ impl Workbench {
     }
 
     fn binding_focus(&self, window: &Window, cx: &App) -> u16 {
-        if self
-            .tabs
-            .get(self.active)
-            .and_then(Tab::doc)
-            .is_some_and(|doc| doc.editor.focus_handle(cx).is_focused(window))
+        if (self.diff_uri().is_some() && self.focus.is_focused(window))
+            || self
+                .tabs
+                .get(self.active)
+                .and_then(Tab::doc)
+                .is_some_and(|doc| doc.editor.focus_handle(cx).is_focused(window))
         {
             0
         } else if self.search.focus_handle(cx).is_focused(window) {

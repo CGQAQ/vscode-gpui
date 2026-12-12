@@ -43,7 +43,7 @@ function setting(configuration, key, language) {
   }
 }
 
-export function createMenus({ info, init, configuration, send, activeDocument, views, viewActions }) {
+export function createMenus({ info, init, configuration, send, activeDocument, activeDiff = () => undefined, views, viewActions }) {
   const custom = new Map();
   const expressions = new Map();
   const commands = new Map(info.flatMap(ext => ext.commands.map(c => [c.id, c.title])));
@@ -72,32 +72,36 @@ export function createMenus({ info, init, configuration, send, activeDocument, v
   const visibleViews = new Set();
   const active = () => {
     const doc = activeDocument();
-    return [doc?.path, doc?.languageId];
+    return [doc?.path, doc?.languageId, activeDiff()?.modified];
   };
 
   function refresh(explorer) {
-    const [editorPath, editorLanguage] = active();
+    const [file, editorLanguage, diffUri] = active();
+    const diff = diffUri ? URI.parse(diffUri, true) : undefined;
+    const editorPath = diff ? diff.path : file;
     const path = explorer?.path ?? editorPath;
+    const resource = !explorer && diff ? diff : path && URI.file(path);
     const language = explorer ? explorer.languageId : editorLanguage;
-    if (!explorer) last = [path, language];
+    if (!explorer) last = [file, language, diffUri];
     const masks = new Map();
     // Precompute the small set of local editor states. GPUI can then handle
     // selection changes, dirty buffers and focus synchronously on keydown or
     // right click, while Code - OSS parses and evaluates the real when clauses.
     const contexts = Array.from({ length: 16 }, (_, i) => {
       const focus = i >> 2;
-      const editor = !explorer && !!editorPath && focus === 0;
-      const dirty = !!editorPath && !!(i & 2);
+      const editor = !explorer && !!(diff || editorPath) && focus === 0;
+      const dirty = !diff && !!editorPath && !!(i & 2);
       const values = {
         editorFocus: editor, editorTextFocus: editor, textInputFocus: editor || focus === 1,
         inputFocus: editor || focus === 1, terminalFocus: focus === 2,
         editorHasSelection: !!editorPath && !!(i & 1), editorHasMultipleSelections: false,
-        editorReadonly: false, editorLangId: editorLanguage, resourceLangId: language,
-        resourceScheme: path && 'file', resourcePath: path, resourceFilename: path && basename(path),
+        editorReadonly: !!diff, editorLangId: editorLanguage, resourceLangId: language,
+        isInDiffEditor: !!diff, textCompareEditorVisible: !!diff, textCompareEditorActive: !!diff,
+        resourceScheme: resource?.scheme, resourcePath: path, resourceFilename: path && basename(path),
         resourceExtname: path && extname(path), resourceDirname: path && dirname(path),
-        resource: path && URI.file(path).toString(), isFileSystemResource: !!path,
-        activeEditor: editorPath && 'workbench.editors.textResourceEditor', activeEditorIsDirty: dirty,
-        activeEditorIsReadonly: false, activeEditorIsUntitled: false, editorIsOpen: !!editorPath,
+        resource: resource?.toString(), isFileSystemResource: resource?.scheme === 'file',
+        activeEditor: diff ? 'workbench.editors.textDiffEditor' : editorPath && 'workbench.editors.textResourceEditor',
+        activeEditorIsDirty: dirty, activeEditorIsReadonly: !!diff, activeEditorIsUntitled: false, editorIsOpen: !!(diff || editorPath),
         explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false, listFocus: !!explorer,
@@ -141,7 +145,8 @@ export function createMenus({ info, init, configuration, send, activeDocument, v
           if (children.length) items.push({ title: labels.get(entry.submenu), visible, children, ...order });
         } else if (commands.has(entry.command)) {
           const id = entry.command;
-          items.push({ id, title: commands.get(id), visible, enabled: enabled(id), ...order });
+          const action = diff && name === 'editor/title' ? viewActions.get(id) : undefined;
+          items.push({ id, title: commands.get(id), ...action, visible, enabled: enabled(id), ...order });
         }
       }
       return items.sort(compare);
@@ -180,7 +185,8 @@ export function createMenus({ info, init, configuration, send, activeDocument, v
       send({ type: 'secondaryViews', views: secondary });
     }
     send({
-      type: 'menus', explorer: menus.has('explorer/context'), path, palette, editor: build('editor/context'), title: build('editor/title'),
+      type: 'menus', explorer: menus.has('explorer/context'), path: diff ? undefined : path,
+      diffUri, palette, editor: build('editor/context'), title: build('editor/title'),
       bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: mask(when) & enabled(id) })),
     });
   }
@@ -201,8 +207,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, v
     refresh: () => refresh(),
     explorer: event => refresh(event),
     changed() {
-      const [path, language] = active();
-      if (!last || path !== last[0] || language !== last[1]) refresh();
+      if (!last || active().some((value, i) => value !== last[i])) refresh();
     },
     setContext(key, value) {
       if (typeof key !== 'string') return;

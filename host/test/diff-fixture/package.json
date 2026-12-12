@@ -1,0 +1,21 @@
+{
+  "publisher": "test",
+  "name": "diff-fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "test.diff", "title": "Review Changes" },
+      { "command": "test.inspectDiff", "title": "Inspect Diff" },
+      { "command": "test.acceptDiff", "title": "Accept Changes", "icon": "$(check)" },
+      { "command": "test.rejectDiff", "title": "Reject Changes", "icon": "$(discard)" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "test.acceptDiff", "group": "navigation@1", "when": "test.reviewingDiff && resourceScheme == _test_right && isInDiffEditor" },
+        { "command": "test.rejectDiff", "group": "navigation@2", "when": "test.reviewingDiff && resourceScheme == _test_right && isInDiffEditor" }
+      ]
+    }
+  }
+}

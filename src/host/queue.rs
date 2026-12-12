@@ -98,6 +98,10 @@ pub(super) fn channel(overflow: impl Fn() + Send + Sync + 'static) -> (Sender, I
 }
 
 impl Sender {
+    pub fn same_channel(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.pending, &other.pending)
+    }
+
     pub fn send(&self, value: Value) -> Result<(), ()> {
         let mut pending = self.pending.lock().unwrap();
         if pending.closed {

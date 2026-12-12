@@ -16,6 +16,7 @@ import { createAccounts } from './accounts.mjs';
 import { createMenus } from './menus.mjs';
 import { createThemes } from './themes.mjs';
 import { createTabs } from './tabs.mjs';
+import { createDiff } from './diff.mjs';
 import { setup } from './extensions.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createTrees } from './trees.mjs';
@@ -76,6 +77,7 @@ const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const docs = createDocuments({ ext, request, send, languages, activate, report, execute });
 const ui = createUI({ ext, request, send, log, workspace });
 const tabs = createTabs({ ext, request });
+const diff = createDiff({ docs, request });
 
 const trees = createTrees({ ext, views, send, execute });
 const custom = createCustomEditors({
@@ -85,7 +87,7 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
-const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument, views, viewActions });
+const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions });
 const terminals = createTerminals({ ext, send, dispatch, workspace, report });
 const tasks = createTasks({ ext, activate, workspace, terminals, extensions: init.extensions.allExtensions,
   activeFile: docs.activeFile, send, request, report, dispatch });
@@ -98,6 +100,7 @@ async function execute(id, args = []) {
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
   if (id === 'workbench.action.toggleAuxiliaryBar') return send({ type: 'secondaryBar' });
+  if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args);
   if (docs.api.has(id)) return docs.runApi(id, args);
   const view = menus.findView(id);
   if (view) {
@@ -170,7 +173,7 @@ const services = {
       return false;
     },
     async $save(uri, options) {
-      return !options?.saveAs && await docs.save(filePath(uri)) ? uri : undefined;
+      return uri.scheme === 'file' && !options?.saveAs && await docs.save(filePath(uri)) ? uri : undefined;
     },
     $isResourceTrusted: () => true,
     $requestWorkspaceTrust: () => true,
@@ -231,7 +234,10 @@ function dispatch(task) {
 
 const events = {
   ...docs.events, ...ui.events,
-  tabs: tabs.sync,
+  async tabs(event) {
+    await tabs.sync(event);
+    await diff.sync(event);
+  },
   treeAction(event) { dispatch(trees.act(event)); },
   panelFocus(event) {
     dispatch(trees.focus(event.tree));
@@ -241,13 +247,15 @@ const events = {
   task: tasks.handle, terminal: terminals.handle,
   // A contributed view retains the text editor context just as it would
   // when opened in a sidebar. A standalone webview panel takes it over.
-  blur() { if (!ui.isViewFocused()) return docs.events.blur(); },
+  blur() { if (!ui.isViewFocused() && !diff.active()) return docs.events.blur(); },
   result: reply => requests.get(reply.requestId)?.(reply),
   // Commands may wait for responses from the same pipe. Never block the
   // state queue on them. Document updates are ordered before the next result.
   openEditor(event) { dispatch(custom.open(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
-  command({ id, args, resource }) { dispatch(execute(id, resource ? [URI.file(resource)] : args)); },
+  command({ id, args, resource, resourceUri }) {
+    dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
+  },
   explorerMenu: menus.explorer,
   colorTheme(event) { dispatch(themes.apply(event)); },
   format({ path }) { dispatch(docs.format(path)); },

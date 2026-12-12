@@ -7,6 +7,7 @@ impl Tab {
     // native editor or the extension host's handle for identity instead.
     pub(super) fn tab_id(&self) -> String {
         match self {
+            Self::Diff(_, id) => format!("diff:{id}"),
             Self::Doc(doc) => format!("text:{}", doc.editor.entity_id().as_u64()),
             Self::Custom(editor) => format!("custom:{}", editor.pane.id),
             Self::Web(pane) => format!("web:{}", pane.id),
@@ -17,6 +18,9 @@ impl Tab {
 
     fn tab_snapshot(&self) -> Value {
         let mut item = match self {
+            Self::Diff(editor, _) => {
+                json!({"kind":"diff","original":editor.original,"modified":editor.modified})
+            }
             Self::Doc(doc) => json!({"kind":"text","path":doc.path}),
             Self::Web(pane) => json!({"kind":"webview","viewType":pane.view_type}),
             Self::Custom(editor) => {

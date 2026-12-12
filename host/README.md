@@ -35,7 +35,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | --- | --- |
 | Activation | Desktop CommonJS and ES modules, bundled CommonJS browser entries, manifest commands, startup, workspaceContains, language events, tree and webview views and explicitly supplied dependencies |
 | Workspace | One local folder, local filesystem, basic glob search, configuration defaults, JSONC updates, settings and file change events, workspace and global extension state |
-| Editor | Live editor tabs and tab events, closing clean tabs, saved file changes, active document and selection, range reveal, open and save requests, multi-buffer text edits, basic snippets and diagnostics |
+| Editor | Live editor tabs and tab events, text diffs, range and whole-line decorations, closing clean tabs, saved file changes, active document and selection, range reveal, open and save requests, multi-buffer text edits, basic snippets and diagnostics |
 | Languages | Contributed extensions, filenames, filename patterns and first-line rules, startup `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses the shipped grammars |
 | Language providers | Manual completions and formatting, Markdown hovers, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
 | Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor and Explorer context menus, editor title menu, ordered groups and nested submenus |
@@ -62,11 +62,17 @@ For [web extensions](https://code.visualstudio.com/api/extension-guides/web-exte
 
 Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, advanced shell integration, task dependencies, compound debug sessions, notebook renderers, icon themes and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
+### Diffs and decorations
+
+`vscode.diff` resolves unsaved buffers, local UTF-8 files and registered virtual document or filesystem providers into native read-only snapshots. Reopening the same URI pair refreshes its tab. Extensions see `TabInputTextDiff` and can use the modified virtual document as the active editor. Local comparison panes are snapshots without a separate text editor API. The workbench evaluates `editor/title` against the modified URI and passes that URI to the selected command. Review actions and writes belong to the contributing extension.
+
+`TextEditor.setDecorations` supports up to 100,000 ranges per call on the active local text editor. Native colors, line backgrounds, emphasis, underlining, strikethrough, overview ruler marks and gutter strips follow light and dark themes. Gutter images, hover text, attachments, CSS borders, per-range overrides and decorations on comparison panes are unsupported.
+
 ### Menu conditions and shortcuts
 
 The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title` and `explorer/context` items. The editor’s **…** menu lists all visible title items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus.
 
-Supported contexts cover platform constants, one trusted local folder, file and language information, focus, selection, dirty state, Explorer resource type, `config.*` values and extension-defined keys set with `vscode.commands.executeCommand('setContext', key, value)`. Other keys may be undefined. Shortcuts use logical keys with per-platform overrides and a five-second chord timeout. Physical scan codes, custom keyboard layouts, modifier-only shortcuts, user keybinding files, menu icons and alternate commands are outside this implementation.
+Supported contexts cover platform constants, one trusted local folder, file and language information, focus, selection, dirty state, Explorer resource type, `config.*` values and extension-defined keys set with `vscode.commands.executeCommand('setContext', key, value)`. Other keys may be undefined. Shortcuts use logical keys with per-platform overrides and a five-second chord timeout. Physical scan codes, custom keyboard layouts, modifier-only shortcuts, user keybinding files, arbitrary image icons and alternate commands are outside this implementation.
 
 ### Color themes
 
@@ -84,7 +90,7 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `selection` | `path, anchor, activePosition` where both positions contain `line, character` |
 | `save`, `close` | `path` identifies the saved or closed document |
 | `blur` | No active text editor, except while a contributed view has focus |
-| `command` | `id, args, resource?` activates and executes a command. A resource path is converted to a single URI argument |
+| `command` | `id, args, resource?, resourceUri?` activates and executes a command. A path or full resource URI supplies a single URI argument |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
 | `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame` or `variables` with `id`, `toggle` with `path, line`, or `sync` with `points` |
 | `format`, `complete` | Both take `path`. Completion additionally takes `version, position` |
@@ -106,6 +112,8 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `themes` | `items, selected?` provides contributed theme IDs, names, source extensions, kinds, colors and token mappings |
 | `selectTheme` | Opens the native color theme picker |
 | `message`, `output` | `text`. Messages include `level` of `info`, `warn` or `error` |
+| `diff` | `requestId, original, modified, title, before, after, preserveFocus` opens two snapshots identified by full URIs. Send the tabs update before the reply |
+| `decorations` | `update` registers a style, sets versioned document ranges, clears an editor or disposes a style |
 | `open`, `saveRequest` | `requestId, path` requests a native open or save |
 | `edit` | `requestId, path, version, text` proposes a full replacement against an exact base version |
 | `workspaceEdit` | `requestId, changes` proposes a batch of `path, text` with either an open document `version` or the closed file’s `original` UTF-8 text |

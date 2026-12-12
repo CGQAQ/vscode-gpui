@@ -12,27 +12,33 @@ export function createVirtualDocuments({ ext, activate, change }) {
   const providerInfo = (scheme, capabilities) =>
     ext.ExtHostFileSystemInfo.$acceptProviderInfos({ scheme }, capabilities);
 
-  async function read(uri) {
+  async function read(uri, bytes = false) {
+    if (lookup(providers, uri.scheme) === undefined && lookup(fileSystems, uri.scheme) === undefined) {
+      await activate('onFileSystem:' + uri.scheme);
+    }
     const handle = lookup(providers, uri.scheme);
     if (handle !== undefined) return ext.ExtHostDocumentContentProviders.$provideTextDocumentContent(handle, uri);
     const fs = lookup(fileSystems, uri.scheme);
-    if (fs !== undefined) return (await ext.ExtHostFileSystem.$readFile(fs, uri)).toString();
+    if (fs !== undefined) {
+      const value = await ext.ExtHostFileSystem.$readFile(fs, uri);
+      return bytes ? value.buffer : value.toString();
+    }
   }
 
   async function open(resource) {
     const uri = URI.revive(resource);
-    if (lookup(providers, uri.scheme) === undefined && lookup(fileSystems, uri.scheme) === undefined) {
-      await activate('onFileSystem:' + uri.scheme);
-    }
-    const text = await read(uri);
+    return adopt(uri, await read(uri));
+  }
+
+  async function adopt(uri, text, diff = false) {
     if (typeof text !== 'string') throw new Error('No content for ' + uri.scheme + ' document');
     if (!documents.has(uri.toString())) {
-      documents.set(uri.toString(), { text, version: 1 });
+      documents.set(uri.toString(), { uri, text, version: 1, diff });
       await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ addedDocuments: [{
         uri, versionId: 1, lines: text.split(/\r\n|\r|\n/), EOL: text.includes('\r\n') ? '\r\n' : '\n',
         languageId: detectMode(uri.path, text) || 'plaintext', isDirty: false, encoding: 'utf8',
       }] });
-    }
+    } else if (diff) await update(uri, text);
     return uri;
   }
 
@@ -50,7 +56,17 @@ export function createVirtualDocuments({ ext, activate, change }) {
   }
 
   return {
-    open,
+    open, read, adopt,
+    get: key => documents.get(key),
+    async releaseDiffs(retained) {
+      const removedDocuments = [];
+      for (const [key, doc] of documents) {
+        if (!doc.diff || retained.has(key)) continue;
+        documents.delete(key);
+        removedDocuments.push(doc.uri);
+      }
+      if (removedDocuments.length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ removedDocuments });
+    },
     services: {
       MainThreadDocumentContentProviders: {
         $registerTextContentProvider(handle, scheme) { providers.set(handle, scheme); },

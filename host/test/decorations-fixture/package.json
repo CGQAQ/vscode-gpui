@@ -1,0 +1,10 @@
+{
+  "publisher": "gpui",
+  "name": "decorations-test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "contributes": {
+    "commands": [{ "command": "decorations.test", "title": "Test editor decorations" }]
+  }
+}
