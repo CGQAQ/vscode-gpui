@@ -152,6 +152,10 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_LINKS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/links-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_TREE_DRAG_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/tree-drag-fixture")];
@@ -481,6 +485,126 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_LINKS_PROBE").is_some() {
+        use gpui::{MouseDownEvent, MouseUpEvent, PlatformInput};
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let sample = root.join("links.txt");
+        let target = root.join("target.txt");
+        fs::write(&sample, "😀 [[target.txt]] https://example.org/").unwrap();
+        fs::write(&target, "Heading\n12345\n").unwrap();
+        let inside = Pos {
+            line: 0,
+            character: 7,
+        };
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&sample, Some(inside), w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+        wait_for!(|app: &Workbench, cx: &App| app.link_at_cursor(cx));
+        let editor = view.read_with(cx, |app, cx| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            let ranges = doc.link_layer.as_ref().unwrap().get_ranges(cx);
+            assert_eq!(ranges.len(), 2);
+            assert_eq!(&doc.text[ranges[0].clone()], "target.txt");
+            assert_eq!(&doc.text[ranges[1].clone()], "https://example.org/");
+            doc.editor.clone()
+        });
+        key(cx, "cmd-k");
+        key(cx, "cmd-i");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).hover_popover().is_some());
+        draw(cx, "document-links");
+        key(cx, "escape");
+        handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                let state = editor.read(cx);
+                let offset = inside.byte(state.text());
+                let position = state
+                    .range_to_bounds(&(offset..offset + 1))
+                    .unwrap()
+                    .center();
+                let modifiers = keystroke("cmd-k").modifiers;
+                w.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: gpui::MouseButton::Left,
+                        click_count: 1,
+                        position,
+                        modifiers,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: gpui::MouseButton::Left,
+                        click_count: 1,
+                        position,
+                        modifiers,
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, cx: &App| app.active_path() == Some(&target)
+                && app.tabs[app.active].doc().unwrap().current_selection(cx)
+                    == (
+                        Pos {
+                            line: 1,
+                            character: 1
+                        },
+                        Pos {
+                            line: 1,
+                            character: 4
+                        }
+                    )
+        );
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&sample, Some(inside), w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+        wait_for!(|app: &Workbench, cx: &App| app.link_at_cursor(cx));
+        view.read_with(cx, |app, _| app.execute("test.openLink"));
+        wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(&target));
+        let plain = root.join("no-host.txt");
+        fs::write(
+            &plain,
+            format!(
+                "See {}#L2,2-L2,5",
+                url::Url::from_file_path(&target).unwrap()
+            ),
+        )
+        .unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.host_task = None;
+                app.clear_host(w, cx);
+                assert!(app.open_file(&plain, Some(inside), w, cx));
+                assert!(app.host.is_none());
+            })
+            .unwrap();
+        draw(cx, "");
+        wait_for!(|app: &Workbench, cx: &App| app.link_at_cursor(cx));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.open_document_link(w, cx))
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, cx: &App| app.active_path() == Some(&target)
+                && app.tabs[app.active].doc().unwrap().current_selection(cx).1
+                    == Pos {
+                        line: 1,
+                        character: 4
+                    }
+        );
+        println!(
+            "Verified document links, hover, modified click, file range, Open Link command and host-free file navigation."
+        );
+        return;
+    }
     #[cfg(unix)]
     if std::env::var_os("CODE_GPUI_SHELL_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());

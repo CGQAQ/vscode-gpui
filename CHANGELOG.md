@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.102.0
+
+Follow underlined document links with Cmd+click or Ctrl+click. Add Alt to open files beside the current editor. Extensions can resolve the target when you click, and local file links can select a line or range.
+
 ## 0.101.0
 
 Edit and save native tabs backed by extension filesystems. Provider writes preserve the encoding and check for external changes. Read-only snapshots stay protected, and edits made while saving remain available for the next save.

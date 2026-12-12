@@ -1,0 +1,9 @@
+{
+  "publisher": "gpui",
+  "name": "document-links",
+  "displayName": "Document Links Fixture",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:plaintext"]
+}

@@ -1291,7 +1291,7 @@ impl Workbench {
                         .min_h_0()
                         .pl(px(10.))
                         .relative()
-                        .capture_any_mouse_down(cx.listener(Self::gutter_down))
+                        .capture_any_mouse_down(cx.listener(Self::editor_mouse_down))
                         .overflow_hidden()
                         .child(
                             Editor::new(&doc.editor)
@@ -2040,6 +2040,7 @@ impl Render for Workbench {
         self.sync_gutters(cx);
         self.sync_folding(window, cx);
         self.sync_lenses(cx);
+        self.sync_document_links(cx);
         let size = window.viewport_size();
         let minimum = (57. + self.groups.layout.minimum()[1]).max(215.);
         self.bottom_height = self

@@ -9,6 +9,7 @@ pub(crate) mod decorations;
 mod details;
 mod diagnostics;
 mod diff;
+mod document_links;
 mod editor_switch;
 mod explorer;
 mod file_icons;
@@ -387,6 +388,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.closeTypeHierarchy", "Close Type Hierarchy", ""),
     ("hierarchy.back", "Hierarchy: Go Back", ""),
     ("editor.action.linkedEditing", "Start Linked Editing", ""),
+    ("editor.action.openLink", "Open Link", ""),
     ("definition", "Go to Definition", "f12"),
     ("declaration", "Go to Declaration", ""),
     ("typeDefinition", "Go to Type Definition", ""),
@@ -615,6 +617,7 @@ pub struct Workbench {
     layers: layers::Layers,
     folding: folding::Folding,
     lenses: lenses::Lenses,
+    links: document_links::DocumentLinks,
     highlights: highlights::Highlights,
     picker: Option<Picker>,
     symbol_session: u64,
@@ -731,6 +734,7 @@ impl Workbench {
             layers: Default::default(),
             folding: Default::default(),
             lenses: Default::default(),
+            links: Default::default(),
             highlights: Default::default(),
             picker: None,
             symbol_session: 0,
@@ -930,6 +934,7 @@ impl Workbench {
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),
             "compareSaved" => self.compare_saved(window, cx),
+            "editor.action.openLink" => self.open_document_link(window, cx),
             "highlight.trigger" => self.request_highlights(None, cx),
             "navigate.next" | "navigate.prev" => {
                 let previous = cmd.0 == "navigate.prev";

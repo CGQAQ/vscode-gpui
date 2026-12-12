@@ -175,6 +175,7 @@ impl Workbench {
         self.refresh_layer(|l| &mut l.tokens, false, cx);
         self.refresh_folding(false, cx);
         self.refresh_lenses(false, cx);
+        self.refresh_document_links(cx);
         self.highlights.enabled = false;
         self.refresh_highlights(true, cx);
         self.dismiss_symbols(window, cx);
@@ -704,6 +705,17 @@ impl Workbench {
                 version,
                 items,
             } => self.receive_folding(session, &path, version, items, cx),
+            Event::RefreshDocumentLinks => {
+                self.refresh_document_links(cx);
+                self.sync_document_links(cx);
+            }
+            Event::OpenDocumentLink => self.open_document_link(window, cx),
+            Event::DocumentLinks {
+                session,
+                path,
+                version,
+                items,
+            } => self.receive_document_links(session, &path, version, items, cx),
             Event::RefreshCodeLenses { enabled } => self.refresh_lenses(enabled, cx),
             Event::CodeLenses {
                 session,

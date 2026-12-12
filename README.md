@@ -283,6 +283,8 @@ Language extensions can mark **color values** in the editor with their actual ba
 
 **Semantic highlighting** uses language extensions to color identifiers more precisely. Standard token types map to the current theme. Set `"editor.semanticHighlighting.enabled": false` to keep syntax coloring only.
 
+Hold **⌘** on macOS or **Ctrl** on Windows and click an underlined link. Hold **Alt** as well to open its file beside the current editor. You can also place the caret inside a link and choose **Open Link**. Local file URLs support selections such as `#L2,3-L4,5`. Set `"editor.links": false` to hide links. HTTPS links require confirmation before opening in the browser.
+
 Click **CodeLens** links above a function or declaration to run commands provided by your extensions. Multiple actions share a row. Set `"editor.codeLens": false` to hide them.
 
 **Inline suggestions** appear as faint text after the caret when a language extension supplies them. Use **⌥]** or **⌥[** to cycle, **Tab** to accept and **Esc** to dismiss. Set `"editor.inlineSuggest.enabled": false` to turn off automatic previews. **Trigger Inline Suggestion** still works from the Command Palette. Press **⌘→** to accept the next word. Hover over a preview for controls to accept one word, one line or the full suggestion. Use `editor.inlineSuggest.showToolbar` with `onHover`, `always` or `never`. Each accepted part has its own undo step. Snippets are accepted as a whole. Previews currently require a single caret at the end of an unwrapped line or before trailing whitespace.

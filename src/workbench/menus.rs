@@ -408,6 +408,9 @@ impl Workbench {
                 .context_menu_capabilities()
                 .code_editor(false);
             if self.host.is_some() {
+                if self.link_at_cursor(cx) {
+                    menu = menu.menu("Open Link", Box::new(Cmd("editor.action.openLink")));
+                }
                 // Only show commands installed in this build of the workbench.
                 for id in [
                     "definition",

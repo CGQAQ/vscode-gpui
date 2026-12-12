@@ -76,6 +76,12 @@ const SETTINGS: &[Setting] = &[
         values: &["insert", "replace"],
     },
     Setting {
+        key: "editor.links",
+        title: "Editor · Links",
+        help: "Underline links and open them with Ctrl+click or Cmd+click.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.codeLens",
         title: "Editor · CodeLens",
         help: "Show extension actions above the code they apply to.",

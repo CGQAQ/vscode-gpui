@@ -16,7 +16,7 @@ const providerCommands = new Map([
   ['_executeImplementationProvider', 'implementation'], ['_executeTypeDefinitionProvider', 'typeDefinition'],
   ['_executeDeclarationProvider', 'declaration'], ['_executeReferenceProvider', 'references'],
   ['_executeDocumentRenameProvider', 'renameSymbol'],
-  ['_executeLinkProvider', 'links'],
+  ['_executeLinkProvider', 'documentLinks'],
   ['_executeSignatureHelpProvider', 'signature'],
   ['_executeCompletionItemProvider', 'completion'],
   ['_executeDocumentSymbolProvider', 'documentSymbols'],
@@ -60,7 +60,6 @@ export function createLanguage({
     $registerTypeDefinitionSupport: register('typeDefinition'),
     $registerImplementationSupport: register('implementation'),
     $registerReferenceSupport: register('references'),
-    $registerDocumentLinkProvider: register('links'),
     $registerRenameSupport(handle, selector, canPrepare) {
       rename(handle, selector);
       if (canPrepare) prepareRename.add(handle);
@@ -135,24 +134,6 @@ export function createLanguage({
     const handles = providers(registries[feature], doc);
     const uri = URI.file(path);
     if (feature === 'renameSymbol') return renameEdits(handles, uri, pos, name);
-    if (feature === 'links') {
-      const links = [];
-      let remaining = pos ?? 0;
-      for (const handle of handles) {
-        const list = await features.$provideDocumentLinks(handle, uri, none);
-        if (!list) continue;
-        try {
-          for (const link of list.links) {
-            const resolved = !link.url && link.cacheId && remaining-- > 0
-              ? await features.$resolveDocumentLink(handle, link.cacheId, none) : undefined;
-            links.push(resolved ?? link);
-          }
-        } finally {
-          if (list.cacheId != null) await features.$releaseDocumentLinks(handle, list.cacheId);
-        }
-      }
-      return links;
-    }
     return query(feature, handles, uri, pos, none);
   }
 
@@ -245,7 +226,8 @@ export function createLanguage({
       const results = await query(feature, handles, uri, pos, token);
       if (!current() || token.isCancellationRequested) return;
       if (feature === 'hover') {
-        reply.markdown = results.flatMap(hover => hover.contents.map(c => c.value)).filter(Boolean).join('\n\n---\n\n');
+        const link = background.documentLinks.hover(path, pos);
+        reply.markdown = [link, ...results.flatMap(hover => hover.contents.map(c => c.value))].filter(Boolean).join('\n\n---\n\n');
       } else {
         const unique = new Map();
         for (const { uri, range, targetSelectionRange } of results) {

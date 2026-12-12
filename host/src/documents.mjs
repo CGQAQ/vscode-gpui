@@ -1,3 +1,4 @@
+import { createDocumentLinks } from './document-links.mjs';
 import { detectMode } from './modes.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createFormatting } from './formatting.mjs';
@@ -119,6 +120,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const folding = createFolding(context);
   const codeLenses = createCodeLenses({ ...context, configuration, execute });
   const inlayHints = createInlayHints({ ...context, configuration });
+  const documentLinks = createDocumentLinks({ ...context, execute, virtual });
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);
   const inline = createInlineCompletions({ ...context, configuration, request, execute });
@@ -129,7 +131,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     folding, codeLenses,
     semanticTokens,
     documentColors,
-    completion: completions, signature: signatures, documentSymbols, selectionRanges, inlayHints, documentHighlights,
+    completion: completions, signature: signatures, documentSymbols, selectionRanges, inlayHints, documentHighlights, documentLinks,
   };
   const queries = [...Object.values(background), inline];
   function invalidateQueries() {
@@ -426,7 +428,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     documentColors,
     semanticTokens,
     folding, codeLenses,
-    selectionRanges, inlayHints, documentHighlights, insertSnippet, language, hierarchies, api, runApi,
+    selectionRanges, inlayHints, documentHighlights, documentLinks, insertSnippet, language, hierarchies, api, runApi,
     cancelQueries() {
       saves.shutdown();
       for (const query of queries) query.cancel();
@@ -527,6 +529,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...inline.services,
         ...inlayHints.services,
         ...documentHighlights.services,
+        ...documentLinks.services,
         ...workspaceSymbols.services,
         ...formatting.services,
         $registerCompletionsProvider: completions.register,

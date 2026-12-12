@@ -18,6 +18,7 @@ pub struct Document {
     pub preloaded: bool,
     pub title: String,
     pub editor: Entity<EditorState>,
+    pub link_layer: Option<gpui_kit::component::input::TextDecorationCollection>,
     pub occurrences: Option<gpui_kit::component::input::TextDecorationCollection>,
     pub debug_lines: gpui_kit::component::input::LineDecorationCollection,
     pub version: u64,

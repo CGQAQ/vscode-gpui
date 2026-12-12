@@ -381,6 +381,7 @@ impl Workbench {
             title,
             editor,
             debug_lines,
+            link_layer: None,
             occurrences: None,
             version: self.version,
             saved,

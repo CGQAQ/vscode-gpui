@@ -228,6 +228,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
 
   return {
     open, read, adopt, show, edit, changed, write, save, revert,
+    supports: scheme => lookup(providers, scheme) !== undefined || lookup(fileSystems, scheme) !== undefined,
     onChange(callback) { onChange = callback; },
     get: key => documents.get(key),
     dirty: () => [...documents.values()].filter(doc => doc.displayed && doc.dirty),

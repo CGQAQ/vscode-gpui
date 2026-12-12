@@ -145,6 +145,7 @@ async function execute(id, args = []) {
   }
   if (foldingCommands.includes(id)) return send({ type: 'foldingCommand', id });
   if (id === 'editor.action.wordHighlight.trigger') return send({ type: 'triggerHighlight' });
+  if (id === 'editor.action.openLink') return send({ type: 'openDocumentLink' });
   if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest' });
   if (id === 'editor.action.smartSelect.expand' || id === 'editor.action.smartSelect.grow') {
     return send({ type: 'smartSelect', shrink: false });
@@ -238,7 +239,7 @@ const services = {
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile',
       'editor.action.formatDocument', 'editor.action.formatSelection',
-      ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing',
+      ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],
@@ -312,6 +313,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   docs.inline.refresh();
   docs.inlayHints.refresh();
   docs.documentHighlights.refresh();
+  docs.documentLinks.refresh();
 });
 await themes.initialize();
 const shell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
@@ -375,6 +377,9 @@ const events = {
   workspaceSymbols(event) { dispatch(docs.workspaceSymbols.request(event)); },
   resolveWorkspaceSymbol(event) { dispatch(docs.workspaceSymbols.resolve(event)); },
   dismissWorkspaceSymbols: docs.workspaceSymbols.dismiss,
+  documentLinks(event) { dispatch(docs.documentLinks.request(event)); },
+  dismissDocumentLinks: docs.documentLinks.dismiss,
+  runDocumentLink(event) { dispatch(docs.documentLinks.run(event)); },
   documentHighlights(event) { dispatch(docs.documentHighlights.request(event)); },
   dismissDocumentHighlights: docs.documentHighlights.dismiss,
   documentColors(event) { dispatch(docs.documentColors.request(event)); },

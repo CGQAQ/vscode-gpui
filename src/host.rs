@@ -623,6 +623,14 @@ pub enum Event {
         version: u64,
         items: Option<Vec<FoldingRange>>,
     },
+    RefreshDocumentLinks,
+    OpenDocumentLink,
+    DocumentLinks {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Vec<TextRange>,
+    },
     RefreshCodeLenses {
         enabled: bool,
     },
