@@ -4,6 +4,8 @@ use super::*;
 
 pub(super) struct ProviderTab {
     pub uri: String,
+    pub debug_session: Option<String>,
+    pub debug_lines: Option<gpui_kit::component::input::LineDecorationCollection>,
     pub title: String,
     pub language: String,
     pub editor: Entity<EditorState>,
@@ -93,6 +95,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let host::VirtualDocument {
+            debug_session,
+            debug_context,
             request_id,
             writable,
             model,
@@ -105,6 +109,17 @@ impl Workbench {
             active_position,
             mut placement,
         } = event;
+        if let Some(owner) = &debug_session
+            && (writable
+                || !self
+                    .debug
+                    .accepts_source(owner, debug_context.as_deref(), &uri))
+        {
+            if let Some(id) = request_id {
+                self.reply(id, false, Value::Null);
+            }
+            return;
+        }
         let text: SharedString = text.replace("\r\n", "\n").into();
         let existing = self
             .tabs
@@ -114,7 +129,7 @@ impl Workbench {
             let Tab::Virtual(doc) = &mut self.tabs[ix] else {
                 unreachable!()
             };
-            if model != doc.model {
+            if model != doc.model || doc.debug_session != debug_session {
                 if let Some(id) = request_id {
                     self.reply(id, false, Value::Null);
                 }
@@ -183,7 +198,14 @@ impl Workbench {
                     }
                 },
             );
+            let debug_lines = debug_session.as_ref().map(|_| {
+                editor.update(cx, |state, cx| {
+                    state.create_line_decorations_collection(self.debug.source_markers(&uri), cx)
+                })
+            });
             self.tabs.push(Tab::Virtual(Box::new(ProviderTab {
+                debug_session,
+                debug_lines,
                 model,
                 writable,
                 saved: text.clone(),
@@ -208,6 +230,9 @@ impl Workbench {
         let ix = self.place_tab(ix, placement, false, window, cx);
         if let (Some(a), Some(b), Tab::Virtual(doc)) = (anchor, active_position, &self.tabs[ix]) {
             doc.select(a, b, cx);
+            if doc.debug_session.is_some() {
+                Self::reveal_editor(&doc.editor, a, b, 2, cx);
+            }
             self.virtual_selection(ix, cx);
         }
         if let Some(id) = request_id {

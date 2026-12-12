@@ -242,6 +242,12 @@ impl Workbench {
                 .path
                 .as_deref()
                 .map(|p| format!("{}:{}", name(p), frame.line))
+                .or_else(|| {
+                    frame
+                        .source_name
+                        .as_ref()
+                        .map(|s| format!("{s}:{}", frame.line))
+                })
                 .unwrap_or_default();
             body = body.child(
                 list_row(i, Some(id) == self.debug.selected, colors)
@@ -249,9 +255,7 @@ impl Workbench {
                     .child(div().truncate().child(frame.name.clone()))
                     .child(spacer())
                     .child(div().truncate().text_color(rgb(colors.dim)).child(location))
-                    .on_click(cx.listener(move |this, _, _, _| {
-                        this.send(json!({"type":"debug","action":"frame","id":id,"sessionId":this.debug.session_id}))
-                    })),
+                    .on_click(cx.listener(move |this, _, _, _| this.select_debug_frame(id))),
             );
         }
         body = body.child(

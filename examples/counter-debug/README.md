@@ -51,7 +51,8 @@ These controls are also in the Command Palette. Other adapters define their own 
 - The host reads a JSONC `.vscode/launch.json`. When the workspace has no configurations, it offers debugger contributions and initial configuration providers. It accepts launch and attach requests and resolves workspace and active file variables, including `${workspaceFolder}`, `${file}`, `${relativeFile}` and `${fileBasename}`.
 - Source breakpoints last for the window session. Their line numbers stay fixed across edits. The native view shows up to 50 stack frames and 500 variable rows, opens local source files and can evaluate expressions in the selected frame.
 - Compounds can reference local configurations by name or use `{ "folder": "API", "name": "Serve" }` to select a folder in a multi-root workspace. The group and its members share one task runner. Pre-launch tasks run in order. Place a long-running background watcher last, since it occupies the runner until all sessions finish. Post-debug tasks are reviewed after the last session exits.
-- Terminal requests, virtual sources, debug-server overrides and remote workspaces remain unsupported.
+- Counter uses local files. For adapters that supply a positive `sourceReference`, selecting the stack frame requests the source from that adapter even if a file with the same path exists locally. These tabs are read-only and close with the session.
+- Terminal requests, breakpoints in virtual sources, browsing unloaded sources, debug-server overrides and remote workspaces remain unsupported.
 
 ## Tests
 

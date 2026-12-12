@@ -21,12 +21,18 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
   const documents = new Map();
   const files = providerFiles(ext);
   let model = 0;
-  let onChange;
+  let onChange, resolveDebugSource;
   const lookup = (map, scheme) => [...map].find(([, value]) => value === scheme)?.[0];
   const providerInfo = (scheme, capabilities) =>
     ext.ExtHostFileSystemInfo.$acceptProviderInfos({ scheme }, capabilities);
 
   async function read(uri, bytes = false) {
+    if (uri.scheme === 'debug') {
+      await open(uri);
+      const doc = documents.get(uri.toString());
+      if (!doc || doc.expired) throw new Error('Debug source is no longer available');
+      return bytes ? Buffer.from(doc.text) : doc.text;
+    }
     await ensureProvider(uri);
     const handle = lookup(providers, uri.scheme);
     if (handle !== undefined) return ext.ExtHostDocumentContentProviders.$provideTextDocumentContent(handle, uri);
@@ -48,6 +54,12 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
   async function open(resource) {
     const uri = URI.revive(resource);
     const existing = documents.get(uri.toString());
+    if (uri.scheme === 'debug') {
+      if (existing?.debug && !existing.expired) return uri;
+      if (existing || !resolveDebugSource) throw new Error('Debug source is no longer available');
+      const { text, ...metadata } = await resolveDebugSource(uri);
+      return adopt(uri, text, false, undefined, metadata);
+    }
     if (existing && !existing.diffOnly) return uri;
     await ensureProvider(uri);
     const handle = lookup(fileSystems, uri.scheme);
@@ -58,11 +70,11 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
     return adopt(uri, file.text, false, file);
   }
 
-  async function adopt(uri, text, diff = false, file) {
+  async function adopt(uri, text, diff = false, file, debug) {
     validate(text);
     if (!documents.has(uri.toString())) {
-      const languageId = detectMode(uri.path, text) || 'plaintext';
-      documents.set(uri.toString(), { uri, text, languageId, version: 1, managed: diff, pending: 0, revision: 0,
+      const languageId = debug?.languageId || detectMode(uri.path, text) || 'plaintext';
+      documents.set(uri.toString(), { uri, text, languageId, debug, version: 1, managed: diff, pending: 0, revision: 0,
         model: ++model, diffOnly: diff, file, writable: !!file?.writable, dirty: false });
       await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ addedDocuments: [{
         uri, versionId: 1, lines: text.split(/\r\n|\r|\n/), EOL: text.includes('\r\n') ? '\r\n' : '\n',
@@ -70,7 +82,10 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
       }] });
     } else {
       const doc = documents.get(uri.toString());
-      if (doc.diffOnly && file) {
+      if (debug) {
+        if (doc.debug?.session !== debug.session || doc.expired) throw new Error('Debug source expired');
+        await update(uri, text, false);
+      } else if (doc.diffOnly && file) {
         Object.assign(doc, { file, writable: file.writable, diffOnly: false });
         await ext.ExtHostDocuments.$acceptEncodingChanged(uri, file.encoding);
         await ext.ExtHostDocuments.$acceptReadonlyStateChanged(uri, !file.writable);
@@ -80,7 +95,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
     return uri;
   }
 
-  async function update(resource, text) {
+  async function update(resource, text, notify = true) {
     const uri = URI.revive(resource);
     const doc = documents.get(uri.toString());
     if (!doc || doc.dirty || doc.saving) return;
@@ -93,14 +108,15 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
     await ext.ExtHostDocuments.$acceptModelChanged(uri, {
       versionId: ++doc.version, changes: [delta], eol: text.includes('\r\n') ? '\r\n' : '\n',
     }, false);
-    if (doc.displayed || doc.pending) send(snapshot(doc));
+    if (notify && (doc.displayed || doc.pending)) send(snapshot(doc));
     onChange?.(uri);
   }
 
   function snapshot(doc) {
     const { uri, text, version, languageId } = doc;
     return {
-      type: 'virtualDocument', uri: uri.toString(), title: posix.basename(uri.path) || uri.authority || uri.scheme,
+      type: 'virtualDocument', uri: uri.toString(), debugSession: doc.debug?.session,
+      title: doc.debug?.title || posix.basename(uri.path) || uri.authority || uri.scheme,
       languageId, version, text, model: doc.model, writable: doc.writable,
     };
   }
@@ -193,7 +209,31 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
     if (doc?.model === model && doc.version === version && doc.file) await refresh(doc, true);
   }
 
-  async function show(resource, options, label) {
+  async function showDebugSource({ uri, text, languageId, title, session, context, line, column, current }) {
+    const debug = { session, languageId, title };
+    await adopt(uri, text, false, undefined, debug);
+    const key = uri.toString();
+    const doc = documents.get(key);
+    if (!doc || doc.expired) return;
+    if (!current()) {
+      if (doc.debug === debug && !doc.pending && !doc.retained) await release(key, doc);
+      return;
+    }
+    const selection = { startLineNumber: line, startColumn: column, endLineNumber: line, endColumn: column };
+    return show(uri, { selection, pinned: true }, title, context);
+  }
+
+  async function endDebugSession(session) {
+    for (const [key, doc] of documents) {
+      if (doc.debug?.session !== session) continue;
+      // Native removes only this session's source tabs. Keep existing editor
+      // identities alive until the matching tab snapshot removes them.
+      doc.expired = doc.managed = true;
+      if (!doc.pending && !doc.retained) await release(key, doc);
+    }
+  }
+
+  async function show(resource, options, label, debugContext) {
     const [column, opts] = Array.isArray(options) ? options : [options?.position, options];
     const uri = await open(resource);
     const key = uri.toString();
@@ -209,10 +249,13 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
         event.activePosition = { line: range.endLineNumber - 1, character: range.endColumn - 1 };
       }
       const reply = await request({
-        ...event, column: targetColumn(column), preserveFocus: !!opts?.preserveFocus,
+        ...event, debugContext, column: targetColumn(column), preserveFocus: !!opts?.preserveFocus,
         preview: typeof opts?.pinned === 'boolean' ? !opts.pinned : undefined,
       });
-      if (!reply.ok) throw new Error('Could not open virtual editor');
+      if (!reply.ok) {
+        if (doc.debug) doc.managed = true;
+        throw new Error('Could not open virtual editor');
+      }
       return 'virtual:' + key;
     } finally {
       doc.pending--;
@@ -227,9 +270,10 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
   }
 
   return {
-    open, read, adopt, show, edit, changed, write, save, revert,
+    open, read, adopt, show, showDebugSource, endDebugSession, edit, changed, write, save, revert,
     supports: scheme => lookup(providers, scheme) !== undefined || lookup(fileSystems, scheme) !== undefined,
     onChange(callback) { onChange = callback; },
+    setDebugSourceResolver(callback) { resolveDebugSource = callback; },
     get: key => documents.get(key),
     dirty: () => [...documents.values()].filter(doc => doc.displayed && doc.dirty),
     async syncTabs(retained, editors) {

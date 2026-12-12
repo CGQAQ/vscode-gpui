@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
+import { sourceInfo } from './source.mjs';
 
 function sourcePath(path) {
   if (typeof path === 'string') return path;
@@ -28,6 +29,7 @@ export class Session {
   #frame;
   #dataSource;
   #frames = [];
+  #sources = new Map();
   #capabilities = {};
   #variables = new Map();
   #watches = new Map();
@@ -61,7 +63,7 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, handle, config, folderUri, scope, publish, focused, configure, breakpointEvent, ended }) {
+  constructor({ api, handle, config, folderUri, scope, publish, focused, configure, breakpointEvent, revealSource, ended }) {
     this.api = api;
     this.handle = handle;
     this.scope = scope;
@@ -69,6 +71,7 @@ export class Session {
     this.focused = focused;
     this.configure = configure;
     this.breakpointEvent = breakpointEvent;
+    this.revealSource = revealSource;
     this.ended = ended;
     this.dto = {
       id: randomUUID(), type: config.type, name: config.name || config.type,
@@ -211,6 +214,7 @@ export class Session {
     this.#invalidateFrame();
     this.#paused = false;
     this.#frames = [];
+    this.#sources.clear();
     this.#frame = undefined;
     this.#thread = undefined;
     this.#variables.clear();
@@ -223,6 +227,7 @@ export class Session {
     const epoch = this.#invalidateFrame();
     this.#paused = true;
     this.#frames = [];
+    this.#sources.clear();
     this.#frame = undefined;
     this.#state('paused', reason);
     const thread = threadId ?? (await this.request('threads')).threads?.[0]?.id;
@@ -230,15 +235,26 @@ export class Session {
     this.#thread = thread;
     const trace = await this.request('stackTrace', { threadId: thread, startFrame: 0, levels: 50 });
     if (epoch !== this.#epoch) return;
-    this.#frames = (trace.stackFrames || []).map(frame => ({
-      id: frame.id, name: frame.name, path: sourcePath(frame.source?.path),
-      line: Math.max(1, frame.line || 1), column: Math.max(1, frame.column || 1),
-    }));
+    this.#frames = (trace.stackFrames || []).map(frame => {
+      const source = sourceInfo(frame.source, this.id);
+      if (source) this.#sources.set(frame.id, source);
+      return {
+        id: frame.id, name: frame.name,
+        path: source ? undefined : sourcePath(frame.source?.path),
+        uri: source?.uri.toString(), sourceName: source?.title,
+        line: Math.max(1, frame.line || 1), column: Math.max(1, frame.column || 1),
+      };
+    });
     if (this.#frames.length) await this.selectFrame(this.#frames[0].id);
   }
 
+  sourceForUri(uri) {
+    return [...this.#sources.values()].find(source => source.uri.toString() === uri);
+  }
+
   async selectFrame(id) {
-    if (!this.#paused || !this.#frames.some(frame => frame.id === id)) return;
+    const frame = this.#frames.find(frame => frame.id === id);
+    if (!this.#paused || !frame) return;
     const epoch = this.#invalidateFrame();
     this.#frame = id;
     this.#variables.clear();
@@ -248,6 +264,15 @@ export class Session {
       kind: 'stackFrame', sessionId: this.id, threadId: this.#thread, frameId: id,
     });
     if (epoch !== this.#epoch) return;
+    const source = this.#sources.get(id);
+    // A slow source request must never delay scopes, Watch or stepping.
+    await Promise.all([
+      source && this.revealSource(this, source, frame),
+      this.#loadScopes(id, epoch),
+    ]);
+  }
+
+  async #loadScopes(id, epoch) {
     const { scopes = [] } = await this.request('scopes', { frameId: id });
     if (epoch !== this.#epoch) return;
     this.publish({ kind: 'variables', parent: 0, items: scopes.map(scope => ({

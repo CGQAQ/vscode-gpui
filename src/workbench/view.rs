@@ -861,6 +861,9 @@ impl Workbench {
             Tab::Diff(..) => icon(icons::DIFF, 16., colors.link).into_any_element(),
             Tab::Settings(_) => icon(icons::SETTINGS_GEAR, 16., colors.link).into_any_element(),
             Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link).into_any_element(),
+            Tab::Virtual(doc) if doc.debug_session.is_some() => {
+                icon(debug::ICON, 16., 0xcca700).into_any_element()
+            }
             Tab::Virtual(_) => icon(icons::PREVIEW, 16., colors.link).into_any_element(),
             Tab::Notebook(_) => icon(icons::CODE, 16., colors.added).into_any_element(),
             Tab::Web(_) | Tab::Custom(_) => {
@@ -1217,11 +1220,19 @@ impl Workbench {
                         })
                         .child(
                             div().min_w_0().truncate().child(
-                                doc.uri
-                                    .split(['?', '#'])
-                                    .next()
-                                    .unwrap_or_default()
-                                    .to_owned(),
+                                if let Some(session) = doc
+                                    .debug_session
+                                    .as_ref()
+                                    .and_then(|id| self.debug.sessions.iter().find(|s| &s.id == id))
+                                {
+                                    format!("{} · {} · {}", session.name, doc.title, doc.language)
+                                } else {
+                                    doc.uri
+                                        .split(['?', '#'])
+                                        .next()
+                                        .unwrap_or_default()
+                                        .to_owned()
+                                },
                             ),
                         ),
                 )

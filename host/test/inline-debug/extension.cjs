@@ -8,7 +8,8 @@ function adapter({ configuration }) {
     return new vscode.DebugAdapterExecutable(process.execPath, ['-e', 'process.stdin.once("data", () => process.exit(23))']);
   }
   const emitter = new vscode.EventEmitter();
-  const functionRequests = [], dataRequests = [];
+  const functionRequests = [], dataRequests = [], sourceRequests = [];
+  let delayedSource;
   let seq = 0, launch, delayedWatch, delayedFunctions, value = 'original';
   const send = message => emitter.fire({ seq: ++seq, ...message });
   const respond = (request, body) => send({
@@ -90,7 +91,39 @@ function adapter({ configuration }) {
           if (launch.arguments.terminateImmediately) return send({ type: 'event', event: 'terminated' });
           return send({ type: 'event', event: 'output', body: { output: launch.arguments.program } });
         case 'stackTrace':
+          if (configuration.virtualSources) return respond(message, { stackFrames: [
+            { id: 0, name: 'runtime', line: 2, column: 7,
+              source: { name: 'Generated', sourceReference: 41, adapterData: { revision: 7 } } },
+            { id: 1, name: 'remote', line: 2, column: 2,
+              source: { name: 'generated.py', path: configuration.program, sourceReference: 42 } },
+            { id: 2, name: 'missing', line: 1, column: 1, source: { name: 'missing.ts', sourceReference: 43 } },
+            { id: 3, name: 'delayed', line: 1, column: 1, source: { name: 'slow.js', sourceReference: 44 } },
+            { id: 4, name: 'local', line: 1, column: 2, source: { path: configuration.program, sourceReference: 0 } },
+            { id: 5, name: 'binary', line: 1, column: 1, source: { sourceReference: 45 } },
+          ] });
           return respond(message, { stackFrames: [0, 1].map(id => ({ id, name: 'Frame ' + id, line: 1, column: 1 })) });
+        case 'sources':
+          return respond(message, { requests: sourceRequests });
+        case 'source': {
+          if (delayedSource) {
+            respond(delayedSource, { content: 'Stale source' });
+            delayedSource = undefined;
+          }
+          const { sourceReference } = message.arguments;
+          sourceRequests.push(message.arguments);
+          if (sourceReference === 43) {
+            return send({ type: 'response', request_seq: message.seq, command: message.command,
+              success: false, message: 'Generated module unloaded' });
+          }
+          if (sourceReference === 44) {
+            delayedSource = message;
+            return send({ type: 'event', event: 'output', body: { output: 'Waiting for source' } });
+          }
+          if (sourceReference === 45) return respond(message, { content: 'Not text\0' });
+          if (sourceReference === 42) return respond(message, { content: '# Remote\nprint("hello")' });
+          return respond(message, { mimeType: 'text/javascript; charset=utf-8',
+            content: '// ' + configuration.name + '\n/*😀*/const answer = ' + sourceRequests.length + ';' });
+        }
         case 'scopes':
           return respond(message, { scopes: [{ name: 'Locals', variablesReference: 1 }] });
         case 'variables':
@@ -122,6 +155,29 @@ exports.activate = context => {
   context.subscriptions.push(
     debug.onDidStartDebugSession(session => sessions.add(session)),
     debug.onDidTerminateDebugSession(session => sessions.delete(session)),
+    commands.registerCommand('inline.readSource', async () => {
+      const session = debug.activeDebugSession;
+      const uri = debug.asDebugSourceUri({ path: session.configuration.program, sourceReference: 42 }, session);
+      const doc = await vscode.workspace.openTextDocument(uri);
+      return window.showInformationMessage(JSON.stringify({
+        uri: doc.uri.toString(), text: doc.getText(), language: doc.languageId,
+        active: window.activeTextEditor?.document.uri.toString(),
+      }));
+    }),
+    commands.registerCommand('inline.inspectSource', async () => {
+      const editor = window.activeTextEditor;
+      const session = debug.activeDebugSession;
+      const { requests } = session ? await session.customRequest('sources') : { requests: [] };
+      const last = requests.at(-1)?.source;
+      const source = editor?.document.uri.scheme === 'debug' ? editor.document : undefined;
+      return window.showInformationMessage(JSON.stringify({
+        requests, expected: last && debug.asDebugSourceUri(last, session).toString(),
+        open: vscode.workspace.textDocuments.filter(d => d.uri.scheme === 'debug').map(d => d.uri.toString()),
+        active: source?.uri.toString(), text: source?.getText(), language: source?.languageId,
+        save: source && await source.save(),
+        edit: source && await editor.edit(edit => edit.insert(new vscode.Position(0, 0), 'unexpected')),
+      }));
+    }),
     commands.registerCommand('inline.sessions', async () => {
       const [bp] = debug.breakpoints;
       const all = await Promise.all([...sessions].map(async session => ({

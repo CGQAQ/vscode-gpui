@@ -68,6 +68,39 @@ impl LineDecorationProvider for Markers {
 }
 
 impl Debugger {
+    fn active_frame(&self) -> Option<&Frame> {
+        self.frames
+            .iter()
+            .find(|frame| Some(frame.id) == self.selected)
+    }
+
+    pub(super) fn accepts_source(&self, session: &str, context: Option<&str>, uri: &str) -> bool {
+        self.sessions.iter().any(|s| s.id == session)
+            && context.is_none_or(|token| {
+                self.session_id.as_deref() == Some(session)
+                    && self.context.as_deref() == Some(token)
+                    && self
+                        .active_frame()
+                        .is_some_and(|frame| frame.uri.as_deref() == Some(uri))
+            })
+    }
+
+    fn instruction(frame: &Frame) -> LineDecoration {
+        LineDecoration::new(frame.line.saturating_sub(1))
+            .with_background(rgb(0x4b431d).into())
+            .with_gutter_icon("icons/arrow-right.svg", rgb(0xffcc00).into())
+    }
+
+    pub(super) fn source_markers(&self, uri: &str) -> Rc<dyn LineDecorationProvider> {
+        let marks = self
+            .active_frame()
+            .filter(|frame| frame.uri.as_deref() == Some(uri))
+            .map(Self::instruction)
+            .into_iter()
+            .collect();
+        Rc::new(Markers(marks))
+    }
+
     pub(super) fn markers(&self, path: Option<&Path>) -> Rc<dyn LineDecorationProvider> {
         let mut marks = vec![];
         if let Some(path) = path {
@@ -84,17 +117,10 @@ impl Debugger {
                     );
                 }
             }
-            if let Some(frame) = self
-                .frames
-                .iter()
-                .find(|frame| Some(frame.id) == self.selected)
+            if let Some(frame) = self.active_frame()
                 && frame.path.as_deref() == Some(path)
             {
-                marks.push(
-                    LineDecoration::new(frame.line.saturating_sub(1))
-                        .with_background(rgb(0x4b431d).into())
-                        .with_gutter_icon("icons/arrow-right.svg", rgb(0xffcc00).into()),
-                );
+                marks.push(Self::instruction(frame));
             }
         }
         Rc::new(Markers(marks))
@@ -130,9 +156,15 @@ impl Debugger {
 
 impl Workbench {
     pub(super) fn sync_debug_markers(&self, cx: &mut Context<Self>) {
-        for doc in self.tabs.iter().filter_map(Tab::doc) {
-            doc.debug_lines
-                .set_provider(self.debug.markers(doc.path.as_deref()), cx);
+        for tab in &self.tabs {
+            if let Some(doc) = tab.doc() {
+                doc.debug_lines
+                    .set_provider(self.debug.markers(doc.path.as_deref()), cx);
+            } else if let Tab::Virtual(doc) = tab
+                && let Some(lines) = &doc.debug_lines
+            {
+                lines.set_provider(self.debug.source_markers(&doc.uri), cx);
+            }
         }
     }
 
@@ -149,6 +181,22 @@ impl Workbench {
                 }
                 self.debug.sessions = sessions;
                 self.debug.session_id = selected;
+                // Adapter references expire with their owning session. Other
+                // members of a compound can reuse the same numeric handles.
+                let expired = self
+                    .tabs
+                    .iter()
+                    .filter_map(|tab| {
+                        let Tab::Virtual(doc) = tab else {
+                            return None;
+                        };
+                        let owner = doc.debug_session.as_ref()?;
+                        (!self.debug.sessions.iter().any(|s| &s.id == owner)).then(|| tab.tab_id())
+                    })
+                    .collect::<Vec<_>>();
+                if !expired.is_empty() {
+                    self.close_tabs(&expired, true, window, cx);
+                }
                 return;
             }
             Update::DataSupport { supported } => {
@@ -189,6 +237,7 @@ impl Workbench {
                 context,
             } => {
                 if let Some(frame) = frames.iter().find(|frame| frame.id == selected)
+                    && frame.uri.is_none()
                     && let Some(path) = &frame.path
                     && path.is_absolute()
                 {
@@ -271,6 +320,12 @@ impl Workbench {
             self.sync_debug_markers(cx);
         }
         cx.notify();
+    }
+
+    pub(super) fn select_debug_frame(&self, id: i64) {
+        self.send(
+            json!({"type":"debug","action":"frame","id":id,"sessionId":self.debug.session_id}),
+        );
     }
 
     pub(super) fn focus_debug_session(&self, id: &str) {

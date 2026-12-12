@@ -73,7 +73,10 @@ pub struct DataBreakpoint {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Frame {
+    pub uri: Option<String>,
+    pub source_name: Option<String>,
     pub id: i64,
     pub name: String,
     pub path: Option<PathBuf>,

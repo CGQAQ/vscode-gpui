@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.115.0
+
+Selecting a stack frame can open generated code from the debug adapter in a read-only tab at the paused line. Each session has its own sources, including when two adapters use the same reference. Stopping one session closes only its tabs.
+
 ## 0.114.0
 
 Find text across terminal output and scrollback in each split. Search handles wrapped lines, wide characters, combining marks, case, whole words and regular expressions. Matches refresh as new output arrives.

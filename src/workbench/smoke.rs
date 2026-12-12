@@ -152,6 +152,10 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
+    }
     if std::env::var_os("CODE_GPUI_TASK_INPUTS_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/input-fixture")];
@@ -1355,6 +1359,80 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle);
         println!(
             "Verified adding, editing, enabling, hitting and removing native function breakpoints."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let target = |name: &str| {
+            json!({
+                "name":name, "type":"inline", "request":"launch", "program":file,
+                "watchFrames":true, "virtualSources":true,
+            })
+        };
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/launch.json"),
+            json!({
+                "configurations":[target("Front"),target("Back")],
+                "compounds":[{"name":"Pair","configurations":["Front","Back"]}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+            && app.choices.iter().any(|item| item.title == "Pair"));
+        for ch in ["p", "a", "i", "r", "enter"] {
+            key(cx, ch);
+        }
+        let source = |app: &Workbench, cx: &App, language: &str, column: usize| {
+            matches!(app.tabs.get(app.active), Some(Tab::Virtual(doc))
+                if !doc.writable && !doc.dirty() && doc.debug_session.is_some()
+                    && doc.debug_session == app.debug.session_id && doc.language == language
+                    && doc.debug_lines.is_some() && doc.editor.read(cx).value() == doc.text
+                    && document::selections(doc.editor.read(cx)).0.1 == Pos { line:1, character:column })
+        };
+        wait_for!(|app: &Workbench, cx: &App| app.debug.sessions.len() == 2
+            && source(app, cx, "javascript", 6));
+        let front = view.read_with(cx, |app, _| app.tabs[app.active].tab_id());
+        key(cx, "x");
+        view.read_with(cx, |app, cx| assert!(source(app, cx, "javascript", 6)));
+        view.read_with(cx, |app, _| app.select_debug_frame(1));
+        wait_for!(|app: &Workbench, cx: &App| source(app, cx, "python", 1));
+        view.read_with(cx, |app, cx| {
+            assert_eq!(app.tabs[app.active].title(), "generated.py");
+            let local = app.tabs[app.index(&file).unwrap()].doc().unwrap();
+            assert_eq!(local.editor.read(cx).value().as_ref(), "abc 😀  \n");
+            assert!(!local.dirty());
+        });
+        draw(cx, "debug-source");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("debug.nextSession"), w, cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, cx: &App| app.debug.name == "Back"
+            && source(app, cx, "javascript", 6)
+            && app.tabs[app.active].tab_id() != front);
+        key(cx, "shift-f5");
+        wait_for!(|app: &Workbench, cx: &App| app.debug.sessions.len() == 1
+            && app.debug.name == "Front"
+            && source(app, cx, "python", 1));
+        view.read_with(cx, |app, _| app.select_debug_frame(0));
+        wait_for!(|app: &Workbench, cx: &App| source(app, cx, "javascript", 6)
+            && app.tabs[app.active].tab_id() == front);
+        key(cx, "shift-f5");
+        wait_for!(
+            |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle
+                && !app
+                    .tabs
+                    .iter()
+                    .any(|tab| matches!(tab, Tab::Virtual(doc) if doc.debug_session.is_some()))
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "abc 😀  \n");
+        println!(
+            "Verified read-only debug sources, UTF-16 positions, session isolation and source tab cleanup."
         );
         return;
     }

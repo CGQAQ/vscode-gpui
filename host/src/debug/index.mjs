@@ -6,12 +6,14 @@ import { filePath } from '../documents.mjs';
 import { launchPicker } from './configuration.mjs';
 import { chooseDataPoint, validDataPoint } from './data.mjs';
 import { Session } from './session.mjs';
+import { debugSources } from './source.mjs';
 
 export function createDebug({ ext, init, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask }) {
   const api = ext.ExtHostDebugService;
   const providers = new Map();
   const breakpoints = new Map();
   const sessions = new Map();
+  const revealSource = debugSources({ docs, send, init, sessions });
   const adapters = new Map();
   const contributions = init.extensions.allExtensions.flatMap(item => item.contributes?.debuggers || []);
   const pick = launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers });
@@ -217,7 +219,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
 
       const group = plan.launches.map(launch => {
         const session = new Session({
-          api, handle: ++counter, ...launch,
+          api, handle: ++counter, revealSource, ...launch,
           focused: () => active === session,
           publish: update => updateSession(session, update),
           breakpointEvent: body => breakpointEvent(session, body),
@@ -226,6 +228,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
           ended(launched) {
             sessions.delete(session.id);
             adapters.delete(session.handle);
+            dispatch(docs.virtual.endDebugSession(session.id));
             const expired = [...breakpoints.values()].filter(bp => bp.owner === session.id).map(bp => bp.id);
             if (expired.length) dispatch(change([], expired));
             if (launched && launch.config.postDebugTask != null) {

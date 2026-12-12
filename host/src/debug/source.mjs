@@ -1,0 +1,90 @@
+// A path on a DAP Source with a positive reference is an adapter label, never
+// permission to open a local file. Keep the complete Source (including opaque
+// adapterData) in the host, sending only its display name and URI to GPUI.
+import { posix } from 'node:path';
+import { URI } from 'vs/base/common/uri.js';
+import { detectMode } from '../modes.mjs';
+
+export function sourceInfo(source, session) {
+  const ref = source?.sourceReference;
+  if (!(ref > 0)) return;
+  const path = typeof source.path === 'string' ? source.path.toWellFormed() : '';
+  const name = typeof source.name === 'string' && source.name ? source.name : path;
+  const title = posix.basename(name.toWellFormed().replaceAll('\\', '/')).replace(/[\x00-\x1f]/g, '') || 'Source ' + ref;
+  // Match vscode.debug.asDebugSourceUri(source, session), including sources
+  // without a path and identical reference numbers in different sessions.
+  // A double slash without an authority is not a valid URI path.
+  const encoded = path.startsWith('//') ? '' : encodeURIComponent(path);
+  const uri = URI.parse('debug:' + encoded + '?session=' + session + '&ref=' + ref);
+  return { uri, source, title };
+}
+
+const suffixes = new Map(Object.entries({
+  js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascriptreact',
+  ts: 'typescript', mts: 'typescript', cts: 'typescript', tsx: 'typescriptreact',
+  py: 'python', pyi: 'python', rs: 'rust', rb: 'ruby', sh: 'shellscript', bash: 'shellscript',
+  c: 'c', cpp: 'cpp', h: 'cpp', hpp: 'cpp', cc: 'cpp', cxx: 'cpp', java: 'java', swift: 'swift',
+  go: 'go', md: 'markdown', json: 'json', jsonc: 'jsonc', html: 'html', css: 'css', xml: 'xml',
+  toml: 'toml', yaml: 'yaml', yml: 'yaml', sql: 'sql',
+}));
+const mimes = new Map(Object.entries({
+  'text/javascript': 'javascript', 'application/javascript': 'javascript',
+  'text/typescript': 'typescript', 'application/typescript': 'typescript',
+  'text/x-python': 'python', 'text/x-java-source': 'java', 'text/x-rust': 'rust',
+  'text/x-c': 'c', 'text/x-c++src': 'cpp', 'text/x-c++': 'cpp', 'text/x-go': 'go',
+  'application/json': 'json', 'text/html': 'html', 'text/css': 'css', 'text/xml': 'xml',
+}));
+
+export function debugSources({ docs, send, init, sessions }) {
+  const modes = new Map(mimes);
+  for (const extension of init.extensions.allExtensions) {
+    for (const mode of extension.contributes?.languages ?? []) {
+      if (typeof mode?.id !== 'string' || !Array.isArray(mode.mimetypes)) continue;
+      for (const mime of mode.mimetypes) if (typeof mime === 'string') modes.set(mime.toLowerCase(), mode.id);
+    }
+  }
+
+  async function load(session, { source, uri, title }) {
+    const { sourceReference } = source;
+    if (!Number.isSafeInteger(sourceReference)) throw new Error('Invalid source reference');
+    const result = await session.request('source', { source, sourceReference }, 10000);
+    const text = result?.content;
+    if (typeof text !== 'string') throw new Error('The adapter returned no source text');
+    const mime = typeof result.mimeType === 'string' && result.mimeType.split(';', 1)[0].trim().toLowerCase();
+    const filename = posix.extname(title) ? title : uri.path || title;
+    const languageId = modes.get(mime) ?? detectMode(filename, text) ??
+      suffixes.get(posix.extname(filename).slice(1).toLowerCase()) ?? 'plaintext';
+    return { text, title, languageId, session: session.id };
+  }
+
+  // Extensions can use asDebugSourceUri to open another frame without first
+  // changing focus. Only resolve a URI actually issued by that live adapter.
+  docs.virtual.setDebugSourceResolver(async uri => {
+    const session = sessions.get(new URLSearchParams(uri.query).get('session'));
+    const info = session?.sourceForUri(uri.toString());
+    const context = session?.context;
+    if (!info || !context) throw new Error('Debug source is no longer available');
+    const document = await load(session, info);
+    if (context !== session.context) throw new Error('Debug frame changed while loading the source');
+    return document;
+  });
+
+  return async (session, info, frame) => {
+    const { uri, title } = info;
+    const context = session.context;
+    const current = () => context && session.context === context && session.focused();
+    if (!current()) return;
+    try {
+      const document = await load(session, info);
+      if (!current()) return;
+      await docs.virtual.showDebugSource({
+        ...document, uri, context, line: frame.line, column: frame.column, current,
+      });
+    } catch (error) {
+      if (!current()) return;
+      const text = 'Could not load ' + title + ' from ' + session.label + ': ' + error.message;
+      session.publish({ kind: 'output', text });
+      send({ type: 'message', level: 'warn', text });
+    }
+  };
+}

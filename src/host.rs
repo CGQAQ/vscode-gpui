@@ -144,6 +144,8 @@ pub struct VirtualChange {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VirtualDocument {
+    pub debug_session: Option<String>,
+    pub debug_context: Option<String>,
     #[serde(default)]
     pub writable: bool,
     #[serde(default)]
