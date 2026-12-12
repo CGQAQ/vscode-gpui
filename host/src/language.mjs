@@ -28,7 +28,11 @@ export function createLanguage({
   workspaceSymbols, formatting, active,
 }) {
   const api = new Map(providerCommands);
-  for (const id of formatting.api) api.set(id, 'formatting');
+  // Some providers implement a family of commands that share registration.
+  const families = { formatting, ...background };
+  for (const [name, provider] of Object.entries(families)) {
+    for (const id of provider.api ?? []) api.set(id, name);
+  }
   const features = ext.ExtHostLanguageFeatures;
   const registries = {};
   const prepareRename = new Set();
@@ -101,12 +105,13 @@ export function createLanguage({
     const feature = api.get(id);
     if (feature === 'workspaceSymbols') return workspaceSymbols.execute(...args);
     const [resource, pos, name] = args;
-    if (feature === 'formatting' || background[feature]) {
+    const provider = families[feature];
+    if (provider) {
       // Querying another file must not take focus from an active editor,
       // dismiss its popup or change its current selection.
-      await open(resource, false, { background: !!active() });
-      if (feature === 'formatting') return formatting.execute(id, ...args);
-      return background[feature].execute(...args);
+      const uri = id === '_executeColorPresentationProvider' ? args[1]?.uri : resource;
+      await open(uri, false, { background: !!active() });
+      return provider.api ? provider.execute(id, ...args) : provider.execute(...args);
     }
     const path = await open(resource);
     const doc = docs.get(path);

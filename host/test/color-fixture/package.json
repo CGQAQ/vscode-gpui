@@ -1,0 +1,14 @@
+{
+  "publisher": "gpui",
+  "name": "color-test",
+  "displayName": "Document Color Provider Test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"],
+  "contributes": {
+    "commands": [
+      { "command": "test.removeColors", "title": "Remove Test Document Colors" }
+    ]
+  }
+}

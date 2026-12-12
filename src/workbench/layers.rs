@@ -1,0 +1,269 @@
+//! GPUI owns inline layout, wrapping and caret hit testing. It debounces
+//! provider calls for each editor independently, including split editors.
+use super::*;
+use gpui::{App, EntityId, WeakEntity};
+use gpui_kit::component::input::{DocumentColorProvider, InlayHintProvider, Rope, RopeExt};
+use lsp_types::{ColorInformation, InlayHint, Position};
+use std::{collections::HashMap, ops::Range, rc::Rc};
+
+struct Request<T> {
+    session: u64,
+    version: u64,
+    tx: async_channel::Sender<T>,
+}
+
+pub(super) struct Queries<T> {
+    request: &'static str,
+    dismiss: &'static str,
+    enabled: bool,
+    sequence: u64,
+    pending: HashMap<PathBuf, Request<T>>,
+}
+
+pub(super) struct Layers {
+    pub(super) inlays: Queries<Vec<InlayHint>>,
+    pub(super) colors: Queries<Vec<ColorInformation>>,
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            inlays: Queries::new("inlayHints", "dismissInlayHints"),
+            colors: Queries::new("documentColors", "dismissDocumentColors"),
+        }
+    }
+}
+
+impl Layers {
+    pub(super) fn cancel(&mut self, path: &Path, host: Option<&Host>) {
+        self.inlays.cancel(path, host);
+        self.colors.cancel(path, host);
+    }
+}
+
+impl<T> Queries<T> {
+    fn new(request: &'static str, dismiss: &'static str) -> Self {
+        Self {
+            request,
+            dismiss,
+            enabled: false,
+            sequence: 0,
+            pending: HashMap::new(),
+        }
+    }
+
+    fn cancel(&mut self, path: &Path, host: Option<&Host>) {
+        if let Some(previous) = self.pending.remove(path)
+            && let Some(host) = host
+        {
+            host.send(json!({"type":self.dismiss,"session":previous.session}));
+        }
+    }
+}
+
+struct Provider {
+    owner: WeakEntity<Workbench>,
+    editor: EntityId,
+}
+
+// The renderer consumes Unicode scalar offsets, unlike VS Code's UTF-16
+// columns. Convert with the rope index, including for long single-line files.
+fn render_position(text: &Rope, pos: Position) -> Option<Position> {
+    let row = pos.line as usize;
+    if row >= text.lines_len() {
+        return None;
+    }
+    let line = text.slice_line(row);
+    let utf16 = pos.character as usize;
+    if utf16 > line.byte_to_utf16_idx(line.len()) {
+        return None;
+    }
+    let byte = line.utf16_to_byte_idx(utf16);
+    if line.byte_to_utf16_idx(byte) != utf16 {
+        return None;
+    }
+    Some(Position::new(pos.line, line.byte_to_char_idx(byte) as u32))
+}
+
+impl Provider {
+    fn query<T>(
+        &self,
+        layer: fn(&mut Layers) -> &mut Queries<T>,
+        range: Option<(Pos, Pos)>,
+        cx: &mut App,
+    ) -> Option<async_channel::Receiver<T>> {
+        self.owner
+            .update(cx, |wb, _| {
+                let host = wb.host.as_ref()?;
+                let queries = layer(&mut wb.layers);
+                if !queries.enabled {
+                    return None;
+                }
+                let doc = wb
+                    .tabs
+                    .iter()
+                    .filter_map(Tab::doc)
+                    .find(|doc| doc.editor.entity_id() == self.editor)?;
+                let path = doc.path.as_ref()?;
+                let version = doc.version;
+                queries.cancel(path, Some(host));
+                queries.sequence += 1;
+                let session = queries.sequence;
+                let (tx, rx) = async_channel::bounded(1);
+                queries.pending.insert(
+                    path.clone(),
+                    Request {
+                        session,
+                        version,
+                        tx,
+                    },
+                );
+                let mut event =
+                    json!({"type":queries.request,"session":session,"path":path,"version":version});
+                if let Some((start, end)) = range {
+                    event["start"] = json!(start);
+                    event["end"] = json!(end);
+                }
+                host.send(event);
+                Some(rx)
+            })
+            .ok()
+            .flatten()
+    }
+}
+
+impl DocumentColorProvider for Provider {
+    fn document_colors(
+        &self,
+        text: &Rope,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Task<anyhow::Result<Vec<ColorInformation>>> {
+        let Some(rx) = self.query(|l| &mut l.colors, None, cx) else {
+            return Task::ready(Ok(vec![]));
+        };
+        let text = text.clone();
+        cx.spawn(async move |_| {
+            let mut items = rx.recv().await.unwrap_or_default();
+            items.retain_mut(|item| {
+                let range = &mut item.range;
+                let (Some(start), Some(end)) = (
+                    render_position(&text, range.start),
+                    render_position(&text, range.end),
+                ) else {
+                    return false;
+                };
+                range.start = start;
+                range.end = end;
+                start < end
+            });
+            Ok(items)
+        })
+    }
+}
+
+impl InlayHintProvider for Provider {
+    fn inlay_hints(
+        &self,
+        text: &Rope,
+        range: Range<usize>,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Task<anyhow::Result<Vec<InlayHint>>> {
+        let range = Some((Pos::at(text, range.start), Pos::at(text, range.end)));
+        let Some(rx) = self.query(|l| &mut l.inlays, range, cx) else {
+            return Task::ready(Ok(vec![]));
+        };
+        let text = text.clone();
+        cx.spawn(async move |_| {
+            let mut items = rx.recv().await.unwrap_or_default();
+            items.retain_mut(|hint| {
+                let Some(pos) = render_position(&text, hint.position) else {
+                    return false;
+                };
+                hint.position = pos;
+                true
+            });
+            Ok(items)
+        })
+    }
+}
+
+impl Workbench {
+    pub(super) fn attach_layers(&self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
+        let provider = Rc::new(Provider {
+            owner: cx.weak_entity(),
+            editor: editor.entity_id(),
+        });
+        editor.update(cx, |state, _| {
+            state.lsp_mut().document_color_provider = Some(provider.clone());
+            state.lsp_mut().inlay_hint_provider = Some(provider);
+        });
+    }
+
+    pub(super) fn refresh_layer<T>(
+        &mut self,
+        layer: fn(&mut Layers) -> &mut Queries<T>,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let queries = layer(&mut self.layers);
+        if !enabled && !queries.enabled {
+            return;
+        }
+        queries.enabled = enabled;
+        for (_, request) in queries.pending.drain() {
+            if let Some(host) = &self.host {
+                host.send(json!({"type":queries.dismiss,"session":request.session}));
+            }
+        }
+        for doc in self
+            .tabs
+            .iter()
+            .filter_map(Tab::doc)
+            .filter(|d| d.path.is_some())
+        {
+            doc.editor.update(cx, |state, cx| state.refresh(cx));
+        }
+    }
+
+    pub(super) fn receive_layer<T>(
+        &mut self,
+        layer: fn(&mut Layers) -> &mut Queries<T>,
+        session: u64,
+        path: &Path,
+        version: u64,
+        items: T,
+    ) {
+        let queries = layer(&mut self.layers);
+        if queries
+            .pending
+            .get(path)
+            .is_some_and(|q| q.session == session && q.version == version)
+            && let Some(request) = queries.pending.remove(path)
+            && let Some(ix) = self.index(path)
+            && self.tabs[ix]
+                .doc()
+                .is_some_and(|doc| doc.version == version)
+        {
+            let _ = request.tx.try_send(items);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf16_hints_are_translated_to_gpui_columns() {
+        let text = Rope::from("a\n猫🐈b");
+        let at = |n| Position::new(1, n);
+        assert_eq!(render_position(&text, at(1)), Some(at(1)));
+        assert_eq!(render_position(&text, at(2)), None);
+        assert_eq!(render_position(&text, at(3)), Some(at(2)));
+        assert_eq!(render_position(&text, at(4)), Some(at(3)));
+        assert_eq!(render_position(&text, at(5)), None);
+        assert_eq!(render_position(&text, Position::new(2, 0)), None);
+    }
+}

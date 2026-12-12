@@ -7,6 +7,7 @@ import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
+import { createDocumentColors } from './document-colors.mjs';
 import { createInlayHints } from './inlay-hints.mjs';
 import { createSelectionRanges } from './selection-ranges.mjs';
 import { createDocumentSymbols } from './document-symbols.mjs';
@@ -106,6 +107,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const context = { ext, docs, active: () => active, activate, providers, send };
   const documentSymbols = createDocumentSymbols(context);
   const selectionRanges = createSelectionRanges(context);
+  const documentColors = createDocumentColors({ ...context, configuration });
   const inlayHints = createInlayHints({ ...context, configuration });
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);
@@ -113,6 +115,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     ...context, request, execute, snippetFiles,
   });
   const background = {
+    documentColors,
     completion: completions, signature: signatures, documentSymbols, selectionRanges, inlayHints, documentHighlights,
   };
   const queries = Object.values(background);
@@ -346,6 +349,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     virtual, text: path => docs.get(path)?.text,
     syncEditors,
     format: formatting.format, save, open, completions, signatures, documentSymbols, workspaceSymbols,
+    documentColors,
     selectionRanges, inlayHints, documentHighlights, insertSnippet, language, api, runApi,
     cancelQueries() {
       for (const query of queries) query.cancel();
@@ -432,6 +436,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...services,
         ...documentSymbols.services,
         ...selectionRanges.services,
+        ...documentColors.services,
         ...inlayHints.services,
         ...documentHighlights.services,
         ...workspaceSymbols.services,

@@ -162,6 +162,8 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 
 When your language extension supplies **symbol highlights**, pause on a name to see reads and writes in the current file. **F7** and **⇧F7** move between occurrences and wrap at the ends. Set `"editor.occurrencesHighlight": "off"` to disable them.
 
+Language extensions can mark **color values** in the editor with their actual background colors. Use `"editor.colorDecorators": false` to hide them or `editor.colorDecoratorsLimit` to change the default limit of 500. Color presentations are available to extension commands. There is no interactive color picker yet.
+
 Extensions can display **inlay hints** such as parameter names and inferred types directly in a saved document. The labels are read-only and stay out of copied or saved text. Set `"editor.inlayHints.enabled": "off"` in settings to hide them, including per-language overrides.
 
 Use **Selection → Expand Selection** repeatedly to select a word and its enclosing expressions. **Shrink Selection** retraces those steps to your original selection. Moving the caret or editing starts a new chain. Language extensions can supply syntax-aware ranges for saved documents. Without an extension host, word, line and document selection still work.

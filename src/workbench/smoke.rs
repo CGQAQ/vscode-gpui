@@ -104,6 +104,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/selection-range-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inlay-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/highlights-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/color-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -1163,6 +1164,58 @@ async fn exercise(
     println!(
         "Verified UTF-16 symbol highlights, F7 and Shift-F7 wrapping, extension commands and clearing."
     );
+
+    // Check the composed GPUI image. A provider reply alone doesn't prove
+    // that the decorator appeared or disappeared in the editor.
+    let frame = |cx: &mut gpui::AsyncApp| {
+        handle
+            .update(cx, |_, window, cx| {
+                window.draw(cx).clear(cx);
+                window.render_to_image().unwrap()
+            })
+            .unwrap()
+    };
+    let colors = root.join("colors.js");
+    let source = "/*🐈*/ const palette = [\"#ff6633\", \"#33bbff\"];\n";
+    fs::write(&colors, source).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&colors, Some(column(8)), w, cx));
+        })
+        .unwrap();
+    for show in [true, false] {
+        if !show {
+            view.read_with(cx, |a, _| a.execute("test.removeColors"));
+        }
+        let mut counts = [0; 2];
+        for _ in 0..40 {
+            cx.background_executor()
+                .timer(Duration::from_millis(80))
+                .await;
+            let image = frame(cx);
+            counts = [[255, 102, 51], [51, 187, 255]]
+                .map(|target| image.pixels().filter(|p| p.0[..3] == target).count());
+            if counts.iter().all(|&n| (n > 100) == show) {
+                break;
+            }
+        }
+        if show {
+            draw(cx, "document-colors");
+        }
+        assert!(
+            counts.iter().all(|&n| (n > 100) == show),
+            "color decorations {show}: {counts:?}"
+        );
+        view.read_with(cx, |a, cx| {
+            let doc = a.tabs[a.active].doc().unwrap();
+            assert_eq!(doc.text.as_ref(), source);
+            assert!(!doc.dirty());
+            assert_eq!(doc.current_selection(cx), (column(8), column(8)));
+        });
+    }
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!("Verified document color rendering and disposal after a UTF-16 surrogate pair.");
 
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.

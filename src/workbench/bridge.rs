@@ -99,7 +99,8 @@ impl Workbench {
         self.cancel_completion(cx);
         self.signatures = Default::default();
         self.reset_smart_select();
-        self.refresh_inlays(false, cx);
+        self.refresh_layer(|l| &mut l.inlays, false, cx);
+        self.refresh_layer(|l| &mut l.colors, false, cx);
         self.highlights.enabled = false;
         self.refresh_highlights(true, cx);
         self.dismiss_symbols(window, cx);
@@ -489,14 +490,27 @@ impl Workbench {
                 version,
                 items,
             } => self.receive_highlights(session, &path, version, items, cx),
-            Event::RefreshInlayHints { enabled } => self.refresh_inlays(enabled, cx),
+            Event::RefreshDocumentColors { enabled } => {
+                self.refresh_layer(|l| &mut l.colors, enabled, cx)
+            }
+            Event::DocumentColors {
+                session,
+                path,
+                version,
+                items,
+            } => {
+                self.receive_layer(|l| &mut l.colors, session, &path, version, items);
+            }
+            Event::RefreshInlayHints { enabled } => {
+                self.refresh_layer(|l| &mut l.inlays, enabled, cx)
+            }
             Event::InlayHints {
                 session,
                 path,
                 version,
                 items,
             } => {
-                self.receive_inlays(session, &path, version, items);
+                self.receive_layer(|l| &mut l.inlays, session, &path, version, items);
             }
             Event::SmartSelect { shrink } => self.smart_select(shrink, cx),
             Event::SelectionRanges {

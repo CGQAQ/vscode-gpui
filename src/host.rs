@@ -439,6 +439,15 @@ pub enum Event {
         version: u64,
         items: Vec<Highlight>,
     },
+    RefreshDocumentColors {
+        enabled: bool,
+    },
+    DocumentColors {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Vec<lsp_types::ColorInformation>,
+    },
     RefreshInlayHints {
         enabled: bool,
     },

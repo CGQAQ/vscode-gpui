@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.38.0
+
+Saved documents show color values from extension providers. Use `editor.colorDecorators` and `editor.colorDecoratorsLimit` to control the highlights. Extensions can request colors and replacement formats through both public color commands.
+
 ## 0.37.0
 
 Language extensions can highlight reads and writes of the symbol under the caret. Use **F7** or **⇧F7** in a text editor to navigate occurrences. In a comparison the same shortcuts still navigate changes. Added `vscode.executeDocumentHighlights`.
