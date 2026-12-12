@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { exceptionInfo } from './exception-info.mjs';
+import { Threads } from './threads.mjs';
 import { sourceInfo } from './source.mjs';
 
 function sourcePath(path) {
@@ -26,6 +27,8 @@ export class Session {
   #launchSent = false;
   #launched = false;
   #pauseId;
+  #threads = new Threads(this);
+  #transition = 0;
   #exception;
   #thread;
   #frame;
@@ -93,6 +96,23 @@ export class Session {
     this.reason = reason;
     this.publish({ kind: 'state', name: this.label, status, reason, exception: this.#exception?.id });
     this.#publishException();
+    this.#publishThreads();
+  }
+
+  get #singleThread() { return this.#capabilities.supportsSingleThreadExecutionRequests === true; }
+
+  #publishThreads() {
+    if (!this.#stopping) this.#threads.publish(this.#thread, this.#singleThread);
+  }
+
+  async #refreshThreads() {
+    if (await this.#threads.refresh()) this.#publishThreads();
+  }
+
+  #focusThread() {
+    if (this.focused() && !this.#stopping && this.#thread != null) {
+      return this.api.$acceptStackFrameFocus({ kind: 'thread', sessionId: this.id, threadId: this.#thread });
+    }
   }
 
   #publishException() {
@@ -136,6 +156,7 @@ export class Session {
     if (!this.focused() || this.#stopping) return;
     await this.api.$acceptDebugSessionActiveChanged(this.#started ? this.id : undefined);
     if (this.focused() && this.context) await this.selectFrame(this.#frame);
+    else await this.#focusThread();
   }
 
   request(command, args = {}, timeout = 30000) {
@@ -181,7 +202,10 @@ export class Session {
     this.#launchSent = true;
     const launch = this.request(config.request, config).then(() => { this.#launched = true; });
     await Promise.all([launch, this.#configureIfReady()]);
-    if (!this.#pauseId && !this.#stopping) this.#state('running');
+    if (!this.#pauseId && !this.#stopping) {
+      this.#state('running');
+      void this.#refreshThreads();
+    }
     return !this.#stopping;
   }
 
@@ -216,11 +240,16 @@ export class Session {
         if (body.category !== 'telemetry') this.publish({ kind: 'output', text: body.output || '' });
         break;
       case 'stopped': return this.#stopAt(body);
-      case 'continued': return this.#running();
+      case 'continued': return this.#continued(body);
       case 'exited': this.publish({ kind: 'output', text: 'Process exited with code ' + body.exitCode }); break;
       case 'terminated': return this.stop();
       case 'loadedSource': return this.loaded.changed(body);
-      case 'thread':
+      case 'thread': {
+        this.#threads.changed(body);
+        const update = this.#reconcile();
+        void this.#refreshThreads();
+        return update;
+      }
       case 'process':
       case 'module': break;
       case 'breakpoint': return this.exceptions.breakpoint(body) || this.breakpointEvent(body);
@@ -230,6 +259,7 @@ export class Session {
           body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
         const hadInfo = this.#capabilities.supportsExceptionInfoRequest === true;
         Object.assign(this.#capabilities, body.capabilities);
+        if (body.capabilities?.supportsSingleThreadExecutionRequests !== undefined) this.#publishThreads();
         if (this.#exception && hadInfo !== (this.#capabilities.supportsExceptionInfoRequest === true)) {
           if (hadInfo) {
             this.#exception.generation++;
@@ -259,7 +289,7 @@ export class Session {
     return ++this.#epoch;
   }
 
-  async #running() {
+  #clearFrame() {
     this.#invalidateFrame();
     this.#pauseId = undefined;
     this.#exception = undefined;
@@ -269,26 +299,69 @@ export class Session {
     this.#thread = undefined;
     this.#variables.clear();
     this.#watches.clear();
+  }
+
+  #continued({ threadId, allThreadsContinued }, before) {
+    this.#transition++;
+    this.#threads.continued(threadId, allThreadsContinued !== false, before);
+    return this.#reconcile();
+  }
+
+  // An unrelated thread may continue or exit without changing this
+  // frame's watches, exception details, activeStackItem or selection.
+  async #reconcile() {
+    if (this.#thread == null || this.#threads.stops.has(this.#thread)) {
+      this.#publishThreads();
+      return;
+    }
+    if (this.#threads.firstPaused != null) return this.#showThread(this.#threads.firstPaused);
+    this.#clearFrame();
     this.#state('running');
     if (this.focused()) await this.api.$acceptStackFrameFocus(undefined);
   }
 
-  async #stopAt({ reason, threadId, text, description }) {
-    const epoch = this.#invalidateFrame();
-    this.#pauseId = epoch;
-    this.#frames = [];
-    this.#sources.clear();
-    this.#frame = undefined;
-    this.#thread = undefined;
+  async #stopAt({ reason, threadId, text, description, allThreadsStopped, preserveFocusHint }) {
+    const transition = ++this.#transition;
+    const known = Number.isSafeInteger(threadId);
+    if (!known) {
+      await this.#threads.refresh();
+      if (this.#stopping || transition !== this.#transition) return;
+      threadId = this.#threads.first;
+      if (threadId == null) return;
+    }
     const event = { text, description };
-    this.#exception = reason === 'exception' ? { id: epoch, event, info: exceptionInfo(event), generation: 0 } : undefined;
-    this.#state('paused', reason);
-    const thread = threadId ?? (await this.request('threads')).threads?.[0]?.id;
-    if (thread == null || epoch !== this.#epoch) return;
+    const stop = { reason: typeof reason === 'string' ? reason.slice(0, 256) : 'Paused' };
+    if (reason === 'exception') {
+      stop.exception = { id: transition, event, info: exceptionInfo(event), generation: 0 };
+    }
+    this.#threads.stopped(threadId, stop, allThreadsStopped === true);
+    if (known) void this.#refreshThreads();
+    if (preserveFocusHint && this.#thread !== threadId && this.#threads.stops.has(this.#thread)) {
+      this.#publishThreads();
+      return;
+    }
+    await this.#showThread(threadId);
+  }
+
+  async #showThread(thread) {
+    const stop = this.#threads.stops.get(thread);
+    if (!stop || this.#stopping) return;
+    this.#clearFrame();
+    const epoch = this.#pauseId = this.#epoch;
     this.#thread = thread;
+    this.#exception = stop.exception;
+    this.#state('paused', stop.reason);
     // Optional details must never block stack navigation, scopes or stepping.
     void this.#loadException();
-    const trace = await this.request('stackTrace', { threadId: thread, startFrame: 0, levels: 50 });
+    await this.#focusThread();
+    if (epoch !== this.#epoch) return;
+    let trace;
+    try {
+      trace = await this.request('stackTrace', { threadId: thread, startFrame: 0, levels: 50 });
+    } catch (error) {
+      if (epoch === this.#epoch) throw error;
+      return;
+    }
     if (epoch !== this.#epoch) return;
     this.#frames = (trace.stackFrames || []).map(frame => {
       const source = sourceInfo(frame.source, this.id);
@@ -300,7 +373,7 @@ export class Session {
         line: Math.max(1, frame.line || 1), column: Math.max(1, frame.column || 1),
       };
     });
-    if (this.#frames.length) await this.selectFrame(this.#frames[0].id);
+    if (this.#frames.length) await this.selectFrame(this.#frames.find(frame => frame.id === stop.frame)?.id ?? this.#frames[0].id);
   }
 
   // A loadedSource event can retire an outstanding stack-frame source
@@ -323,11 +396,13 @@ export class Session {
     return [...this.#sources.values()].find(source => source.uri.toString() === uri);
   }
 
-  async selectFrame(id) {
+  async selectFrame(id, context) {
+    if (context != null && context !== this.context) return;
     const frame = this.#frames.find(frame => frame.id === id);
     if (!this.#pauseId || !frame) return;
     const epoch = this.#invalidateFrame();
     this.#frame = id;
+    this.#threads.stops.get(this.#thread).frame = id;
     this.#variables.clear();
     this.#watches.clear();
     this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context });
@@ -353,8 +428,8 @@ export class Session {
     if (locals) await this.variables(locals.variablesReference);
   }
 
-  async variables(reference) {
-    if (!this.#pauseId || !reference) return;
+  async variables(reference, context) {
+    if (!this.#pauseId || !reference || (context != null && context !== this.context)) return;
     const epoch = this.#epoch;
     const { variables = [] } = await this.request('variables', { variablesReference: reference });
     if (epoch !== this.#epoch) return;
@@ -434,16 +509,32 @@ export class Session {
     this.publish({ kind: 'output', text: String(result) });
   }
 
-  async control(action) {
+  async threadAction({ id, revision, action }) {
+    if (this.#stopping || !this.#threads.accepts(id, revision)) return;
+    const paused = this.#threads.stops.has(id);
+    if (action === 'thread' && paused && (id !== this.#thread || !this.context)) return this.#showThread(id);
+    if (action === 'pauseThread' && !paused) return this.request('pause', { threadId: id });
+    if (action === 'continueThread' && paused && this.#singleThread) return this.#resume('continue', id, true);
+  }
+
+  async #resume(action, threadId, singleThread) {
+    // A later stop on another thread cannot be consumed by this reply.
+    // Selecting another frame during the request does not retire a stop.
+    const before = new Map(this.#threads.stops);
+    const args = singleThread ? { threadId, singleThread: true } : { threadId };
+    const reply = await this.request(action, args);
+    if (this.#stopping || this.#threads.stops.get(threadId) !== before.get(threadId)) return;
+    await this.#continued({ threadId, allThreadsContinued: reply?.allThreadsContinued ?? !singleThread }, before);
+  }
+
+  async control(action, target) {
     if (action === 'pause') {
-      const threadId = (await this.request('threads')).threads?.[0]?.id;
+      if (this.#threads.firstRunning == null) await this.#refreshThreads();
+      const threadId = this.#threads.firstRunning;
       if (threadId != null) await this.request('pause', { threadId });
     } else if (this.#pauseId && this.#thread != null && ['continue', 'next', 'stepIn', 'stepOut'].includes(action)) {
-      // A frame selection during continue invalidates variable references,
-      // not the stop itself. Only a newer stop can supersede this response.
-      const pause = this.#pauseId;
-      await this.request(action, { threadId: this.#thread });
-      if (pause === this.#pauseId) await this.#running();
+      if (target != null && target !== this.#thread) return;
+      await this.#resume(action, this.#thread, action !== 'continue' && this.#singleThread && this.#threads.multiple);
     }
   }
 

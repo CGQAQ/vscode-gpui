@@ -155,6 +155,14 @@ pub enum Status {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Thread {
+    pub id: i64,
+    pub name: String,
+    pub paused: bool,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Session {
     #[serde(default, rename = "loadedSources")]
     pub loaded_sources: bool,
@@ -174,6 +182,14 @@ pub enum Update {
     Sessions {
         selected: Option<String>,
         sessions: Vec<Session>,
+    },
+    Threads {
+        session: String,
+        revision: u64,
+        selected: Option<i64>,
+        #[serde(rename = "singleThread")]
+        single_thread: bool,
+        rows: Vec<Thread>,
     },
     Points {
         points: Vec<Breakpoint>,

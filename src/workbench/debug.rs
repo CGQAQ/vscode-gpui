@@ -39,11 +39,15 @@ pub(super) struct Debugger {
     pub status: Status,
     pub sessions: Vec<host::debug::Session>,
     pub session_id: Option<String>,
+    pub threads: Vec<host::debug::Thread>,
+    pub thread_id: Option<i64>,
+    pub thread_revision: u64,
+    pub single_thread: bool,
     pub collapsed: [bool; 5],
     exception_stop: Option<u64>,
     pub exception_info: Option<host::debug::ExceptionInfo>,
     pub watches: Vec<Variable>,
-    context: Option<String>,
+    pub context: Option<String>,
     pub name: String,
     pub reason: Option<String>,
     pub points: Vec<Breakpoint>,
@@ -140,7 +144,15 @@ impl Debugger {
         self.selected = None;
     }
 
+    fn clear_threads(&mut self) {
+        self.threads.clear();
+        self.thread_id = None;
+        self.thread_revision = 0;
+        self.single_thread = false;
+    }
+
     pub(super) fn reset(&mut self) {
+        self.clear_threads();
         self.status = Status::Idle;
         self.sessions.clear();
         self.session_id = None;
@@ -190,6 +202,7 @@ impl Workbench {
                 }
                 self.debug.sessions = sessions;
                 if self.debug.session_id != selected {
+                    self.debug.clear_threads();
                     self.debug.exceptions.clear();
                     self.debug.exception_stop = None;
                     self.debug.exception_info = None;
@@ -210,6 +223,23 @@ impl Workbench {
                     .collect::<Vec<_>>();
                 if !expired.is_empty() {
                     self.close_tabs(&expired, true, window, cx);
+                }
+                return;
+            }
+            Update::Threads {
+                session,
+                revision,
+                selected,
+                single_thread,
+                rows,
+            } => {
+                if self.debug.session_id.as_ref() == Some(&session)
+                    && self.debug.thread_revision < revision
+                {
+                    self.debug.threads = rows;
+                    self.debug.thread_id = selected;
+                    self.debug.thread_revision = revision;
+                    self.debug.single_thread = single_thread;
                 }
                 return;
             }
@@ -375,8 +405,14 @@ impl Workbench {
 
     pub(super) fn select_debug_frame(&self, id: i64) {
         self.send(
-            json!({"type":"debug","action":"frame","id":id,"sessionId":self.debug.session_id}),
+            json!({"type":"debug","action":"frame","id":id,"sessionId":self.debug.session_id,"context":self.debug.context}),
         );
+    }
+
+    pub(super) fn debug_thread_action(&self, action: &str, id: i64, revision: u64) {
+        if self.debug.thread_revision == revision {
+            self.send(json!({"type":"debug","action":action,"id":id,"revision":revision,"sessionId":self.debug.session_id}));
+        }
     }
 
     pub(super) fn focus_debug_session(&self, id: &str) {
@@ -430,6 +466,20 @@ impl Workbench {
                     cx,
                 );
             }
+            "nextThread" => {
+                let threads = &self.debug.threads;
+                let start = threads
+                    .iter()
+                    .position(|thread| Some(thread.id) == self.debug.thread_id)
+                    .map_or(0, |i| i + 1);
+                if let Some(next) = threads[start..]
+                    .iter()
+                    .chain(&threads[..start])
+                    .find(|t| t.paused)
+                {
+                    self.debug_thread_action("thread", next.id, self.debug.thread_revision);
+                }
+            }
             "nextSession" => {
                 let sessions = &self.debug.sessions;
                 if sessions.len() > 1
@@ -454,7 +504,7 @@ impl Workbench {
                 } else {
                     self.debug.session_id.as_ref()
                 };
-                self.send(json!({"type":"debug","action":action,"sessionId":session_id,"file":self.active_path()}));
+                self.send(json!({"type":"debug","action":action,"sessionId":session_id,"threadId":self.debug.thread_id,"file":self.active_path()}));
             }
         }
     }

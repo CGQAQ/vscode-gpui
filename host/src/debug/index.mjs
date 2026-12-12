@@ -356,8 +356,11 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       case 'focus': return focus(sessions.get(event.id));
       case 'stop': return stop(active?.id);
       case 'stopAll': return stop();
-      case 'frame': return active?.selectFrame(event.id);
-      case 'variables': return active?.variables(event.id);
+      case 'thread':
+      case 'pauseThread':
+      case 'continueThread': return active?.threadAction(event);
+      case 'frame': return active?.selectFrame(event.id, event.context);
+      case 'variables': return active?.variables(event.id, event.context);
       case 'watch': return active?.watch(event);
       case 'setValue': return active?.setValue(event);
       case 'loadedSources':
@@ -370,7 +373,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         if (answer.ok && session === active) await session.evaluate(answer.value);
         return;
       }
-      default: return active?.control(event.action);
+      default: return active?.control(event.action, event.threadId);
     }
   }
 

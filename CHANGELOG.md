@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.140.0
+
+The Call Stack now lists running and paused threads by session. Select a paused thread to inspect its stack and variables, pause a running thread or focus the next paused thread. Adapters can opt in to stepping and resuming one thread at a time.
+
 ## 0.139.0
 
 Extension tree views now show title actions, inline row buttons and grouped context menus with submenus. Actions observe context changes and receive the original tree item. Stale actions are discarded after a refresh or disposal.

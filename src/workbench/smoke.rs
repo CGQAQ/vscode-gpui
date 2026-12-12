@@ -320,6 +320,10 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors")];
     }
+    if std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/thread-debug")];
+    }
     if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LOADED_SOURCES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_EXCEPTION_FILTERS_PROBE").is_some()
@@ -2442,6 +2446,84 @@ async fn exercise(
             );
         }
         println!("Verified native exception filters, conditional stops and relaunch.");
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some() {
+        use host::debug::Status;
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/launch.json"),
+            json!({
+                "configurations":[{"name":"Thread demo","type":"threaded","request":"launch"}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, _: &App| app
+            .choices
+            .iter()
+            .any(|item| item.title == "Thread demo"));
+        key(cx, "enter");
+        wait_for!(
+            |app: &Workbench, _: &App| app.debug.status == Status::Running
+                && app.debug.single_thread
+                && app.debug.threads.len() == 2
+        );
+        view.read_with(cx, |app, _| {
+            app.send(json!({
+                "type":"command","id":"threaded.event",
+                "args":["stopped",{"threadId":0,"reason":"breakpoint","allThreadsStopped":true}]
+            }))
+        });
+        let paused = |app: &Workbench, id, name: &str| {
+            app.debug.status == Status::Paused
+                && app.debug.thread_id == Some(id)
+                && app
+                    .debug
+                    .frames
+                    .first()
+                    .is_some_and(|f| f.name == format!("{name} frame 0"))
+                && app
+                    .debug
+                    .variables
+                    .get(&31)
+                    .is_some_and(|vars| vars[0].value == name)
+        };
+        wait_for!(|app: &Workbench, _: &App| paused(app, 0, "Main")
+            && app.debug.threads.iter().all(|t| t.paused));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("debug.nextThread"), w, cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker"));
+        draw(cx, "debug-threads");
+        key(cx, "f10");
+        wait_for!(|app: &Workbench, _: &App| paused(app, 0, "Main")
+            && app.debug.threads.iter().any(|t| t.id == 7 && !t.paused));
+        let control = |cx: &mut gpui::AsyncApp, action| {
+            view.read_with(cx, |app, _| {
+                app.debug_thread_action(action, 7, app.debug.thread_revision)
+            });
+        };
+        control(cx, "pauseThread");
+        wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker"));
+        control(cx, "continueThread");
+        wait_for!(|app: &Workbench, _: &App| paused(app, 0, "Main"));
+        key(cx, "f5");
+        wait_for!(
+            |app: &Workbench, _: &App| app.debug.status == Status::Running
+                && app.debug.threads.iter().all(|t| !t.paused)
+                && app.debug.frames.is_empty()
+        );
+        key(cx, "shift-f5");
+        wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle
+            && app.debug.threads.is_empty());
+        println!(
+            "Verified DAP thread selection, stack and scope isolation, single-thread step, pause, continue and cleanup."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_LOADED_SOURCES_PROBE").is_some() {

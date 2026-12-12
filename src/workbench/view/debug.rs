@@ -77,6 +77,123 @@ fn control(
 }
 
 impl Workbench {
+    fn thread_row(
+        &self,
+        index: usize,
+        thread: &host::debug::Thread,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let revision = self.debug.thread_revision;
+        let session = self.debug.session_id.clone();
+        let id = thread.id;
+        let tip = format!(
+            "{} (#{}): {}",
+            thread.name,
+            id,
+            thread.reason.as_deref().unwrap_or("Running")
+        );
+        row()
+            .id(("debug-thread", index))
+            .h(px(23.))
+            .px(px(8.))
+            .gap(px(5.))
+            .flex_shrink_0()
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .when(selected, |s| s.bg(rgb(colors.selected)))
+            .when(thread.paused, |s| {
+                let session = session.clone();
+                s.cursor_pointer()
+                    .when(!selected, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+                    .child(icon(
+                        if selected {
+                            icons::CHEVRON_DOWN
+                        } else {
+                            icons::CHEVRON_RIGHT
+                        },
+                        13.,
+                        colors.sidebar_text,
+                    ))
+                    .on_click(cx.listener(move |app, _, _, _| {
+                        if app.debug.session_id == session {
+                            app.debug_thread_action("thread", id, revision);
+                        }
+                    }))
+            })
+            .when(!thread.paused, |s| s.child(div().w(px(13.))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(thread.name.clone()),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(rgb(if thread.paused { 0xcca700 } else { colors.dim }))
+                    .child(thread.reason.as_deref().unwrap_or("Running").to_owned()),
+            )
+            .when(!thread.paused || self.debug.single_thread, |s| {
+                let (action, glyph, title) = if thread.paused {
+                    ("continueThread", RESUME, "Continue This Thread")
+                } else {
+                    ("pauseThread", PAUSE, "Pause This Thread")
+                };
+                s.child(
+                    tool_button(action, title, cx)
+                        .size(px(19.))
+                        .child(icon(glyph, 14., colors.link))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            cx.stop_propagation();
+                            if app.debug.session_id == session {
+                                app.debug_thread_action(action, id, revision);
+                            }
+                        })),
+                )
+            })
+    }
+
+    fn frame_rows(
+        &self,
+        mut body: Stateful<Div>,
+        indent: f32,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        for (i, frame) in self.debug.frames.iter().enumerate() {
+            let id = frame.id;
+            let context = self.debug.context.clone();
+            let location = frame
+                .path
+                .as_deref()
+                .map(|p| format!("{}:{}", name(p), frame.line))
+                .or_else(|| {
+                    frame
+                        .source_name
+                        .as_ref()
+                        .map(|s| format!("{s}:{}", frame.line))
+                })
+                .unwrap_or_default();
+            body = body.child(
+                list_row(i, Some(id) == self.debug.selected, colors)
+                    .pl(px(indent))
+                    .child(div().truncate().child(frame.name.clone()))
+                    .child(spacer())
+                    .child(div().truncate().text_color(rgb(colors.dim)).child(location))
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        if this.debug.context == context {
+                            this.select_debug_frame(id);
+                        }
+                    })),
+            );
+        }
+        body
+    }
+
     pub(super) fn debug_view(&self, cx: &mut Context<Self>) -> Div {
         if !self.trust.trusted {
             return self.restricted_panel("Debugging", cx);
@@ -253,32 +370,18 @@ impl Workbench {
             .child(header)
             .children(watches)
             .child(section(1, "CALL STACK", stack_closed, cx));
-        let frames: &[_] = if stack_closed {
-            &[]
-        } else {
-            &self.debug.frames
-        };
-        for (i, frame) in frames.iter().enumerate() {
-            let id = frame.id;
-            let location = frame
-                .path
-                .as_deref()
-                .map(|p| format!("{}:{}", name(p), frame.line))
-                .or_else(|| {
-                    frame
-                        .source_name
-                        .as_ref()
-                        .map(|s| format!("{s}:{}", frame.line))
-                })
-                .unwrap_or_default();
-            body = body.child(
-                list_row(i, Some(id) == self.debug.selected, colors)
-                    .pl(px(18.))
-                    .child(div().truncate().child(frame.name.clone()))
-                    .child(spacer())
-                    .child(div().truncate().text_color(rgb(colors.dim)).child(location))
-                    .on_click(cx.listener(move |this, _, _, _| this.select_debug_frame(id))),
-            );
+        if !stack_closed {
+            if self.debug.threads.len() > 1 {
+                for (index, thread) in self.debug.threads.iter().enumerate() {
+                    let selected = self.debug.thread_id == Some(thread.id);
+                    body = body.child(self.thread_row(index, thread, selected, cx));
+                    if selected {
+                        body = self.frame_rows(body, 33., cx);
+                    }
+                }
+            } else {
+                body = self.frame_rows(body, 18., cx);
+            }
         }
         body = body.child(
             section(2, "BREAKPOINTS", points_closed, cx)
@@ -696,7 +799,7 @@ impl Workbench {
                             ))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if this.debug.variables.remove(&id).is_none() {
-                                    this.send(json!({"type":"debug","action":"variables","id":id,"sessionId":this.debug.session_id}));
+                                    this.send(json!({"type":"debug","action":"variables","id":id,"sessionId":this.debug.session_id,"context":this.debug.context}));
                                 }
                                 cx.notify()
                             }))
