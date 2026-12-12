@@ -1,5 +1,10 @@
-import { basename, dirname, parse } from 'node:path';
-import { Placeholder, SnippetParser, TextmateSnippet, Variable } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
+import { basename, dirname, parse, relative } from 'node:path';
+import { Placeholder, TextmateSnippet, Variable } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
+import {
+  RandomBasedVariableResolver, TimeBasedVariableResolver, WorkspaceBasedVariableResolver,
+} from 'vs/editor/contrib/snippet/browser/snippetVariables.js';
+import { containingFolder } from './workspace.mjs';
+import { CheckedParser, timedRender, transformVariable } from './snippet-transforms.mjs';
 
 const lf = text => text.replace(/\r\n|\r/g, '\n');
 const maxBytes = 16 * 1024 * 1024;
@@ -12,6 +17,7 @@ class BoundedSnippet extends TextmateSnippet {
   replace(child, replacements) {
     const count = marker => {
       if (--this.remaining < 0) throw new Error('Snippet contains too many linked markers');
+      if (marker.transform) count(marker.transform);
       for (const nested of marker.children) count(nested);
     };
     for (const marker of replacements) count(marker);
@@ -19,7 +25,7 @@ class BoundedSnippet extends TextmateSnippet {
   }
 }
 
-function validate(template, selectedText) {
+function validate(template) {
   if (Buffer.byteLength(template) > 1024 * 1024 || !template.isWellFormed() || template.includes('\0')) {
     throw new Error('Invalid or oversized snippet template');
   }
@@ -27,18 +33,33 @@ function validate(template, selectedText) {
   for (const _ of template.matchAll(/\$(?=[\w{])/g)) {
     if (++markers > 4096) throw new Error('Snippet contains too many markers');
   }
-  // The parser treats malformed transforms as literal text. Reject those
-  // too when they would overwrite the selection they were meant to use.
-  if (selectedText && /(?:^|[^\\])(?:\\\\)*\$\{(?:SELECTION|TM_SELECTED_TEXT)\//.test(template)) {
-    throw new Error('Snippet selection transforms are unsupported');
-  }
   return markers;
 }
 
-function variables({ path, lineIndex, currentLine, cursorIndex }) {
+function comments(language) {
+  switch (language) {
+    case 'javascript': case 'javascriptreact': case 'typescript': case 'typescriptreact':
+    case 'c': case 'cpp': case 'csharp': case 'java': case 'go': case 'rust': case 'swift':
+    case 'jsonc': case 'scss': case 'less': case 'php': case 'kotlin':
+      return ['//', '/*', '*/'];
+    case 'python': case 'ruby': case 'shellscript': case 'yaml': case 'toml': case 'dockerfile':
+      return ['#'];
+    case 'html': case 'xml': case 'markdown': return [undefined, '<!--', '-->'];
+    case 'css': return [undefined, '/*', '*/'];
+    case 'sql': return ['--', '/*', '*/'];
+    default: return [];
+  }
+}
+
+function variables({ path, lineIndex, currentLine, currentWord, cursorIndex = 0, workspace, languageId }) {
+  const folder = workspace && path && containingFolder(workspace.folders, path);
+  const [LINE_COMMENT, BLOCK_COMMENT_START, BLOCK_COMMENT_END] = comments(languageId);
   return {
-    CURSOR_INDEX: cursorIndex == null ? undefined : String(cursorIndex),
-    CURSOR_NUMBER: cursorIndex == null ? undefined : String(cursorIndex + 1),
+    LINE_COMMENT, BLOCK_COMMENT_START, BLOCK_COMMENT_END,
+    CURSOR_INDEX: String(cursorIndex),
+    CURSOR_NUMBER: String(cursorIndex + 1),
+    TM_CURRENT_WORD: currentWord,
+    RELATIVE_FILEPATH: folder ? relative(folder.uri.fsPath, path) : path,
     TM_FILENAME: path && basename(path),
     TM_FILENAME_BASE: path && parse(path).name,
     TM_FILEPATH: path,
@@ -60,13 +81,13 @@ export function expandSnippet(template, context = {}) {
 // Literal gaps never pass through the snippet parser.
 export function expandFragments(fragments) {
   if (fragments.length > 512) throw new Error('Too many snippet edits');
-  const parser = new SnippetParser();
+  const parser = new CheckedParser();
   const snippet = new BoundedSnippet();
   const boundaries = new Map();
   let markers = 0;
   for (const fragment of fragments) {
-    const { template, context } = fragment;
-    markers += validate(template, context.selectedText);
+    const { template } = fragment;
+    markers += validate(template);
     if (markers > 4096) throw new Error('Too many snippet markers');
     const boundary = new Variable('');
     boundaries.set(boundary, fragment);
@@ -75,7 +96,15 @@ export function expandFragments(fragments) {
   }
   parser.ensureFinalTabstop(snippet, true, true);
 
-  let selection, values, indent;
+  const render = () => renderSnippet(snippet, boundaries);
+  return parser.hasTransforms ? timedRender(render, fragments[0].context.deadline) : render();
+}
+
+function renderSnippet(snippet, boundaries) {
+  let selection, values, indent, workspace;
+  const time = new TimeBasedVariableResolver();
+  const random = new RandomBasedVariableResolver();
+  const defaults = new Map();
   const parts = [];
   const tabstops = [];
   const seen = new Set();
@@ -100,16 +129,21 @@ export function expandFragments(fragments) {
 
   let offset = 0, bytes = 0, valid = true, final = false;
   let whitespace = '', leading = true;
-  function append(value, padding = '') {
-    bytes += Buffer.byteLength(value);
-    if (bytes > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
+  function padded(value, padding) {
+    let size = Buffer.byteLength(value);
     if (padding && value.includes('\n')) {
       for (let i = value.indexOf('\n'); i >= 0; i = value.indexOf('\n', i + 1)) {
-        bytes += padding.length; // Only spaces and tabs.
-        if (bytes > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
+        size += padding.length; // Only spaces and tabs.
+        if (size > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
       }
       value = value.replace(/\n/g, '\n' + padding);
     }
+    return value;
+  }
+  function append(value, padding) {
+    if (padding) value = padded(value, padding);
+    bytes += Buffer.byteLength(value);
+    if (bytes > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
     const lineStart = value.lastIndexOf('\n') + 1;
     if (lineStart) {
       whitespace = '';
@@ -127,16 +161,21 @@ export function expandFragments(fragments) {
   // Render once, recording UTF-16 spans after all substitutions and
   // indentation. Insert selection text literally, never as snippet syntax.
   function render(marker, nested = false) {
-    const selected = marker instanceof Variable && (marker.name === 'TM_SELECTED_TEXT' || marker.name === 'SELECTION');
-    if (marker.transform) {
-      if (selected && selection) throw new Error('Snippet selection transforms are unsupported');
-      valid = false;
-    } else if (selected && selection) {
-      // The selected lines already contain their original indentation.
-      return append(selection, whitespace.startsWith(indent) ? whitespace.slice(indent.length) : whitespace);
-    } else if (marker instanceof Variable && Object.hasOwn(values, marker.name)) {
-      const value = values[marker.name];
+    if (marker instanceof Variable) {
+      let value;
+      if (marker.name === 'TM_SELECTED_TEXT' || marker.name === 'SELECTION') {
+        // Pad before matching, without duplicating the original indentation.
+        if (selection) value = padded(selection, whitespace.startsWith(indent) ? whitespace.slice(indent.length) : whitespace);
+      } else if (Object.hasOwn(values, marker.name)) {
+        value = values[marker.name];
+      } else {
+        value = time.resolve(marker) ?? random.resolve(marker) ?? workspace?.resolve(marker);
+      }
+      if (marker.transform) value = transformVariable(marker.transform, value ?? '', maxBytes - bytes);
       if (value !== undefined) return append(value);
+    } else if (marker.transform) {
+      // A live placeholder transform needs to run after leaving the field.
+      valid = false;
     }
     let stop;
     if (valid && marker instanceof Placeholder) {
@@ -150,8 +189,17 @@ export function expandFragments(fragments) {
         tabstops.push(stop);
       }
     }
+    // Do not regenerate a random or context-dependent default on every
+    // linked occurrence. The native editor expects identical initial spans.
+    if (stop?.index && defaults.has(stop.index)) {
+      append(defaults.get(stop.index));
+      stop.end = offset;
+      return;
+    }
+    const first = parts.length;
     if (marker.len()) append(marker.toString(), indent);
     for (const child of marker.children) render(child, nested || marker instanceof Placeholder);
+    if (valid && stop?.index) defaults.set(stop.index, parts.slice(first).join(''));
     if (stop) stop.end = offset;
   }
   for (const child of snippet.children) {
@@ -164,6 +212,10 @@ export function expandFragments(fragments) {
       leading = true;
       selection = context.selectedText ? lf(context.selectedText) : undefined;
       values = variables(context);
+      const layout = context.workspace;
+      workspace = layout && new WorkspaceBasedVariableResolver({
+        getWorkspace: () => ({ ...layout, uri: layout.folders.length === 1 ? layout.folders[0].uri : undefined }),
+      });
     } else {
       render(child);
     }

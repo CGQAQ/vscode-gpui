@@ -81,16 +81,22 @@ export function change(before, after) {
   };
 }
 
-function editTransaction(source, edits, endOfLine, path) {
+function composeEdits(source, edits, endOfLine, path, snippetContext) {
   const positions = new EditPositions(source);
-  let size = 0, stops;
-  const replacements = edits.map(({ range, text = '', eol, template, insertAsSnippet, keepWhitespace }, cursorIndex) => {
+  let size = 0, stops, deadline;
+  const replacements = edits.map(({ range, text = '', eol, template, insertAsSnippet, keepWhitespace, reversed }, cursorIndex) => {
     if (eol !== undefined) endOfLine = eol;
     const start = positions.offset(range.startLineNumber, range.startColumn);
     const end = positions.offset(range.endLineNumber, range.endColumn);
     if (end < start) throw new Error('Invalid extension edit range');
     if (template !== undefined) {
-      const snippet = expandSnippet(template, positions.snippetContext(path, start, end));
+      const context = snippetContext(positions, path, start, end, reversed ? start : end);
+      if (keepWhitespace) context.indent = '';
+      context.cursorIndex = cursorIndex;
+      // A multi-cursor insertion shares one deadline across its transforms.
+      deadline ??= performance.now() + 100;
+      context.deadline = deadline;
+      const snippet = expandSnippet(template, context);
       text = snippet.text;
       if (edits.length === 1) stops = snippet.tabstops;
     }
@@ -107,7 +113,7 @@ function editTransaction(source, edits, endOfLine, path) {
     if (start < cursor) throw new Error('Overlapping extension edits');
     chunks.push(source.slice(cursor, start));
     if (insertAsSnippet) {
-      const context = positions.snippetContext(path, start, end);
+      const context = snippetContext(positions, path, start, end);
       if (keepWhitespace) context.indent = '';
       context.cursorIndex = cursorIndex;
       fragments.push({ template: text, context, before: chunks.join('') });
@@ -134,8 +140,13 @@ function editTransaction(source, edits, endOfLine, path) {
   return { text, tabstops };
 }
 
-export function createDocuments({ languageStatus, applyNotebookEdits, folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
+export function createDocuments({ languageStatus, applyNotebookEdits, workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
+  const { folders } = workspace;
   const docs = new Map();
+  const snippetContext = (positions, path, ...offsets) => ({
+    ...positions.snippetContext(path, ...offsets), workspace, languageId: docs.get(path)?.languageId,
+  });
+  const editTransaction = (source, edits, eol, path) => composeEdits(source, edits, eol, path, snippetContext);
   const activating = new Set();
   const virtual = createVirtualDocuments({ ext, activate, change, send, request, invalidate: () => apiQueries.invalidate() });
   const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
@@ -158,9 +169,9 @@ export function createDocuments({ languageStatus, applyNotebookEdits, folders, e
   const documentLinks = createDocumentLinks({ ...context, execute, virtual });
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);
-  const inline = createInlineCompletions({ ...context, configuration, request, execute });
+  const inline = createInlineCompletions({ ...context, snippetContext, configuration, request, execute });
   const completions = createCompletions({
-    ...context, request, execute, snippetFiles, configuration,
+    ...context, request, execute, snippetFiles, snippetContext, configuration,
   });
   const background = {
     folding, codeLenses,
@@ -375,6 +386,8 @@ export function createDocuments({ languageStatus, applyNotebookEdits, folders, e
     // Range normalizes reversed selections. Never apply an old picker choice
     // to a newer selection, even if the file version is unchanged.
     return edit(path, version, before.map(s => ({
+      reversed: s.positionLineNumber < s.selectionStartLineNumber ||
+        (s.positionLineNumber === s.selectionStartLineNumber && s.positionColumn < s.selectionStartColumn),
       range: new Range(s.selectionStartLineNumber, s.selectionStartColumn, s.positionLineNumber, s.positionColumn), template,
     })));
   }
@@ -549,8 +562,8 @@ export function createDocuments({ languageStatus, applyNotebookEdits, folders, e
       MainThreadTextEditors: {
         ...decorations.services,
         $tryApplyEdits: edit,
-        $tryInsertSnippet(path, version, template, ranges) {
-          return edit(path, version, ranges.map(range => ({ range, template })));
+        $tryInsertSnippet(path, version, template, ranges, options) {
+          return edit(path, version, ranges.map(range => ({ range, template, keepWhitespace: options?.keepWhitespace })));
         },
         async $tryShowTextDocument(resource, opts) {
           if (resource.scheme !== 'file') return virtual.show(resource, opts);

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.154.0
+
+Expand snippet variables and bounded regular expression transforms in editor inserts, workspace edits, completions and inline suggestions. Resolve file, word, workspace, selection, time, comment and random variables. Keep generated defaults identical across linked fields and protect the selection when a transform fails.
+
 ## 0.153.0
 
 Run approved process and shell tasks in interactive desktop terminals with terminal input, real exit codes, ANSI rendering and mirrored problem matchers. Route custom task input and resizing back to extension pseudoterminals. Honor reveal, focus, close and panel preferences while preserving task review and the combined log.

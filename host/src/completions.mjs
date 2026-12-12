@@ -95,19 +95,20 @@ function* snippetSuggestions(snippets, leading, position) {
   }
 }
 
-function insertion({ dto, label, range }, positions, path) {
+function insertion({ dto, label, range }, positions, path, snippetContext, caret) {
   const text = dto[field.insertText] ?? label;
   const rules = dto[field.insertTextRules];
   if (!(rules & CompletionItemInsertTextRule.InsertAsSnippet)) return { text };
   if (!positions) return expandSnippet(text);
-  const context = positions.snippetContext(path, positions.offset(range.startLineNumber, range.startColumn, 'completion'));
+  const start = positions.offset(range.startLineNumber, range.startColumn, 'completion');
+  const context = snippetContext(positions, path, start, start, caret);
   if (rules & CompletionItemInsertTextRule.KeepWhitespace) context.indent = '';
   return expandSnippet(text, context);
 }
 
 // Validate the whole transaction before handing it to the native editor.
 // Code - OSS's offset transformer ordinarily clamps out-of-bounds positions.
-function transaction(source, { path, position: caret }, item, additional = []) {
+function transaction(source, { path, position: caret }, item, additional = [], snippetContext) {
   const positions = new EditPositions(source);
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
   const offset = (line, column) => positions.offset(line, column, 'completion');
@@ -117,7 +118,7 @@ function transaction(source, { path, position: caret }, item, additional = []) {
     throw new Error('Completion range does not contain the cursor');
   }
   if (additional.length > limit) throw new Error('Too many completion edits');
-  const primary = { range, ...insertion(item, positions, path) };
+  const primary = { range, ...insertion(item, positions, path, snippetContext, offset(caret.line + 1, caret.character + 1)) };
   let size = 0;
   const edits = [primary, ...additional].map(edit => {
     const { range, text } = edit;
@@ -149,7 +150,7 @@ function transaction(source, { path, position: caret }, item, additional = []) {
   return { text, position: wirePosition(lineNumber, column), tabstops };
 }
 
-export function createCompletions({ ext, docs, active, activate, providers, request, send, execute, snippetFiles, configuration }) {
+export function createCompletions({ ext, docs, active, activate, providers, request, send, execute, snippetFiles, snippetContext, configuration }) {
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map();
   const triggers = new Map();
@@ -296,7 +297,7 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
         const mode = defaults.merge(userLocal, workspace).override(state.languageId).getValue('editor.suggest.insertMode');
         if ((mode === 'replace') !== (alternative === true)) selected = { ...item, range: item.replace };
       }
-      const edit = transaction(state.text, state.event, selected, edits);
+      const edit = transaction(state.text, state.event, selected, edits, snippetContext);
       // The native editor publishes the new text and caret before the ACK.
       state.phase = 'applying';
       const reply = await request({ type: 'completionEdit', session, path, version, ...edit }, state.source.token);

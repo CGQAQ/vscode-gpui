@@ -92,7 +92,7 @@ const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) =
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
-const docs = createDocuments({ languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), folders: init.workspace.folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
+const docs = createDocuments({ languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });

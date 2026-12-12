@@ -32,7 +32,7 @@ function acceptedLength(entry, partial) {
 // The native preview is an insertion at the caret. A provider may replace
 // the surrounding word, but only if all existing text on both sides survives
 // unchanged. Never accept a deletion the preview couldn't show.
-function candidate(item, state, positions, defaultRange) {
+function candidate(item, state, positions, defaultRange, snippetContext) {
   if (item.isInlineEdit || item.uri || item.jumpToPosition) return;
   const { event, doc, caret } = state;
   const line = event.position.line + 1;
@@ -43,7 +43,7 @@ function candidate(item, state, positions, defaultRange) {
   if (start > caret || end < caret) return;
   const snippet = item.insertText?.snippet;
   const expanded = typeof snippet === 'string'
-    ? expandSnippet(snippet, positions.snippetContext(doc.path, start))
+    ? expandSnippet(snippet, snippetContext(positions, doc.path, start, start, caret))
     : { text: item.insertText };
   if (typeof expanded.text !== 'string' || expanded.text.length > 65536 || !expanded.text.isWellFormed()) return;
   const full = expanded.text.replace(/\r\n|\r/g, '\n');
@@ -64,7 +64,7 @@ function transaction({ doc, caret }, entry, insert) {
   };
 }
 
-export function createInlineCompletions({ ext, docs, active, activate, providers, send, request, configuration, execute }) {
+export function createInlineCompletions({ ext, docs, active, activate, providers, send, request, configuration, execute, snippetContext }) {
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map(), events = new Set();
   let current;
@@ -166,7 +166,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
         if (!list || !registry.has(list.handle)) continue;
         for (const item of list.items.slice(0, 256)) {
           let entry;
-          try { entry = candidate(item, state, positions, defaultRange); }
+          try { entry = candidate(item, state, positions, defaultRange, snippetContext); }
           catch { continue; } // Invalid range or malformed snippet.
           if (!entry || seen.has(entry.text)) continue;
           const insert = crlf ? entry.text.replaceAll('\n', '\r\n') : entry.text;

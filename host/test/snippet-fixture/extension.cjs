@@ -9,7 +9,7 @@ exports.activate = context => {
       const edit = new WorkspaceEdit();
       if (options.indent) {
         const change = SnippetTextEdit.replace(new Range(1, 2, 1, 6),
-          new SnippetString('$TM_SELECTED_TEXT\n${1:next} $TM_LINE_NUMBER $CURSOR_INDEX'));
+          new SnippetString(options.template ?? '$TM_SELECTED_TEXT\n${1:next} $TM_LINE_NUMBER $CURSOR_INDEX'));
         change.keepWhitespace = options.keepWhitespace;
         edit.set(uri, [change]);
       } else {
@@ -38,6 +38,11 @@ exports.activate = context => {
     }),
     languages.registerCompletionItemProvider({ language: 'javascript', pattern: '**/snippets.js' }, {
       provideCompletionItems(document, position) {
+        if (document.lineAt(position.line).text === 'var') {
+          const item = new CompletionItem('variable', CompletionItemKind.Snippet);
+          item.insertText = new SnippetString('${1:${TM_FILENAME_BASE/(.+)/${1:/capitalize}/}}.$1$0');
+          return [item];
+        }
         if (document.lineAt(position.line).text === 'cho') {
           const item = new CompletionItem('choice', CompletionItemKind.Snippet);
           item.insertText = new SnippetString(choice);

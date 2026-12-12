@@ -191,3 +191,74 @@ test('workspace snippets keep per-range indentation and cursor variables, with o
   }
   await h.stop();
 });
+
+test('TextEditor snippets transform filenames, conditionals and escaped literals with linked tabstops', async t => {
+  const { h, insert } = await setup(t, '', pos(0, 0), pos(0, 0), 'foo-bar.js');
+  const edit = await insert('${1:${TM_FILENAME/(.*)\\.(js)$/${1:/pascalcase}${2:+File}/}} $1 ' +
+    '${TM_FILENAME/(no)/${1:?yes:no}/} ${TM_FILENAME/no/unchanged/} \\${TM_SELECTED_TEXT/(/x/}$0');
+  assert.equal(edit.text, 'FooBarFile FooBarFile no foo-bar.js ${TM_SELECTED_TEXT/(/x/}');
+  assert.deepEqual(edit.tabstops, [stop(1, 0, 10), stop(1, 11, 21), stop(0, edit.text.length)]);
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  await h.stop();
+});
+
+test('workspace, comment, time and random variables share the document context and mirror one UUID', async t => {
+  const { h, root, insert } = await setup(t);
+  const edit = await insert('$WORKSPACE_NAME $WORKSPACE_FOLDER $RELATIVE_FILEPATH $LINE_COMMENT $BLOCK_COMMENT_START ' +
+    '$BLOCK_COMMENT_END $CURRENT_YEAR-$CURRENT_MONTH-$CURRENT_DATE $RANDOM $RANDOM_HEX ${1:$UUID} $1$0');
+  const prefix = 'project ' + root + ' snippets.js // /* */ ';
+  assert.ok(edit.text.startsWith(prefix), edit.text);
+  assert.match(edit.text.slice(prefix.length), /^\d{4}-\d\d-\d\d \d{6} [a-f0-9]{6} ([a-f0-9-]{36}) \1$/);
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  await h.stop();
+});
+
+test('each TextEditor insertion retains its cursor number and current word', async t => {
+  const { h, insert } = await setup(t, 'one two');
+  const edit = await insert('[$CURSOR_INDEX:$CURSOR_NUMBER:$TM_CURRENT_WORD]', [[0, 4], [0, 0]]);
+  assert.equal(edit.text, '[1:2:one]one [0:1:two]two');
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  await h.stop();
+});
+
+test('workspace edits transform the replaced text before assigning linked fields', async t => {
+  const { h } = await setup(t, 'x\n  tail');
+  h.send({ type: 'command', id: 'test.workspaceTemplate', args: [{
+    indent: true, template: '${1:${SELECTION/(.+)/${1:/upcase}/}} $1$0',
+  }] });
+  const op = await h.next('edit');
+  assert.equal(op.text, 'x\n  TAIL TAIL');
+  assert.deepEqual(op.tabstops, [stop(1, 4, 8), stop(1, 9, 13), stop(0, 13)]);
+  h.result(op);
+  assert.deepEqual(await h.message(), { workspaceSnippet: true });
+  await h.stop();
+});
+
+test('accepted completion snippets expand transformed variables in the target document', async t => {
+  const { h, complete } = await setup(t, 'var', pos(0, 3));
+  const edit = await complete('variable');
+  assert.equal(edit.text, 'Snippets.Snippets');
+  assert.deepEqual(edit.tabstops, [stop(1, 0, 8), stop(1, 9, 17), stop(0, 17)]);
+  h.result(edit);
+  await h.stop();
+});
+
+test('empty global matches advance by Unicode code point and never split an emoji', async t => {
+  const { h, insert } = await setup(t, '🐈', pos(0, 2), pos(0, 0));
+  const edit = await insert('${SELECTION/(?=)/-/gu}');
+  assert.equal(edit.text, '-🐈-');
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  await h.stop();
+});
+
+test('transform output is bounded before the edit reaches the workbench', async t => {
+  const text = 'x'.repeat(65536);
+  const { h } = await setup(t, text, pos(0, text.length), pos(0, 0));
+  h.send({ type: 'command', id: 'test.insertTemplate', args: ['${TM_SELECTED_TEXT/(.+)/' + '$1'.repeat(257) + '/}'] });
+  assert.match(await h.message(), /Expanded snippet exceeds 16 MiB/);
+  await h.stop();
+});

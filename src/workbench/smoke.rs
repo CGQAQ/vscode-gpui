@@ -3515,8 +3515,23 @@ async fn exercise(
             fs::read_to_string(&main).unwrap(),
             "left 😀 right\r\n  tail"
         );
+        view.read_with(cx, |app, _| {
+            app.send(json!({"type":"command", "id":"test.insertTemplate",
+                "args":[" ${1:${TM_FILENAME_BASE/(.+)/${1:/capitalize}/}} = $1;$0",[[2,6]]]
+            }));
+        });
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.snippet.is_some() && doc.text.ends_with("tail Main = Main;")));
+        draw(cx, "snippet-transform");
+        key(cx, "q");
+        key(cx, "tab");
+        view.read_with(cx, |app, _| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert!(doc.text.ends_with("tail q = q;") && doc.snippet.is_none());
+        });
         println!(
-            "Verified a multi-file workspace snippet, mirrored placeholders, Tab and unsaved buffers."
+            "Verified multi-file snippets, transformed variables, linked edits, Tab and unsaved buffers."
         );
         return;
     }
