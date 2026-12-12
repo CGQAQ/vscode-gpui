@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.31.0
+
+Extensions can request a typed completion list through `vscode.executeCompletionItemProvider`. The command supports lazy item resolution and background files, and leaves the editor’s current suggestion list open.
+
 ## 0.30.0
 
 Added native parameter hints for extension-provided functions. The hint follows the active argument and selected overload while typing. Use **⇧⌘Space** to request a hint, **↑** and **↓** to cycle signatures, and **Escape** to dismiss.

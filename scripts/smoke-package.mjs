@@ -16,6 +16,7 @@ writeFileSync(path, text);
 const child = spawn(join(contents, 'MacOS/node'), [
   join(contents, 'Resources/host/dist/host.mjs'), dir, join(repo, 'examples/workbench-extension'),
   join(repo, 'examples/javascript-snippets'),
+  join(repo, 'host/test/signature-fixture'), join(repo, 'host/test/completion-api-fixture'),
 ], {
   cwd: dir, env: { HOME: dir, PATH: '', CODE_GPUI_DATA_DIR: join(dir, 'state') },
   stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
@@ -26,7 +27,13 @@ const document = {
   type: 'document', path, text, active: true, dirty: false, languageId: 'plaintext', version: 1,
   anchor: { line: 0, character: 0 }, activePosition: { line: 0, character: 5 },
 };
-let edited = false, expanded = false;
+const js = name => {
+  const path = join(dir, name + '.js');
+  writeFileSync(path, 'pair()');
+  const position = { line: 0, character: 5 };
+  send({ ...document, languageId: 'javascript', path, text: 'pair()', anchor: position, activePosition: position });
+};
+let edited = false, expanded = false, signature = false, queried = false;
 try {
   for await (const line of createInterface({ input: child.stdout })) {
     const msg = JSON.parse(line);
@@ -49,6 +56,20 @@ try {
       assert.deepEqual(msg.tabstops.map(stop => stop.index), [1, 1, 0]);
       send({ type: 'result', requestId: msg.requestId, ok: true });
       expanded = true;
+      js('signatures');
+      send({ type: 'command', id: 'test.signatureApi', args: [] });
+    } else if (msg.type === 'message' && expanded && !signature) {
+      assert.deepEqual(JSON.parse(msg.text), ['pair(😀left, right)', [13, 18], true]);
+      signature = true;
+      js('test');
+      send({ type: 'command', id: 'test.completionApi', args: [{ count: 1 }] });
+    } else if (msg.type === 'message' && signature) {
+      const result = JSON.parse(msg.text);
+      assert.equal(result.list, true);
+      assert.deepEqual(result.resolved, ['alpha']);
+      assert.equal(result.items[0].detail, 'Resolved alpha');
+      assert.ok(result.items.some(item => item.label === 'loglevel' && item.snippet));
+      queried = true;
       child.stdin.end();
     }
   }
@@ -56,7 +77,8 @@ try {
   assert.equal(code, 0);
   assert.ok(edited);
   assert.ok(expanded);
-  console.log('Bundled Node and Code - OSS returned a sample command edit and a linked snippet.');
+  assert.ok(signature && queried);
+  console.log('Bundled Node verified a command edit, linked snippet, signature help and completion queries.');
 } finally {
   if (child.exitCode === null) child.kill();
   rmSync(dir, { force: true, recursive: true });

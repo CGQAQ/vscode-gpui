@@ -4,6 +4,7 @@ import { FuzzyScore, fuzzyScore } from 'vs/base/common/filters.js';
 import { compareIgnoreCase } from 'vs/base/common/strings.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
+import { createCompletionApi } from './completion-api.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { CompletionItemKind, CompletionItemInsertTextRule, CompletionTriggerKind } from 'vs/editor/common/languages.js';
 import { ISuggestDataDtoField as field, ISuggestResultDtoField as list } from 'vs/workbench/api/common/extHost.protocol.js';
@@ -297,6 +298,7 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
 
   return {
     complete, accept, cancel,
+    execute: createCompletionApi({ features, docs, activate, providers, registry, resolvable, snippetFiles, snippetSuggestions }),
     dismiss({ session }) { if (current?.event.session === session) cancel(); },
     invalidate() { if (current && current.phase !== 'applying' && !fresh(current)) cancel(); },
     register(handle, selector, triggerCharacters, canResolve) {

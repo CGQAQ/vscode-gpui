@@ -1,0 +1,14 @@
+{
+  "publisher": "gpui",
+  "name": "completion-api-test",
+  "displayName": "Completion API test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"],
+  "contributes": {
+    "commands": [
+      { "command": "test.completionApi", "title": "Inspect Completion API" }
+    ]
+  }
+}

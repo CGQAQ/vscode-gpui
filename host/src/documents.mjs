@@ -335,7 +335,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   }
 
   const { language, services, unregister, api, runApi } = createLanguage({
-    ext, docs, activate, send, request, execute, open, applyEdits, providers, signatures, active: () => active,
+    ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures, active: () => active,
   });
 
   return {

@@ -5,7 +5,7 @@
   "main": "./extension.cjs",
   "version": "1.0.0",
   "engines": { "vscode": "^1.100.0" },
-  "activationEvents": ["onLanguage:javascript"],
+  "activationEvents": ["onLanguage:javascript", "onCommand:test.signatureApi"],
   "contributes": {
     "commands": [
       { "command": "test.triggerSignature", "title": "Trigger Test Signature Help" }

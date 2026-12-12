@@ -15,9 +15,10 @@ const api = new Map([
   ['_executeDocumentRenameProvider', 'renameSymbol'],
   ['_executeLinkProvider', 'links'],
   ['_executeSignatureHelpProvider', 'signature'],
+  ['_executeCompletionItemProvider', 'completion'],
 ]);
 
-export function createLanguage({ ext, docs, activate, send, request, execute, open, applyEdits, providers, signatures, active }) {
+export function createLanguage({ ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures, active }) {
   const features = ext.ExtHostLanguageFeatures;
   const registries = {};
   const prepareRename = new Set();
@@ -85,11 +86,17 @@ export function createLanguage({ ext, docs, activate, send, request, execute, op
   }
 
   // The extension API wraps these internal commands and converts their results
-  // back to vscode.Location, Hover and WorkspaceEdit instances.
-  async function runApi(id, [resource, pos, name]) {
+  // back to typed objects including Location, Hover and CompletionList.
+  async function runApi(id, args) {
     const feature = api.get(id);
+    const [resource, pos, name] = args;
+    if (feature === 'completion' || feature === 'signature') {
+      // Querying another file must not take focus from an active editor,
+      // dismiss its popup or change its current selection.
+      await open(resource, false, { background: !!active() });
+      return (feature === 'completion' ? completions : signatures).execute(...args);
+    }
     const path = await open(resource);
-    if (feature === 'signature') return signatures.execute(resource, pos, name);
     const doc = docs.get(path);
     await activate('onLanguage:' + doc.languageId);
     const handles = providers(registries[feature], doc);
