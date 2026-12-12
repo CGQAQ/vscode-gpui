@@ -97,6 +97,8 @@ pub struct EditSelection {
 
 #[derive(Debug, Deserialize)]
 pub struct Change {
+    #[serde(default)]
+    pub tabstops: Vec<Tabstop>,
     pub path: PathBuf,
     pub version: Option<u64>,
     pub original: Option<String>,

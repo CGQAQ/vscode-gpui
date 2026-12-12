@@ -168,6 +168,10 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/virtual-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_WORKSPACE_SNIPPET_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_MULTI_CURSOR_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/multi-cursor-fixture")];
@@ -1305,6 +1309,54 @@ async fn exercise(
         assert_eq!(fs::read(&file).unwrap(), original);
         println!(
             "Verified read-only snapshots and writable providers, editor and workspace edits, native typing, save, UTF-16, reload and local file isolation."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WORKSPACE_SNIPPET_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let main = root.join("main.js");
+        let partner = root.join("partner.js");
+        fs::write(&main, "left 😀 right\r\n  tail").unwrap();
+        fs::write(&partner, "base").unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&main, None, w, cx));
+                app.execute("test.workspaceTemplate");
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#""workspaceSnippet":true"#)));
+        view.read_with(cx, |app, cx| {
+            assert_eq!(app.active_path(), Some(main.as_path()));
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert!(doc.snippet.is_some());
+            assert_eq!(
+                doc.editor.read(cx).selections(),
+                vec![(6..9, false), (15..18, false)]
+            );
+            let other = app.tabs[app.index(&partner).unwrap()].doc().unwrap();
+            assert_eq!(other.text.as_str(), "done (base) partner.js");
+            assert!(other.dirty() && other.snippet.is_none());
+        });
+        draw(cx, "workspace-snippet");
+        key(cx, "x");
+        key(cx, "tab");
+        key(cx, "v");
+        key(cx, "tab");
+        view.read_with(cx, |app, _| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert_eq!(doc.text.as_str(), "// $1\nx 😀 x v\n  tail");
+            assert!(doc.dirty() && doc.snippet.is_none());
+        });
+        assert_eq!(fs::read_to_string(&partner).unwrap(), "base");
+        assert_eq!(
+            fs::read_to_string(&main).unwrap(),
+            "left 😀 right\r\n  tail"
+        );
+        println!(
+            "Verified a multi-file workspace snippet, mirrored placeholders, Tab and unsaved buffers."
         );
         return;
     }
@@ -3952,6 +4004,7 @@ async fn exercise(
         .update_in(cx, |app, w, cx| {
             let invalid = vec![
                 host::Change {
+                    tabstops: Vec::new(),
                     selection: None,
                     path: file.clone(),
                     version: Some(app.tabs[0].doc().unwrap().version),
@@ -3960,6 +4013,7 @@ async fn exercise(
                     encoding: Default::default(),
                 },
                 host::Change {
+                    tabstops: Vec::new(),
                     selection: None,
                     path: target.clone(),
                     version: Some(0),

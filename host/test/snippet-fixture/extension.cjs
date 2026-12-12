@@ -1,8 +1,32 @@
 const { commands, languages, window, CompletionItem, CompletionItemKind, SnippetString, Position } = require('vscode');
+const { workspace, WorkspaceEdit, SnippetTextEdit, Range, Uri, TextEdit } = require('vscode');
 const choice = 'const ${1|red,green,blue|} = "$1"; // ${2:note}$0';
 
 exports.activate = context => {
   context.subscriptions.push(
+    commands.registerCommand('test.workspaceTemplate', async (options = {}) => {
+      const { uri } = window.activeTextEditor.document;
+      const edit = new WorkspaceEdit();
+      if (options.indent) {
+        const change = SnippetTextEdit.replace(new Range(1, 2, 1, 6),
+          new SnippetString('$TM_SELECTED_TEXT\n${1:next} $TM_LINE_NUMBER $CURSOR_INDEX'));
+        change.keepWhitespace = options.keepWhitespace;
+        edit.set(uri, [change]);
+      } else {
+        edit.set(uri, [
+          SnippetTextEdit.replace(new Range(0, 8, 0, 13), new SnippetString('$1 ${2:value}$0')),
+          TextEdit.insert(new Position(0, 0), '// $1\n'),
+          SnippetTextEdit.replace(new Range(0, 0, 0, 4), new SnippetString('${1:key}')),
+        ]);
+        if (options.partner !== false) {
+          const other = Uri.joinPath(uri, '..', 'partner.js');
+          edit.set(other, [SnippetTextEdit.replace(new Range(0, 0, 0, 4),
+            new SnippetString('${1:done} ($TM_SELECTED_TEXT) $TM_FILENAME'))]);
+        }
+      }
+      const ok = await workspace.applyEdit(edit);
+      return window.showInformationMessage(JSON.stringify({ workspaceSnippet: ok }));
+    }),
     commands.registerCommand('test.insertChoice', () => window.activeTextEditor.insertSnippet(new SnippetString(choice))),
     commands.registerCommand('test.insertPair', () =>
       window.activeTextEditor.insertSnippet(new SnippetString('const ${1:key} = { $1: ${2:value} };$0'))),

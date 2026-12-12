@@ -305,7 +305,7 @@ Press **⌥⌘[** to fold and **⌥⌘]** to unfold on macOS, or **Ctrl+Shift+[*
 
 Use **Go → Show Call Hierarchy** (⌃⇧H) or **Show Type Hierarchy** on a symbol. Choose a direction, then use **↑** and **↓** to select a symbol. **→** explores that symbol and **←** goes back. **Enter** opens its source and leaves the hierarchy available in the Activity Bar. **Escape** closes the hierarchy while it has focus. Use **Start Linked Editing** in the editor context menu to edit matching ranges together. Set `"editor.formatOnType": true` for matching providers to format on typed trigger characters.
 
-Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Filter multiple targets by file name or position. A rename or quick fix that changes several files leaves each changed tab open for review. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
+Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Filter multiple targets by file name or position. A rename or quick fix that changes several files leaves each changed tab open for review. For extension edits that insert snippets, type in a highlighted field to change its linked occurrences and press **Tab** to advance. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
 
 ![Command Palette in a GPUI window](docs/palette.png)
 

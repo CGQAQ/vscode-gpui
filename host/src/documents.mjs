@@ -20,7 +20,7 @@ import { createDocumentSymbols } from './document-symbols.mjs';
 import { createSignatures } from './signatures.mjs';
 import { createInlineCompletions } from './inline-completions.mjs';
 import { createCompletions } from './completions.mjs';
-import { absoluteTabstops, expandSnippet } from './snippets.mjs';
+import { absoluteTabstops, expandFragments, expandSnippet } from './snippets.mjs';
 import { targetColumn } from './tabs.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
@@ -82,7 +82,7 @@ export function change(before, after) {
 function editTransaction(source, edits, endOfLine, path) {
   const positions = new EditPositions(source);
   let size = 0, stops;
-  const replacements = edits.map(({ range, text = '', eol, template }) => {
+  const replacements = edits.map(({ range, text = '', eol, template, insertAsSnippet, keepWhitespace }, cursorIndex) => {
     if (eol !== undefined) endOfLine = eol;
     const start = positions.offset(range.startLineNumber, range.startColumn);
     const end = positions.offset(range.endLineNumber, range.endColumn);
@@ -95,15 +95,32 @@ function editTransaction(source, edits, endOfLine, path) {
     if (typeof text !== 'string' || !text.isWellFormed() || text.includes('\0')) throw new Error('Invalid extension text');
     size += Buffer.byteLength(text);
     if (size > 16 * 1024 * 1024) throw new Error('Extension edits are too large');
-    return { start, end, text };
+    return { start, end, text, insertAsSnippet, keepWhitespace, cursorIndex };
   });
   replacements.sort((a, b) => a.start - b.start || a.end - b.end);
   let cursor = 0;
   const chunks = [];
-  for (const { start, end, text } of replacements) {
+  const fragments = [];
+  for (const { start, end, text, insertAsSnippet, keepWhitespace, cursorIndex } of replacements) {
     if (start < cursor) throw new Error('Overlapping extension edits');
-    chunks.push(source.slice(cursor, start), text);
+    chunks.push(source.slice(cursor, start));
+    if (insertAsSnippet) {
+      const context = positions.snippetContext(path, start, end);
+      if (keepWhitespace) context.indent = '';
+      context.cursorIndex = cursorIndex;
+      fragments.push({ template: text, context, before: chunks.join('') });
+      chunks.length = 0;
+    } else {
+      chunks.push(text);
+    }
     cursor = end;
+  }
+  if (fragments.length) {
+    // The literal prefix already includes earlier edits, so these stops
+    // are absolute in the normalized result, including CRLF conversions.
+    const snippet = expandFragments(fragments);
+    chunks.unshift(snippet.text);
+    stops = snippet.tabstops;
   }
   chunks.push(source.slice(cursor));
   const newline = endOfLine === undefined ? eol(source) : endOfLine === 1 ? '\r\n' : '\n';
@@ -111,7 +128,7 @@ function editTransaction(source, edits, endOfLine, path) {
   // A multi-selection snippet still edits every range, without attempting
   // to drive independent tabstop sessions from the single native caret.
   if (Buffer.byteLength(text) > 16 * 1024 * 1024) throw new Error('Extension result is too large');
-  const tabstops = stops && absoluteTabstops(stops, source, replacements[0].start);
+  const tabstops = fragments.length ? stops : stops && absoluteTabstops(stops, source, replacements[0].start);
   return { text, tabstops };
 }
 
@@ -375,7 +392,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     const groups = new Map();
     const providerGroups = new Map();
     for (const e of edits) {
-      if (!e.textEdit || e.textEdit.insertAsSnippet || e.metadata?.needsConfirmation || !e.resource?.scheme) return false;
+      if (!e.textEdit || e.metadata?.needsConfirmation || !e.resource?.scheme) return false;
       if (e.resource.scheme !== 'file') {
         const doc = virtual.get(URI.revive(e.resource).toString());
         if (!doc?.writable || !doc.displayed || (e.versionId != null && e.versionId !== doc.version)) return false;
@@ -396,7 +413,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     }
     const virtualChanges = [];
     for (const [doc, group] of providerGroups) {
-      const { text } = editTransaction(doc.text, group);
+      const { text } = editTransaction(doc.text, group, undefined, doc.uri.path);
       if (text !== doc.text) virtualChanges.push(virtual.edit(doc, text));
     }
     const changes = [];
@@ -413,8 +430,11 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         } catch { return false; }
       }
       const source = doc?.text ?? disk.text;
-      const { text } = editTransaction(source, group);
-      if (text !== source) changes.push({ path, version, original: disk?.original, encoding: disk?.encoding, text });
+      const result = editTransaction(source, group, undefined, path);
+      const tabstops = path === active ? result.tabstops : undefined;
+      if (result.text !== source || tabstops) {
+        changes.push({ path, version, original: disk?.original, encoding: disk?.encoding, text: result.text, tabstops });
+      }
     }
     if (virtualChanges.length) return (await request({ type: 'workspaceEdit', changes, virtualChanges })).ok;
     if (!changes.length) return true;

@@ -608,6 +608,7 @@ impl Workbench {
                     self.save_edit(
                         session,
                         host::Change {
+                            tabstops: Vec::new(),
                             selection,
                             path,
                             version: Some(version),
@@ -628,6 +629,7 @@ impl Workbench {
                         && self.insert_suggestion(text, None, tabstops, window, cx)
                 } else {
                     let change = host::Change {
+                        tabstops: Vec::new(),
                         selection,
                         path,
                         version: Some(version),

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch, project } from './helpers.mjs';
@@ -13,7 +14,7 @@ async function setup(t, text = '', position = pos(0, 0), anchor = position, name
   h.send({ type: 'document', path, text, version: 1, active: true, languageId: 'javascript',
     activePosition: position, anchor, dirty: false });
   return {
-    h,
+    h, root: p.root,
     async complete(label) {
       h.send({ type: 'complete', path, version: 1, anchor, position, session: 1 });
       const { items } = await h.next('completions');
@@ -158,6 +159,35 @@ test('a direct snippet cannot split an emoji or insert outside the file', async 
   for (const where of [[0, 1], [0, 3], [1, 0]]) {
     h.send({ type: 'command', id: 'test.insertTemplate', args: ['new', [where]] });
     assert.match(await h.message(), /Invalid UTF-16 edit position/);
+  }
+  await h.stop();
+});
+
+test('workspace snippet fields span edits, preserving literal gaps, CRLF and a closed file snapshot', async t => {
+  const { h, root } = await setup(t, 'left 😀 right\r\n  tail');
+  const path = resolve(root, 'partner.js');
+  writeFileSync(path, 'base');
+  h.command('test.workspaceTemplate');
+  const request = await h.next('workspaceEdit');
+  const [active, closed] = request.changes;
+  assert.equal(active.text, '// $1\r\nkey 😀 key value\r\n  tail');
+  assert.deepEqual(active.tabstops, [stop(1, 6, 9), stop(1, 13, 16), stop(2, 17, 22), stop(0, 22)]);
+  assert.deepEqual(closed, { path, original: 'base', text: 'done (base) partner.js' });
+  h.result(request, null, false);
+  assert.deepEqual(await h.message(), { workspaceSnippet: false });
+  await h.stop();
+});
+
+test('workspace snippets keep per-range indentation and cursor variables, with optional keepWhitespace', async t => {
+  const { h } = await setup(t, 'x\n  tail');
+  for (const keepWhitespace of [false, true]) {
+    h.send({ type: 'command', id: 'test.workspaceTemplate', args: [{ indent: true, keepWhitespace }] });
+    const op = await h.next('edit');
+    const prefix = 'x\n  tail\n' + (keepWhitespace ? '' : '  ');
+    assert.equal(op.text, prefix + 'next 2 0');
+    assert.deepEqual(op.tabstops, [stop(1, prefix.length, prefix.length + 4), stop(0, op.text.length)]);
+    h.result(op);
+    assert.deepEqual(await h.message(), { workspaceSnippet: true });
   }
   await h.stop();
 });

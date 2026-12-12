@@ -19,7 +19,7 @@ class BoundedSnippet extends TextmateSnippet {
   }
 }
 
-export function expandSnippet(template, { path, selectedText, lineIndex, currentLine, indent = '' } = {}) {
+function validate(template, selectedText) {
   if (Buffer.byteLength(template) > 1024 * 1024 || !template.isWellFormed() || template.includes('\0')) {
     throw new Error('Invalid or oversized snippet template');
   }
@@ -32,16 +32,13 @@ export function expandSnippet(template, { path, selectedText, lineIndex, current
   if (selectedText && /(?:^|[^\\])(?:\\\\)*\$\{(?:SELECTION|TM_SELECTED_TEXT)\//.test(template)) {
     throw new Error('Snippet selection transforms are unsupported');
   }
-  // These are the two steps of SnippetParser.parse(template, true), with
-  // our own root so the parser's placeholder expansion can be bounded.
-  const parser = new SnippetParser();
-  const snippet = new BoundedSnippet();
-  parser.parseFragment(lf(template), snippet);
-  // Plain templates also place the caret at the end of the insertion,
-  // even if they replace identical text or share a suffix with the selection.
-  parser.ensureFinalTabstop(snippet, true, true);
+  return markers;
+}
 
-  const values = {
+function variables({ path, lineIndex, currentLine, cursorIndex }) {
+  return {
+    CURSOR_INDEX: cursorIndex == null ? undefined : String(cursorIndex),
+    CURSOR_NUMBER: cursorIndex == null ? undefined : String(cursorIndex + 1),
     TM_FILENAME: path && basename(path),
     TM_FILENAME_BASE: path && parse(path).name,
     TM_FILEPATH: path,
@@ -51,7 +48,34 @@ export function expandSnippet(template, { path, selectedText, lineIndex, current
     TM_LINE_INDEX: lineIndex == null ? undefined : String(lineIndex),
     TM_LINE_NUMBER: lineIndex == null ? undefined : String(lineIndex + 1),
   };
-  const selection = selectedText ? lf(selectedText) : undefined;
+}
+
+export function expandSnippet(template, context = {}) {
+  return expandFragments([{ template, context }]);
+}
+
+// A workspace edit can put one field in several noncontiguous ranges. Parse
+// into a single tree for forward references and linked defaults. The boundary
+// objects separate fragments even when their first and last nodes are text.
+// Literal gaps never pass through the snippet parser.
+export function expandFragments(fragments) {
+  if (fragments.length > 512) throw new Error('Too many snippet edits');
+  const parser = new SnippetParser();
+  const snippet = new BoundedSnippet();
+  const boundaries = new Map();
+  let markers = 0;
+  for (const fragment of fragments) {
+    const { template, context } = fragment;
+    markers += validate(template, context.selectedText);
+    if (markers > 4096) throw new Error('Too many snippet markers');
+    const boundary = new Variable('');
+    boundaries.set(boundary, fragment);
+    snippet.appendChild(boundary);
+    parser.parseFragment(lf(template), snippet);
+  }
+  parser.ensureFinalTabstop(snippet, true, true);
+
+  let selection, values, indent;
   const parts = [];
   const tabstops = [];
   const seen = new Set();
@@ -75,7 +99,7 @@ export function expandSnippet(template, { path, selectedText, lineIndex, current
   }
 
   let offset = 0, bytes = 0, valid = true, final = false;
-  let whitespace = indent, leading = true;
+  let whitespace = '', leading = true;
   function append(value, padding = '') {
     bytes += Buffer.byteLength(value);
     if (bytes > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
@@ -130,7 +154,20 @@ export function expandSnippet(template, { path, selectedText, lineIndex, current
     for (const child of marker.children) render(child, nested || marker instanceof Placeholder);
     if (stop) stop.end = offset;
   }
-  render(snippet);
+  for (const child of snippet.children) {
+    const fragment = boundaries.get(child);
+    if (fragment) {
+      const { before, context } = fragment;
+      if (before) append(lf(before));
+      indent = context.indent ?? '';
+      whitespace = indent;
+      leading = true;
+      selection = context.selectedText ? lf(context.selectedText) : undefined;
+      values = variables(context);
+    } else {
+      render(child);
+    }
+  }
   const text = parts.join('');
   return valid && final ? { text, tabstops } : { text };
 }

@@ -277,13 +277,25 @@ impl Workbench {
             {
                 return false;
             }
-            staged.push((change.path, saved, change.text, change.selection));
+            staged.push((
+                change.path,
+                saved,
+                change.text,
+                change.selection,
+                change.tabstops,
+            ));
         }
-        for (path, saved, text, selection) in staged {
+        for (path, saved, text, selection, tabstops) in staged {
             let ix = match saved {
                 Some(file) => self.add_doc(Some(path), file, window, cx),
                 None => self.index(&path).unwrap(),
             };
+            // Every version and disk snapshot has passed preflight. Only
+            // the focused text editor should start navigating placeholders.
+            if ix == self.active && !tabstops.is_empty() && matches!(self.tabs[ix], Tab::Doc(_)) {
+                self.insert_suggestion(text, None, tabstops, window, cx);
+                continue;
+            }
             let doc = self.tabs[ix].doc_mut().unwrap();
             doc.snippet = None;
             let (a, b) = selection.map_or(doc.selection, |s| s.after);

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.106.0
+
+Extensions can apply snippets and plain text together across files. Fields with the same number stay linked across ranges in the active editor, and other affected tabs open with unsaved edits for review.
+
 ## 0.105.0
 
 Select matching occurrences or add cursors above, below or at selected line ends. Extensions can read and set multiple selections and respond to cursor changes in local and provider editors.
