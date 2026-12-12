@@ -2,6 +2,39 @@ use super::*;
 use menus::ScmTarget;
 
 impl Workbench {
+    pub(in crate::workbench::view) fn scm_status_bar(
+        &self,
+        mut bar: Div,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Some(handle) = self.scm.active else {
+            return bar;
+        };
+        let model = &self.scm.entries[&handle].model;
+        let version = model.status_version;
+        let colors = theme::palette(cx);
+        for (index, item) in model.status.iter().enumerate() {
+            let tip = item.tooltip.clone().unwrap_or_else(|| model.label.clone());
+            bar = bar.child(
+                row()
+                    .id(("scm-status", index))
+                    .max_w(px(200.))
+                    .gap(px(4.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .when_some(item.icon.and_then(icons::codicon), |s, glyph| {
+                        s.child(icon(&glyph, 14., colors.status_text))
+                    })
+                    .child(div().truncate().child(item.text.clone()))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.scm_status_command(handle, index, version, cx)
+                    })),
+            );
+        }
+        bar
+    }
+
     pub(super) fn provider_picker(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let git = (

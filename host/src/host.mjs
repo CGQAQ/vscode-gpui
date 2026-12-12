@@ -106,7 +106,7 @@ const tasks = createTasks({ ext, activate, workspace: init.workspace, terminals,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, send, request, report, dispatch });
 
-const scm = createScm({ ext, activate, execute, send, dispatch, menus });
+const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request });
 const testing = createTesting({ ext, activate, send, dispatch, request, menus });
 const debug = createDebug({
   ext, init, docs, request, send, report, workspace: init.workspace, activate, dispatch,
@@ -123,6 +123,7 @@ const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
 async function execute(id, args = []) {
+  if (id === 'scm.openChanges') return scm.action({ op: 'compare' });
   if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id), args });
   if (acceptSuggestion.has(id)) return send({ type: 'acceptSuggestion', alternative: acceptSuggestion.get(id) });
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
@@ -218,7 +219,7 @@ const services = {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...inlineActions.keys(), ...acceptSuggestion.keys(),
-      ...testing.commands.keys(),
+      ...testing.commands.keys(), 'scm.openChanges',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
@@ -259,6 +260,7 @@ const services = {
   // Registration notifications sent by the host at startup.
   MainThreadLanguageModelTools: { $getTools: () => [] },
   MainThreadSCM: scm.service,
+  MainThreadQuickDiff: scm.quick.service,
   MainThreadTesting: testing.service,
   MainThreadDebugService: debug.service,
   MainThreadSearch: { $registerTextSearchProvider() {} },
@@ -396,6 +398,7 @@ for await (const line of input) {
 disconnected = true;
 docs.cancelQueries();
 tasks.shutdown();
+scm.quick.shutdown();
 testing.shutdown();
 trees.shutdown();
 for (const finish of requests.values()) finish();

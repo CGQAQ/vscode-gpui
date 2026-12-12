@@ -17,7 +17,62 @@ pub(in crate::workbench) struct ScmCommand {
     pub id: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(in crate::workbench) struct ScmCompare {
+    pub target: ScmTarget,
+    pub secondary: bool,
+    pub version: u64,
+}
+
 impl Workbench {
+    pub(in crate::workbench) fn scm_comparisons(
+        &self,
+        target: ScmTarget,
+    ) -> impl Iterator<Item = (String, ScmCompare)> + '_ {
+        let provider = self
+            .scm
+            .entries
+            .get(&target.handle)
+            .filter(|_| target.resource.is_some() && target.group.is_some());
+        [false, true].into_iter().filter_map(move |secondary| {
+            let model = &provider?.model;
+            let label = if secondary {
+                model.secondary.as_ref()?
+            } else {
+                model.primary.as_ref()?
+            };
+            Some((
+                format!("Open Changes ({label})"),
+                ScmCompare {
+                    target,
+                    secondary,
+                    version: model.diff_version,
+                },
+            ))
+        })
+    }
+
+    pub(in crate::workbench) fn run_scm_compare(
+        &mut self,
+        action: &ScmCompare,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ScmTarget {
+            handle,
+            group,
+            resource,
+            ..
+        } = action.target;
+        if self.scm.active == Some(handle) && self.require_trust(cx) {
+            self.send(
+                json!({"type":"scm", "op":"diff", "handle":handle, "group":group,
+                "resource":resource, "secondary":action.secondary, "diffVersion":action.version}),
+            );
+        }
+    }
+
     pub(in crate::workbench) fn scm_actions(&self, target: ScmTarget) -> &[MenuEntry] {
         self.scm
             .entries
@@ -27,7 +82,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn scm_menu(&self, target: ScmTarget) -> NativeMenu {
-        Contributions::build_menu(self.scm_actions(target), 1, &|item, id| {
+        let mut menu = Contributions::build_menu(self.scm_actions(target), 1, &|item, id| {
             (
                 item.title.clone(),
                 Box::new(ScmCommand {
@@ -35,7 +90,14 @@ impl Workbench {
                     id: id.into(),
                 }),
             )
-        })
+        });
+        for (i, (label, action)) in self.scm_comparisons(target).enumerate() {
+            if i == 0 && !menu.is_empty() {
+                menu = menu.separator();
+            }
+            menu = menu.menu(label, Box::new(action));
+        }
+        menu
     }
 
     pub(in crate::workbench) fn run_scm_menu(

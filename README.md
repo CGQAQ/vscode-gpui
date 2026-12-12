@@ -172,6 +172,8 @@ Use **View → Split Editor Down** or **Split Editor Right** in any group to bui
 
 When an extension registers a source control provider, select its row above the changes list. Click a resource to run its open or diff command. Right-click a group or resource for extension actions. Providers can also add toolbar buttons. Enter a message and press **⌘Enter** (**Ctrl+Enter** on Windows) to invoke the provider’s accept command when available. Switching providers keeps their drafts separate.
 
+When a provider offers comparisons, hover over a resource or right-click it and choose **Open Changes**. To compare the current editor’s unsaved text with an original version, run **Source Control: Open Changes for Active File** and pick a provider. The selected provider’s commands appear in the status bar.
+
 In a multi-folder workspace, use the dropdown at the top of Source Control or run **Git: Select Repository…**. It starts on the first folder. Switching repositories keeps separate commit drafts for the life of the window.
 
 Click the branch in the status bar or run **Git: Checkout to…** to see local branches. Choose **Create new branch…** to start from the current HEAD. Review the repository and destination before confirming. The switch covers the entire checkout, including when you opened a subfolder. Git can run configured hooks and filters. The editor keeps unsaved buffers and reports disk conflicts.

@@ -165,6 +165,11 @@ pub(crate) fn run(cx: &mut App) {
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/hierarchy-fixture"));
     }
+    if std::env::var_os("CODE_GPUI_SCM_DIFF_PROBE").is_some() {
+        launch
+            .extensions
+            .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-diff-fixture"));
+    }
     if std::env::var_os("CODE_GPUI_SCM_PROBE").is_some() {
         launch
             .extensions
@@ -1168,6 +1173,57 @@ async fn exercise(
             wait_for!(|a: &Workbench, _: &App| a.tabs.is_empty());
             exercise_custom_editors(handle, &view, &root, cx).await;
         }
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SCM_DIFF_PROBE").is_some() {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("scm"), w, cx))
+            .unwrap();
+        wait_for!(|a: &Workbench, _: &App| a.scm.entries.values().any(|e| !e
+            .model
+            .groups
+            .is_empty()
+            && e.model.status.len() == 1));
+        let target = view.update(cx, |app, cx| {
+            let id = *app.scm.entries.keys().next().unwrap();
+            app.select_provider(Some(id), cx);
+            let model = &app.scm.entries[&id].model;
+            assert_eq!(model.status[0].text, "main");
+            assert!(model.status[0].icon.is_some());
+            let group = &model.groups[0];
+            let item = &group.resources[0];
+            let target = menus::ScmTarget {
+                handle: id,
+                group: Some(group.handle),
+                resource: Some(item.handle),
+                menu: item.menu,
+            };
+            assert!(!app.scm_menu(target).is_empty());
+            assert_eq!(app.scm_comparisons(target).count(), 2);
+            app.scm_status_command(id, 0, model.status_version, cx);
+            target
+        });
+        wait_for!(|a: &Workbench, _: &App| a
+            .output
+            .iter()
+            .any(|s| s.contains("Branch for Fixture SCM")));
+        for (i, name) in ["Working Tree", "Staged"].iter().enumerate() {
+            let action = view.read_with(cx, |a, _| a.scm_comparisons(target).nth(i).unwrap().1);
+            handle
+                .update(cx, |_, w, cx| w.dispatch_action(Box::new(action), cx))
+                .unwrap();
+            wait_for!(
+                |a: &Workbench, _: &App| matches!(a.tabs.get(a.active), Some(Tab::Diff(d, _))
+                if d.title == format!("notes.txt ({name})") && d.original.starts_with("fixture-base:")
+                    && d.modified.ends_with("/notes.txt"))
+            );
+        }
+        draw(cx, "scm-quick-diff");
+        view.read_with(cx, |a, _| a.execute("compare.dispose"));
+        wait_for!(|a: &Workbench, _: &App| a.scm.active.is_none() && a.scm.entries.is_empty());
+        println!(
+            "Verified SCM status commands, primary and secondary comparisons and provider disposal."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_SCM_PROBE").is_some() {

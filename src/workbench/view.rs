@@ -1682,25 +1682,29 @@ impl Workbench {
                         .on_click(cx.listener(|app, _, w, cx| app.manage_trust(w, cx))),
                 )
             })
-            .when(!self.git.branch.is_empty(), |s| {
-                let label = if self.workspace.project.folders.len() > 1 {
-                    format!("{} • {}", self.git_folder_name(), self.git.branch)
-                } else {
-                    self.git.branch.clone()
-                };
-                s.child(
-                    row()
-                        .id("branch")
-                        .cursor_pointer()
-                        .gap(px(4.))
-                        .child(icon(icons::GIT_BRANCH, 14., colors.status_text))
-                        .child(div().max_w(px(225.)).truncate().child(label))
-                        .tooltip(|w, cx| Tooltip::new("Switch Branch").build(w, cx))
-                        .on_click(
-                            cx.listener(|this, _, w, cx| this.git_command("git.checkout", w, cx)),
-                        ),
-                )
-            })
+            .when(
+                !self.git.branch.is_empty() && self.scm.active.is_none(),
+                |s| {
+                    let label = if self.workspace.project.folders.len() > 1 {
+                        format!("{} • {}", self.git_folder_name(), self.git.branch)
+                    } else {
+                        self.git.branch.clone()
+                    };
+                    s.child(
+                        row()
+                            .id("branch")
+                            .cursor_pointer()
+                            .gap(px(4.))
+                            .child(icon(icons::GIT_BRANCH, 14., colors.status_text))
+                            .child(div().max_w(px(225.)).truncate().child(label))
+                            .tooltip(|w, cx| Tooltip::new("Switch Branch").build(w, cx))
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                this.git_command("git.checkout", w, cx)
+                            })),
+                    )
+                },
+            )
+            .map(|s| self.scm_status_bar(s, cx))
             .child(
                 row()
                     .id("problem-count")
@@ -2048,6 +2052,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::run_menu))
             .on_action(cx.listener(Self::run_scm_menu))
+            .on_action(cx.listener(Self::run_scm_compare))
             .on_action(
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),
             )

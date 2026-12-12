@@ -128,6 +128,26 @@ impl Workbench {
         }
     }
 
+    pub(in crate::workbench) fn scm_status_command(
+        &mut self,
+        handle: usize,
+        index: usize,
+        version: u64,
+        cx: &mut Context<Self>,
+    ) {
+        if self.scm.active == Some(handle)
+            && self.scm.entries.get(&handle).is_some_and(|entry| {
+                entry.model.status_version == version && index < entry.model.status.len()
+            })
+            && self.require_trust(cx)
+        {
+            self.send(
+                json!({"type":"scm","op":"status","handle":handle,"index":index,
+                "statusVersion":version}),
+            );
+        }
+    }
+
     pub(in crate::workbench) fn scm_count(&self) -> u64 {
         self.scm
             .entries

@@ -45,11 +45,12 @@ export function createDiff({ docs, request }) {
     return text(docs.text(path) ?? await local(path));
   }
 
-  async function show([left, right, title, options]) {
+  async function show([left, right, title, options], valid = () => true) {
     const original = URI.revive(left);
     const modified = URI.revive(right);
     if (!original?.scheme || !modified?.scheme) throw new Error('Diff requires two URIs');
     const [before, after] = await Promise.all([source(original), source(modified)]);
+    if (!valid()) return;
     const message = {
       type: 'diff', original: original.toString(), modified: modified.toString(), before, after,
       title: title || [original, modified].map(uri => basename(uri.path) || uri.scheme).join(' ↔ '),

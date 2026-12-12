@@ -1,5 +1,7 @@
 // Keep command objects (including opaque, converted arguments) in Code - OSS.
 // Only provider/group/resource handles cross the native input boundary.
+import { createScmDiff } from './scm-diff.mjs';
+import { statusLabel } from './ui.mjs';
 import { createScmMenus, scmArgument } from './scm-menus.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { basename, dirname, relative } from 'node:path';
@@ -9,7 +11,7 @@ function resource(root, [handle, source, , tooltip, strike, faded, contextValue,
   const path = uri.scheme === 'file' ? uri.fsPath : uri.path;
   const folder = root && root.scheme === uri.scheme && root.authority === uri.authority
     ? relative(root.fsPath, dirname(path)) : dirname(path);
-  return { command, contextValue, row: { handle, path, name: basename(path) || uri.toString(), folder,
+  return { uri, command, contextValue, row: { handle, path, name: basename(path) || uri.toString(), folder,
     tooltip: [uri.scheme === 'file' ? path : uri.toString(), tooltip].filter(Boolean).join('\n'),
     strike: !!strike, faded: !!faded } };
 }
@@ -32,13 +34,15 @@ function splice(provider, splices) {
   }
 }
 
-export function createScm({ ext, activate, execute, send, dispatch, menus }) {
+export function createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request }) {
   const providers = new Map();
   const api = ext.ExtHostSCM;
+  const quick = createScmDiff({ ext, docs, request, send, diff, providers });
   function update(handle, change) {
     const p = providers.get(handle);
     if (!p) return;
     change(p);
+    quick.invalidate();
     if (p.pending) return;
     p.pending = setImmediate(() => {
       p.pending = undefined;
@@ -52,24 +56,33 @@ export function createScm({ ext, activate, execute, send, dispatch, menus }) {
       const actions = p.buildMenus();
       p.previousMenus = JSON.stringify(actions);
       const count = p.count ?? groups.reduce((n, g) => n + g.resources.length, 0);
+      const status = p.status.map(c => ({ ...statusLabel(c.title, p.label), tooltip: c.tooltip }));
       send({ type: 'scm', handle, provider: { label: p.label, root: p.root?.fsPath,
+        primary: p.primary?.label, secondary: p.secondary?.label, diffVersion: p.diffVersion,
+        status, statusVersion: p.statusVersion,
         groups, count, actions, input: p.input, accept: p.accept?.title, commandVersion: p.commandVersion } });
     });
   }
 
   const service = {
     $registerSourceControl(handle, _parent, id, label, root) {
-      providers.set(handle, { id, label: label || id, root: URI.revive(root), groups: new Map(),
+      providers.set(handle, { id, handle, diffVersion: 0, status: [], statusVersion: 0, label: label || id, root: URI.revive(root), groups: new Map(),
         input: { text: '', placeholder: '', revision: 0, enabled: true, visible: true }, commandVersion: 0 });
       update(handle, () => {});
     },
     $unregisterSourceControl(handle) {
       clearImmediate(providers.get(handle)?.pending);
       providers.delete(handle);
+      quick.invalidate();
       send({ type: 'scm', handle });
     },
     $updateSourceControl(handle, features) {
       update(handle, p => {
+        quick.update(handle, p, features);
+        if ('statusBarCommands' in features) {
+          p.status = features.statusBarCommands ?? [];
+          p.statusVersion++;
+        }
         if ('contextValue' in features) p.contextValue = features.contextValue;
         if ('count' in features) p.count = features.count;
         // JSON RPC drops undefined keys. An empty feature delta can be an
@@ -115,9 +128,11 @@ export function createScm({ ext, activate, execute, send, dispatch, menus }) {
 
   async function action(event) {
     const { op, handle, group, resource, text, revision, commandVersion } = event;
-    if (op === 'open') {
+    if (op === 'open' || op === 'compare') {
       await activate('onView:workbench.scm');
-      return activate('onView:workbench.view.scm');
+      await activate('onView:workbench.view.scm');
+      if (op === 'compare') return quick.active();
+      return;
     }
     if (op === 'select' && handle == null) return api.$setSelectedSourceControl(undefined);
     const p = providers.get(handle);
@@ -128,9 +143,15 @@ export function createScm({ ext, activate, execute, send, dispatch, menus }) {
       if (arg) return execute(event.command, [arg]);
       return;
     }
-    if (op === 'resource') {
+    if (op === 'status') {
+      const command = Number.isInteger(event.index) && p.status[event.index];
+      if (command?.id && p.statusVersion === event.statusVersion) return execute(command.id, command.arguments);
+      return;
+    }
+    if (op === 'resource' || op === 'diff') {
       const item = p.groups.get(group)?.items.find(r => r.row.handle === resource);
       if (!item) return;
+      if (op === 'diff') return quick.resource(p, item, event);
       // vscode.open/diff are converted by ExtHostSCM. Other commands stay with
       // the resource state and receive its original arguments + preserveFocus.
       if (item.command) return execute(item.command.id, item.command.arguments);
@@ -157,5 +178,5 @@ export function createScm({ ext, activate, execute, send, dispatch, menus }) {
       send({ type: 'scmMenus', handle, actions });
     }
   }
-  return { service, action, refreshMenus };
+  return { service, action, refreshMenus, quick };
 }

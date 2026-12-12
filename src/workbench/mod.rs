@@ -151,6 +151,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("search", "Search: Find in Files", "cmd-shift-f"),
     ("search.replace", "Search: Replace in Files", "cmd-shift-h"),
     ("scm", "View: Show Source Control", "ctrl-shift-g"),
+    (
+        "scm.openChanges",
+        "Source Control: Open Changes for Active File",
+        "",
+    ),
     ("git.selectRepository", "Git: Select Repository…", ""),
     ("git.checkout", "Git: Checkout to…", ""),
     ("git.branch", "Git: Create Branch…", ""),
@@ -927,6 +932,13 @@ impl Workbench {
             }
             id if id.starts_with("git.") => self.git_command(id, window, cx),
             "scm" => self.show_side(Sidebar::Git, window, cx),
+            "scm.openChanges" => {
+                if self.host.is_none() {
+                    self.message("info", "No source control extension is running.", cx);
+                } else if self.require_trust(cx) {
+                    self.execute(cmd.0);
+                }
+            }
             "refresh" => {
                 if let Sidebar::Tree(ix) = self.sidebar {
                     self.send(

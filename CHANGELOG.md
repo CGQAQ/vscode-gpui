@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.95.0
+
+Source Control shows extension status commands and compares files with the provider’s original or staged version. Open a comparison from a resource’s context menu or choose a matching provider for the active file.
+
 ## 0.94.0
 
 Right-click a tab to see extension commands for that resource. Menus use the clicked editor’s language, group, pin and preview state, including inactive tabs. Commands receive the resource URI and tab location.

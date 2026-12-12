@@ -9,7 +9,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let actions = self.scm_actions(target);
-        if actions.is_empty() {
+        let comparison = self.scm_comparisons(target).next();
+        if actions.is_empty() && comparison.is_none() {
             return row;
         }
         let title = target.group.is_none();
@@ -21,6 +22,19 @@ impl Workbench {
                 app.scm_menu(target).show(event.position, w, cx);
             }),
         );
+        if let Some((label, action)) = comparison {
+            row = row.child(
+                tool_button("scm-compare", label, cx)
+                    .size(px(18.))
+                    .child(icon(icons::DIFF, 15., colors.sidebar_text))
+                    .invisible()
+                    .group_hover("scm-actions", |s| s.visible())
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.run_scm_compare(&action, w, cx);
+                    })),
+            );
+        }
         let mut visible = 0;
         for (index, item) in actions.iter().enumerate() {
             if visible == 2 || item.group != primary {

@@ -7,11 +7,23 @@ pub struct Provider {
     pub label: String,
     pub root: Option<PathBuf>,
     pub count: u64,
+    pub primary: Option<String>,
+    pub secondary: Option<String>,
+    pub diff_version: u64,
+    pub status: Vec<StatusCommand>,
+    pub status_version: u64,
     pub groups: Vec<Group>,
     pub actions: Vec<Vec<super::MenuEntry>>,
     pub input: Input,
     pub accept: Option<String>,
     pub command_version: u64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StatusCommand {
+    pub text: String,
+    pub icon: Option<char>,
+    pub tooltip: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

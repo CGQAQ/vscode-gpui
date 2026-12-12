@@ -5,7 +5,7 @@ import { filePath } from './documents.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { stripIcons } from 'vs/base/common/iconLabels.js';
 
-function statusLabel(text, name) {
+export function statusLabel(text, name) {
   const plain = stripIcons(text);
   if (plain === text) return { text };
   // Native status items have one glyph slot. Keep the base icon for animated
