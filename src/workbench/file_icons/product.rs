@@ -14,6 +14,10 @@ pub(in crate::workbench) struct ProductIcons {
 }
 
 impl ProductIcons {
+    pub(in crate::workbench) fn command(&self, id: &str) -> Option<&[Arc<Image>; 2]> {
+        self.contributions.commands.get(id)
+    }
+
     pub(in crate::workbench) fn lookup(&self, id: &str) -> Option<&[u8]> {
         let mut name = id;
         for _ in 0..32 {
@@ -72,6 +76,7 @@ impl Workbench {
 
 #[derive(Default)]
 struct Contributions {
+    commands: BTreeMap<String, [Arc<Image>; 2]>,
     aliases: BTreeMap<String, String>,
     glyphs: Glyphs,
 }
@@ -108,8 +113,30 @@ fn contributed(roots: &[PathBuf], items: Vec<host::ContributedIcon>) -> Contribu
     use host::ContributedIcon;
     let mut result = Contributions::default();
     let mut groups = BTreeMap::new();
+    let mut image_budget = 4 * 1024 * 1024;
+    let mut images = BTreeMap::new();
     for item in items.into_iter().take(2048) {
         match item {
+            ContributedIcon::Command {
+                id,
+                root,
+                light,
+                dark,
+            } if images.len() < 256 => {
+                let Some(root) = roots.get(root).and_then(|p| p.canonicalize().ok()) else {
+                    continue;
+                };
+                let mut load = |relative: &str| {
+                    let path = local(&root, &root, relative)?;
+                    images
+                        .entry(path.clone())
+                        .or_insert_with(|| read_icon(&path, &mut image_budget))
+                        .clone()
+                };
+                if let (Some(light), Some(dark)) = (load(&light), load(&dark)) {
+                    result.commands.insert(id, [light, dark]);
+                }
+            }
             ContributedIcon::Alias { id, alias } if valid_name(&id) && valid_name(&alias) => {
                 result.aliases.insert(id, alias);
             }
@@ -214,6 +241,29 @@ fn load(root: &Path, id: &str) -> Option<Glyphs> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_artwork_stays_inside_its_extension_and_reuses_images() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("ext");
+        fs::create_dir(&root).unwrap();
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="7"/></svg>"#;
+        fs::write(root.join("ok.svg"), svg).unwrap();
+        fs::write(tmp.path().join("outside.svg"), svg).unwrap();
+        let image = |id: &str, dark: &str| host::ContributedIcon::Command {
+            id: id.into(),
+            root: 0,
+            light: "ok.svg".into(),
+            dark: dark.into(),
+        };
+        let icons = contributed(
+            &[root],
+            vec![image("good", "./ok.svg"), image("bad", "../outside.svg")],
+        );
+        assert_eq!(icons.commands.len(), 1);
+        let [light, dark] = &icons.commands["good"];
+        assert!(Arc::ptr_eq(light, dark));
+    }
 
     #[test]
     fn alias_chain_obeys_product_overrides_and_scoped_font_paths() {

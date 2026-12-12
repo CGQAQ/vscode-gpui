@@ -202,6 +202,8 @@ Right-click a file in Explorer and choose **Open to the Side**. With two files o
 
 Press **⇧⌘T** or choose **File → Reopen Closed Editor** to restore a closed editor or a batch of tabs. The last 20 entries can include Settings, extension details, notebooks and custom editors. Text files and Settings persist across restarts. Unsaved untitled tabs, webview panels and diffs are excluded.
 
+Look beside the tabs in the active editor group for extension actions. Hover over an icon to see its command and shortcut. Open **…** for actions without icons or when the group is too narrow to show every button.
+
 Right-click an editor tab to see extension actions for that tab. You can run a command on an inactive tab without switching editors.
 
 Right-click an editor tab and choose **Pin** to keep it at the start of the group. Click its pin to unpin it. **Close Saved Editors in Group** leaves pinned tabs and unsaved changes open. You can still close a pinned tab individually with **⌘W** or its context menu.

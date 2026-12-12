@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { resolve, join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import test from 'node:test';
+import { project, launch } from './helpers.mjs';
+
+async function fixture(t) {
+  const p = project(t);
+  const h = await launch(t, p, resolve('test/editor-actions-fixture'));
+  assert.deepEqual((await h.next('menus')).title, []);
+  const resource = join(p.root, 'notes.txt');
+  const doc = { type: 'document', path: resource, active: true, version: 1, languageId: 'plaintext', text: 'sample' };
+  h.send(doc);
+  const click = (name, mask = 1, changes) => h.send({
+    type: 'editorTitleCommand', command: 'actions.' + name, groupId: 2, resource, mask, ...changes,
+  });
+  const { title } = await h.next('menus');
+  return { h, p, doc, title, click };
+}
+
+test('local editor title keeps navigation order, short labels, product icon IDs and nested conditions', async t => {
+  const { h, title, click } = await fixture(t);
+  assert.deepEqual(title.map(e => e.id), ['actions.inspect', 'actions.plain', 'actions.selection', 'actions.other']);
+  assert.deepEqual(h.ready.icons.find(item => item.id === 'actions.art'), {
+    id: 'actions.art', root: 0, light: 'light.svg', dark: 'dark.svg',
+  });
+  assert.equal(title[0].title, 'Inspect');
+  assert.equal(title[0].iconId, 'actions-inspect');
+  assert.equal(title[0].icon.length, 1);
+  assert.equal(title[1].icon, undefined);
+  assert.equal(title[2].iconId, 'selection');
+  assert.equal(title[2].enabled, 0xaaaaaaaa);
+  assert.equal(title[3].group, 'tools');
+  click('selection');
+  click('inspect');
+  assert.deepEqual(await h.message(), ['inspect', 'notes.txt', 2]);
+  click('selection', 2);
+  assert.deepEqual(await h.message(), ['selection', 'notes.txt', 2]);
+  h.command('actions.enable');
+  const tools = (await h.next('menus')).title[3];
+  assert.equal(tools.title, 'Tools');
+  assert.equal(tools.iconId, 'tools');
+  assert.equal(tools.children.find(item => item.id === 'actions.dirty').visible, 0xcccccccc);
+  click('dirty');
+  click('dirty', 4);
+  assert.deepEqual(await h.message(), ['dirty', 'notes.txt', 2]);
+  await h.stop();
+});
+
+test('editor title callbacks recheck enablement, selection masks and active resource before dispatch', async t => {
+  const { h, p, doc, click } = await fixture(t);
+  h.command('actions.hide');
+  const { title } = await h.next('menus');
+  assert.ok(!title.some(item => item.id === 'actions.inspect'));
+  assert.equal(title.find(item => item.id === 'actions.selection').enabled, 0);
+  click('inspect');
+  click('selection', 2);
+  click('other', 3); // invalid union of focus states
+  click('other', 1, { groupId: 0 });
+  click('plain');
+  assert.deepEqual(await h.message(), ['plain', 'notes.txt', 2]);
+  h.send({ ...doc, path: p.path, languageId: 'javascript' });
+  await h.next('menus');
+  click('plain');
+  click('other', 1, { resource: p.path });
+  assert.deepEqual(await h.message(), ['other', 'test.js', 2]);
+  await h.stop();
+});
+
+test('lazy command activation can hide a pending editor action', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    publisher: 'gpui', name: 'lazy-action', version: '1.0.0', engines: { vscode: '^1.90.0' }, main: 'action.cjs',
+    contributes: {
+      commands: [{ command: 'lazy.run', title: 'Run', icon: '$(play)' }],
+      menus: { 'editor/title': [{ command: 'lazy.run', group: 'navigation', when: '!lazy.hidden' }] },
+    },
+  }));
+  writeFileSync(join(p.dir, 'action.cjs'), `
+    const v = require('vscode');
+    exports.activate = async () => {
+      v.commands.registerCommand('lazy.run', () => v.window.showInformationMessage('"unexpected"'));
+      v.commands.registerCommand('lazy.done', () => v.window.showInformationMessage('"done"'));
+      await v.commands.executeCommand('setContext', 'lazy.hidden', true);
+    };`);
+  const h = await launch(t, p, p.dir);
+  await h.next('menus');
+  h.send({ type: 'document', path: p.path, active: true, version: 1, languageId: 'javascript', text: 'sample' });
+  assert.equal((await h.next('menus')).title[0].id, 'lazy.run');
+  h.send({ type: 'editorTitleCommand', command: 'lazy.run', groupId: 1, mask: 1, resource: p.path });
+  assert.deepEqual((await h.next('menus')).title, []);
+  h.command('lazy.done');
+  assert.equal(await h.message(), 'done');
+  await h.stop();
+});

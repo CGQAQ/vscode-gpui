@@ -387,6 +387,13 @@ const events = {
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
   },
   explorerMenu: menus.explorer,
+  editorTitleCommand(event) {
+    if (!menus.titleArguments(event)) return;
+    dispatch(activate('onCommand:' + event.command).then(() => {
+      const args = menus.titleArguments(event);
+      if (args) return ext.ExtHostCommands.$executeContributedCommand(event.command, ...args);
+    }));
+  },
   tabMenu: menus.tab,
   tabCommand(event) {
     const args = menus.tabArguments(event);

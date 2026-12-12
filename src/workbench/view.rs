@@ -1084,7 +1084,7 @@ impl Workbench {
         }
     }
 
-    fn tabs_view(&self, group: usize, cx: &mut Context<Self>) -> Div {
+    fn tabs_view(&self, group: usize, width: f32, focus: u16, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let mut tabs = row()
             .id(("tabs", group))
@@ -1223,29 +1223,40 @@ impl Workbench {
             );
         }
         let mut tools = row().px(px(7.)).gap(px(3.)).flex_shrink_0();
-        if focused && let Some(uri) = self.menu_uri() {
-            for (index, (item, glyph)) in self.provider_title_actions(cx).into_iter().enumerate() {
-                let (Some(id), Some(svg)) = (&item.id, icons::codicon(glyph)) else {
-                    continue;
-                };
-                let action = menus::MenuCommand {
-                    id: id.clone(),
-                    resource: None,
-                    explorer: false,
-                    menu_uri: Some(uri.to_owned()),
-                };
+        if focused {
+            for (index, action) in self
+                .editor_title_actions(width, focus, cx)
+                .into_iter()
+                .enumerate()
+            {
                 tools = tools.child(
-                    tool_button(("review", index), item.title.clone(), cx)
-                        .child(icon(
-                            self.product_icons
-                                .get(item.icon_id.as_deref().unwrap_or_default(), &svg),
-                            16.,
-                            colors.text,
-                        ))
-                        .on_click(cx.listener(move |this, _, w, cx| this.run_menu(&action, w, cx))),
+                    tool_button(("editor-title", index), action.tooltip, cx)
+                        .child(match action.art {
+                            menus::TitleArt::Glyph(svg) => {
+                                icon(&svg, 16., colors.text).into_any_element()
+                            }
+                            menus::TitleArt::Images([light, dark]) => {
+                                let light_theme = matches!(
+                                    cx.global::<theme::Active>().kind.as_str(),
+                                    "light" | "hcLight"
+                                );
+                                gpui::img(if light_theme { light } else { dark })
+                                    .size(px(16.))
+                                    .flex_shrink_0()
+                                    .into_any_element()
+                            }
+                        })
+                        .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            if action.enabled {
+                                app.run_editor_title(&action.command, w, cx);
+                            }
+                        })),
                 );
             }
-        } else {
+        }
+        if !focused || self.menu_uri().is_none() {
             tools = tools.child(tool(
                 "new",
                 self.product_icons.get("add", icons::ADD),
@@ -1264,17 +1275,27 @@ impl Workbench {
             .flex_shrink_0()
             .bg(rgb(colors.chrome))
             .child(tabs)
-            .child(tools.child(tool(
-                "more",
-                self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                "More Actions",
-                cx,
-            )))
+            .child(
+                tools.child(
+                    tool_button("more", "More Actions", cx)
+                        .child(icon(
+                            self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                            16.,
+                            colors.text,
+                        ))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            let focus = app.binding_focus(w, cx);
+                            app.editor_menu_at(true, width, focus, cx).show(
+                                w.mouse_position(),
+                                w,
+                                cx,
+                            );
+                        })),
+                ),
+            )
     }
     fn editor_view(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        if !self.groups.split() {
-            return self.group_view(0, cx);
-        }
+        let focus = self.binding_focus(window, cx);
         let panel = if self.bottom_visible {
             self.bottom_height
         } else {
@@ -1296,7 +1317,10 @@ impl Workbench {
             f32::from(size.width) - left - right,
             f32::from(size.height) - 35. - 22. - panel,
         ];
-        self.layout_view(&self.groups.layout, 0, [left, 35.], extent, cx)
+        if !self.groups.split() {
+            return self.group_view(0, extent[0], focus, cx);
+        }
+        self.layout_view(&self.groups.layout, 0, [left, 35.], extent, focus, cx)
     }
 
     fn layout_view(
@@ -1305,6 +1329,7 @@ impl Workbench {
         group: usize,
         origin: [f32; 2],
         extent: [f32; 2],
+        focus: u16,
         cx: &mut Context<Self>,
     ) -> Div {
         let groups::Layout::Split {
@@ -1326,7 +1351,7 @@ impl Workbench {
                             this.activate(ix, false, w, cx);
                         }
                     }))
-                    .child(self.group_view(group, cx)),
+                    .child(self.group_view(group, extent[0], focus, cx)),
             );
         };
         let colors = theme::palette(cx);
@@ -1390,8 +1415,8 @@ impl Workbench {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .child(first.child(self.layout_view(&children[0], group, origin, a, cx)))
-            .child(second.child(self.layout_view(&children[1], gap, start, b, cx)))
+            .child(first.child(self.layout_view(&children[0], group, origin, a, focus, cx)))
+            .child(second.child(self.layout_view(&children[1], gap, start, b, focus, cx)))
             .child(
                 divider
                     .occlude()
@@ -1417,7 +1442,7 @@ impl Workbench {
             )
     }
 
-    fn group_view(&self, group: usize, cx: &mut Context<Self>) -> Div {
+    fn group_view(&self, group: usize, width: f32, focus: u16, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let mut area = col()
             .flex_1()
@@ -1469,7 +1494,7 @@ impl Workbench {
                     ),
             );
         };
-        area = area.child(self.tabs_view(group, cx));
+        area = area.child(self.tabs_view(group, width, focus, cx));
         let owner = cx.weak_entity();
         match tab {
             Tab::Diff(editor, _) => area.child(editor.render(cx)),
@@ -2622,6 +2647,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::restart_debug_frame))
             .on_action(cx.listener(Self::run_debug_cursor))
             .on_action(cx.listener(Self::run_menu))
+            .on_action(cx.listener(Self::run_editor_title))
             .on_action(cx.listener(Self::run_scm_menu))
             .on_action(cx.listener(Self::run_tree_menu))
             .on_action(cx.listener(Self::run_scm_compare))

@@ -186,6 +186,12 @@ pub struct Diff {
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum ContributedIcon {
+    Command {
+        id: String,
+        root: usize,
+        light: String,
+        dark: String,
+    },
     Alias {
         id: String,
         alias: String,

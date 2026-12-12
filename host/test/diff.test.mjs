@@ -37,7 +37,7 @@ test('Provider-backed diff exposes virtual editors, title actions and a stable t
   for (const [index, verb] of ['Accepted', 'Rejected'].entries()) {
     const item = menu.title[index];
     assert.equal(item.icon.length, 1);
-    h.send({ type: 'command', id: item.id, resourceUri: menu.diffUri });
+    h.send({ type: 'editorTitleCommand', command: item.id, groupId: 1, mask: 1, resourceUri: menu.diffUri });
     assert.equal((await h.next('message')).text, verb + ' ' + modified);
   }
   // Reopening the same pair refreshes the existing tab. The native client

@@ -5,6 +5,7 @@ import { KeybindingParser } from 'vs/base/common/keybindingParser.js';
 import { KeyCodeUtils } from 'vs/base/common/keyCodes.js';
 import { containingFolder } from './workspace.mjs';
 import { tabResource } from './tabs.mjs';
+import { codicon } from './extensions.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform];
@@ -62,9 +63,9 @@ function tabKeys(tab, resource) {
   };
 }
 
-function enabledCommand(items, id) {
-  return items.some(item => item.visible && (item.children
-    ? enabledCommand(item.children, id) : item.id === id && item.enabled));
+function enabledCommand(items, id, mask = 0xffffffff) {
+  return items.some(item => (item.visible & mask) && (item.children
+    ? enabledCommand(item.children, id, mask) : item.id === id && (item.enabled & mask)));
 }
 
 function setting(configuration, key, language, folder) {
@@ -88,7 +89,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     for (const cmd of many(contributes.commands)) enablement.set(cmd.command, cmd.enablement);
     for (const entry of many(contributes.submenus)) {
       const label = entry.label?.value ?? entry.label;
-      if (typeof label === 'string') labels.set(entry.id, label);
+      if (typeof label === 'string') labels.set(entry.id, { title: label, ...codicon(entry.icon) });
     }
     for (const [name, entries] of Object.entries(contributes.menus ?? {})) {
       if (!menus.has(name)) menus.set(name, []);
@@ -100,7 +101,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when });
     }
   }
-  let last, publishedViews;
+  let last, publishedViews, currentTitle = [];
   const visibleViews = new Set();
   const active = () => {
     const doc = activeDocument();
@@ -177,6 +178,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     }
     const enabled = id => mask(enablement.get(id));
     function build(name, parents = []) {
+      const title = (parents[0] ?? name) === 'editor/title';
       if (parents.includes(name) || parents.length >= 8) return [];
       const items = [];
       for (const entry of menus.get(name) ?? []) {
@@ -186,10 +188,11 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
         const order = parseGroup(entry.group);
         if (entry.submenu && labels.has(entry.submenu)) {
           const children = build(entry.submenu, [...parents, name]);
-          if (children.length) items.push({ title: labels.get(entry.submenu), visible, children, ...order });
+          const label = labels.get(entry.submenu);
+          if (children.length) items.push({ ...(title ? label : { title: label.title }), visible, children, ...order });
         } else if (commands.has(entry.command)) {
           const id = entry.command;
-          const action = scope || (provider && name === 'editor/title') ? viewActions.get(id) : undefined;
+          const action = scope || title ? viewActions.get(id) : undefined;
           items.push({ id, title: commands.get(id), ...action, visible, enabled: enabled(id), ...order });
         }
       }
@@ -232,9 +235,10 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       publishedViews = serialized;
       send({ type: 'secondaryViews', views: secondary });
     }
+    currentTitle = build('editor/title');
     send({
       type: 'menus', tab: menus.has('editor/title/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
-      diffUri, palette, editor: build('editor/context'), title: build('editor/title'),
+      diffUri, palette, editor: build('editor/context'), title: currentTitle,
       bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: (mask(when) & enabled(id)) >>> 0 })),
     });
   }
@@ -256,6 +260,19 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     explorer: event => refresh(event),
     tab({ id, tab }) {
       send({ type: 'tabMenu', id, items: refresh(undefined, undefined, tab) });
+    },
+    titleArguments({ command, resource, resourceUri, groupId, mask }) {
+      // The native editor supplies the current focus/selection bit. Verify
+      // the active resource and the whole submenu path again after activation.
+      if (!Number.isSafeInteger(groupId) || groupId < 1 || !Number.isInteger(mask)
+          || mask < 1 || mask > 0xffffffff || (mask & (mask - 1))) return;
+      const state = active();
+      if (!last || state.some((value, i) => value !== last[i])) return;
+      const [file, , diffUri, virtualUri] = state;
+      const uri = diffUri ?? virtualUri;
+      if (uri ? uri !== resourceUri : !file || file !== resource) return;
+      if (!enabledCommand(currentTitle, command, mask)) return;
+      return [uri ? URI.parse(uri, true) : URI.file(file), { groupId }];
     },
     tabArguments({ tab, command }) {
       // Native popups can outlive a setContext call, tab move, or a save.

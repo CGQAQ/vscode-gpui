@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.156.0
+
+Render extension editor title actions as compact toolbar icons for active text files, provider documents and diffs. Respect context and product icon themes, show submenu choices, and move excess actions into More as groups narrow. Revalidate targets before dispatch.
+
 ## 0.155.0
 
 Run to the cursor from a launch configuration or a paused frame without changing saved breakpoints. Restore current breakpoints on stop or failure. Jump to an executable destination using the adapter’s goto targets, including generated sources, and dismiss obsolete target choices.

@@ -59,6 +59,20 @@ function collectIcons(extensions) {
       break;
     }
   }
+  // File artwork uses the command's own extension root. The native loader
+  // canonicalizes each candidate and performs bounded decoding off the UI thread.
+  const titles = new Set(extensions.flatMap(({ description }) =>
+    many(description.contributes?.menus?.['editor/title']).map(item => item?.command)));
+  for (const { viewActions, rootIndex } of extensions) {
+    if (rootIndex < 0) continue;
+    for (const [id, { icon }] of viewActions) {
+      if (!titles.has(id) || icons.length >= 2048) continue;
+      const light = typeof icon === 'string' ? icon : icon?.light;
+      const dark = typeof icon === 'string' ? icon : icon?.dark;
+      const valid = path => typeof path === 'string' && path.length <= 512 && /\.(svg|png)$/i.test(path);
+      if (valid(light) && valid(dark)) icons.push({ id, root: rootIndex, light, dark });
+    }
+  }
   return icons;
 }
 
@@ -99,6 +113,9 @@ function loadExtension(root) {
     viewActions.set(command, { title: typeof plain === 'string' ? plain : command, icon });
     return { id: command, title: [label(category), full].filter(Boolean).join(': ') };
   });
+  for (const submenu of many(contributes.submenus)) {
+    if (submenu?.label) submenu.label = label(submenu.label);
+  }
   for (const theme of many(contributes.themes)) {
     if (theme?.label) theme.label = label(theme.label);
   }

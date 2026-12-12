@@ -158,7 +158,9 @@ Visible local files in trusted workspaces also share comparisons with the native
 
 ### Menu conditions and shortcuts
 
-The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title` and `explorer/context` items. The editor’s **…** menu lists all visible title items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus.
+The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title` and `explorer/context` items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus.
+
+For local text files, provider documents and diffs, the active group shows up to nine `editor/title` actions in the `navigation` group. It uses themed Codicons and local PNG or simple SVG command artwork, including light and dark variants. The toolbar inlines a submenu with one visible command. Actions without a usable icon, other groups and overflow appear in **…**. Title commands receive the active resource URI and `{ groupId }`. Both the native tab and the current menu conditions are checked on activation.
 
 [Extension trees](src/tree-menus.mjs) support `view/title` and `view/item/context`. The host evaluates `view` and `viewItem` using the tree ID and the row’s `TreeItem.contextValue`. Up to three Codicon actions appear in the header (`navigation`) or on a hovered or selected row (`inline`). Remaining actions and submenus are available in the header overflow menu or the row’s context menu. Item commands receive the original provider element, and title commands receive the focused element when one exists. Trees opting into `canSelectMany` support Ctrl-click (⌘-click on macOS) and Shift-click. The host reports selection changes through `TreeView.onDidChangeSelection` and tracks the focused element separately.
 
@@ -187,6 +189,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `save`, `close` | `path` identifies the saved or closed document |
 | `blur` | No active text editor, except while a contributed view has focus |
 | `command` | `id, args, resource?, resourceUri?` activates and executes a command. A path or full resource URI supplies a single URI argument |
+| `editorTitleCommand` | `command, groupId, mask, resource?, resourceUri?` runs a visible and enabled editor title command for the active resource. The mask identifies the current focus, selection and dirty state. |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
 | `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame`, `restartFrame` or `variables` with `id, context`, `stepIntoTarget` or `callStackTop/Bottom/Up/Down/More` with `context`, `runToCursor` or `jumpToCursor` with `context, line, column` and `path` or `uri`, `toggle` with `path, line`, `edit` with `path, line, field, value`, or `sync` with `points` |
 | `format` | `path, selectionOnly?` requests formatting for the document or primary selection. An empty selection expands to the current line |

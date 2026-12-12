@@ -1,5 +1,6 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
 mod scm;
+mod title;
 mod tree;
 mod user;
 use super::*;
@@ -8,6 +9,7 @@ use gpui_kit::component::{input, native_menu::NativeMenu};
 use host::{Binding, MenuEntry, Menus};
 pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
+pub(super) use title::TitleArt;
 pub(super) use tree::{TreeCommand, TreeTarget};
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -193,8 +195,8 @@ impl Contributions {
         })
     }
 
-    fn build_menu(
-        entries: &[MenuEntry],
+    fn build_menu<'a>(
+        entries: impl IntoIterator<Item = &'a MenuEntry>,
         mask: u32,
         make_action: &impl Fn(&MenuEntry, &str) -> (String, Box<dyn gpui::Action>),
     ) -> NativeMenu {
@@ -333,35 +335,25 @@ impl Workbench {
             })
     }
 
-    pub(super) fn provider_title_actions(&self, cx: &App) -> Vec<(&MenuEntry, char)> {
-        if self.menu_uri().is_none() {
-            return Vec::new();
-        }
-        let mask = self.menu_mask(0, cx);
-        self.contributions
-            .state
-            .iter()
-            .flat_map(|state| &state.title)
-            .filter(|item| {
-                item.group == "navigation"
-                    && item.id.is_some()
-                    && item.enabled & item.visible & mask != 0
-            })
-            .filter_map(|item| Some((item, item.icon?)))
-            .take(5)
-            .collect()
+    pub(super) fn editor_menu(&self, title: bool, cx: &App) -> NativeMenu {
+        self.editor_menu_at(title, 0., 0, cx)
     }
 
-    pub(super) fn editor_menu(&self, title: bool, cx: &App) -> NativeMenu {
-        let mask = self.menu_mask(0, cx);
-        let mut menu = match &self.contributions.state {
-            Some(state) => self.contributions.append(
-                if title { &state.title } else { &state.editor },
-                mask,
-                self.active_path(),
-                false,
-            ),
-            None => NativeMenu::new(),
+    pub(super) fn editor_menu_at(
+        &self,
+        title: bool,
+        width: f32,
+        focus: u16,
+        cx: &App,
+    ) -> NativeMenu {
+        let mask = self.menu_mask(focus, cx);
+        let mut menu = if title {
+            self.title_overflow(width, mask)
+        } else if let Some(state) = &self.contributions.state {
+            self.contributions
+                .append(&state.editor, mask, self.active_path(), false)
+        } else {
+            NativeMenu::new()
         };
         if !menu.is_empty() {
             menu = menu.separator();
@@ -731,7 +723,7 @@ impl Workbench {
         self.pick(Picker::Commands, window, cx);
     }
 
-    fn binding_focus(&self, window: &Window, cx: &App) -> u16 {
+    pub(super) fn binding_focus(&self, window: &Window, cx: &App) -> u16 {
         if (self.diff_uri().is_some() && self.focus.is_focused(window))
             || self
                 .tabs

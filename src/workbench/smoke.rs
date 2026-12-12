@@ -64,7 +64,9 @@ fn sample_archive_version(path: &Path, version: Option<&str>) {
         });
         manifest["main"] = json!("./icon.cjs");
     }
-    let product = contributed || std::env::var_os("CODE_GPUI_PRODUCT_ICONS_PROBE").is_some();
+    let product = contributed
+        || std::env::var_os("CODE_GPUI_PRODUCT_ICONS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_EDITOR_ACTIONS_PROBE").is_some();
     if product {
         manifest["contributes"]["productIconThemes"] = json!([{
             "id":"smoke-product", "label":"Vector Icons", "path":"./art/product.json"
@@ -271,6 +273,11 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
         launch.extensions.clear();
+    }
+    if std::env::var_os("CODE_GPUI_EDITOR_ACTIONS_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-actions-fixture"),
+        ];
     }
     if std::env::var_os("CODE_GPUI_LANGUAGE_STATUS_PROBE").is_some() {
         launch.extensions = vec![
@@ -3075,6 +3082,77 @@ async fn exercise(
         super::debug_smoke::exercise(handle, &view, &root, cx).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_EDITOR_ACTIONS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, cx: &App| app.editor_title_actions(500., 0, cx).len() == 2);
+        view.update(cx, |app, cx| {
+            let buttons = app.editor_title_actions(500., 0, cx);
+            assert!(buttons[0].tooltip.starts_with("Inspect ("));
+            assert_eq!(buttons[1].tooltip, "Inspect Selection");
+            assert!(!buttons[1].enabled);
+            assert!(app.editor_title_actions(190., 0, cx).is_empty());
+            app.set_preference(
+                true,
+                "workbench.productIconTheme",
+                json!("smoke-product"),
+                cx,
+            );
+        });
+        let themed = icons::codicon('\u{ea82}').unwrap();
+        wait_for!(|app: &Workbench, cx: &App| app
+            .editor_title_actions(500., 0, cx)
+            .first()
+            .is_some_and(
+                |action| matches!(&action.art, menus::TitleArt::Glyph(svg) if *svg == themed)
+            ));
+        draw(cx, "editor-title-actions");
+        // Rightmost commands are New, Split and More. Exercise both
+        // extension buttons with pointer input on the tab strip.
+        click(cx, 1084., 52.);
+        click(cx, 1058., 52.);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#"["inspect","notes.txt",1]"#)));
+        view.update(cx, |app, cx| {
+            assert!(!app.output.iter().any(|s| s.contains(r#"["selection","#)));
+            app.set_selection(
+                app.active,
+                Pos::default(),
+                Pos {
+                    line: 0,
+                    character: 3,
+                },
+                cx,
+            );
+        });
+        wait_for!(|app: &Workbench, cx: &App| app
+            .editor_title_actions(500., 0, cx)
+            .get(1)
+            .is_some_and(|action| action.enabled));
+        click(cx, 1084., 52.);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#"["selection","notes.txt",1]"#)));
+        view.read_with(cx, |app, _| app.execute("actions.hide"));
+        wait_for!(
+            |app: &Workbench, cx: &App| matches!(app.editor_title_actions(500., 0, cx).as_slice(), [only] if !only.enabled)
+        );
+        view.read_with(cx, |app, _| app.execute("actions.enable"));
+        wait_for!(|app: &Workbench, cx: &App| app
+            .editor_title_actions(500., 0, cx)
+            .last()
+            .is_some_and(|button| matches!(button.art, menus::TitleArt::Images(_))));
+        click(cx, 1084., 52.);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#"["art","notes.txt",1]"#)));
+        println!(
+            "Verified editor title icons, shortcuts, theme override, pointer activation, selection and live visibility."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TAB_CONTEXT_PROBE").is_some() {
         let other = root.join("Cargo.toml");
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
@@ -3114,7 +3192,7 @@ async fn exercise(
         let uri = "snapshot://project/notes.txt?ref%3Dmain#v1";
         wait_for!(|app: &Workbench, cx: &App| app.groups.len() == 2
             && app.menu_uri() == Some(uri)
-            && app.provider_title_actions(cx).len() == 1
+            && app.editor_title_actions(500., 0, cx).len() == 1
             && app
                 .output
                 .iter()
@@ -6204,7 +6282,7 @@ async fn exercise(
     view.read_with(cx, |a, _| a.execute("test.diff"));
     wait_for!(
         |a: &Workbench, cx: &App| a.diff_uri() == Some("_test_right:/sample.js")
-            && a.provider_title_actions(cx).len() == 2
+            && a.editor_title_actions(500., 0, cx).len() == 2
     );
     draw(cx, "diff");
     click(cx, 1110., 52.);

@@ -39,8 +39,9 @@ test('showTextDocument publishes a provider tab, selection and live text, with n
   assert.equal((await h.next('virtualReveal')).uri, uri);
   h.send({ ...change, version: 2 });
   h.send(selection); // a stale echo must not move the selection back
-  h.command('test.inspectSnapshot');
+  h.send({ type: 'editorTitleCommand', command: 'test.inspectSnapshot', groupId: 2, mask: 2, resourceUri: uri });
   const result = await h.message();
+  assert.equal(result.resource, uri);
   assert.equal(result.selected, 'Revised');
   assert.equal(result.active, uri);
   h.send(empty);

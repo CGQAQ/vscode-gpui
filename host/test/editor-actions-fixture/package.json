@@ -1,0 +1,42 @@
+{
+  "name": "editor-actions",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "icons": {
+      "actions-inspect": { "description": "Inspect icon", "default": "search" }
+    },
+    "commands": [
+      { "command": "actions.inspect", "title": "Inspect Active Resource", "shortTitle": "Inspect", "icon": "$(actions-inspect)" },
+      { "command": "actions.selection", "title": "Inspect Selection", "icon": "$(selection)", "enablement": "editorHasSelection && !actions.locked" },
+      { "command": "actions.dirty", "title": "Save Copy", "icon": "$(save)" },
+      { "command": "actions.art", "title": "Local Artwork", "icon": { "light": "light.svg", "dark": "dark.svg" } },
+      { "command": "actions.plain", "title": "Plain Action" },
+      { "command": "actions.other", "title": "Other", "icon": "$(settings-gear)" },
+      { "command": "actions.enable", "title": "Enable Tools" },
+      { "command": "actions.hide", "title": "Hide Tools" }
+    ],
+    "submenus": [
+      { "id": "actions.tools", "label": "%tools.label%", "icon": "$(tools)" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "actions.selection", "group": "navigation@3", "when": "resourceLangId == plaintext" },
+        { "command": "actions.plain", "group": "navigation@2", "when": "resourceScheme == file" },
+        { "command": "actions.inspect", "group": "navigation@1", "when": "resourceExtname == .txt && !actions.locked" },
+        { "command": "actions.other", "group": "tools", "when": "resourceScheme == file" },
+        { "command": "actions.art", "group": "navigation@5", "when": "actions.enabled" },
+        { "submenu": "actions.tools", "group": "navigation@4", "when": "actions.enabled" }
+      ],
+      "actions.tools": [
+        { "command": "actions.dirty", "when": "activeEditorIsDirty" },
+        { "command": "actions.other", "when": "resourceScheme == file" }
+      ]
+    },
+    "keybindings": [
+      { "command": "actions.inspect", "key": "ctrl+shift+8", "when": "resourceLangId == plaintext" }
+    ]
+  }
+}
