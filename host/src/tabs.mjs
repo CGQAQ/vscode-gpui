@@ -5,9 +5,9 @@ import { TabInputKind as Input, TabModelOperationKind as Op } from 'vs/workbench
 
 const resource = path => isAbsolute(path) ? URI.file(path) : URI.parse(path, true);
 
-// Upstream converts ViewColumn.One and Two to zero-based columns and
+// Upstream converts numeric ViewColumn values to zero-based columns and
 // preserves the Beside sentinel. The default active group needs no hint.
-export const targetColumn = position => [-2, 0, 1].includes(position) ? position : undefined;
+export const targetColumn = position => position === -2 || (Number.isSafeInteger(position) && position >= 0) ? position : undefined;
 
 function input({ kind, path, title, viewType, original, modified }) {
   switch (kind) {
@@ -32,7 +32,7 @@ function model({ tabs, active, groups }) {
   if (ids.size !== tabs.length || tabs.some(tab => !tab.id)) throw new Error('Expected unique tab IDs');
   const layout = groups ?? [{ id: 1, active, indices: tabs.map((_, i) => i) }];
   const indices = layout.flatMap(group => group.indices);
-  if (!layout.length || layout.length > 2 || new Set(indices).size !== tabs.length ||
+  if (!layout.length || new Set(indices).size !== tabs.length ||
       indices.length !== tabs.length || indices.some(i => !Number.isInteger(i) || !tabs[i])) {
     throw new Error('Invalid editor group layout');
   }

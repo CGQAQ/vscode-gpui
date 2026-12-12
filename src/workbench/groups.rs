@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 #[derive(Default)]
 struct Pane {
     indices: Vec<usize>,
+    scroll: gpui::ScrollHandle,
     // Position within this strip. Removing from the other strip cannot move it.
     selected: usize,
 }
@@ -19,10 +20,128 @@ impl Pane {
     }
 }
 
-#[derive(Default)]
+// Depth-first leaf order is the editor group order reported to extensions.
+// Each divider is identified by the gap between two consecutive leaves.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) enum Layout {
+    #[default]
+    Leaf,
+    Split {
+        stacked: bool,
+        fraction: f32,
+        children: Box<[Layout; 2]>,
+    },
+}
+
+impl Layout {
+    pub fn count(&self) -> usize {
+        match self {
+            Self::Leaf => 1,
+            Self::Split { children, .. } => children[0].count() + children[1].count(),
+        }
+    }
+
+    pub fn root(&self) -> (bool, f32) {
+        match self {
+            Self::Leaf => (false, 0.5),
+            Self::Split {
+                stacked, fraction, ..
+            } => (*stacked, *fraction),
+        }
+    }
+
+    pub fn divide(&mut self, index: usize, stacked: bool) {
+        match self {
+            Self::Leaf => {
+                *self = Self::Split {
+                    stacked,
+                    fraction: 0.5,
+                    children: Box::default(),
+                };
+            }
+            Self::Split { children, .. } => {
+                let n = children[0].count();
+                if index < n {
+                    children[0].divide(index, stacked);
+                } else {
+                    children[1].divide(index - n, stacked);
+                }
+            }
+        }
+    }
+
+    pub fn remove(&mut self, index: usize) {
+        if let Self::Split { children, .. } = self {
+            let n = children[0].count();
+            let side = usize::from(index >= n);
+            if matches!(children[side], Self::Leaf) {
+                *self = std::mem::take(&mut children[1 - side]);
+            } else {
+                children[side].remove(index - side * n);
+            }
+        }
+    }
+
+    pub fn resize(&mut self, gap: usize, value: f32) {
+        if let Self::Split {
+            children, fraction, ..
+        } = self
+        {
+            let n = children[0].count();
+            match gap.cmp(&n) {
+                std::cmp::Ordering::Less => children[0].resize(gap, value),
+                std::cmp::Ordering::Greater => children[1].resize(gap - n, value),
+                std::cmp::Ordering::Equal => *fraction = value.clamp(0., 1.),
+            }
+        }
+    }
+
+    pub fn transpose(&mut self) {
+        if let Self::Split {
+            children, stacked, ..
+        } = self
+        {
+            *stacked = !*stacked;
+            for child in children.iter_mut() {
+                child.transpose();
+            }
+        }
+    }
+
+    pub fn minimum(&self) -> [f32; 2] {
+        match self {
+            Self::Leaf => [190., 110.],
+            Self::Split {
+                stacked, children, ..
+            } => {
+                let a = children[0].minimum();
+                let b = children[1].minimum();
+                std::array::from_fn(|i| {
+                    if i == usize::from(*stacked) {
+                        a[i] + b[i]
+                    } else {
+                        a[i].max(b[i])
+                    }
+                })
+            }
+        }
+    }
+}
+
 pub(super) struct Groups {
-    panes: [Pane; 2],
+    panes: Vec<Pane>,
+    pub layout: Layout,
     focused: usize,
+}
+
+impl Default for Groups {
+    fn default() -> Self {
+        Self {
+            panes: vec![Pane::default()],
+            layout: Layout::Leaf,
+            focused: 0,
+        }
+    }
 }
 
 impl Groups {
@@ -53,11 +172,47 @@ impl Groups {
     }
 
     pub(super) fn split(&self) -> bool {
-        !self.panes[1].indices.is_empty()
+        self.len() > 1
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.panes.len()
+    }
+
+    pub(super) fn scroll(&self, group: usize) -> &gpui::ScrollHandle {
+        &self.panes[group].scroll
+    }
+
+    pub(super) fn visible(&self, ix: usize) -> bool {
+        (0..self.len()).any(|column| self.selected(column) == Some(ix))
+    }
+
+    pub(super) fn split_tab(&mut self, ix: usize, stacked: bool) -> bool {
+        let Some((from, pos)) = self.locate(ix) else {
+            return false;
+        };
+        if self.indices(from).len() < 2 {
+            return false;
+        }
+        self.panes[from].remove(pos);
+        self.layout.divide(from, stacked);
+        self.focused = from + 1;
+        self.panes.insert(
+            from + 1,
+            Pane {
+                indices: vec![ix],
+                ..Default::default()
+            },
+        );
+        true
     }
 
     pub(super) fn sync(&mut self, len: usize, active: usize) {
-        let mut known = self.indices(0).len() + self.indices(1).len();
+        let mut known = self
+            .panes
+            .iter()
+            .map(|pane| pane.indices.len())
+            .sum::<usize>();
         if len < known {
             // A reset without individual remove notifications loses tab identity.
             *self = Self::default();
@@ -70,12 +225,13 @@ impl Groups {
         }
     }
 
-    fn collapse_empty(&mut self) {
-        if self.indices(0).is_empty() {
-            self.panes.swap(0, 1);
-        }
-        if !self.split() {
-            self.focused = 0;
+    fn collapse_empty(&mut self, group: usize) {
+        if self.split() && self.indices(group).is_empty() {
+            self.layout.remove(group);
+            self.panes.remove(group);
+            if group < self.focused || self.focused == self.len() {
+                self.focused -= 1;
+            }
         }
     }
 
@@ -89,7 +245,7 @@ impl Groups {
                     }
                 }
             }
-            self.collapse_empty();
+            self.collapse_empty(group);
         }
         self.selected(self.focused).unwrap_or(0)
     }
@@ -98,6 +254,10 @@ impl Groups {
         let Some((from, pos)) = self.locate(ix) else {
             return false;
         };
+        if group == self.len() && self.indices(from).len() > 1 {
+            self.layout.divide(group - 1, false);
+            self.panes.push(Pane::default());
+        }
         if group >= self.panes.len() {
             return false;
         }
@@ -113,23 +273,25 @@ impl Groups {
             target.indices.push(ix);
         }
         self.focused = group;
-        self.collapse_empty();
+        self.collapse_empty(from);
         true
     }
 
     pub(super) fn merge(&mut self) {
-        let [left, right] = &mut self.panes;
-        if self.focused == 1 {
-            left.selected = left.indices.len() + right.selected;
+        let active = self.selected(self.focused).unwrap_or(0);
+        let mut left = self.panes.remove(0);
+        for mut pane in self.panes.drain(..) {
+            left.indices.append(&mut pane.indices);
         }
-        left.indices.append(&mut right.indices);
-        right.selected = 0;
+        left.selected = left.indices.iter().position(|i| *i == active).unwrap_or(0);
+        self.panes.push(left);
+        self.layout = Layout::Leaf;
         self.focused = 0;
     }
 
     pub(super) fn snapshot(&self) -> Value {
         Value::Array(
-            (0..=usize::from(self.split()))
+            (0..self.len())
                 .map(|group| {
                     json!({
                         "id": group + 1,
@@ -145,6 +307,33 @@ impl Groups {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_dividers_survive_pruning_and_reindexing() {
+        let mut g = Groups::default();
+        g.sync(6, 5);
+        assert!(g.split_tab(5, false));
+        assert!(g.split_tab(4, true));
+        assert!(g.split_tab(3, false));
+        g.layout.resize(3, 0.61);
+        g.layout.resize(2, 0.32);
+        assert_eq!(g.layout.root(), (false, 0.61));
+        assert_eq!(g.layout.minimum(), [570., 220.]);
+        assert_eq!(g.len(), 4);
+        assert_eq!(g.indices(0), &[0, 1, 2]);
+        g.sync(6, 5);
+        assert_eq!(g.removed(3), 4);
+        assert_eq!(g.focused(), 2);
+        assert_eq!(g.layout.count(), 3);
+        assert_eq!(g.layout.root(), (false, 0.61));
+        g.layout.transpose();
+        assert_eq!(g.layout.root(), (true, 0.61));
+        assert_eq!(g.removed(4), 3);
+        assert_eq!(g.layout.root(), (false, 0.32));
+        g.merge();
+        assert_eq!(g.indices(0), &[0, 1, 2, 3]);
+        assert_eq!(g.layout, Layout::Leaf);
+    }
 
     #[test]
     fn empty_reset_and_invalid_moves() {

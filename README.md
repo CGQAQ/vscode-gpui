@@ -106,7 +106,7 @@ With matching extensions, set `"editor.formatOnSave": true` and configure `edito
 
 ## Recover a workspace
 
-Reopen the same folder to restore text tabs, unsaved drafts, selections, two editor groups, the split and sidebar widths, and word wrap. Choose **Keep and Close** when closing a window with unsaved text. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
+Reopen the same folder to restore text tabs, unsaved drafts, selections, nested editor groups, divider positions and sidebar widths, and word wrap. Choose **Keep and Close** when closing a window with unsaved text. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
 
 One window per workspace can back up edits. Code GPUI checks for changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history, notebooks, binary custom editors and webviews are excluded. Text custom editors reopen as text.
 
@@ -146,11 +146,11 @@ Nested placeholders and transforms generally fall back to the default text. The 
 
 With a matching language extension loaded, type a trigger such as `(` in a saved file, or press **⇧⌘Space** to run **Trigger Parameter Hints**. The popup highlights the current argument and shows its documentation. Use **↑** and **↓** or the arrow buttons to cycle overloads. The popup updates as you edit arguments and move the caret. If a suggestion list is also open, **Escape** closes it first. Press **Escape** again to close the hint.
 
-## Work in two editor groups
+## Work in editor groups
 
 Right-click a file in Explorer and choose **Open to the Side**. With two files open you can also press **⌘\\** to move the active tab to the right. If only one file is open, the new group starts with an untitled editor. Each file has a single editable tab and undo history. Opening an existing file to the side moves its tab.
 
-Use **View → Split Editor Down** to stack the groups. **Toggle Editor Group Layout** switches between rows and columns. Press **⌘1** or **⌘2** to focus a group. Drag the divider to resize it and double-click to return to equal sizes. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. Closing the last tab in either group expands the remaining group.
+Use **View → Split Editor Down** or **Split Editor Right** in any group to build a grid. **Toggle Editor Group Layout** swaps rows and columns. Press **⌘1** through **⌘4** to focus a group, or cycle with **Focus Next Editor Group**. Drag any divider to resize its two sections and double-click it to return to equal sizes. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. Closing the last tab in either group expands the remaining group.
 
 ## Review changes in Git
 
@@ -221,7 +221,7 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 | Command Palette | ⇧⌘P or F1 |
 | Quick Open | ⌘P |
 | Split editor right | ⌘\\ |
-| Focus first / second editor group | ⌘1 / ⌘2 |
+| Focus editor group | ⌘1 through ⌘4 |
 | Source Control | ⌃⇧G |
 | Next / previous symbol occurrence in a text editor | F7 / ⇧F7 |
 | Next / previous change in a comparison | F7 / ⇧F7 |

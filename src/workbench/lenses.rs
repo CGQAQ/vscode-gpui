@@ -84,14 +84,16 @@ impl Workbench {
         if !self.lenses.enabled || self.host.is_none() {
             return;
         }
-        let docs = [0, 1].map(|group| {
-            let index = self.groups.selected(group)?;
-            let Tab::Doc(doc) = self.tabs.get(index)? else {
-                return None;
-            };
-            doc.path.as_ref()?;
-            Some(doc.as_ref())
-        });
+        let docs: Vec<_> = (0..self.groups.len())
+            .map(|group| {
+                let index = self.groups.selected(group)?;
+                let Tab::Doc(doc) = self.tabs.get(index)? else {
+                    return None;
+                };
+                doc.path.as_ref()?;
+                Some(doc.as_ref())
+            })
+            .collect();
         self.lenses.visible.retain(|session| {
             if docs.iter().flatten().any(|doc| session.matches(doc)) {
                 return true;

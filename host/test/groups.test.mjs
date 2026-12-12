@@ -172,3 +172,23 @@ test('A virtual diff and file editor remain visible together when focus moves be
   assert.equal(state.active, left.title);
   await h.stop();
 });
+
+test('three visible editors, explicit third column and closing an interior group', async t => {
+  const { h, left, right, other, tabs, document, live } = await setup(t);
+  tabs(2, [left, right, other], [0, 0], [1, 1], [2, 2]);
+  document(left, false);
+  document(right, false);
+  document(other, true);
+  assert.deepEqual(await live(), {
+    groups: [[1, false, left.title, [left.title]], [2, false, right.title, [right.title]], [3, true, other.title, [other.title]]],
+    visible: [[1, left.title], [2, right.title], [3, other.title]], active: other.title,
+  });
+  h.send({ type: 'command', id: 'tabs.show', args: [other.title, 3, true] });
+  const req = await h.next('open');
+  assert.equal(req.column, 2);
+  h.result(req);
+  assert.deepEqual(await h.message(), [3, 3]);
+  tabs(1, [left, other], [0, 0], [1, 1]);
+  assert.deepEqual((await live()).visible, [[1, left.title], [2, other.title]]);
+  await h.stop();
+});

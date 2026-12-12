@@ -199,6 +199,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("group.toggleLayout", "View: Toggle Editor Group Layout", ""),
     ("group.first", "View: Focus First Editor Group", "cmd-1"),
     ("group.second", "View: Focus Second Editor Group", "cmd-2"),
+    ("group.third", "View: Focus Third Editor Group", "cmd-3"),
+    ("group.fourth", "View: Focus Fourth Editor Group", "cmd-4"),
+    ("group.next", "View: Focus Next Editor Group", ""),
+    ("group.previous", "View: Focus Previous Editor Group", ""),
     ("group.move", "View: Move Editor into Other Group", ""),
     ("group.join", "View: Join All Editor Groups", ""),
     ("next", "View: Open Next Editor", "ctrl-tab"),
@@ -291,7 +295,12 @@ enum Bottom {
 #[derive(Clone, Copy)]
 enum Resize {
     Primary,
-    Divider,
+    Divider {
+        gap: usize,
+        stacked: bool,
+        offset: f32,
+        length: f32,
+    },
     Secondary,
     Bottom,
 }
@@ -369,9 +378,6 @@ pub struct Workbench {
     trees: Vec<(host::Tree, UniformListScrollHandle)>,
     version: u64,
     groups: groups::Groups,
-    split_fraction: f32,
-    stacked: bool,
-    tab_scroll: [gpui::ScrollHandle; 2],
     active: usize,
     untitled: usize,
     wrap: bool,
@@ -474,9 +480,6 @@ impl Workbench {
             trees: vec![],
             version: 0,
             groups: Default::default(),
-            split_fraction: 0.5,
-            stacked: false,
-            tab_scroll: Default::default(),
             active: 0,
             untitled: 0,
             wrap: false,
@@ -721,8 +724,9 @@ impl Workbench {
                     self.close(self.active, window, cx)
                 }
             }
-            "split" | "split.down" | "group.toggleLayout" | "group.first" | "group.second"
-            | "group.move" | "group.join" => self.group_command(cmd.0, window, cx),
+            id if matches!(id, "split" | "split.down") || id.starts_with("group.") => {
+                self.group_command(cmd.0, window, cx)
+            }
             "next" | "previous" if !self.tabs.is_empty() => {
                 let tabs = self.groups.indices(self.groups.focused());
                 if let Some(index) = tabs.iter().position(|ix| *ix == self.active) {

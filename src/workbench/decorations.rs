@@ -382,7 +382,7 @@ impl Workbench {
                     }
                     return;
                 }
-                let Some(doc) = (0..2)
+                let Some(doc) = (0..self.groups.len())
                     .filter_map(|group| self.groups.selected(group))
                     .filter_map(|ix| self.tabs.get(ix).and_then(Tab::doc))
                     .find(|doc| doc.path.as_ref() == Some(&path))

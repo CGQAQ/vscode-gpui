@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.73.0
+
+Split any editor group right or down, resize each divider independently, and restore nested layouts with unsaved drafts. Extensions can place text editors and webviews beyond the second column.
+
 ## 0.72.0
 
 Run the bundled TypeScript service independently for each open workspace folder. Module aliases, diagnostics, unsaved edits, rename and configuration reloads respect nested project boundaries.

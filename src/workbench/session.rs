@@ -30,7 +30,9 @@ struct Entry {
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct Snapshot {
-    panes: [Vec<Entry>; 2],
+    panes: Vec<Vec<Entry>>,
+    #[serde(default)]
+    layout: Option<groups::Layout>,
     focused: usize,
     split: f32,
     #[serde(default)]
@@ -128,34 +130,38 @@ impl Entry {
 
 impl Workbench {
     fn snapshot_session(&self, discard: bool) -> Snapshot {
-        let panes = std::array::from_fn(|group| {
-            self.groups
-                .indices(group)
-                .iter()
-                .filter_map(|&ix| {
-                    let doc = self.tabs.get(ix)?.doc()?;
-                    if discard && doc.path.is_none() {
-                        return None;
-                    }
-                    Some(Entry {
-                        path: doc.path.clone(),
-                        draft: (!discard && doc.dirty()).then(|| Draft {
-                            original: doc.saved.original.clone(),
-                            encoding: doc.saved.encoding,
-                            text: doc.text.clone(),
-                        }),
-                        selected: self.groups.selected(group) == Some(ix),
-                        selection: doc.selection,
-                        mode: doc.mode.clone(),
+        let panes = (0..self.groups.len())
+            .map(|group| {
+                self.groups
+                    .indices(group)
+                    .iter()
+                    .filter_map(|&ix| {
+                        let doc = self.tabs.get(ix)?.doc()?;
+                        if discard && doc.path.is_none() {
+                            return None;
+                        }
+                        Some(Entry {
+                            path: doc.path.clone(),
+                            draft: (!discard && doc.dirty()).then(|| Draft {
+                                original: doc.saved.original.clone(),
+                                encoding: doc.saved.encoding,
+                                text: doc.text.clone(),
+                            }),
+                            selected: self.groups.selected(group) == Some(ix),
+                            selection: doc.selection,
+                            mode: doc.mode.clone(),
+                        })
                     })
-                })
-                .collect()
-        });
+                    .collect()
+            })
+            .collect();
+        let (stacked, split) = self.groups.layout.root();
         Snapshot {
             panes,
+            layout: Some(self.groups.layout.clone()),
             focused: self.groups.focused(),
-            split: self.split_fraction,
-            stacked: self.stacked,
+            split,
+            stacked,
             sidebar: self.sidebar_visible,
             primary_width: self.sidebar_width,
             secondary_width: self.secondary.width,
@@ -170,13 +176,25 @@ impl Workbench {
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
         self.bottom_height = state.panel_height.clamp(80., 1200.);
-        self.stacked = state.stacked;
-        self.split_fraction = state.split.clamp(0.1, 0.9);
-        let mut selected = [None; 2];
+        // Older snapshots stored one divider. Prune panes without restored
+        // documents, e.g. those containing only transient extension panels.
+        let count = state.panes.len();
+        let mut layout = state
+            .layout
+            .filter(|l| l.count() == count)
+            .unwrap_or_else(|| {
+                let mut layout = groups::Layout::Leaf;
+                for i in 1..count {
+                    layout.divide(i - 1, state.stacked);
+                }
+                layout.resize(1, state.split);
+                layout
+            });
+        let mut selected = vec![None; count];
         let mut conflicts = 0;
         let mut recovered = 0;
         for (group, pane) in state.panes.into_iter().enumerate() {
-            let create_split = group == 1 && !self.tabs.is_empty();
+            let mut split = !self.tabs.is_empty();
             for entry in pane {
                 if let Some(path) = &entry.path
                     && (!path.is_absolute() || self.index(path).is_some())
@@ -209,20 +227,31 @@ impl Workbench {
                 let doc = self.tabs[ix].doc_mut().unwrap();
                 doc.selection = doc.current_selection(cx);
                 self.groups.sync(self.tabs.len(), ix);
-                if create_split && !self.groups.split() {
-                    self.groups.move_to(ix, 1);
+                if split {
+                    self.groups.split_tab(ix, false);
+                    split = false;
                 }
                 if entry.selected || selected[group].is_none() {
                     selected[group] = Some(ix);
                 }
             }
         }
-        for ix in selected.into_iter().flatten() {
+        for (group, ix) in selected.iter().enumerate().rev() {
+            if ix.is_none() {
+                layout.remove(group);
+            }
+        }
+        if layout.count() == self.groups.len() {
+            self.groups.layout = layout;
+        }
+        for ix in selected.iter().copied().flatten() {
             self.groups.sync(self.tabs.len(), ix);
         }
-        if let Some(ix) = selected[state.focused.min(1)]
-            .or(selected[0])
-            .or(selected[1])
+        if let Some(ix) = selected
+            .get(state.focused)
+            .copied()
+            .flatten()
+            .or_else(|| selected.into_iter().flatten().next())
         {
             self.activate(ix, true, w, cx);
         }
@@ -378,9 +407,14 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     first.update(cx, |app, cx| {
         assert!(app.open_file(&file, None, w, cx));
         app.group_command("split.down", w, cx);
+        app.group_command("split", w, cx);
+        app.groups.layout.resize(2, 0.42);
         app.sidebar_width = 290.;
-        app.split_fraction = 0.6;
-        for (ix, text) in ["changed\n", "draft 😀"].into_iter().enumerate() {
+        app.groups.layout.resize(1, 0.6);
+        for (ix, text) in ["changed\n", "draft 😀", "third draft"]
+            .into_iter()
+            .enumerate()
+        {
             let editor = app.tabs[ix].doc().unwrap().editor.clone();
             editor.update(cx, |s, cx| s.replace_all(text, w, cx));
             app.changed(ix, w, cx);
@@ -392,10 +426,14 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     fs::write(&file, "external").unwrap();
     let second = cx.new(|cx| Workbench::new(launch(), w, cx));
     second.update(cx, |app, cx| {
-        assert!(app.groups.split() && app.active == 1);
+        assert!(app.groups.len() == 3 && app.active == 2);
+        assert_eq!(app.tabs[2].doc().unwrap().text.as_ref(), "third draft");
+        let groups::Layout::Split { children, .. } = &app.groups.layout else {
+            panic!("missing layout")
+        };
+        assert_eq!(children[1].root(), (false, 0.42));
         assert_eq!(app.sidebar_width, 290.);
-        assert_eq!(app.split_fraction, 0.6);
-        assert!(app.stacked);
+        assert_eq!(app.groups.layout.root(), (true, 0.6));
         assert!(app.tabs.iter().all(Tab::dirty));
         assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "changed\n");
         assert_eq!(app.tabs[1].doc().unwrap().text.as_ref(), "draft 😀");
@@ -404,7 +442,9 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         assert_eq!(fs::read_to_string(file).unwrap(), "external");
         app.finish_session(true).unwrap();
     });
-    println!("Verified draft recovery across two editor groups and external change protection.");
+    println!(
+        "Verified draft recovery across three nested editor groups and external change protection."
+    );
 }
 
 #[cfg(test)]
@@ -473,7 +513,8 @@ mod tests {
         assert!(previous.is_none());
         assert!(Store::open(dir.path()).is_err());
         let dirty = Snapshot {
-            panes: [vec![draft(None)], vec![]],
+            panes: vec![vec![draft(None)], vec![]],
+            layout: None,
             focused: 0,
             split: 0.6,
             stacked: false,

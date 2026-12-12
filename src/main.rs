@@ -231,6 +231,8 @@ fn main() -> Result<()> {
                     item("Move Editor into Other Group", "group.move"),
                     item("Focus First Editor Group", "group.first"),
                     item("Focus Second Editor Group", "group.second"),
+                    item("Focus Next Editor Group", "group.next"),
+                    item("Focus Previous Editor Group", "group.previous"),
                     item("Join All Editor Groups", "group.join"),
                     MenuItem::separator(),
                     item("Toggle Primary Side Bar", "sidebar"),

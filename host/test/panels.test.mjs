@@ -99,7 +99,7 @@ test('createWebviewPanel and reveal forward placement once, including relative a
     assert.equal('column' in event || 'preserveFocus' in event, false);
   }
   const reveal = { type: 'reveal', id: first.id };
-  for (const [column, index] of [['One', 0], ['Two', 1], ['Nine', 1], ['Beside', -2]]) {
+  for (const [column, index] of [['One', 0], ['Two', 1], ['Nine', 8], ['Beside', -2]]) {
     run('reveal', column);
     assert.deepEqual(await h.next('reveal'), { ...reveal, column: index, preserveFocus: false });
   }

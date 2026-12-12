@@ -45,7 +45,7 @@ impl Workbench {
             .iter()
             .position(|ix| *ix == self.active)
         {
-            self.tab_scroll[group].scroll_to_item(local);
+            self.groups.scroll(group).scroll_to_item(local);
         }
         self.title(window);
         self.focus_editor(window, cx);
@@ -273,7 +273,7 @@ impl Workbench {
             },
         );
         let selection = cx.observe_in(&editor, window, |this, editor, window, cx| {
-            let Some(ix) = (0..2)
+            let Some(ix) = (0..this.groups.len())
                 .filter_map(|group| this.groups.selected(group))
                 .find(|&ix| {
                     this.tabs

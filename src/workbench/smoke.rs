@@ -361,9 +361,9 @@ async fn exercise(
             .unwrap();
         draw(cx, "stacked");
         drag(cx, 600., 386., 600., 316.);
-        wait_for!(|a: &Workbench, _: &App| (a.split_fraction - 0.4).abs() < 0.01);
+        wait_for!(|a: &Workbench, _: &App| (a.groups.layout.root().1 - 0.4).abs() < 0.01);
         click(cx, 500., 112.);
-        wait_for!(|a: &Workbench, _: &App| a.stacked && a.groups.focused() == 0);
+        wait_for!(|a: &Workbench, _: &App| a.groups.layout.root().0 && a.groups.focused() == 0);
         click(cx, 500., 510.);
         wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 1);
         view.downgrade()
@@ -372,9 +372,27 @@ async fn exercise(
             })
             .unwrap();
         view.read_with(cx, |app, _| {
-            assert!(app.groups.split() && !app.stacked && app.active == 1)
+            assert!(app.groups.split() && !app.groups.layout.root().0 && app.active == 1)
         });
-        eprintln!("Multi-root workbench probe passed");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("split.down"), w, cx);
+                assert_eq!(app.groups.len(), 3);
+                assert_eq!(app.groups.focused(), 2);
+            })
+            .unwrap();
+        draw(cx, "nested-groups");
+        drag(cx, 875., 386., 875., 316.);
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(&a.groups.layout,groups::Layout::Split{children,..} if (children[1].root().1-0.4).abs()<0.01)
+        );
+        key(cx, "cmd-1");
+        wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 0);
+        key(cx, "cmd-3");
+        wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 2);
+        key(cx, "cmd-w");
+        wait_for!(|a: &Workbench, _: &App| a.groups.len() == 2 && a.active == 1);
+        eprintln!("Multi-root and nested group workbench probe passed");
         return;
     }
     if std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some() {
@@ -428,7 +446,7 @@ async fn exercise(
             let (width, height) = handle
                 .update(cx, |_, w, cx| {
                     view.update(cx, |app, cx| {
-                        app.split_fraction = fraction;
+                        app.groups.layout.resize(1, fraction);
                         cx.notify();
                         let size = w.viewport_size();
                         let width =
@@ -1853,7 +1871,7 @@ async fn exercise(
     });
     key(cx, "cmd-2");
     drag(cx, 740., 240., 630., 240.);
-    wait_for!(|a: &Workbench, _: &App| (a.split_fraction - 0.375).abs() < 0.01);
+    wait_for!(|a: &Workbench, _: &App| (a.groups.layout.root().1 - 0.375).abs() < 0.01);
     draw(cx, "split-resized");
     let decorate = |cx: &mut gpui::AsyncApp, action: &str| {
         view.read_with(cx, |a, _| {

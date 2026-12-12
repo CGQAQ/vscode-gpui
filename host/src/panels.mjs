@@ -1,3 +1,4 @@
+import { targetColumn } from './tabs.mjs';
 import { randomUUID } from 'node:crypto';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
@@ -14,10 +15,8 @@ function withinBudget(buffers, length) {
 }
 
 // Code - OSS converts ViewColumn to zero-based positions before the RPC.
-// Keep Beside relative to the focused group and cap numeric requests at two groups.
 function placement({ viewColumn, preserveFocus } = {}) {
-  const column = viewColumn === -2 ? -2
-    : Number.isSafeInteger(viewColumn) && viewColumn >= 0 ? Math.min(viewColumn, 1) : undefined;
+  const column = targetColumn(viewColumn);
   if (column !== undefined || preserveFocus) return { column, preserveFocus: !!preserveFocus };
 }
 

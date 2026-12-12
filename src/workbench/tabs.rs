@@ -49,26 +49,25 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Code - OSS sends zero-based columns. Beside targets the other
+        // Code - OSS sends zero-based columns. Beside targets the next
         // pane. Keep a single editor and undo history for every open file.
         let previous = self.active;
         let had_editor = self.groups.selected(self.groups.focused()).is_some();
         let target = match placement.column {
-            Some(-2) => Some(1 - self.groups.focused()),
-            Some(0) => Some(0),
-            Some(1..) => Some(1),
+            Some(-2) => Some(self.groups.focused() + 1),
+            Some(n @ 0..) => Some((n as usize).min(self.groups.len())),
             _ => None,
         };
         self.groups.sync(self.tabs.len(), previous);
         if let Some(group) = target {
             self.groups.move_to(ix, group);
         }
-        let still_visible = (0..2).any(|group| self.groups.selected(group) == Some(previous));
+        let still_visible = self.groups.visible(previous);
         if had_editor
             && (placement.background
                 || (placement.preserve_focus
                     && still_visible
-                    && (ix == previous || (0..2).any(|g| self.groups.selected(g) == Some(ix)))))
+                    && (ix == previous || self.groups.visible(ix))))
         {
             // A background document load or a reveal beside the active
             // editor must publish its model without stealing keyboard focus.
@@ -100,49 +99,52 @@ impl Workbench {
     }
 
     pub(super) fn group_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let focused = self.groups.focused();
+        let count = self.groups.len();
+        let target = match command {
+            "group.first" => Some(0),
+            "group.second" => Some(1),
+            "group.third" => Some(2),
+            "group.fourth" => Some(3),
+            "group.next" => Some((focused + 1) % count),
+            "group.previous" => Some((focused + count - 1) % count),
+            _ => None,
+        };
+        if let Some(ix) = target.and_then(|group| self.groups.selected(group)) {
+            self.activate(ix, false, w, cx);
+            return;
+        }
         match command {
-            "group.toggleLayout" => {
-                if self.groups.split() {
-                    self.stacked = !self.stacked;
-                    cx.notify();
-                } else {
-                    self.group_command("split.down", w, cx);
-                }
+            "group.toggleLayout" if self.groups.split() => {
+                self.groups.layout.transpose();
+                cx.notify();
             }
-            "group.first" => self.activate(self.groups.selected(0).unwrap_or(0), false, w, cx),
             "group.join" => {
                 self.groups.merge();
                 self.activate(self.active, false, w, cx);
             }
             "group.move" if self.groups.split() => {
-                self.groups.move_to(self.active, 1 - self.groups.focused());
+                self.groups.move_to(self.active, (focused + 1) % count);
                 self.activate(self.active, false, w, cx);
             }
-            "split" | "split.down" | "group.second" | "group.move" => {
-                if command == "split" || command == "split.down" {
-                    self.stacked = command == "split.down";
-                }
-                if let Some(ix) = self.groups.selected(1) {
-                    self.activate(ix, false, w, cx);
-                    return;
-                }
-                // Each editor owns its own undo history. Keep one editable
-                // instance per file. A lone file stays beside a new editor.
+            _ => {
+                // Never orphan a group's last buffer or create two divergent
+                // editable copies of the same file.
                 if self.tabs.is_empty() {
                     self.new_file(w, cx);
                 }
-                let ix = if self.tabs.len() == 1 {
+                let ix = if self.groups.indices(focused).len() == 1 {
                     self.untitled += 1;
-                    let index = self.add_doc(None, Default::default(), w, cx);
+                    let ix = self.add_doc(None, Default::default(), w, cx);
                     self.groups.sync(self.tabs.len(), self.active);
-                    index
+                    ix
                 } else {
                     self.active
                 };
-                self.groups.move_to(ix, 1);
+                self.groups
+                    .split_tab(ix, matches!(command, "split.down" | "group.toggleLayout"));
                 self.activate(ix, false, w, cx);
             }
-            _ => {}
         }
     }
 
@@ -205,7 +207,7 @@ impl Workbench {
         kind: u8,
         cx: &mut Context<Self>,
     ) {
-        let Some(doc) = (0..2)
+        let Some(doc) = (0..self.groups.len())
             .filter_map(|group| self.groups.selected(group))
             .filter_map(|ix| self.tabs.get(ix).and_then(Tab::doc))
             .find(|doc| doc.path.as_deref() == Some(path))

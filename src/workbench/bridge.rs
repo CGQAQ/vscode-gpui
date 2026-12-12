@@ -913,7 +913,7 @@ impl Workbench {
             .map(|view| &view.id);
         // One selected tab per group can be visible, but only the focused tab
         // is active. Hidden panels also retain their column when tabs move.
-        let editors: Vec<_> = (0..=usize::from(self.groups.split()))
+        let editors: Vec<_> = (0..self.groups.len())
             .map(|group| {
                 self.groups
                     .selected(group)
