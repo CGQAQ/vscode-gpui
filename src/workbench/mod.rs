@@ -24,6 +24,7 @@ mod lenses;
 mod menus;
 mod notebook;
 mod picker;
+mod projects;
 mod reload;
 mod review;
 mod saving;
@@ -119,6 +120,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
     ("open", "File: Open File…", "cmd-o"),
+    ("addFolder", "File: Add Folder to Workspace…", ""),
+    ("saveWorkspaceAs", "File: Save Workspace As…", ""),
     ("openWorkspace", "File: Open Workspace from File…", ""),
     ("folder", "File: Open Folder in New Window…", "cmd-k cmd-o"),
     ("openWith", "View: Reopen Editor With…", ""),
@@ -665,7 +668,8 @@ impl Workbench {
             "new" => self.new_file(window, cx),
             "openNotebook" | "asNotebook" | "runCell" | "addCode" | "addMarkdown"
             | "deleteCell" => self.notebook_command(cmd.0, window, cx),
-            "open" | "folder" | "openWorkspace" | "load" | "vsix" | "install" => {
+            "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), cx),
+            "open" | "folder" | "addFolder" | "openWorkspace" | "load" | "vsix" | "install" => {
                 self.prompt(cmd.0, window, cx)
             }
             "openWith" => self.choose_editor(cx),

@@ -47,7 +47,7 @@ function removal(text, path) {
   return edits.sort((a, b) => a.offset - b.offset);
 }
 
-export function createSettings(workspace, dataDir, defaults, report) {
+export function createSettings(workspace, dataDir, defaults, resourceKeys, report) {
   const file = workspace.configuration?.fsPath;
   const folders = file || workspace.folders.length > 1 ? workspace.folders : [];
   const folderSettings = folder => join(folder.uri.fsPath, '.vscode', 'settings.json');
@@ -92,20 +92,26 @@ export function createSettings(workspace, dataDir, defaults, report) {
   async function update(target, key, value, overrides, scopeToLanguage) {
     const resource = URI.revive(overrides?.resource);
     const folder = resource?.scheme === 'file' ? containingFolder(folders, resource.fsPath) : undefined;
+    // Only explicit Global updates may modify the user file. For an omitted
+    // target mirror MainThreadConfiguration's workspace / resource distinction.
+    if (target == null && resource && folders.length && resourceKeys.has(key)) {
+      target = ConfigurationTarget.WORKSPACE_FOLDER;
+    }
     let scope = 'workspace';
     if (target === ConfigurationTarget.USER) scope = 'userLocal';
     else if (target === ConfigurationTarget.WORKSPACE_FOLDER && folders.length) {
       if (!folder) throw new Error('Folder settings require a resource in the workspace');
       scope = folder.index;
-    } else if (target == null) {
-      if (folder && Object.hasOwn(previous[folder.index] ?? {}, key)) scope = folder.index;
-      else if (!Object.hasOwn(previous.workspace ?? {}, key)) scope = 'userLocal';
     }
     const path = paths.get(scope);
-    if (!path || (scope === 'workspace' && file && !existsSync(file))) throw new Error('Missing workspace file');
-    const { text } = read(path);
-    const language = scopeToLanguage && overrides?.overrideIdentifier;
-    const property = language ? ['[' + language + ']', key] : [key];
+    if (!path) throw new Error('Save the workspace to a file first.');
+    if (scope === 'workspace' && file && !existsSync(file)) throw new Error('Missing workspace file');
+    const { text, raw } = read(path);
+    const values = scope === 'workspace' && file ? raw.settings : raw;
+    const language = overrides?.overrideIdentifier;
+    const section = '[' + language + ']';
+    const override = language && (scopeToLanguage ?? Object.hasOwn(values?.[section] ?? {}, key));
+    const property = override ? [section, key] : [key];
     if (scope === 'workspace' && file) property.unshift('settings');
     const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
     const original = text.slice(bom.length) || '{}\n';

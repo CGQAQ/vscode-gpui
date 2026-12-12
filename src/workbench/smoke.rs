@@ -55,9 +55,9 @@ The code span `<sub>` stays literal.
 pub(crate) fn run(cx: &mut App) {
     std::thread::spawn(|| {
         let timeout = if std::env::var_os("CODE_GPUI_LIVE_REGISTRY").is_some() {
-            180 // search and details each have an additional 30-second wait
+            360 // search and details each have an additional 30-second wait
         } else {
-            160
+            300 // Allow for full-frame captures on slower macOS runners.
         };
         std::thread::sleep(Duration::from_secs(timeout));
         eprintln!("Workbench smoke test timed out");

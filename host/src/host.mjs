@@ -11,6 +11,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
+import { isWithin } from './workspace.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createAccounts } from './accounts.mjs';
 import { createMenus } from './menus.mjs';
@@ -174,9 +175,16 @@ async function findFiles(folder, options, token) {
   const limit = options.maxResults ?? Infinity;
   for (const cwd of bases) {
     if (token.isCancellationRequested || files.size >= limit) break;
-    for await (const path of fs.glob(pattern, { cwd, exclude })) {
+    // Reject direct parent and absolute escapes before starting the scan.
+    // Activation can supply several patterns, only some of which may apply.
+    const patterns = (Array.isArray(pattern) ? pattern : [pattern])
+      .filter(glob => isWithin(cwd, resolve(cwd, glob)));
+    if (!patterns.length) continue;
+    for await (const path of fs.glob(patterns, { cwd, exclude })) {
       if (token.isCancellationRequested) break;
       const absolute = resolve(cwd, path);
+      // Brace expansion can also introduce parent segments.
+      if (!isWithin(cwd, absolute)) continue;
       if (!files.has(absolute) && (await fs.stat(absolute).catch(() => null))?.isFile()) files.add(absolute);
       if (files.size >= limit) break;
     }

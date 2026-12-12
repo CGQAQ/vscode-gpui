@@ -177,7 +177,7 @@ mod tests {
 
 // Locate top-level properties in the comment-masked copy. Change only the
 // requested value, preserving other properties, comments, BOM and line endings.
-fn updated(raw: &str, key: &str, value: &Value) -> Result<String> {
+pub(super) fn updated(raw: &str, key: &str, value: &Value) -> Result<String> {
     update_object(raw, key, value, None)
 }
 

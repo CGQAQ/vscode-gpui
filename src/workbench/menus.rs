@@ -24,6 +24,7 @@ pub(super) enum ExplorerAction {
     Rename(PathBuf, bool),
     Trash(PathBuf),
     Toggle(PathBuf),
+    RemoveFolder(PathBuf),
     Copy(PathBuf),
 }
 
@@ -466,6 +467,12 @@ impl Workbench {
                 Box::new(ExplorerAction::Copy(relative.to_owned())),
             );
         }
+        if self.workspace.project.is_root(&path) && self.workspace.project.folders.len() > 1 {
+            menu = menu.separator().menu(
+                "Remove Folder from Workspace…",
+                Box::new(ExplorerAction::RemoveFolder(path.clone())),
+            );
+        }
         if !self.workspace.project.is_root(&path) {
             menu = menu
                 .separator()
@@ -498,6 +505,7 @@ impl Workbench {
                 self.open_file(path, None, window, cx);
             }
             ExplorerAction::OpenToSide(path) => self.open_to_side(path, window, cx),
+            ExplorerAction::RemoveFolder(path) => self.change_folders(Some(path), vec![], cx),
             ExplorerAction::Toggle(path) => {
                 if !self.workspace.project.multi() && path == &self.workspace.root {
                     self.expanded = !self.expanded;

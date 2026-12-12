@@ -27,12 +27,16 @@ export function workspaceLayout(root) {
   };
 }
 
+export function isWithin(base, path) {
+  const rel = relative(base, path);
+  return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
+}
+
 // As with getWorkspaceFolder, a nested workspace folder takes precedence.
 export function containingFolder(folders, path) {
   let match;
   for (const folder of folders) {
-    const rel = relative(folder.uri.fsPath, path);
-    if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) continue;
+    if (!isWithin(folder.uri.fsPath, path)) continue;
     if (!match || folder.uri.fsPath.length > match.uri.fsPath.length) match = folder;
   }
   return match;

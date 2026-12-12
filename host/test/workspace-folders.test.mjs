@@ -69,3 +69,78 @@ test('workspace file, activation, search, watchers and configuration span named 
   assert.equal(await h.message(), 'Library/secondary.watch');
   await h.stop();
 });
+
+test('implicit configuration updates stay in the workspace and preserve a scoped language override', async t => {
+  const p = project(t);
+  const child = join(p.root, 'nested');
+  const file = join(p.dir, 'Team.code-workspace');
+  const roots = [{ path: p.root, name: 'Root' }, { path: child, name: 'Nested' }];
+  mkdirSync(join(child, '.vscode'), { recursive: true });
+  const settings = join(child, '.vscode', 'settings.json');
+  writeFileSync(settings, '{"[javascript]":{"demo.language":1}}');
+  writeFileSync(file, JSON.stringify({ folders: roots }));
+  mkdirSync(join(p.dir, 'state'));
+  const global = join(p.dir, 'state', 'settings.json');
+  writeFileSync(global, '{"demo.value":"global"}');
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    publisher: 'local', name: 'implicit-settings', version: '1.0.0', engines: { vscode: '^1.90.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+    contributes: { configuration: { properties: {
+      'demo.resource': { type: 'string', scope: 'resource' },
+      'demo.language': { type: 'number', scope: 'language-overridable' },
+      'demo.value': { type: 'string', scope: 'window' },
+    } } },
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `
+    const { workspace: w, window, Uri } = require('vscode');
+    exports.activate = async () => {
+      const [root, nested] = w.workspaceFolders;
+      const uri = Uri.joinPath(nested.uri, 'child.js');
+      const lang = { uri, languageId: 'javascript' };
+      await w.getConfiguration('demo').update('value', 'shared');
+      await w.getConfiguration('demo', uri).update('resource', 'scoped');
+      await w.getConfiguration('demo', lang).update('language', 2);
+      const read = scope => w.getConfiguration('demo', scope).get('resource');
+      window.showInformationMessage(JSON.stringify([read(root.uri), read(uri),
+        w.getConfiguration('demo', lang).get('language')]));
+    };
+  `);
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(roots), CODE_GPUI_WORKSPACE_FILE: file };
+  const h = await launch(t, p, p.dir);
+  const values = await h.message();
+  assert.deepEqual(JSON.parse(readFileSync(global, 'utf8')), { 'demo.value': 'global' });
+  assert.deepEqual(values, [null, 'scoped', 2]);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { folders: roots, settings: { 'demo.value': 'shared' } });
+  assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')), {
+    '[javascript]': { 'demo.language': 2 }, 'demo.resource': 'scoped',
+  });
+  await h.stop();
+});
+
+test('file search stays within the requested root even when a glob contains a parent segment', async t => {
+  const p = project(t);
+  const other = join(p.dir, 'second');
+  mkdirSync(other);
+  writeFileSync(join(other, 'other.js'), '');
+  writeFileSync(join(p.dir, 'outside.js'), '');
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    publisher: 'local', name: 'scoped-search', version: '1.0.0', engines: { vscode: '^1.90.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `
+    const { workspace: w, window, RelativePattern } = require('vscode');
+    exports.activate = async () => {
+      const scoped = pattern => w.findFiles(new RelativePattern(w.workspaceFolders[0], pattern));
+      window.showInformationMessage(JSON.stringify([
+        (await w.findFiles('../outside.js')).length, (await scoped('../second/*.js')).length,
+        (await scoped('*.js')).length,
+      ]));
+    };
+  `);
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify([
+    { path: p.root, name: 'App' }, { path: other, name: 'Other' },
+  ]) };
+  const h = await launch(t, p, p.dir);
+  assert.deepEqual(await h.message(), [0, 0, 1]);
+  await h.stop();
+});

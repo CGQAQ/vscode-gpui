@@ -561,15 +561,15 @@ impl Workbench {
         let pick = cx.prompt_for_paths(PathPromptOptions {
             files,
             directories: !files,
-            multiple: matches!(kind, "open" | "folder"),
+            multiple: matches!(kind, "open" | "folder" | "addFolder"),
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = pick.await else { return };
-            if matches!(kind, "folder" | "openWorkspace") {
-                let _ = this.update(cx, |this,cx| match workspace::Project::open(paths) {
-                    Ok(project) => crate::open(Launch {project,files:vec![],extensions:vec![],disable_extensions:this.disable_extensions},cx),
-                    Err(err) => this.message("error",format!("{err:#}"),cx),
+            if matches!(kind, "folder" | "openWorkspace" | "addFolder") {
+                let _ = this.update(cx, |this,cx| {
+                    if kind == "addFolder" {this.change_folders(None,paths,cx);}
+                    else {this.open_project(workspace::Project::open(paths),cx);}
                 });
                 return;
             }

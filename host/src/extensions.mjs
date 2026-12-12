@@ -115,6 +115,7 @@ export function setup(workspace, roots, report) {
   const defaults = Object.create(null);
   defaults['editor.tabSize'] = 4;
   defaults['editor.insertSpaces'] = true;
+  const resourceKeys = new Set(['editor.tabSize', 'editor.insertSpaces']);
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',
     'javascriptreact', 'typescriptreact', 'jsonc', 'toml', 'css', 'html', 'yaml', 'c', 'cpp', 'go', 'shellscript',
     'sql', 'java', 'ruby', 'swift', 'xml']);
@@ -123,6 +124,8 @@ export function setup(workspace, roots, report) {
     for (const group of many(contributes?.configuration)) {
       for (const [key, schema] of Object.entries(group.properties ?? {})) {
         if (schema.default !== undefined) defaults[key] = schema.default;
+        const scope = schema.scope ?? group.scope;
+        if (scope === 'resource' || scope === 'language-overridable') resourceKeys.add(key);
       }
     }
   }
@@ -135,7 +138,7 @@ export function setup(workspace, roots, report) {
   const global = join(dataDir, 'state', 'global');
   for (const path of [storage, global]) mkdirSync(path, { recursive: true, mode: 0o700 });
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
-  const settings = createSettings(layout, dataDir, defaults, report);
+  const settings = createSettings(layout, dataDir, defaults, resourceKeys, report);
   const allExtensions = extensions.map(entry => entry.description);
   const views = new Map(extensions.flatMap(entry => [...entry.views]));
   const locations = new Map();

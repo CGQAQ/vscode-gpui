@@ -161,6 +161,8 @@ fn main() -> Result<()> {
                     item("Reopen Editor With…", "openWith"),
                     item("Open Folder…", "folder"),
                     item("Open Workspace from File…", "openWorkspace"),
+                    item("Add Folder to Workspace…", "addFolder"),
+                    item("Save Workspace As…", "saveWorkspaceAs"),
                     MenuItem::separator(),
                     item("Save", "save"),
                     item("Save As…", "saveAs"),

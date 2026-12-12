@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.69.0
+
+Save a workspace, add folders or remove a root from Explorer. New folder sets open separately. Extension file searches respect their base, and implicit settings updates stay in the workspace.
+
 ## 0.68.0
 
 Open multiple private shell tabs, pick a working folder, and use workspace-aware extension terminals with folder-specific environment changes.
