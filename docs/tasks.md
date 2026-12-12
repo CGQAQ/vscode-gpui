@@ -61,6 +61,28 @@ Create a file named `.vscode/tasks.json` in a scratch project.
 
 The first task works without an extension. To resolve the second task, load the [Greeting Task extension](../examples/tasks-extension). It contributes a provider and an additional task named **Say hello**. The **GPUI: Run Greeting Task** command exercises `vscode.tasks.fetchTasks` and `executeTask`.
 
+## Ask for input before running
+
+Use `promptString` for text or `pickString` for a list. Define the inputs next to `tasks` in the same configuration.
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [{
+    "label": "Run tests",
+    "type": "process",
+    "command": "cargo",
+    "args": ["test", "--profile", "${input:profile}", "${input:filter}"]
+  }],
+  "inputs": [
+    { "id": "profile", "type": "pickString", "description": "Build profile", "options": ["dev", "release"], "default": "dev" },
+    { "id": "filter", "type": "promptString", "description": "Test name", "default": "" }
+  ]
+}
+```
+
+Each input is requested once per configuration per run, including dependencies. **Escape** cancels the run. Check the resolved command and arguments in **Tasks** before approving. Enter only non-sensitive text because arguments appear in the review panel.
+
 ## Run a group of tasks
 
 Add a compound task to the `tasks` array to combine existing task labels.
@@ -102,7 +124,7 @@ Running the task again clears its previous findings and leaves unrelated diagnos
 
 - Local JSONC tasks use version 2.0.0, including process and shell tasks, group selection, platform overrides, environment, working directory, shell choice and common workspace, environment and active-file variables. Shell command lines are evaluated by the configured shell. Process arguments are passed directly.
 - The host uses the Code - OSS task APIs for provider activation, discovery, resolution, execution, task start and end, process start and end, and termination. It supports `ProcessExecution`, `ShellExecution` and `CustomExecution`. Custom executions use extension pseudoterminals. The panel runs one task or group at a time and shows combined plain-text output, with a bounded tail of 2,000 lines. High-volume output may be truncated.
-- Task input, variable commands and interactive input variables are unavailable. Use a terminal for interactive commands.
+- Password and command inputs, command variables and interactive process stdin are unavailable. Use a terminal for interactive commands.
 - Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host. Contributed profiles, links in extension terminals and session-scoped environment collections are supported. Advanced shell integration and split locations remain unavailable.
 
 Only load trusted extensions. Task approval applies to the tasks API. Extensions can also start their own processes and terminals with your account's permissions. Closing the workbench or restarting its host ends the current task and extension terminals.

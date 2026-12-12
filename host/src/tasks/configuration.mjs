@@ -4,6 +4,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { parse } from 'vs/base/common/json.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
+import { inputDefinitions } from './inputs.mjs';
 import { containingFolder, namedFolder } from '../workspace.mjs';
 
 const platform = { darwin: 'osx', linux: 'linux', win32: 'windows' }[process.platform];
@@ -55,7 +56,7 @@ function configuredTasks(config, source) {
     const matches = list(matcher).filter(m => typeof m === 'string');
     const dto = {
       definition, name: String(label || task.task || task.script || type),
-      source,
+      source, [inputDefinitions]: defaults.inputs,
       group: group && { _id: group.kind ?? group, isDefault: group.isDefault },
       isBackground, detail, problemMatchers: matches, presentationOptions: task.presentation,
     };
@@ -92,7 +93,7 @@ export function taskFolder(task, workspace) {
   return workspace.folders.find(folder => folder.uri.toString() === uri.toString());
 }
 
-function substitutions(layout, workspace, file) {
+function substitutions(layout, workspace, file, inputs) {
   const variables = {
     workspaceFolder: workspace, workspaceRoot: workspace, workspaceFolderBasename: basename(workspace),
     userHome: homedir(), pathSeparator: sep, '/': sep, file,
@@ -104,6 +105,7 @@ function substitutions(layout, workspace, file) {
   return value => {
     if (typeof value !== 'string') throw new Error('Expected a string in the command, arguments or environment');
     return value.replace(/\$\{([^}]+)\}/g, (_, key) => {
+      if (key.startsWith('input:') && inputs?.has(key.slice(6))) return inputs.get(key.slice(6));
       if (key.startsWith('env:')) return process.env[key.slice(4)] ?? '';
       const scoped = /^(workspaceFolder|workspaceRoot|workspaceFolderBasename):(.+)$/.exec(key);
       if (scoped) {
@@ -144,7 +146,7 @@ function shellCommand(execution, substitute, shell) {
   }).join(' ');
 }
 
-export function plan(task, layout, file) {
+export function plan(task, layout, file, inputs) {
   const folder = taskFolder(task, layout);
   if (!folder && task.source.scope?.scheme) throw new Error('Unknown workspace folder for task ' + task.name);
   // Workspace and global tasks use the first root unless options.cwd overrides it.
@@ -152,7 +154,7 @@ export function plan(task, layout, file) {
   const execution = task.execution;
   if (execution?.customExecution) return { custom: true, cwd: workspace, keys: [] };
   if (!execution) throw new Error('No task provider resolved ' + task.name);
-  const sub = substitutions(layout, workspace, file);
+  const sub = substitutions(layout, workspace, file, inputs);
   const { options = {} } = execution;
   const cwd = options.cwd == null ? workspace : resolve(workspace, sub(options.cwd));
   const env = { ...process.env };

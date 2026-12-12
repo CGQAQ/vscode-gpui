@@ -23,8 +23,8 @@ export function matchTask(tasks, ref, phase) {
 
 // Validate and expand the complete graph before requesting any approvals.
 // A shared vertex appears in the review list once, in dependency-first order.
-export function prepareGroup(root, catalog, workspace, file, fingerprint, matchers, phase) {
-  const visiting = new Set(), jobs = new Map(), reviews = [];
+export function prepareGroup(root, catalog, workspace, fingerprint, phase) {
+  const visiting = new Set(), jobs = new Map(), ordered = [];
   function visit(task) {
     if (visiting.has(task)) throw new Error('Circular task dependency at ' + task.name);
     if (jobs.has(task)) return jobs.get(task);
@@ -33,14 +33,9 @@ export function prepareGroup(root, catalog, workspace, file, fingerprint, matche
     if (task.dependencies && !['sequence', 'parallel'].includes(task.order)) {
       throw new Error('Invalid dependsOrder on ' + task.name);
     }
-    const prepared = task.compound ? undefined : plan(task, workspace, file);
-    const matcher = prepared && matchers(task, prepared.cwd);
-    if (task.isBackground && !matcher?.watching && (phase || task !== root)) {
-      throw new Error((phase ?? 'Task dependency') + ' requires a foreground task or a background task with a readiness matcher');
-    }
     // CustomExecution callbacks are stored upstream under the $createTaskId key.
-    const id = prepared?.custom ? (task._id ?? fingerprint(task)) : randomUUID();
-    const job = { execution: { id, task }, plan: prepared, matcher };
+    const id = task.execution?.customExecution ? (task._id ?? fingerprint(task)) : randomUUID();
+    const job = { execution: { id, task } };
     jobs.set(task, job);
     visiting.add(task);
     // A sibling folder can contain a task with exactly the same label or
@@ -52,14 +47,30 @@ export function prepareGroup(root, catalog, workspace, file, fingerprint, matche
     }
     job.children = [...new Set((task.dependencies ?? []).map(ref => visit(matchTask(candidates, ref))))];
     visiting.delete(task);
-    if (prepared) reviews.push(job);
+    ordered.push(job);
     return job;
   }
   const job = visit(root);
-  const ids = new Set([...jobs.values()].map(j => j.execution.id));
-  const session = phase === 'preLaunchTask' && reviews.some(job => job.matcher?.watching)
-    ? Promise.withResolvers() : undefined;
-  return { root: job, execution: job.execution, reviews, ids, phase, session, active: new Set(), consent: new CancellationTokenSource() };
+  const ids = new Set(ordered.map(j => j.execution.id));
+  return { root: job, execution: job.execution, ordered, ids, phase, active: new Set(), consent: new CancellationTokenSource() };
+}
+
+// Resolve the complete graph once, before the first task review.
+export function preparePlans(group, workspace, file, matchers, inputs) {
+  const { phase } = group;
+  group.reviews = [];
+  for (const job of group.ordered) {
+    const { task } = job.execution;
+    if (!task.compound) {
+      job.plan = plan(task, workspace, file, inputs(task));
+      job.matcher = matchers(task, job.plan.cwd);
+      group.reviews.push(job);
+    }
+    if (task.isBackground && !job.matcher?.watching && (phase || job !== group.root)) {
+      throw new Error((phase ?? 'Task dependency') + ' requires a foreground task or a background task with a readiness matcher');
+    }
+    if (phase === 'preLaunchTask' && job.matcher?.watching) group.session ??= Promise.withResolvers();
+  }
 }
 
 async function halt(group, force) {

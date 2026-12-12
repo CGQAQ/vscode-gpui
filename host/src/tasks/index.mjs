@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { createProblemMatchers } from './problems.mjs';
+import { inputDefinitions, taskInputs } from './inputs.mjs';
 import { taskFolder, workspaceTasks } from './configuration.mjs';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
-import { finishWatchers, matchTask, prepareGroup, runGroup, stopGroup } from './dependencies.mjs';
+import { finishWatchers, matchTask, prepareGroup, preparePlans, runGroup, stopGroup } from './dependencies.mjs';
 
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -44,7 +45,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
           if (resolved) {
             task = { ...resolved, _id: fingerprint(resolved), name: task.name, group: task.group ?? resolved.group,
               isBackground: task.isBackground ?? resolved.isBackground,
-              configuredMatchers: task.configuredMatchers,
+              configuredMatchers: task.configuredMatchers, [inputDefinitions]: task[inputDefinitions],
               detail: task.detail ?? resolved.detail, dependencies: task.dependencies, order: task.order, hidden: task.hidden };
             break;
           }
@@ -77,11 +78,18 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
     if (current) throw new Error('A task is already running or awaiting review');
     const task = value.definition ? value : known.get(value.id);
     if (!task) throw new Error('Task is no longer available. Refresh the task list.');
-    const group = prepareGroup(task, catalogs.get(task), workspace, debug ? debug.file : activeFile(), fingerprint, matchers, debug?.phase);
+    const group = prepareGroup(task, catalogs.get(task), workspace, fingerprint, debug?.phase);
     group.cancel = debug?.token.onCancellationRequested(() => stopGroup(group).catch(report));
-    group.key = fingerprint(value);
     current = group;
     try {
+      const file = debug ? debug.file : activeFile();
+      const inputs = taskInputs(group.ordered);
+      for (const { message, accept } of inputs.prompts) {
+        const reply = await request(message, group.consent.token);
+        if (!reply.ok || disconnected || group.cancelled || !accept(reply.value)) return;
+      }
+      preparePlans(group, workspace, file, matchers, inputs.values);
+      group.key = fingerprint(value);
       for (const [index, job] of group.reviews.entries()) {
         const { plan: prepared, execution: { task } } = job;
         const result = await request({

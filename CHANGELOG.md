@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.82.0
+
+Tasks can prompt for text or offer named choices before command review. Dependencies share answers within the same configuration for a single run. Cancelling an input also cancels dependent tasks and debugger launch.
+
 ## 0.81.0
 
 Source Control extensions can add toolbar buttons and context menus to groups and individual resources. Actions respect current context and enablement and receive the original provider object when invoked.
