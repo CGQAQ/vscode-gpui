@@ -334,6 +334,7 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_EDITS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_NOTEBOOK_COLUMNS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_NOTEBOOK_SELECTIONS_PROBE").is_some()
     {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         launch.extensions = vec![
@@ -3406,6 +3407,62 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_SELECTIONS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let path = root.join("multi.gpnb");
+        let cells = ["heading","one","two","three","four"].into_iter().enumerate()
+            .map(|(index,text)| json!({"text":text,"language":if index == 0 {"markdown"} else {"plaintext"}})).collect::<Vec<_>>();
+        fs::write(&path, json!({"cells":cells}).to_string()).unwrap();
+        let inspect = |cx: &mut gpui::AsyncApp, args: Value| {
+            view.read_with(cx, |app, _| {
+                app.send(json!({"type":"command","id":"test.notebookSelections","args":args}))
+            })
+        };
+        inspect(cx, json!(["show", [[3, 5], [0, 2]]]));
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
+            Some(Tab::Notebook(book)) if book.selection.ranges == [3..5,0..2])
+        );
+        let header = |cx: &mut gpui::AsyncApp, handle, shift, toggle| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    app.select_cell_header(handle, shift, toggle, w, cx)
+                })
+                .unwrap();
+        };
+        header(cx, 1, false, false);
+        header(cx, 3, true, false);
+        header(cx, 2, false, true);
+        header(cx, 0, false, true);
+        inspect(cx, json!(["read"]));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#""tag":"read","ranges":[[0,2],[3,4]]"#)));
+        draw(cx, "notebook-selections");
+        key(cx, "shift-enter");
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
+            Some(Tab::Notebook(book)) if book.has_output("ONE") && book.has_output("THREE"))
+        );
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("deleteCell"), w, cx);
+                app.command(&Cmd("save"), w, cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
+        let data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(data["cells"].as_array().unwrap().len(), 2);
+        assert_eq!(data["cells"][0]["text"], "two");
+        assert_eq!(data["cells"][1]["text"], "four");
+        assert_eq!(data["cells"][0]["outputs"], json!([]));
+        assert_eq!(data["cells"][1]["outputs"], json!([]));
+        println!(
+            "Verified notebook selection ranges, native header gestures, Shift+Enter batch execution, deletion and save."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_COLUMNS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         let first = root.join("a.gpnb");
@@ -3451,7 +3508,7 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| seen(
             app,
             r#""tag":"select","column":4,"selected":0,"active":0,"visible":[2,4],"group":1"#
-        ) && matches!(app.tabs.get(1),Some(Tab::Notebook(book))if book.selected==0));
+        ) && matches!(app.tabs.get(1),Some(Tab::Notebook(book))if book.selection.focus==0));
         key(cx, "cmd-2");
         wait_for!(|app: &Workbench, _: &App| app.notebook_index(&second) == Some(app.active));
         key(cx, "cmd-w");
@@ -3527,7 +3584,7 @@ async fn exercise(
         view.downgrade().update_in(cx, |app,w,cx| {
             assert_eq!(app.active,slot);
             assert!(app.notebook_index(&path).is_none());
-            assert!(matches!(&app.tabs[slot],Tab::Notebook(book) if !book.dirty && book.selected == 1));
+            assert!(matches!(&app.tabs[slot],Tab::Notebook(book) if !book.dirty && book.selection.focus == 1));
             app.command(&Cmd("addMarkdown"),w,cx);
             app.command(&Cmd("save"),w,cx);
         }).unwrap();

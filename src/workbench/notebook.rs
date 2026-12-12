@@ -2,6 +2,8 @@
 //! serializer data, binary outputs, and the association with the controller.
 mod preview;
 mod renderer;
+mod selection;
+use selection::Selection;
 mod view;
 
 use super::*;
@@ -33,7 +35,7 @@ pub(super) struct Notebook {
     cells: Vec<Cell>,
     budget: preview::Budget,
     next_handle: u64,
-    pub(super) selected: usize,
+    pub(super) selection: Selection,
     scroll: ScrollHandle,
     revision: u64,
     saving_as: Option<PathBuf>,
@@ -52,7 +54,7 @@ impl Notebook {
         window: &mut Window,
         cx: &mut Context<Workbench>,
     ) {
-        if let Some(cell) = self.cells.get(self.selected) {
+        if let Some(cell) = self.cells.get(self.selection.focus) {
             window.focus(&cell.editor.focus_handle(cx), cx);
         } else {
             window.focus(fallback, cx);
@@ -95,6 +97,11 @@ impl Notebook {
             }
         }
         true
+    }
+
+    fn selection_event(&self) -> Value {
+        json!({"type":"notebook","op":"select","id":self.id,
+               "selections":self.selection.ranges})
     }
 
     fn changed(&mut self) {
@@ -200,13 +207,15 @@ impl Workbench {
             },
         );
         let handle = data.handle;
+        let notebook = id.to_owned();
         let focus = cx.on_focus(&editor.focus_handle(cx), window, move |this, _, cx| {
             if let Some(Tab::Notebook(book)) = this.tabs.get_mut(this.active)
+                && book.id == notebook
                 && let Some(index) = book.cells.iter().position(|cell| cell.handle == handle)
-                && book.selected != index
+                && book.selection.focus != index
             {
-                book.selected = index;
-                let event = json!({"type":"notebook","op":"select","id":book.id,"index":index});
+                book.selection = Selection::single(index, book.cells.len());
+                let event = book.selection_event();
                 this.send(event);
                 cx.notify();
             }
@@ -251,6 +260,33 @@ impl Workbench {
         }
     }
 
+    pub(super) fn select_cell_header(
+        &mut self,
+        handle: u64,
+        extend: bool,
+        toggle: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let Some(index) = book.cells.iter().position(|cell| cell.handle == handle) else {
+            return;
+        };
+        let next = book
+            .selection
+            .click(index, extend, toggle, book.cells.len());
+        let changed = book.selection.ranges != next.ranges;
+        book.selection = next;
+        book.focus(&self.focus, window, cx);
+        if changed {
+            let event = book.selection_event();
+            self.send(event);
+        }
+        cx.notify();
+    }
+
     fn cell_action(
         &mut self,
         command: &str,
@@ -274,7 +310,26 @@ impl Workbench {
             );
             return;
         }
-        let index = index.unwrap_or(book.selected);
+        if command == "selectAllCells" && !book.cells.is_empty() {
+            let ranges = std::iter::once(0..book.cells.len()).collect();
+            book.selection = Selection::new(ranges, Some(book.selection.focus), book.cells.len());
+            book.focus(&self.focus, window, cx);
+            let event = book.selection_event();
+            self.send(event);
+            cx.notify();
+            return;
+        }
+        let mut targets = book.selection.indices();
+        // A row action outside the selection targets that row alone. An
+        // empty selection from an extension must never run the nearby cell.
+        let outside = index.is_some_and(|ix| !targets.contains(&ix));
+        let index = index.unwrap_or(book.selection.focus);
+        if outside {
+            if index >= book.cells.len() {
+                return;
+            }
+            targets = std::collections::BTreeSet::from([index]);
+        }
         let event = match command {
             "addCode" | "addMarkdown" => {
                 let index = (index + 1).min(book.cells.len());
@@ -306,24 +361,50 @@ impl Workbench {
                     ),
                 );
                 book.changed();
-                book.selected = index;
+                book.selection = Selection::single(index, book.cells.len());
                 event
             }
-            "deleteCell" if index < book.cells.len() => {
-                if book.cells[index].running {
-                    self.message("warn", "Stop the cell before deleting it.", cx);
+            "deleteCell" if !targets.is_empty() => {
+                if targets
+                    .iter()
+                    .any(|&i| book.cells[i].running || book.cells[i].editor.read(cx).is_composing())
+                {
+                    self.message(
+                        "warn",
+                        "Finish editing or stop the selected cells before deleting them.",
+                        cx,
+                    );
                     return;
                 }
-                let cell = book.cells.remove(index);
+                let first = *targets.first().unwrap();
+                let handles: Vec<_> = targets.iter().map(|&i| book.cells[i].handle).collect();
+                let mut i = 0;
+                book.cells.retain(|_| {
+                    let keep = !targets.contains(&i);
+                    i += 1;
+                    keep
+                });
                 book.changed();
-                book.selected = index.min(book.cells.len().saturating_sub(1));
-                json!({"type":"notebook","op":"remove","id":book.id,"handle":cell.handle})
+                book.selection = Selection::single(first, book.cells.len());
+                json!({"type":"notebook","op":"remove","id":book.id,"handles":handles})
             }
-            "runCell" if book.cells.get(index).is_some_and(|c| !c.markup) => {
-                let cell = &book.cells[index];
-                let op = if cell.running { "cancel" } else { "run" };
-                book.selected = index;
-                json!({"type":"notebook","op":op,"id":book.id,"handle":cell.handle})
+            "runCell" if !targets.is_empty() => {
+                let cancel = targets.iter().any(|&i| book.cells[i].running);
+                let handles: Vec<_> = targets
+                    .iter()
+                    .map(|&i| &book.cells[i])
+                    .filter(|c| !c.markup && (!cancel || c.running))
+                    .map(|c| c.handle)
+                    .collect();
+                if handles.is_empty() {
+                    self.message("info", "Select a code cell first.", cx);
+                    return;
+                }
+                if outside {
+                    book.selection = Selection::single(index, book.cells.len());
+                }
+                let op = if cancel { "cancel" } else { "run" };
+                json!({"type":"notebook","op":op,"id":book.id,"handles":handles})
             }
             _ => {
                 self.message("info", "Select a code cell first.", cx);
@@ -331,23 +412,17 @@ impl Workbench {
             }
         };
         book.focus(&self.focus, window, cx);
-        book.scroll.scroll_to_item(book.selected);
-        let selection = (!book.cells.is_empty()).then(|| {
-            json!({
-                "type":"notebook","op":"select","id":book.id,"index":book.selected
-            })
-        });
-        // Execute with the clicked cell already selected in activeNotebookEditor.
+        if !book.cells.is_empty() {
+            book.scroll.scroll_to_item(book.selection.focus);
+        }
+        let selection = book.selection_event();
+        // Controllers inspect the current selections when execution starts.
         if command == "runCell" {
-            if let Some(selection) = selection {
-                self.send(selection);
-            }
+            self.send(selection);
             self.send(event);
         } else {
             self.send(event);
-            if let Some(selection) = selection {
-                self.send(selection);
-            }
+            self.send(selection);
         }
         self.title(window);
         cx.notify();
@@ -408,8 +483,7 @@ impl Workbench {
         );
         book.saving = Some(false);
         book.saving_as = Some(path.clone());
-        let event =
-            json!({"type":"notebook","op":"saveAs","path":path,"id":book.id,"cell":book.selected});
+        let event = json!({"type":"notebook","op":"saveAs","path":path,"id":book.id,"cell":book.selection.focus,"selections":book.selection.ranges});
         self.send(event);
         Ok(())
     }
@@ -484,7 +558,7 @@ impl Workbench {
         edits: Vec<Edit>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Vec<usize>> {
+    ) -> Option<Vec<Vec<std::ops::Range<usize>>>> {
         if !self.trust.trusted || edits.is_empty() {
             return None;
         }
@@ -505,7 +579,7 @@ impl Workbench {
             let Tab::Notebook(book) = &mut self.tabs[ix] else {
                 unreachable!()
             };
-            let selected = book.cells.get(book.selected).map(|cell| cell.handle);
+            let selected = book.cells.get(book.selection.focus).map(|cell| cell.handle);
             let structural = !edit.splices.is_empty();
             for splice in edit.splices.into_iter().rev() {
                 book.next_handle += splice.cells.len() as u64;
@@ -519,18 +593,19 @@ impl Workbench {
             book.revision += 1;
             book.dirty |= edit.dirty;
             if structural {
-                let kept =
-                    selected.and_then(|handle| book.cells.iter().position(|c| c.handle == handle));
-                book.selected =
-                    kept.unwrap_or_else(|| book.selected.min(book.cells.len().saturating_sub(1)));
+                book.selection = book
+                    .selection
+                    .remap(&edit.before, book.cells.iter().map(|c| c.handle));
                 if !book.cells.is_empty() {
-                    book.scroll.scroll_to_item(book.selected);
+                    book.scroll.scroll_to_item(book.selection.focus);
                 }
-                if ix == self.active && kept.is_none() {
+                if ix == self.active
+                    && book.cells.get(book.selection.focus).map(|c| c.handle) != selected
+                {
                     book.focus(&self.focus, window, cx);
                 }
             }
-            selections.push(book.selected);
+            selections.push(book.selection.ranges.clone());
         }
         self.sync_tabs();
         self.title(window);
@@ -551,6 +626,7 @@ impl Workbench {
             source,
             reopen,
             cell,
+            selections,
             view_type,
             language,
             cells,
@@ -602,7 +678,7 @@ impl Workbench {
                 self.active = self.discard_tab(ix, window, cx);
             }
             let next_handle = cells.len() as u64;
-            let selected = cell.unwrap_or(0).min(cells.len().saturating_sub(1));
+            let selection = Selection::new(selections, cell, cells.len());
             let budget = Default::default();
             let cells = cells
                 .into_iter()
@@ -610,7 +686,9 @@ impl Workbench {
                 .collect();
             self.workspace.reveal(&path);
             let scroll = ScrollHandle::default();
-            scroll.scroll_to_item(selected);
+            if next_handle != 0 {
+                scroll.scroll_to_item(selection.focus);
+            }
             let tab = Tab::Notebook(Box::new(Notebook {
                 id,
                 title: name(&path),
@@ -620,7 +698,7 @@ impl Workbench {
                 cells,
                 budget,
                 next_handle,
-                selected,
+                selection,
                 scroll,
                 revision: 0,
                 dirty: false,
@@ -652,24 +730,36 @@ impl Workbench {
         };
         match action {
             Action::Opened { .. } => unreachable!(),
-            Action::Reveal { placement, cell } => {
-                if let Some(cell) = cell {
-                    book.selected = cell.min(book.cells.len().saturating_sub(1));
-                    book.scroll.scroll_to_item(book.selected);
+            Action::Reveal {
+                placement,
+                cell,
+                selections,
+            } => {
+                if cell.is_some() || !selections.is_empty() {
+                    book.selection = Selection::new(selections, cell, book.cells.len());
+                    if !book.cells.is_empty() {
+                        book.scroll.scroll_to_item(book.selection.focus);
+                    }
                 }
                 self.place_tab(ix, placement, false, window, cx);
                 return;
             }
-            Action::Position { cell, select } => {
+            Action::Position {
+                cell,
+                select,
+                selections,
+            } => {
                 let index = cell.min(book.cells.len().saturating_sub(1));
-                book.scroll.scroll_to_item(index);
+                if !book.cells.is_empty() {
+                    book.scroll.scroll_to_item(index);
+                }
                 if select {
                     let focused = ix == self.active
                         && book
                             .cells
-                            .get(book.selected)
+                            .get(book.selection.focus)
                             .is_some_and(|cell| cell.editor.focus_handle(cx).is_focused(window));
-                    book.selected = index;
+                    book.selection = Selection::new(selections, Some(index), book.cells.len());
                     if focused {
                         book.focus(&self.focus, window, cx);
                     }
@@ -758,7 +848,7 @@ mod tests {
             cells: vec![],
             budget: Default::default(),
             next_handle: 0,
-            selected: 0,
+            selection: Selection::single(0, 0),
             scroll: ScrollHandle::default(),
             revision: 1,
             dirty: true,

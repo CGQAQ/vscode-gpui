@@ -90,6 +90,8 @@ pub enum Action {
         source: Option<SaveAsSource>,
         reopen: Option<crate::workbench::reopen::Slot>,
         cell: Option<usize>,
+        #[serde(default)]
+        selections: Vec<std::ops::Range<usize>>,
         view_type: String,
         language: String,
         cells: Vec<Cell>,
@@ -98,10 +100,14 @@ pub enum Action {
         #[serde(flatten)]
         placement: super::Placement,
         cell: Option<usize>,
+        #[serde(default)]
+        selections: Vec<std::ops::Range<usize>>,
     },
     Position {
         cell: usize,
         select: bool,
+        #[serde(default)]
+        selections: Vec<std::ops::Range<usize>>,
     },
     RendererMessage {
         renderer_id: Option<String>,

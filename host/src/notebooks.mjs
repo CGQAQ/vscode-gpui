@@ -229,10 +229,12 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     };
     const { id, uri, cells, metadata, versionId } = book;
     const index = Math.max(0, Math.min(cell ?? 0, cells.length - 1));
+    const ranges = selection(book, copy?.selections);
+    book.selections = ranges.length ? ranges : single(book, index);
     await delta({
       addedDocuments: [{ uri, versionId, viewType, metadata, cells: cells.map(c => toModel(book, c)) }],
       addedEditors: [{ id, documentUri: uri, viewType,
-        selections: [{ start: index, end: Math.min(index + 1, cells.length) }], visibleRanges: [{ start: 0, end: cells.length }] }],
+        selections: book.selections, visibleRanges: [{ start: 0, end: cells.length }] }],
     });
     books.set(id, book);
     const matching = [...kernels.entries()].filter(([, k]) => k.notebookType === viewType);
@@ -259,16 +261,32 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     if (book.attached) return { type: 'notebook', event: { id, op: 'reveal', ...options } };
     book.attached = true;
     const budget = { bytes: richBudget };
-    return { type: 'notebook', event: { id, op: 'opened', path, viewType, language, ...options,
+    return { type: 'notebook', event: { id, op: 'opened', path, viewType, language, selections: book.selections, ...options,
       cells: cells.map(cell => ({
         handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
         text: cell.source.replace(/\r\n|\r/g, '\n'), ...cellPreview(book, cell, budget),
       })) } };
   }
 
-  async function open({ path, cell, reopen }) {
+  async function open({ path, cell, reopen, selections }) {
     const book = await document(path, cell);
-    send(display(book, { reopen, cell }));
+    const requested = selection(book, selections);
+    if (requested.length || cell != null) {
+      await acceptSelections(book, requested.length ? requested : single(book, cell));
+    }
+    send(display(book, { reopen, cell, selections: book.selections }));
+  }
+
+  function single(book, index) {
+    const start = Number.isSafeInteger(index) ? Math.max(0, Math.min(index, book.cells.length - 1)) : 0;
+    return [{ start, end: Math.min(start + 1, book.cells.length) }];
+  }
+
+  async function acceptSelections(book, selections) {
+    if (!selections.length || (book.selections.length === selections.length &&
+      selections.every(({ start, end }, i) => start === book.selections[i].start && end === book.selections[i].end))) return;
+    book.selections = selections;
+    await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, { selections: { selections } });
   }
 
   function selection(book, ranges) {
@@ -281,13 +299,12 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
   async function show(uri, _viewType, options = {}) {
     const book = await document(filePath(uri));
     const selections = selection(book, options.selections);
-    if (selections.length) {
-      await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, { selections: { selections } });
-    }
+    await acceptSelections(book, selections);
     // Native sends a tab snapshot before acknowledgement. Wait for it to
     // populate the actual column, including Beside and reused editors.
     const result = await request(display(book, {
       column: targetColumn(options.position), preserveFocus: !!options.preserveFocus, cell: selections[0]?.start,
+      ...(selections.length && { selections }),
     }));
     if (book.closed || !result.ok) throw new Error('Could not show notebook editor');
     return book.id;
@@ -315,7 +332,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         const { path, cell } = target;
         if (bytes.length > limit) throw new Error('Serialized notebook exceeds 16 MiB');
         if (byPath(path) || opening.has(path)) throw new Error('The destination notebook is already open.');
-        const task = load(path, cell, { book, bytes, versionId, revision });
+        const task = load(path, cell, { book, bytes, versionId, revision, selections: target.selections });
         opening.set(path, task);
         try { await task; } finally { opening.delete(path); }
         return;
@@ -338,10 +355,26 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
 
   async function edit(book, event) {
     const { handle, op, text, language, markup } = event;
-    book.revision++;
+    if (op === 'remove') {
+      const removed = batch(book, event);
+      // The native editor has already removed these handles. If a kernel
+      // just started before the removal arrived, cancel it without leaving
+      // the two document models out of sync.
+      const running = removed.filter(({ cell }) => cell.running).map(({ cell }) => cell.handle);
+      if (running.length && book.kernel != null) dispatch(controllers.$cancelCells(book.kernel, book.uri, running));
+      // All changes refer to original indexes. The extension host replays
+      // them from the end, so emit them in ascending document order.
+      const changes = removed.map(({ index }) => [index, 1, []]);
+      for (const { cell } of removed) renderers.clear(book, cell.handle);
+      const handles = new Set(removed.map(({cell}) => cell.handle));
+      book.cells = book.cells.filter(cell => !handles.has(cell.handle));
+      book.revision++;
+      return changeModel(book, [{ kind: Change.ModelChange, changes }]);
+    }
     const index = book.cells.findIndex(c => c.handle === handle);
     if (op === 'insert') {
       if (index !== -1) throw new Error('Duplicate notebook cell');
+      book.revision++;
       book.nextHandle = Math.max(book.nextHandle, handle + 1);
       const cell = { handle, cellKind: markup ? CellKind.Markup : CellKind.Code,
         language, source: '', outputs: [], version: 1 };
@@ -349,11 +382,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       return changeModel(book, [{ kind: Change.ModelChange, changes: [[event.index, 0, [toModel(book, cell)]]] }]);
     }
     if (index === -1) throw new Error('Unknown notebook cell');
-    if (op === 'remove') {
-      renderers.clear(book, handle);
-      book.cells.splice(index, 1);
-      return changeModel(book, [{ kind: Change.ModelChange, changes: [[index, 1, []]] }]);
-    }
+    book.revision++;
     const cell = book.cells[index];
     const model = toModel(book, cell);
     const next = text.replace(/\r\n|\r|\n/g, model.eol);
@@ -364,12 +393,27 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     return changeModel(book, [{ kind: Change.ChangeCellContent, index }]);
   }
 
-  async function run(book, handle) {
-    const cell = book.cells.find(c => c.handle === handle);
-    if (!cell || cell.cellKind !== CellKind.Code) throw new Error('Select a code cell to run');
+  function batch(book, event) {
+    const wanted = new Set(event.handles ?? [event.handle]);
+    const targets = [];
+    for (const [index, cell] of book.cells.entries()) {
+      if (wanted.delete(cell.handle)) targets.push({ index, cell });
+    }
+    if (wanted.size || !targets.length) throw new Error('Unknown notebook cell');
+    return targets;
+  }
+
+  async function run(book, event) {
+    const targets = batch(book, event).filter(({cell}) => cell.cellKind === CellKind.Code);
+    if (!targets.length) throw new Error('Select a code cell to run');
+    const revision = book.revision;
+    const current = () => !book.closed && !book.pendingEdit && book.revision === revision
+      && targets.every(({ cell, index }) => !cell.running && book.cells[index] === cell);
+    if (!current()) return;
+    const languages = [...new Set(targets.map(({ cell }) => cell.language))];
     const choices = [...kernels.entries()].filter(([, k]) => k.notebookType === book.viewType &&
-      (!k.supportedLanguages?.length || k.supportedLanguages.includes(cell.language)));
-    if (!choices.length) throw new Error('No compatible notebook kernel for ' + cell.language);
+      (!k.supportedLanguages?.length || languages.every(language => k.supportedLanguages.includes(language))));
+    if (!choices.length) throw new Error('No compatible notebook kernel for ' + languages.join(', '));
     let selected = choices[0][0];
     if (choices.length > 1) {
       const result = await request({ type: 'pick', title: 'Select Kernel',
@@ -377,7 +421,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       if (!result.ok) return;
       selected = result.value;
     }
-    if (book.closed || book.pendingEdit || !book.cells.includes(cell)) return;
+    if (!current() || !choices.some(([handle, kernel]) => handle === selected && kernels.get(handle) === kernel)) return;
     if (book.kernel !== selected) {
       const changed = kernels.get(book.kernel)?.preloads?.length || kernels.get(selected)?.preloads?.length;
       if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
@@ -385,7 +429,9 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       book.kernel = selected;
       if (changed) refreshPreloads(book);
     }
-    await controllers.$executeCells(selected, book.uri, [handle]);
+    if (current() && kernels.has(selected)) {
+      await controllers.$executeCells(selected, book.uri, targets.map(({ cell }) => cell.handle));
+    }
   }
 
   function executionUpdate({ book, cell }, updates) {
@@ -435,7 +481,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
 
   return {
     syncEditors,
-    applyEdits: notebookEdits({ byPath, request, ext, documents, clean, toModel, cellPreview, renderers, richBudget }),
+    applyEdits: notebookEdits({ byPath, request, selection, single, acceptSelections, documents, clean, toModel, cellPreview, renderers, richBudget }),
     async handle(event) {
       if (event.op === 'open') return dispatch(open(event));
       const book = books.get(event.id);
@@ -445,13 +491,15 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         case 'rendererReady': case 'rendererFailed': case 'rendererMessage': case 'rendererDisabled': case 'kernelMessage':
           return dispatch(renderers.receive(book, event));
         case 'select':
-          return ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, {
-            selections: { selections: [{ start: event.index, end: event.index + 1 }] },
-          });
+          return acceptSelections(book, Array.isArray(event.selections)
+            ? selection(book, event.selections) : single(book, event.index ?? 0));
         case 'insert': case 'remove': case 'text': return edit(book, event);
-        case 'run': return dispatch(run(book, event.handle));
+        case 'run': return dispatch(run(book, event));
         case 'cancel':
-          if (book.kernel != null) dispatch(controllers.$cancelCells(book.kernel, book.uri, [event.handle]));
+          if (book.kernel != null) {
+            const handles = batch(book, event).filter(({ cell }) => cell.running).map(({ cell }) => cell.handle);
+            if (handles.length) dispatch(controllers.$cancelCells(book.kernel, book.uri, handles));
+          }
           return;
         case 'saveAs':
           return dispatch(save(book, event).catch(error => notify(book, 'failed', { message: error.message })));
@@ -486,7 +534,10 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
           if (!book?.attached) return;
           const selections = selection(book, ranges);
           if (!selections.length) return;
-          notify(book, 'position', { cell: selections[0].start, select: true });
+          notify(book, 'position', { cell: selections[0].start, select: true, selections });
+          // Assignment changes the local API before this call. A clamped
+          // selection still needs an acknowledgement when it equals the old one.
+          book.selections = selections;
           await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(id, { selections: { selections } });
         },
         $tryRevealRange(id, range) {

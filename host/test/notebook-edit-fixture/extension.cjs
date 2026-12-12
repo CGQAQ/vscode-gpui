@@ -2,6 +2,36 @@ const v = require('vscode');
 const N = v.NotebookEdit;
 exports.activate = context => {
   const changes = [];
+  const ranges = selections => selections.map(({ start, end }) => [start, end]);
+  const history = [];
+  const report = data => v.window.showInformationMessage(JSON.stringify(data));
+  context.subscriptions.push(
+    v.window.onDidChangeNotebookEditorSelection(event => history.push(ranges(event.selections))),
+    v.commands.registerCommand('test.notebookSelections', async (tag, input = []) => {
+      let editor = v.window.activeNotebookEditor;
+      const selections = input.map(([start, end]) => new v.NotebookRange(start, end));
+      if (tag === 'show') {
+        const uri = v.Uri.joinPath(v.workspace.workspaceFolders[0].uri, 'multi.gpnb');
+        editor = await v.window.showNotebookDocument(await v.workspace.openNotebookDocument(uri), { selections });
+      } else if (tag === 'set') {
+        editor.selections = selections;
+      } else if (tag === 'kernel') {
+        const kernel = v.notebooks.createNotebookController('inspect-batch', 'gpui.text-notebook', 'Inspect Batch');
+        kernel.supportedLanguages = ['plaintext'];
+        kernel.executeHandler = cells => {
+          for (const cell of cells) {
+            const task = kernel.createNotebookCellExecution(cell);
+            task.token.onCancellationRequested(() => task.end(false));
+            task.start();
+          }
+          return report({ executed: cells.map(c => c.index), selections: ranges(editor.selections) });
+        };
+        context.subscriptions.push(kernel);
+      }
+      return report({ tag, ranges: ranges(editor.selections), history: history.splice(0),
+        cells: editor.notebook.getCells().map(cell => cell.document.getText()) });
+    }),
+  );
   const visible = () => v.window.visibleNotebookEditors.map(editor => editor.viewColumn).sort((a, b) => a - b);
   const open = new Map();
   context.subscriptions.push(

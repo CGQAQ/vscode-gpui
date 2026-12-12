@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.141.0
+
+Select multiple notebook cells, run or cancel the selected code cells together, and delete cell ranges in one edit. Native selection ranges stay in sync with extensions and survive edits, Save As and reopening a closed tab.
+
 ## 0.140.0
 
 The Call Stack now lists running and paused threads by session. Select a paused thread to inspect its stack and variables, pause a running thread or focus the next paused thread. Adapters can opt in to stepping and resuming one thread at a time.

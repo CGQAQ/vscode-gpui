@@ -19,13 +19,13 @@ fn row() -> Div {
 
 fn action(
     command: &'static str,
-    index: Option<usize>,
+    handle: Option<u64>,
     label: &'static str,
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
     let colors = crate::theme::palette(cx);
     row()
-        .id((command, index.unwrap_or(usize::MAX)))
+        .id((command, handle.unwrap_or(u64::MAX)))
         .h(px(24.))
         .px(px(7.))
         .rounded(px(4.))
@@ -34,6 +34,17 @@ fn action(
         .child(label)
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
+            let index = if let Some(handle) = handle {
+                let Some(Tab::Notebook(book)) = this.tabs.get(this.active) else {
+                    return;
+                };
+                let Some(ix) = book.cells.iter().position(|cell| cell.handle == handle) else {
+                    return;
+                };
+                Some(ix)
+            } else {
+                None
+            };
             this.cell_action(command, index, window, cx);
         }))
 }
@@ -41,10 +52,14 @@ fn action(
 impl Notebook {
     pub(in crate::workbench) fn render(&self, cx: &mut Context<Workbench>) -> Div {
         let colors = crate::theme::palette(cx);
+        let selected = self.selection.indices();
+        let running = selected.iter().any(|&index| self.cells[index].running);
         let status = if self.disconnected {
             "Extension host disconnected".to_string()
         } else if self.saving.is_some() {
             "Saving…".to_string()
+        } else if selected.len() > 1 {
+            format!("{} of {} selected", selected.len(), self.cells.len())
         } else {
             format!("{}   ·   {} cells", self.view_type, self.cells.len())
         };
@@ -57,6 +72,9 @@ impl Notebook {
             .border_color(rgb(colors.border))
             .child(action("addCode", None, "+ Code", cx))
             .child(action("addMarkdown", None, "+ Markdown", cx))
+            .when(self.cells.len() > 1, |row| {
+                row.child(action("selectAllCells", None, "Select All", cx))
+            })
             .child(div().flex_1())
             .child(div().truncate().text_color(rgb(colors.dim)).child(status));
         let list = div()
@@ -76,8 +94,15 @@ impl Notebook {
                 )
             })
             .children(self.cells.iter().enumerate().map(|(ix, cell)| {
-                let active = self.selected == ix;
-                let color = if active { colors.accent } else { colors.border };
+                let included = selected.contains(&ix);
+                let multiple = included && selected.len() > 1;
+                let color = if included {
+                    colors.accent
+                } else {
+                    colors.border
+                };
+                let stop = if multiple { running } else { cell.running };
+                let handle = cell.handle;
                 let lines = cell.editor.read(cx).text().lines_len().clamp(2, 18);
                 let caption = if cell.markup {
                     "Markdown"
@@ -85,24 +110,46 @@ impl Notebook {
                     &cell.language
                 };
                 let tools = row()
+                    .id(("cell-heading", handle))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .on_click(
+                        cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+                            let modifiers = event.modifiers();
+                            app.select_cell_header(
+                                handle,
+                                modifiers.shift,
+                                modifiers.secondary(cx),
+                                window,
+                                cx,
+                            );
+                        }),
+                    )
                     .text_size(px(12.))
                     .h(px(31.))
                     .gap(px(6.))
                     .text_color(rgb(colors.dim))
-                    .child(format!("[{}]", ix + 1))
+                    .child(
+                        div()
+                            .when(ix == self.selection.focus, |d| {
+                                d.text_color(rgb(colors.bright))
+                            })
+                            .child(format!("[{}]", ix + 1)),
+                    )
                     .when(!cell.markup, |row| {
                         row.child(
                             action(
                                 "runCell",
-                                Some(ix),
-                                if cell.running {
-                                    "■  Stop"
-                                } else {
-                                    "▶  Run"
+                                Some(handle),
+                                match (multiple, stop) {
+                                    (true, true) => "■  Stop Selected",
+                                    (true, false) => "▶  Run Selected",
+                                    (false, true) => "■  Stop",
+                                    (false, false) => "▶  Run",
                                 },
                                 cx,
                             )
-                            .text_color(rgb(if cell.running {
+                            .text_color(rgb(if stop {
                                 0xf48771
                             } else {
                                 colors.added
@@ -119,7 +166,16 @@ impl Notebook {
                     })
                     .child(div().flex_1())
                     .child(div().truncate().child(caption.to_owned()))
-                    .child(action("deleteCell", Some(ix), "Delete", cx));
+                    .child(action(
+                        "deleteCell",
+                        Some(handle),
+                        if multiple {
+                            "Delete Selected"
+                        } else {
+                            "Delete"
+                        },
+                        cx,
+                    ));
                 div()
                     .id(("cell", cell.handle))
                     .mb(px(14.))

@@ -68,6 +68,7 @@ enum Editor {
     Notebook {
         path: PathBuf,
         cell: usize,
+        selections: Vec<std::ops::Range<usize>>,
     },
     #[serde(skip)]
     Extension {
@@ -211,7 +212,8 @@ impl Workbench {
             },
             Tab::Notebook(book) if self.host.is_some() => Editor::Notebook {
                 path: book.path.clone(),
-                cell: book.selected,
+                cell: book.selection.focus,
+                selections: book.selection.ranges.clone(),
             },
             Tab::Custom(custom) if self.host.is_some() => {
                 let Some(view_type) = custom.pane.view_type.clone() else {
@@ -311,11 +313,15 @@ impl Workbench {
                 self.send(json!({"type":"openEditor", "path":path,"viewType":view_type,"reopen":entry.slot}));
                 return true;
             }
-            Editor::Notebook { path, cell } => {
+            Editor::Notebook {
+                path,
+                cell,
+                selections,
+            } => {
                 if self.host.is_none() {
                     return false;
                 }
-                self.send(json!({"type":"notebook","op":"open","path":path,"reopen":entry.slot,"cell":cell}));
+                self.send(json!({"type":"notebook","op":"open","path":path,"reopen":entry.slot,"cell":cell,"selections":selections}));
                 return true;
             }
         }
@@ -395,6 +401,7 @@ mod tests {
             Editor::Notebook {
                 path: "c".into(),
                 cell: 2,
+                selections: vec![],
             },
             slot(),
         );

@@ -508,10 +508,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("formatSelection", "Format Selection", "cmd-k cmd-f"),
     ("openNotebook", "Notebook: Open Notebook…", ""),
     ("asNotebook", "Notebook: Reopen Active File as Notebook", ""),
-    ("runCell", "Notebook: Run Cell", ""),
+    ("selectAllCells", "Notebook: Select All Cells", ""),
+    ("runCell", "Notebook: Run Selected Cells", ""),
     ("addCode", "Notebook: Insert Code Cell Below", ""),
     ("addMarkdown", "Notebook: Insert Markdown Cell Below", ""),
-    ("deleteCell", "Notebook: Delete Cell", ""),
+    ("deleteCell", "Notebook: Delete Selected Cells", ""),
     ("workbench.view.testing", "View: Show Testing", ""),
     ("testing.runAll", "Test: Run All Tests", ""),
     ("testing.debugAll", "Test: Debug All Tests", ""),
@@ -1062,7 +1063,7 @@ impl Workbench {
             "line" => self.pick(Picker::Line, window, cx),
             "new" => self.new_file(window, cx),
             "openNotebook" | "asNotebook" | "runCell" | "addCode" | "addMarkdown"
-            | "deleteCell" => self.notebook_command(cmd.0, window, cx),
+            | "deleteCell" | "selectAllCells" => self.notebook_command(cmd.0, window, cx),
             "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), cx),
             "open" | "folder" | "addFolder" | "openWorkspace" | "load" | "vsix" | "install" => {
                 self.prompt(cmd.0, window, cx)

@@ -97,7 +97,7 @@ function prepare(book, edits, { clean, toModel, cellPreview, renderers, budget }
 }
 
 export function notebookEdits(context) {
-  const { byPath, request, documents, ext } = context;
+  const { byPath, request, documents, selection, single, acceptSelections } = context;
   return async edits => {
     let plans;
     try {
@@ -135,9 +135,8 @@ export function notebookEdits(context) {
       await Promise.all(plans.map(plan => plan.commit(documents)));
       await Promise.all(plans.map(({ book, wire }, i) => {
         if (!wire.splices.length) return;
-        const start = result.value?.[i] ?? 0;
-        const selections = [{ start, end: Math.min(start + 1, book.cells.length) }];
-        return ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, { selections: { selections } });
+        const ranges = result.value?.[i];
+        return acceptSelections(book, Array.isArray(ranges) ? selection(book, ranges) : single(book, ranges ?? 0));
       }));
       return true;
     } finally {
