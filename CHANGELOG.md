@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.4.0
+
+Added writable JSONC settings for extensions, configuration change events and filesystem watchers. The local app profile stores global settings separately from VS Code. Workspace updates write to the project's `.vscode/settings.json`.
+
 ## 0.3.0
 
 Added native extension trees and an Open Documents tree to the sample VSIX. Use a contributed “Show …” command to open a view, expand its branches and run item commands. Tree views currently support single selection.

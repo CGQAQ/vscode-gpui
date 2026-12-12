@@ -11,6 +11,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createWatchers } from './watchers.mjs';
 import { createAccounts } from './accounts.mjs';
 import { setup } from './extensions.mjs';
 import { createDocuments, filePath } from './documents.mjs';
@@ -54,7 +55,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, views, init, configuration, languages, storage } = setup(workspace, roots, report);
+const { info, views, init, configuration, languages, storage, settings } = setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -102,6 +103,8 @@ const services = {
   ...docs.services, ...ui.services,
   ...createAccounts({ ext, activate, request }),
   MainThreadTreeViews: trees.service,
+  MainThreadConfiguration: settings.service,
+  MainThreadFileSystemEventService: createWatchers({ workspace, ext, log }),
   MainThreadStorage: storage,
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
@@ -160,6 +163,7 @@ const host = new ExtensionHostMain({
 }, null);
 
 await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
+settings.start(ext.ExtHostConfiguration);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace({
   ...init.workspace, folders: [{ uri: URI.file(workspace), index: 0, name: init.workspace.name }],

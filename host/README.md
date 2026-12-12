@@ -34,12 +34,14 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Area | Implemented scope |
 | --- | --- |
 | Activation | CommonJS and ES modules, manifest commands, startup, language events, webview views and explicitly supplied dependencies |
-| Workspace | One local folder, local filesystem, basic glob search, configuration defaults and startup JSONC settings, workspace and global extension state |
+| Workspace | One local folder, local filesystem, basic glob search, configuration defaults, JSONC updates, settings and file change events, workspace and global extension state |
 | Editor | Saved file tabs, changes, active document and selection, open and save requests, single-buffer text edits, basic snippets, diagnostics, manual completions and formatting |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items and output |
 | Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain |
 | Webviews | Panels, contributed views via `<viewId>.focus` in the sidebar, script options, local resource roots, JSON messages, visibility, reveal and disposal |
+
+User settings live under `CODE_GPUI_DATA_DIR/settings.json` and workspace settings under `.vscode/settings.json`. Extensions can update both and receive configuration change events. These settings feed the extension API. Native editor preferences are separate. File watchers coalesce bursts of changes. Where recursive OS events are unavailable, a polling fallback checks up to 5,000 entries and skips `.git`, `target` and `node_modules`. Rapid changes and atomic replacements can be coalesced or classified as creates.
 
 The native bridge currently tracks one visible editor and one selection. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Multi-file transactions are rejected. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webview restore across restarts and binary postMessage payloads are unavailable. Output channels share one log.
 

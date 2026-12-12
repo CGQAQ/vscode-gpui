@@ -5,8 +5,7 @@ import { homedir } from 'node:os';
 import { URI } from 'vs/base/common/uri.js';
 import { ExtensionIdentifier, UNDEFINED_PUBLISHER } from 'vs/platform/extensions/common/extensions.js';
 import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.js';
-import { ConfigurationModelParser } from 'vs/platform/configuration/common/configurationModels.js';
-import { NullLogService } from 'vs/platform/log/common/log.js';
+import { createSettings } from './settings.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -59,13 +58,6 @@ function loadExtension(root) {
   return { description, views, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
 }
 
-function model(value) {
-  const parser = new ConfigurationModelParser('settings', new NullLogService());
-  if (typeof value === 'string') parser.parse(value);
-  else parser.parseRaw(value);
-  return parser.configurationModel;
-}
-
 export function setup(workspace, roots, report) {
   const extensions = [];
   const activationEvents = Object.create(null);
@@ -99,19 +91,14 @@ export function setup(workspace, roots, report) {
   const global = join(dataDir, 'state', 'global');
   for (const path of [storage, global]) mkdirSync(path, { recursive: true, mode: 0o700 });
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
-  const settings = join(workspace, '.vscode', 'settings.json');
-  const empty = model({});
+  const settings = createSettings(workspace, dataDir, defaults, report);
   const allExtensions = extensions.map(entry => entry.description);
 
   return {
     info: extensions.map(entry => entry.info),
     views: new Map(extensions.flatMap(entry => [...entry.views])),
     languages,
-    configuration: {
-      defaults: model(defaults), policy: empty, application: empty, userLocal: empty, userRemote: empty,
-      workspace: existsSync(settings) ? model(readFileSync(settings, 'utf8')) : empty,
-      folders: [], configurationScopes: [],
-    },
+    configuration: settings.configuration, settings,
     storage: {
       $initializeExtensionStorage(shared, extension) {
         const path = stateFile(shared, extension);
