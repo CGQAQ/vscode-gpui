@@ -99,6 +99,28 @@ pub struct ExceptionFilter {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ExceptionInfo {
+    pub exception_id: Option<String>,
+    pub description: Option<String>,
+    pub break_mode: Option<String>,
+    pub details: Vec<ExceptionDetail>,
+    pub error: Option<String>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExceptionDetail {
+    pub depth: u8,
+    pub type_name: Option<String>,
+    pub full_type_name: Option<String>,
+    pub message: Option<String>,
+    pub evaluate_name: Option<String>,
+    pub stack_trace: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Frame {
     pub uri: Option<String>,
     pub source_name: Option<String>,
@@ -169,7 +191,13 @@ pub enum Update {
     DataSupport {
         supported: bool,
     },
+    ExceptionInfo {
+        session: String,
+        stop: u64,
+        info: ExceptionInfo,
+    },
     State {
+        exception: Option<u64>,
         name: String,
         status: Status,
         reason: Option<String>,

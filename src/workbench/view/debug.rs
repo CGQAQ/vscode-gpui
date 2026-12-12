@@ -1,3 +1,4 @@
+mod exception;
 use super::*;
 use crate::workbench::debug::{
     DataEdit, DataField, FunctionEdit, FunctionField, data_menu, function_menu,
@@ -138,6 +139,7 @@ impl Workbench {
             stack_closed,
             points_closed,
             watches_closed,
+            exception_closed,
         ] = self.debug.collapsed;
         let mut body = col()
             .id("debug-body")
@@ -211,6 +213,9 @@ impl Workbench {
                     cx,
                 )),
             );
+        }
+        if let Some(info) = &self.debug.exception_info {
+            body = body.child(exception::section_view(info, exception_closed, cx));
         }
         body = body.child(section(0, "VARIABLES", variables_closed, cx));
         let mut variables = Vec::new();

@@ -11,6 +11,8 @@ function adapter({ configuration }) {
   const functionRequests = [], dataRequests = [], sourceRequests = [];
   const exceptionRequests = [];
   let delayedFilter, configured = false;
+  const infoRequests = [], deferredInfo = [];
+  let exception, heldContinue;
   let delayedSource, delayedList, listRequests = 0;
   const runtime = { name: 'runtime.js', sourceReference: 51, origin: 'inline', adapterData: { version: 1 } };
   let seq = 0, launch, delayedWatch, delayedFunctions, value = 'original';
@@ -65,6 +67,50 @@ function adapter({ configuration }) {
         case 'exceptionEvent':
           send({ type: 'event', event: 'breakpoint', body: message.arguments });
           return respond(message, {});
+        case 'stopWithInfo':
+          exception = message.arguments;
+          send({ type: 'event', event: 'stopped', body: { reason: 'exception', ...exception.event } });
+          return respond(message, {});
+        case 'threads':
+          return respond(message, { threads: [{ id: 17, name: 'main' }] });
+        case 'exceptionInfo': {
+          infoRequests.push(message.arguments);
+          const { name = 'QueryError', delay, reject, empty } = exception ?? {};
+          const answer = () => {
+            if (reject) return send({ type: 'response', request_seq: message.seq, command: message.command,
+              success: false, message: 'Exception data expired' });
+            if (empty) return respond(message);
+            respond(message, {
+              exceptionId: name, breakMode: 'userUnhandled', description: 'Unable to load the selected record',
+              details: {
+                typeName: name, fullTypeName: 'app.' + name, evaluateName: '$exception',
+                message: 'Request failed in ' + configuration.name, stackTrace: 'at load (query.ts:24)\nat run (main.ts:7)',
+                innerException: [{ typeName: 'ConnectionError', message: 'Database unavailable',
+                  stackTrace: 'at connect (db.ts:18)', innerException: [{ typeName: 'Timeout', message: 'Timed out after 5s' }] }],
+              },
+            });
+          };
+          if (delay) {
+            deferredInfo.push(answer);
+            return send({ type: 'event', event: 'output', body: { output: 'Exception details pending' } });
+          }
+          return answer();
+        }
+        case 'continue':
+          if (!exception?.holdContinue) return respond(message, {});
+          heldContinue = message;
+          return send({ type: 'event', event: 'output', body: { output: 'Continue pending' } });
+        case 'finishContinue':
+          respond(heldContinue, {});
+          heldContinue = undefined;
+          return respond(message, {});
+        case 'finishInfo':
+          deferredInfo.splice(0).forEach(answer => answer());
+          return respond(message, {});
+        case 'infoBarrier':
+          send({ type: 'event', event: 'output', body: { output: 'Exception requests drained' } });
+          return respond(message, {});
+        case 'infoRequests': return respond(message, { requests: infoRequests });
         case 'raiseException': {
           const filters = exceptionRequests.at(-1)?.filterOptions ?? [];
           if (filters.some(f => f.filterId === 'raised' && (!f.condition || f.condition === message.arguments.name))) {
@@ -231,6 +277,13 @@ exports.activate = context => {
   context.subscriptions.push(
     debug.onDidStartDebugSession(session => sessions.add(session)),
     debug.onDidTerminateDebugSession(session => sessions.delete(session)),
+    commands.registerCommand('inline.finishInfo', async (background = false) => {
+      const session = background ? [...sessions].find(s => s !== debug.activeDebugSession) : debug.activeDebugSession;
+      await session.customRequest('finishInfo');
+      return session.customRequest('infoBarrier');
+    }),
+    commands.registerCommand('inline.infoRequests', async () => window.showInformationMessage(JSON.stringify(
+      await debug.activeDebugSession.customRequest('infoRequests')))),
     commands.registerCommand('inline.exceptions', async () => window.showInformationMessage(JSON.stringify(
       await debug.activeDebugSession.customRequest('exceptions')))),
     commands.registerCommand('inline.loaded', (command, args) => debug.activeDebugSession.customRequest(command, args)),

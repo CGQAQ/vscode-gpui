@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.130.0
+
+Inspect and copy exception messages, break modes, nested causes and stack traces while paused. The debugger keeps the current stop’s details across frame changes and discards late responses after execution resumes.
+
 ## 0.129.0
 
 Reopen a trusted workspace to restore webview panels from extensions that register serializers. The extension receives the saved JSON and supplies fresh HTML and permissions. The page can read its state with getState after the restart.

@@ -39,7 +39,9 @@ pub(super) struct Debugger {
     pub status: Status,
     pub sessions: Vec<host::debug::Session>,
     pub session_id: Option<String>,
-    pub collapsed: [bool; 4],
+    pub collapsed: [bool; 5],
+    exception_stop: Option<u64>,
+    pub exception_info: Option<host::debug::ExceptionInfo>,
     pub watches: Vec<Variable>,
     context: Option<String>,
     pub name: String,
@@ -131,6 +133,8 @@ impl Debugger {
     }
 
     fn clear_stack(&mut self) {
+        self.exception_stop = None;
+        self.exception_info = None;
         self.frames.clear();
         self.clear_values();
         self.selected = None;
@@ -187,6 +191,8 @@ impl Workbench {
                 self.debug.sessions = sessions;
                 if self.debug.session_id != selected {
                     self.debug.exceptions.clear();
+                    self.debug.exception_stop = None;
+                    self.debug.exception_info = None;
                 }
                 self.debug.session_id = selected;
                 // Adapter references expire with their owning session. Other
@@ -242,7 +248,21 @@ impl Workbench {
                 self.debug.points = points;
                 self.debug.functions = functions;
             }
+            Update::ExceptionInfo {
+                session,
+                stop,
+                info,
+            } => {
+                if self.debug.session_id.as_ref() == Some(&session)
+                    && self.debug.status == Status::Paused
+                    && self.debug.exception_stop == Some(stop)
+                {
+                    self.debug.exception_info = Some(info);
+                }
+                return;
+            }
             Update::State {
+                exception,
                 name,
                 status,
                 reason,
@@ -257,6 +277,7 @@ impl Workbench {
                     self.show_side(Sidebar::Debug, window, cx);
                     self.show_bottom(Bottom::Debug, window, cx);
                 }
+                self.debug.exception_stop = exception;
                 self.debug.status = status;
                 self.debug.reason = reason;
                 self.debug.name = name;

@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
+import { exceptionInfo } from './exception-info.mjs';
 import { sourceInfo } from './source.mjs';
 
 function sourcePath(path) {
@@ -24,7 +25,8 @@ export class Session {
   #initialized = false;
   #launchSent = false;
   #launched = false;
-  #paused = false;
+  #pauseId;
+  #exception;
   #thread;
   #frame;
   #dataSource;
@@ -37,7 +39,7 @@ export class Session {
   // Adapter references and frame IDs can be reused at the very next stop.
   // An editor opened before stepping must never write into a later frame.
   get context() {
-    if (this.#paused && !this.#stopping && this.#frame != null) return this.id + ':' + this.#epoch;
+    if (this.#pauseId && !this.#stopping && this.#frame != null) return this.id + ':' + this.#epoch;
   }
 
 
@@ -89,7 +91,34 @@ export class Session {
   #state(status, reason) {
     this.status = status;
     this.reason = reason;
-    this.publish({ kind: 'state', name: this.label, status, reason });
+    this.publish({ kind: 'state', name: this.label, status, reason, exception: this.#exception?.id });
+    this.#publishException();
+  }
+
+  #publishException() {
+    const stop = this.#exception;
+    if (stop && this.focused() && !this.#stopping) {
+      this.publish({ kind: 'exceptionInfo', session: this.id, stop: stop.id, info: stop.info });
+    }
+  }
+
+  // An exception belongs to a single stop, even when the user selects
+  // another frame or another member of a compound while the request runs.
+  async #loadException() {
+    const stop = this.#exception;
+    if (!stop || this.#thread == null || this.#capabilities.supportsExceptionInfoRequest !== true) return;
+    const generation = ++stop.generation;
+    const current = () => !this.#stopping && this.#exception === stop && stop.generation === generation;
+    try {
+      const result = await this.request('exceptionInfo', { threadId: this.#thread }, 10000);
+      if (!current()) return;
+      if (!result || typeof result !== 'object') throw new Error('No exception details returned');
+      stop.info = exceptionInfo(stop.event, result);
+    } catch (error) {
+      if (!current()) return;
+      stop.info = exceptionInfo(stop.event, undefined, error.message);
+    }
+    this.#publishException();
   }
 
   // A background adapter can pause, resume and hit breakpoints without
@@ -152,7 +181,7 @@ export class Session {
     this.#launchSent = true;
     const launch = this.request(config.request, config).then(() => { this.#launched = true; });
     await Promise.all([launch, this.#configureIfReady()]);
-    if (!this.#paused && !this.#stopping) this.#state('running');
+    if (!this.#pauseId && !this.#stopping) this.#state('running');
     return !this.#stopping;
   }
 
@@ -199,7 +228,15 @@ export class Session {
         const changed = ['supportsDataBreakpoints', 'supportsFunctionBreakpoints', 'supportsConditionalBreakpoints',
           'supportsHitConditionalBreakpoints', 'supportsLogPoints'].some(key =>
           body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
+        const hadInfo = this.#capabilities.supportsExceptionInfoRequest === true;
         Object.assign(this.#capabilities, body.capabilities);
+        if (this.#exception && hadInfo !== (this.#capabilities.supportsExceptionInfoRequest === true)) {
+          if (hadInfo) {
+            this.#exception.generation++;
+            this.#exception.info = exceptionInfo(this.#exception.event);
+            this.#publishException();
+          } else void this.#loadException();
+        }
         this.loaded.capability(this.#capabilities.supportsLoadedSourcesRequest === true);
         if (changed) {
           this.publish({ kind: 'dataSupport', supported: this.supportsData });
@@ -224,7 +261,8 @@ export class Session {
 
   async #running() {
     this.#invalidateFrame();
-    this.#paused = false;
+    this.#pauseId = undefined;
+    this.#exception = undefined;
     this.#frames = [];
     this.#sources.clear();
     this.#frame = undefined;
@@ -235,16 +273,21 @@ export class Session {
     if (this.focused()) await this.api.$acceptStackFrameFocus(undefined);
   }
 
-  async #stopAt({ reason, threadId }) {
+  async #stopAt({ reason, threadId, text, description }) {
     const epoch = this.#invalidateFrame();
-    this.#paused = true;
+    this.#pauseId = epoch;
     this.#frames = [];
     this.#sources.clear();
     this.#frame = undefined;
+    this.#thread = undefined;
+    const event = { text, description };
+    this.#exception = reason === 'exception' ? { id: epoch, event, info: exceptionInfo(event), generation: 0 } : undefined;
     this.#state('paused', reason);
     const thread = threadId ?? (await this.request('threads')).threads?.[0]?.id;
     if (thread == null || epoch !== this.#epoch) return;
     this.#thread = thread;
+    // Optional details must never block stack navigation, scopes or stepping.
+    void this.#loadException();
     const trace = await this.request('stackTrace', { threadId: thread, startFrame: 0, levels: 50 });
     if (epoch !== this.#epoch) return;
     this.#frames = (trace.stackFrames || []).map(frame => {
@@ -282,7 +325,7 @@ export class Session {
 
   async selectFrame(id) {
     const frame = this.#frames.find(frame => frame.id === id);
-    if (!this.#paused || !frame) return;
+    if (!this.#pauseId || !frame) return;
     const epoch = this.#invalidateFrame();
     this.#frame = id;
     this.#variables.clear();
@@ -311,7 +354,7 @@ export class Session {
   }
 
   async variables(reference) {
-    if (!this.#paused || !reference) return;
+    if (!this.#pauseId || !reference) return;
     const epoch = this.#epoch;
     const { variables = [] } = await this.request('variables', { variablesReference: reference });
     if (epoch !== this.#epoch) return;
@@ -385,7 +428,7 @@ export class Session {
   }
 
   async evaluate(expression) {
-    if (!this.#paused || !expression) return;
+    if (!this.#pauseId || !expression) return;
     this.publish({ kind: 'output', text: '> ' + expression });
     const { result } = await this.request('evaluate', { expression, frameId: this.#frame, context: 'repl' });
     this.publish({ kind: 'output', text: String(result) });
@@ -395,10 +438,12 @@ export class Session {
     if (action === 'pause') {
       const threadId = (await this.request('threads')).threads?.[0]?.id;
       if (threadId != null) await this.request('pause', { threadId });
-    } else if (this.#paused && this.#thread != null && ['continue', 'next', 'stepIn', 'stepOut'].includes(action)) {
-      const epoch = this.#epoch;
+    } else if (this.#pauseId && this.#thread != null && ['continue', 'next', 'stepIn', 'stepOut'].includes(action)) {
+      // A frame selection during continue invalidates variable references,
+      // not the stop itself. Only a newer stop can supersede this response.
+      const pause = this.#pauseId;
       await this.request(action, { threadId: this.#thread });
-      if (epoch === this.#epoch) await this.#running();
+      if (pause === this.#pauseId) await this.#running();
     }
   }
 
@@ -408,6 +453,8 @@ export class Session {
 
   async #shutdown(disconnect) {
     this.#stopping = true;
+    this.#pauseId = undefined;
+    this.#exception = undefined;
     this.#invalidateFrame();
     if (disconnect) {
       const terminateDebuggee = this.dto.configuration.request === 'launch';

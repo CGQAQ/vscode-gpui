@@ -286,6 +286,7 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LOADED_SOURCES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_EXCEPTION_FILTERS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_EXCEPTION_INFO_PROBE").is_some()
     {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
@@ -1885,6 +1886,92 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle);
         println!(
             "Verified adding, editing, enabling, hitting and removing native function breakpoints."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXCEPTION_INFO_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/launch.json"),
+            json!({
+                "configurations": [{
+                    "name":"Database", "type":"inline", "request":"launch", "program":file,
+                    "exceptionCaps": { "supportsExceptionInfoRequest":true }
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+            && app.choices.iter().any(|item| item.title == "Database"));
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.debug.status == host::debug::Status::Running);
+        let emit = |cx: &mut gpui::AsyncApp, command: &str, args: Value| {
+            view.update(cx, |app, _| {
+                app.send(json!({
+                    "type":"command", "id":"inline.loaded", "args":[command,args],
+                }))
+            });
+        };
+        emit(
+            cx,
+            "stopWithInfo",
+            json!({
+                "event":{"threadId":2,"text":"Waiting for details"}, "name":"OldError", "delay":true
+            }),
+        );
+        wait_for!(|app: &Workbench, _: &App| !app.debug.frames.is_empty()
+            && app
+                .debug
+                .exception_info
+                .as_ref()
+                .and_then(|i| i.description.as_deref())
+                == Some("Waiting for details"));
+        key(cx, "f5");
+        wait_for!(
+            |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Running
+                && app.debug.exception_info.is_none()
+        );
+        emit(cx, "stopWithInfo", json!({"event":{"threadId":2}}));
+        wait_for!(|app: &Workbench, _: &App| !app.debug.frames.is_empty()
+            && app
+                .debug
+                .exception_info
+                .as_ref()
+                .is_some_and(|i| i.details.len() == 3));
+        view.update(cx, |app, _| {
+            app.send(json!({
+                "type": "command", "id": "inline.finishInfo", "args":[]
+            }))
+        });
+        wait_for!(|app: &Workbench, _: &App| app
+            .debug
+            .output
+            .iter()
+            .any(|s| s == "Exception requests drained"));
+        view.read_with(cx, |app, _| {
+            let info = app.debug.exception_info.as_ref().unwrap();
+            assert_eq!(info.exception_id.as_deref(), Some("QueryError"));
+            assert_eq!(info.break_mode.as_deref(), Some("userUnhandled"));
+            assert_eq!(info.details[2].depth, 2);
+            assert!(
+                info.details[0]
+                    .stack_trace
+                    .as_ref()
+                    .unwrap()
+                    .contains("query.ts")
+            );
+        });
+        draw(cx, "exception-info");
+        key(cx, "shift-f5");
+        wait_for!(
+            |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle
+                && app.debug.exception_info.is_none()
+        );
+        println!(
+            "Verified exception messages, nested causes, stack traces and stale reply isolation."
         );
         return;
     }
