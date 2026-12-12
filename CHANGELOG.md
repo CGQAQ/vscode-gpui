@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.123.0
+
+Browse loaded scripts in the selected debug session while it runs or pauses. Open local files and generated sources from Run and Debug or the Command Palette. Refresh changed generated tabs and close unloaded ones when the adapter reports a change.
+
 ## 0.122.0
 
 Extensions can change cells and metadata in multiple open notebooks with a single WorkspaceEdit. The workbench checks each notebook before applying the batch. Unchanged cells retain their editors and undo histories. Save writes the updated metadata and binary outputs through the serializer.

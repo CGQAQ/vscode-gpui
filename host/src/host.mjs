@@ -172,6 +172,7 @@ async function execute(id, args = []) {
   }
   if (editorPickers.has(id)) return send({ type: 'editorPicker', id });
   if (id === 'workbench.action.reopenClosedEditor') return send({ type: 'reopenClosedEditor' });
+  if (id === 'workbench.action.debug.showLoadedScripts') return debug.action({ action: 'loadedSources' });
   if (id === 'workbench.action.showAllSymbols') return send({ type: 'showAllSymbols' });
   if (id === 'workbench.action.gotoSymbol') return send({ type: 'gotoSymbol' });
   if (id === 'workbench.action.selectProductIconTheme') return send({ type: 'selectProductIconTheme' });
@@ -262,7 +263,7 @@ const services = {
       'workbench.action.terminal.newWithProfile', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection',
       ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
-      'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
+      'workbench.action.debug.showLoadedScripts', 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],
     $fireCommandActivationEvent: id => activate('onCommand:' + id),

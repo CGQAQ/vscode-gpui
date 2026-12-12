@@ -3,6 +3,7 @@
 // adapterData) in the host, sending only its display name and URI to GPUI.
 import { posix } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { loadedSources } from './loaded-sources.mjs';
 import { detectMode } from '../modes.mjs';
 
 export function sourceInfo(source, session) {
@@ -35,7 +36,7 @@ const mimes = new Map(Object.entries({
   'application/json': 'json', 'text/html': 'html', 'text/css': 'css', 'text/xml': 'xml',
 }));
 
-export function debugSources({ docs, send, init, sessions }) {
+export function debugSources({ docs, send, request, init, sessions }) {
   const modes = new Map(mimes);
   for (const extension of init.extensions.allExtensions) {
     for (const mode of extension.contributes?.languages ?? []) {
@@ -57,22 +58,25 @@ export function debugSources({ docs, send, init, sessions }) {
     return { text, title, languageId, session: session.id };
   }
 
-  // Extensions can use asDebugSourceUri to open another frame without first
-  // changing focus. Only resolve a URI actually issued by that live adapter.
+  // Resolve only URIs issued by this session's stack or loaded source list.
+  // Loaded sources remain available while the debuggee is running.
   docs.virtual.setDebugSourceResolver(async uri => {
     const session = sessions.get(new URLSearchParams(uri.query).get('session'));
-    const info = session?.sourceForUri(uri.toString());
     const context = session?.context;
-    if (!info || !context) throw new Error('Debug source is no longer available');
+    const stack = context && session.sourceForUri(uri.toString());
+    const info = stack || session?.loaded.forUri(uri);
+    if (!info || session.stopping) throw new Error('Debug source is no longer available');
     const document = await load(session, info);
-    if (context !== session.context) throw new Error('Debug frame changed while loading the source');
+    const stale = stack ? context !== session.context || info !== session.sourceForUri(uri.toString())
+      : info !== session.loaded.forUri(uri);
+    if (stale || session.stopping) throw new Error('Debug source changed while loading');
     return document;
   });
 
-  return async (session, info, frame) => {
+  async function revealSource(session, info, frame, valid) {
     const { uri, title } = info;
     const context = session.context;
-    const current = () => context && session.context === context && session.focused();
+    const current = () => context && session.context === context && session.focused() && valid();
     if (!current()) return;
     try {
       const document = await load(session, info);
@@ -86,5 +90,10 @@ export function debugSources({ docs, send, init, sessions }) {
       session.publish({ kind: 'output', text });
       send({ type: 'message', level: 'warn', text });
     }
+  }
+
+  return {
+    revealSource,
+    createLoadedSources: session => loadedSources({ session, docs, send, request, load, sourceInfo }),
   };
 }

@@ -9,7 +9,8 @@ function adapter({ configuration }) {
   }
   const emitter = new vscode.EventEmitter();
   const functionRequests = [], dataRequests = [], sourceRequests = [];
-  let delayedSource;
+  let delayedSource, delayedList, listRequests = 0;
+  const runtime = { name: 'runtime.js', sourceReference: 51, origin: 'inline', adapterData: { version: 1 } };
   let seq = 0, launch, delayedWatch, delayedFunctions, value = 'original';
   const send = message => emitter.fire({ seq: ++seq, ...message });
   const respond = (request, body) => send({
@@ -21,7 +22,8 @@ function adapter({ configuration }) {
       switch (message.command) {
         case 'initialize':
           if (!configuration.failConfiguration) send({ type: 'event', event: 'initialized' });
-          return respond(message, { supportsConfigurationDoneRequest: true, supportsSetExpression: true });
+          return respond(message, { supportsConfigurationDoneRequest: true, supportsSetExpression: true,
+            supportsLoadedSourcesRequest: !!configuration.loadedSources });
         case 'launch':
           launch = message;
           if (configuration.failConfiguration) send({ type: 'event', event: 'initialized' });
@@ -102,6 +104,35 @@ function adapter({ configuration }) {
             { id: 5, name: 'binary', line: 1, column: 1, source: { sourceReference: 45 } },
           ] });
           return respond(message, { stackFrames: [0, 1].map(id => ({ id, name: 'Frame ' + id, line: 1, column: 1 })) });
+        case 'setLoadedCapability':
+          send({ type: 'event', event: 'capabilities',
+            body: { capabilities: { supportsLoadedSourcesRequest: message.arguments.enabled } } });
+          return respond(message, {});
+        case 'emitLoaded':
+          send({ type: 'event', event: 'loadedSource',
+            body: { reason: message.arguments.reason, source: message.arguments.source ?? runtime } });
+          return respond(message, {});
+        case 'loadedSources': {
+          listRequests++;
+          if (configuration.delayList && listRequests === 1) {
+            delayedList = message;
+            return send({ type: 'event', event: 'output', body: { output: 'Waiting for sources' } });
+          }
+          if (delayedList) {
+            respond(delayedList, { sources: [{ name: 'stale.js', sourceReference: 91 }] });
+            delayedList = undefined;
+          }
+          if (configuration.rejectList) return send({ type: 'response', request_seq: message.seq,
+            command: message.command, success: false, message: 'Modules unavailable' });
+          return respond(message, { sources: configuration.emptyList ? [] : [
+            runtime, runtime, { path: configuration.program, sourceReference: 0 }, { path: 'unsafe-relative.js' },
+            { name: 'bundle', sources: [
+              { name: 'compiled.py', path: configuration.program, sourceReference: 42 },
+              { name: 'missing.js', sourceReference: 43 }, { name: 'slow.js', sourceReference: 44 },
+            ] },
+          ] });
+        }
+        case 'listRequests': return respond(message, { count: listRequests });
         case 'sources':
           return respond(message, { requests: sourceRequests });
         case 'source': {
@@ -155,6 +186,9 @@ exports.activate = context => {
   context.subscriptions.push(
     debug.onDidStartDebugSession(session => sessions.add(session)),
     debug.onDidTerminateDebugSession(session => sessions.delete(session)),
+    commands.registerCommand('inline.loaded', (command, args) => debug.activeDebugSession.customRequest(command, args)),
+    commands.registerCommand('inline.listRequests', async () =>
+      window.showInformationMessage(JSON.stringify(await debug.activeDebugSession.customRequest('listRequests')))),
     commands.registerCommand('inline.readSource', async () => {
       const session = debug.activeDebugSession;
       const uri = debug.asDebugSourceUri({ path: session.configuration.program, sourceReference: 42 }, session);

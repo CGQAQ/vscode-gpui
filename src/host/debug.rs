@@ -109,6 +109,8 @@ pub enum Status {
 
 #[derive(Debug, Deserialize)]
 pub struct Session {
+    #[serde(default, rename = "loadedSources")]
+    pub loaded_sources: bool,
     pub id: String,
     pub name: String,
     pub status: Status,
@@ -118,6 +120,10 @@ pub struct Session {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Update {
+    SourceRemoved {
+        session: String,
+        uri: String,
+    },
     Sessions {
         selected: Option<String>,
         sessions: Vec<Session>,

@@ -199,6 +199,15 @@ impl Workbench {
                 }
                 return;
             }
+            Update::SourceRemoved { session, uri } => {
+                if let Some(tab) = self.tabs.iter().find(|tab| {
+                    matches!(tab, Tab::Virtual(doc)
+                    if doc.uri == uri && doc.debug_session.as_ref() == Some(&session))
+                }) {
+                    self.close_tabs(&[tab.tab_id()], true, window, cx);
+                }
+                return;
+            }
             Update::DataSupport { supported } => {
                 self.debug.supports_data = supported;
                 return;

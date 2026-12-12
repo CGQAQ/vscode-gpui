@@ -63,7 +63,7 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, handle, config, folderUri, scope, publish, focused, configure, breakpointEvent, revealSource, ended }) {
+  constructor({ api, handle, config, folderUri, scope, publish, focused, configure, breakpointEvent, revealSource, createLoadedSources, ended }) {
     this.api = api;
     this.handle = handle;
     this.scope = scope;
@@ -72,6 +72,7 @@ export class Session {
     this.configure = configure;
     this.breakpointEvent = breakpointEvent;
     this.revealSource = revealSource;
+    this.loaded = createLoadedSources(this);
     this.ended = ended;
     this.dto = {
       id: randomUUID(), type: config.type, name: config.name || config.type,
@@ -93,6 +94,7 @@ export class Session {
   // A background adapter can pause, resume and hit breakpoints without
   // changing the extension host's active stack item or the selected editor.
   blur() {
+    this.loaded.cancel();
     this.#dataSource?.cancel();
   }
 
@@ -134,6 +136,7 @@ export class Session {
       supportsRunInTerminalRequest: false, supportsStartDebuggingRequest: false,
     });
     this.#capabilities = capabilities ?? {};
+    this.loaded.capability(this.#capabilities.supportsLoadedSourcesRequest === true);
     this.publish({ kind: 'dataSupport', supported: this.supportsData });
     if (this.#stopping) return false;
     this.#started = true;
@@ -183,9 +186,9 @@ export class Session {
       case 'continued': return this.#running();
       case 'exited': this.publish({ kind: 'output', text: 'Process exited with code ' + body.exitCode }); break;
       case 'terminated': return this.stop();
+      case 'loadedSource': return this.loaded.changed(body);
       case 'thread':
       case 'process':
-      case 'loadedSource':
       case 'module': break;
       case 'breakpoint': return this.breakpointEvent(body);
       case 'capabilities': {
@@ -193,6 +196,7 @@ export class Session {
           'supportsHitConditionalBreakpoints', 'supportsLogPoints'].some(key =>
           body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
         Object.assign(this.#capabilities, body.capabilities);
+        this.loaded.capability(this.#capabilities.supportsLoadedSourcesRequest === true);
         if (changed) {
           this.publish({ kind: 'dataSupport', supported: this.supportsData });
           if (!this.supportsData) this.#dataSource?.cancel();
@@ -205,6 +209,7 @@ export class Session {
   }
 
   #invalidateFrame() {
+    this.loaded.cancel();
     this.#dataSource?.dispose(true);
     this.#dataSource = undefined;
     return ++this.#epoch;
@@ -248,6 +253,22 @@ export class Session {
     if (this.#frames.length) await this.selectFrame(this.#frames[0].id);
   }
 
+  // A loadedSource event can retire an outstanding stack-frame source
+  // request without changing the paused frame, scopes or watch context.
+  replaceFrameSource(reference, next) {
+    let previous;
+    for (const [id, source] of this.#sources) {
+      if (source.source.sourceReference !== reference) continue;
+      previous = source;
+      if (next) this.#sources.set(id, next);
+      else this.#sources.delete(id);
+      const frame = this.#frames.find(frame => frame.id === id);
+      frame.uri = next?.uri.toString();
+      frame.sourceName = next?.title;
+    }
+    return previous;
+  }
+
   sourceForUri(uri) {
     return [...this.#sources.values()].find(source => source.uri.toString() === uri);
   }
@@ -267,7 +288,7 @@ export class Session {
     const source = this.#sources.get(id);
     // A slow source request must never delay scopes, Watch or stepping.
     await Promise.all([
-      source && this.revealSource(this, source, frame),
+      source && this.revealSource(this, source, frame, () => this.#sources.get(id) === source),
       this.#loadScopes(id, epoch),
     ]);
   }

@@ -13,7 +13,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
   const providers = new Map();
   const breakpoints = new Map();
   const sessions = new Map();
-  const revealSource = debugSources({ docs, send, init, sessions });
+  const sources = debugSources({ docs, send, request, init, sessions });
   const adapters = new Map();
   const contributions = init.extensions.allExtensions.flatMap(item => item.contributes?.debuggers || []);
   const pick = launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers });
@@ -143,12 +143,14 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
   function notifySessions() {
     publish({
       kind: 'sessions', selected: active?.id,
-      sessions: [...sessions.values()].map(({ id, label, status, reason }) =>
-        ({ id, name: label, status, reason })),
+      sessions: [...sessions.values()].map(({ id, label, status, reason, loaded }) =>
+        ({ id, name: label, status, reason, loadedSources: loaded.available() })),
     });
   }
 
   function updateSession(session, update) {
+    if (update.kind === 'sourceSupport') return notifySessions();
+    if (update.kind === 'sourceRemoved') return publish(update);
     if (update.kind === 'state') notifySessions();
     if (update.kind === 'output' && sessions.size > 1) {
       publish({ ...update, text: '[' + session.label + '] ' + update.text });
@@ -219,7 +221,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
 
       const group = plan.launches.map(launch => {
         const session = new Session({
-          api, handle: ++counter, revealSource, ...launch,
+          api, handle: ++counter, ...sources, ...launch,
           focused: () => active === session,
           publish: update => updateSession(session, update),
           breakpointEvent: body => breakpointEvent(session, body),
@@ -354,6 +356,9 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       case 'variables': return active?.variables(event.id);
       case 'watch': return active?.watch(event);
       case 'setValue': return active?.setValue(event);
+      case 'loadedSources':
+        if (active && !active.stopping && ['paused', 'running'].includes(active.status)) return active.loaded.pick();
+        return send({ type: 'message', level: 'info', text: 'Start a debug session to browse loaded sources.' });
       case 'evaluate': {
         const session = active;
         if (!session) return;

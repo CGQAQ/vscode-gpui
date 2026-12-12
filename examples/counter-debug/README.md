@@ -52,7 +52,8 @@ These controls are also in the Command Palette. Other adapters define their own 
 - Source breakpoints last for the window session. Their line numbers stay fixed across edits. The native view shows up to 50 stack frames and 500 variable rows, opens local source files and can evaluate expressions in the selected frame.
 - Compounds can reference local configurations by name or use `{ "folder": "API", "name": "Serve" }` to select a folder in a multi-root workspace. The group and its members share one task runner. Pre-launch tasks run in order. Place a long-running background watcher last, since it occupies the runner until all sessions finish. Post-debug tasks are reviewed after the last session exits.
 - Counter uses local files. For adapters that supply a positive `sourceReference`, selecting the stack frame requests the source from that adapter even if a file with the same path exists locally. These tabs are read-only and close with the session.
-- Terminal requests, breakpoints in virtual sources, browsing unloaded sources, debug-server overrides and remote workspaces remain unsupported.
+- For adapters that report loaded sources, **Debug: Open Loaded Script…** lists the active session’s files and generated scripts.
+- Terminal requests, breakpoints in virtual sources, debug-server overrides and remote workspaces remain unsupported.
 
 ## Tests
 

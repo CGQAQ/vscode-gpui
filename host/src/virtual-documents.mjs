@@ -219,13 +219,14 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
       if (doc.debug === debug && !doc.pending && !doc.retained) await release(key, doc);
       return;
     }
-    const selection = { startLineNumber: line, startColumn: column, endLineNumber: line, endColumn: column };
+    const selection = line == null ? undefined
+      : { startLineNumber: line, startColumn: column, endLineNumber: line, endColumn: column };
     return show(uri, { selection, pinned: true }, title, context);
   }
 
-  async function endDebugSession(session) {
+  async function endDebugSession(session, onlyUri) {
     for (const [key, doc] of documents) {
-      if (doc.debug?.session !== session) continue;
+      if (doc.debug?.session !== session || (onlyUri && key !== onlyUri)) continue;
       // Native removes only this session's source tabs. Keep existing editor
       // identities alive until the matching tab snapshot removes them.
       doc.expired = doc.managed = true;
@@ -273,6 +274,10 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
     open, read, adopt, show, showDebugSource, endDebugSession, edit, changed, write, save, revert,
     supports: scheme => lookup(providers, scheme) !== undefined || lookup(fileSystems, scheme) !== undefined,
     onChange(callback) { onChange = callback; },
+    async refreshDebugSource(uri, text) {
+      const doc = documents.get(uri.toString());
+      if (doc?.debug && !doc.expired) await update(uri, text);
+    },
     setDebugSourceResolver(callback) { resolveDebugSource = callback; },
     get: key => documents.get(key),
     dirty: () => [...documents.values()].filter(doc => doc.displayed && doc.dirty),

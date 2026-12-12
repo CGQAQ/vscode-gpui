@@ -193,7 +193,9 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors")];
     }
-    if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_LOADED_SOURCES_PROBE").is_some()
+    {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
     }
@@ -1579,6 +1581,76 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle);
         println!(
             "Verified adding, editing, enabling, hitting and removing native function breakpoints."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LOADED_SOURCES_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/launch.json"),
+            json!({
+                "configurations": [{
+                    "name":"Runtime", "type":"inline", "request":"launch", "program":file,
+                    "loadedSources":true
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, _: &App| app
+            .choices
+            .iter()
+            .any(|item| item.title == "Runtime"));
+        key(cx, "enter");
+        wait_for!(
+            |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Running
+                && app
+                    .debug
+                    .sessions
+                    .first()
+                    .is_some_and(|session| session.loaded_sources)
+        );
+        let browse = |cx: &mut gpui::AsyncApp| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    app.command(&Cmd("debug.loadedSources"), w, cx);
+                })
+                .unwrap();
+        };
+        browse(cx);
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+            && app.choices.iter().any(|item| item.title == "runtime.js")
+            && app.choices.iter().any(|item| item.title == "notes.txt"));
+        draw(cx, "loaded-sources");
+        for ch in ["r", "u", "n", "t", "i", "m", "e", "enter"] {
+            key(cx, ch);
+        }
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Virtual(doc))
+            if !doc.writable && doc.language == "javascript" && doc.title == "runtime.js"
+            && doc.text.contains("const answer") && doc.debug_session == app.debug.session_id)
+        );
+        assert!(view.read_with(cx, |app, _| app.debug.frames.is_empty()));
+        browse(cx);
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+            && app.choices.iter().any(|item| item.title == "notes.txt"));
+        for ch in ["n", "o", "t", "e", "s", "enter"] {
+            key(cx, ch);
+        }
+        wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(file.as_path()));
+        key(cx, "shift-f5");
+        wait_for!(
+            |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle
+                && !app
+                    .tabs
+                    .iter()
+                    .any(|tab| matches!(tab, Tab::Virtual(doc) if doc.debug_session.is_some()))
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "abc 😀  \n");
+        println!(
+            "Verified Loaded Sources picker, read-only runtime scripts, local navigation and cleanup."
         );
         return;
     }

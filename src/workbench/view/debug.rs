@@ -195,6 +195,23 @@ impl Workbench {
                 cx,
             )));
         }
+        if self.debug.sessions.iter().any(|session| {
+            self.debug.session_id.as_ref() == Some(&session.id)
+                && session.loaded_sources
+                && matches!(session.status, Status::Paused | Status::Running)
+        }) {
+            body = body.child(
+                row().px(px(6.)).flex_shrink_0().child(control(
+                    "debug.loadedSources",
+                    row()
+                        .gap(px(6.))
+                        .child(icon(icons::CODE, 15., colors.link))
+                        .child("Loaded Sources…"),
+                    "Open Loaded Script",
+                    cx,
+                )),
+            );
+        }
         body = body.child(section(0, "VARIABLES", variables_closed, cx));
         let mut variables = Vec::new();
         if !variables_closed {

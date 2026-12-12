@@ -442,6 +442,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.debug.viewlet.action.addWatchExpression" => "debug.watchAdd",
         "workbench.debug.viewlet.action.removeAllWatchExpressions" => "debug.watchClear",
         "workbench.action.debug.stop" => "debug.stop",
+        "workbench.action.debug.showLoadedScripts" => "debug.loadedSources",
         "workbench.action.debug.pause" => "debug.pause",
         "workbench.action.debug.stepOver" => "debug.next",
         "workbench.action.debug.stepInto" => "debug.stepIn",
