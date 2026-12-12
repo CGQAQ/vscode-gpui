@@ -1,0 +1,17 @@
+{
+  "publisher": "gpui",
+  "name": "provider-commands",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "enabledApiProposals": ["documentFiltersExclusive", "structuralDiff"],
+  "contributes": {
+    "notebooks": [
+      { "type": "gpui-demo", "displayName": "Demo", "selector": [
+        { "filenamePattern": "*.demo" },
+        { "filenamePattern": "*.demo2", "excludeFileNamePattern": "skip.demo2" }
+      ] }
+    ],
+    "commands": [{ "command": "test.providers", "title": "Run provider commands" }]
+  }
+}

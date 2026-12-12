@@ -2,6 +2,7 @@
 // process. The native workbench only needs the small JSON protocol below.
 import 'vs/workbench/api/common/extHost.common.services.js';
 import 'vs/workbench/api/node/extHost.node.services.js';
+import { ExtHostApiCommands } from 'vs/workbench/api/common/extHostApiCommands.js';
 import { ExtensionHostMain } from 'vs/workbench/api/common/extensionHostMain.js';
 import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol.js';
 import { MainContext, ExtHostContext } from 'vs/workbench/api/common/extHost.protocol.js';
@@ -125,6 +126,15 @@ const debug = createDebug({
   resolveInputs: inputs.resolve, runDebugTask: tasks.runDebugTask,
 });
 const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send });
+// API commands live inside Code OSS and are not announced through
+// $registerCommand. Expose aliases only for handlers this host implements.
+const providerCommands = new Set([...docs.api.keys(), '_resolveNotebookContentProvider']);
+ExtHostApiCommands.register({
+  registerApiCommand({ id, internalId }) {
+    if (providerCommands.has(internalId)) providerCommands.add(id);
+  },
+  registerCommand() {},
+});
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 const acceptSuggestion = new Map([
@@ -190,6 +200,7 @@ async function execute(id, args = []) {
   // ExtHostQuickOpen sends a single [options] tuple as the command argument.
   if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(init.workspace, request, args[0]?.[0]);
   if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args);
+  if (id === '_resolveNotebookContentProvider') return notebooks.contentProviders();
   if (docs.api.has(id)) return docs.runApi(id, args);
   const view = menus.findView(id);
   if (view) {
@@ -266,7 +277,7 @@ const services = {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
-      'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
+      ...providerCommands, 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
       ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',

@@ -1,6 +1,7 @@
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { Range } from 'vs/editor/common/core/range.js';
+import { createProviderCommands, prepareLocation } from './provider-commands.mjs';
 import { createHierarchies } from './hierarchies.mjs';
 import { createEditorProviders } from './editor-providers.mjs';
 
@@ -15,7 +16,10 @@ const providerCommands = new Map([
   ['_executeHoverProvider', 'hover'], ['_executeDefinitionProvider', 'definition'],
   ['_executeImplementationProvider', 'implementation'], ['_executeTypeDefinitionProvider', 'typeDefinition'],
   ['_executeDeclarationProvider', 'declaration'], ['_executeReferenceProvider', 'references'],
+  ['_executePrepareRename', 'prepareRename'],
   ['_executeDocumentRenameProvider', 'renameSymbol'],
+  ['_executeCodeActionProvider', 'codeAction'],
+  ['_executeStructuralDiffProvider', 'structuralDiff'],
   ['_executeLinkProvider', 'documentLinks'],
   ['_executeSignatureHelpProvider', 'signature'],
   ['_executeCompletionItemProvider', 'completion'],
@@ -29,10 +33,14 @@ const providerCommands = new Map([
 ]);
 
 export function createLanguage({
-  ext, docs, activate, send, request, execute, open, applyEdits, providers, background,
+  ext, docs, activate, send, request, execute, open, virtual, applyEdits, providers, background,
   workspaceSymbols, formatting, active, configuration, edit,
 }) {
   const api = new Map(providerCommands);
+  for (const name of ['Hover', 'Definition', 'Declaration', 'TypeDefinition', 'Implementation', 'Reference']) {
+    const id = '_execute' + name + 'Provider';
+    api.set(id + '_recursive', api.get(id));
+  }
   // Some providers implement a family of commands that share registration.
   const hierarchies = createHierarchies({ ext, docs, activate, providers, active, open, send });
   const editorProviders = createEditorProviders({ ext, docs, activate, providers, active, configuration, edit, request, send });
@@ -54,6 +62,7 @@ export function createLanguage({
   const services = {
     ...hierarchies.services,
     ...editorProviders.services,
+    $registerStructuralDiffProvider: register('structuralDiff'),
     $registerHoverProvider: register('hover'),
     $registerDefinitionSupport: register('definition'),
     $registerDeclarationSupport: register('declaration'),
@@ -102,15 +111,22 @@ export function createLanguage({
     });
   }
 
-  async function renameEdits(handles, uri, pos, name) {
+  async function renameEdits(handles, uri, pos, name, token = none) {
     let reason;
     for (const handle of handles) {
-      const result = await features.$provideRenameEdits(handle, uri, pos, name, none);
+      if (token.isCancellationRequested) return;
+      const result = await features.$provideRenameEdits(handle, uri, pos, name, token);
       if (result?.edits) return result;
       reason ??= result?.rejectReason;
     }
     throw new Error(reason || 'Cannot rename this symbol.');
   }
+
+  const actionProviders = { selectors: registries.codeAction, kinds: actionKinds, resolve: resolveAction };
+  const apiQueries = createProviderCommands({
+    features, docs, virtual, providers, registries, activate, open, configuration,
+    query, renameEdits, prepareRename, actionProviders,
+  });
 
   // The extension API wraps these internal commands and converts their results
   // back to typed objects including Location, Hover and CompletionList.
@@ -119,7 +135,7 @@ export function createLanguage({
     if (feature === 'hierarchies') return hierarchies.execute(id, ...args);
     if (feature === 'linkedEditing') return editorProviders.linkedEditing();
     if (feature === 'workspaceSymbols') return workspaceSymbols.execute(...args);
-    const [resource, pos, name] = args;
+    const [resource] = args;
     const provider = families[feature];
     if (provider) {
       // Querying another file must not take focus from an active editor,
@@ -128,34 +144,17 @@ export function createLanguage({
       await open(uri, false, { background: !!active() });
       return provider.api ? provider.execute(id, ...args) : provider.execute(...args);
     }
-    const path = await open(resource);
-    const doc = docs.get(path);
-    await activate('onLanguage:' + doc.languageId);
-    const handles = providers(registries[feature], doc);
-    const uri = URI.file(path);
-    if (feature === 'renameSymbol') return renameEdits(handles, uri, pos, name);
-    return query(feature, handles, uri, pos, none);
+    return apiQueries.execute(feature, args, id.endsWith('_recursive'));
   }
 
   async function renameSymbol(handles, uri, pos, current, versions, doc) {
-    let initialValue, reason;
-    for (const handle of handles) {
-      if (!prepareRename.has(handle)) {
-        const line = doc.text.split('\n')[pos.lineNumber - 1] ?? '';
-        initialValue = Array.from(line.matchAll(/[\p{L}\p{N}_$]+/gu))
-          .find(m => m.index <= pos.column - 1 && m.index + m[0].length >= pos.column - 1)?.[0];
-        break;
-      }
-      const prepared = await features.$resolveRenameLocation(handle, uri, pos, none);
-      if (prepared?.text) {
-        initialValue = prepared.text;
-        break;
-      }
-      reason ??= prepared?.rejectReason;
-      handles = handles.slice(1);
-    }
+    const location = await prepareLocation(features, prepareRename, handles, uri, pos, doc, none);
     if (!current()) return;
-    if (!handles.length) return send({ type: 'message', level: 'info', text: reason || 'Cannot rename this symbol.' });
+    if (!handles.length || location.rejectReason) {
+      return send({ type: 'message', level: 'info', text: location.rejectReason || 'Cannot rename this symbol.' });
+    }
+    const initialValue = location.text;
+    handles = handles.slice(location.index);
     const { ok, value } = await request({ type: 'pick', title: 'Rename Symbol', placeholder: 'New name', initialValue });
     if (!ok || !value?.trim() || value === initialValue || !current()) return;
     const result = await renameEdits(handles, uri, pos, value);
@@ -246,6 +245,5 @@ export function createLanguage({
       if (lookup && (id != null || current())) send(reply);
     }
   }
-  const actionProviders = { selectors: registries.codeAction, kinds: actionKinds, resolve: resolveAction };
-  return { services, unregister, hierarchies, language, api, runApi, actionProviders };
+  return { services, unregister, hierarchies, language, api, runApi, actionProviders, apiQueries };
 }

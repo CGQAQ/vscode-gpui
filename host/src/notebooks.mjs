@@ -481,6 +481,25 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
 
   return {
     syncEditors,
+    contentProviders() {
+      // Manifest-only entries must be visible before serializer activation.
+      const entries = new Map();
+      for (const { type, displayName, selector } of types) {
+        if (!type || !Array.isArray(selector)) continue;
+        const filenamePattern = selector.flatMap(({ filenamePattern: include, excludeFileNamePattern: exclude }) =>
+          typeof include === 'string' ? [exclude ? { include, exclude } : include] : []);
+        entries.set(type, { displayName: displayName ?? type, filenamePattern });
+      }
+      for (const [type, { registration }] of serializers) {
+        if (registration) entries.set(type, registration);
+      }
+      return [...entries].map(([viewType, { displayName, filenamePattern }]) => {
+        const { transientOutputs = false, transientCellMetadata = {}, transientDocumentMetadata = {} } =
+          serializers.get(viewType)?.options ?? {};
+        return { viewType, displayName, filenamePattern,
+          options: { transientOutputs, transientCellMetadata, transientDocumentMetadata } };
+      });
+    },
     applyEdits: notebookEdits({ byPath, request, selection, single, acceptSelections, documents, clean, toModel, cellPreview, renderers, richBudget }),
     async handle(event) {
       if (event.op === 'open') return dispatch(open(event));
@@ -512,7 +531,9 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     services: {
       MainThreadNotebookRenderers: renderers.service,
       MainThreadNotebook: {
-        $registerNotebookSerializer(handle, _extension, type, options) { serializers.set(type, { handle, options }); },
+        $registerNotebookSerializer(handle, _extension, type, options, registration) {
+          serializers.set(type, { handle, options, registration });
+        },
         $unregisterNotebookSerializer(handle) {
           for (const [type, serializer] of serializers) if (serializer.handle === handle) serializers.delete(type);
         },

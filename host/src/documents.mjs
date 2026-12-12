@@ -137,7 +137,7 @@ function editTransaction(source, edits, endOfLine, path) {
 export function createDocuments({ applyNotebookEdits, folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
   const docs = new Map();
   const activating = new Set();
-  const virtual = createVirtualDocuments({ ext, activate, change, send, request });
+  const virtual = createVirtualDocuments({ ext, activate, change, send, request, invalidate: () => apiQueries.invalidate() });
   const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
   let active = null;
   let layout;
@@ -377,10 +377,19 @@ export function createDocuments({ applyNotebookEdits, folders, ext, request, sen
     })));
   }
 
-  function providers(registry, doc) {
-    const uri = URI.file(doc.path);
-    return [...registry].map(([handle, selector]) => [handle, score(selector, uri, doc.languageId, true)])
-      .filter(([, rank]) => rank > 0).sort((a, b) => b[1] - a[1]).map(([handle]) => handle);
+  function providers(registry, doc, recursive = false) {
+    const uri = doc.uri ?? URI.file(doc.path);
+    const matches = [];
+    for (const [handle, selector] of registry) {
+      const rank = score(selector, uri, doc.languageId, true);
+      if (!rank) continue;
+      // Recursive API calls are made by exclusive providers to delegate
+      // to the other matching providers without calling themselves.
+      if (selector.every(filter => filter.exclusive)) {
+        if (!recursive) return [handle];
+      } else matches.push([handle, rank]);
+    }
+    return matches.sort((a, b) => b[1] - a[1]).map(([handle]) => handle);
   }
 
   async function save(path = active) {
@@ -458,9 +467,10 @@ export function createDocuments({ applyNotebookEdits, folders, ext, request, sen
     return (await request({ type: 'workspaceEdit', changes })).ok;
   }
 
-  const { language, services, unregister, hierarchies, api, runApi, actionProviders } = createLanguage({
-    ...context, request, execute, open, applyEdits, background, workspaceSymbols, formatting, edit,
+  const { language, services, unregister, hierarchies, api, runApi, actionProviders, apiQueries } = createLanguage({
+    ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit,
   });
+  queries.push(apiQueries);
   const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting });
 
   return {

@@ -15,7 +15,7 @@ function validate(text) {
   return text;
 }
 
-export function createVirtualDocuments({ ext, activate, change, send, request }) {
+export function createVirtualDocuments({ ext, activate, change, send, request, invalidate }) {
   const providers = new Map();
   const fileSystems = new Map();
   const documents = new Map();
@@ -105,8 +105,10 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
     validate(text);
     const delta = change(doc.text, text);
     doc.text = text;
+    doc.version++;
+    invalidate();
     await ext.ExtHostDocuments.$acceptModelChanged(uri, {
-      versionId: ++doc.version, changes: [delta], eol: text.includes('\r\n') ? '\r\n' : '\n',
+      versionId: doc.version, changes: [delta], eol: text.includes('\r\n') ? '\r\n' : '\n',
     }, false);
     if (notify && (doc.displayed || doc.pending)) send(snapshot(doc));
     onChange?.(uri);
@@ -167,6 +169,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
       if (doc.file.text.includes('\r\n')) text = text.replace(/\r?\n/g, '\r\n');
     }
     Object.assign(doc, { text, version, dirty });
+    invalidate();
     if (reload != null) await ext.ExtHostDocuments.$acceptEncodingChanged(doc.uri, doc.file.encoding);
     if (reload != null) await ext.ExtHostDocuments.$acceptReadonlyStateChanged(doc.uri, !doc.writable);
     await ext.ExtHostDocuments.$acceptModelChanged(doc.uri, {
@@ -230,6 +233,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
       // Native removes only this session's source tabs. Keep existing editor
       // identities alive until the matching tab snapshot removes them.
       doc.expired = doc.managed = true;
+      invalidate();
       if (!doc.pending && !doc.retained) await release(key, doc);
     }
   }
@@ -267,6 +271,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
   async function release(key, doc) {
     if (documents.get(key) !== doc) return;
     documents.delete(key);
+    invalidate();
     await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ removedDocuments: [doc.uri] });
   }
 

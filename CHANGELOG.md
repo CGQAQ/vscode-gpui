@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.148.0
+
+Extensions can query code actions, prepare a rename, delegate recursive navigation and discover notebook serializers through VS Code commands. Registered command aliases are discoverable, and stale provider results are canceled when a document changes.
+
 ## 0.147.0
 
 Debuggers can restart individual frames and offer a choice of step-in targets when supported by the adapter. Added navigation up, down, to the top and to the bottom of a paged call stack.

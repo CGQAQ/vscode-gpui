@@ -34,6 +34,13 @@ if (!existsSync(marker)) {
   writeFileSync(marker, '');
 }
 
+// Keep the advanced text-diff implementation off the extension event loop
+// while still shipping a single self-contained host.
+const alias = { vs: resolve(source, 'src/vs') };
+const diffWorker = await build({
+  entryPoints: ['src/structural-worker.mjs'], bundle: true, write: false, alias,
+  platform: 'node', format: 'cjs', target: 'node24',
+});
 const license = readFileSync('CODE-OSS-LICENSE.txt', 'utf8');
 await build({
   // Isolate the loader for tests with the same Code - OSS JSONC and glob
@@ -47,10 +54,10 @@ await build({
   platform: 'node',
   loader: { '.sh': 'text', '.zsh': 'text' },
   packages: 'external',
-  alias: { vs: resolve(source, 'src/vs') },
+  alias,
   tsconfigRaw: { compilerOptions: { experimentalDecorators: true } },
   banner: { js: `/* Includes Code - OSS ${version}\n${license}\n*/` },
-  define: { CODE_OSS_VERSION: JSON.stringify(version) },
+  define: { CODE_OSS_VERSION: JSON.stringify(version), STRUCTURAL_DIFF_WORKER: JSON.stringify(diffWorker.outputFiles[0].text) },
   logLevel: 'info',
   plugins: [{
     name: 'native-workbench-adapters',
