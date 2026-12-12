@@ -29,6 +29,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.cancel_completion(window, cx);
         self.active = ix.min(self.tabs.len().saturating_sub(1));
         self.groups.sync(self.tabs.len(), self.active);
         self.sync_panels();
@@ -232,7 +233,7 @@ impl Workbench {
                 }
             },
         );
-        let selection = cx.observe(&editor, |this, editor, cx| {
+        let selection = cx.observe_in(&editor, window, |this, editor, window, cx| {
             let Some(ix) = (0..2)
                 .filter_map(|group| this.groups.selected(group))
                 .find(|&ix| {
@@ -258,6 +259,9 @@ impl Workbench {
                 host.send(
                     json!({"type":"selection","path":path,"anchor":next.0,"activePosition":next.1}),
                 );
+            }
+            if ix == this.active {
+                this.cancel_completion(window, cx);
             }
             cx.notify();
         });
@@ -308,6 +312,9 @@ impl Workbench {
             && doc.path.is_some()
         {
             host.send(doc.snapshot(text_active))
+        }
+        if text_active {
+            self.cancel_completion(window, cx);
         }
         self.sync_diagnostics(cx);
         self.title(window);

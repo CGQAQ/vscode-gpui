@@ -30,7 +30,7 @@ fn sample_archive(path: &Path) {
 
 pub(crate) fn run(cx: &mut App) {
     std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(75));
+        std::thread::sleep(Duration::from_secs(90));
         eprintln!("Workbench smoke test timed out");
         std::process::exit(1);
     });
@@ -73,6 +73,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/ui-native-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/diff-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/decorations-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/completion-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -471,6 +472,61 @@ async fn exercise(
     );
 
     scm_test::exercise(handle, &view, &root, cx).await;
+
+    let js = root.join("imports.js");
+    let source = "const value = ans";
+    fs::write(&js, source).unwrap();
+    let start = Pos {
+        line: 0,
+        character: 17,
+    };
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&js, Some(start), w, cx));
+        })
+        .unwrap();
+    draw(cx, "");
+    view.read_with(cx, |a, cx| {
+        let doc = a.tabs[a.active].doc().unwrap();
+        assert_eq!(doc.current_selection(cx), (start, start));
+        assert_eq!(doc.selection, (start, start));
+    });
+    let suggestions = |a: &Workbench, _: &App| {
+        matches!(a.picker, Some(Picker::Completions { .. }))
+            && a.choices.iter().any(|choice| choice.title == "answer")
+    };
+    view.read_with(cx, |a, _| a.execute("test.triggerCompletion"));
+    wait_for!(suggestions);
+    key(cx, "escape");
+    view.read_with(cx, |a, _| assert!(!a.tabs[a.active].dirty()));
+    key(cx, "ctrl-space");
+    wait_for!(suggestions);
+    key(cx, "a");
+    key(cx, "n");
+    wait_for!(|a: &Workbench, cx: &App| suggestions(a, cx) && a.choices.len() == 1);
+    draw(cx, "completion");
+    key(cx, "enter");
+    let end = Pos {
+        line: 1,
+        character: 22,
+    };
+    wait_for!(|a: &Workbench, cx: &App| {
+        let doc = a.tabs[a.active].doc().unwrap();
+        suggestions(a, cx)
+            && a.output.iter().any(|s| s == "Completion accepted answer")
+            && doc.text.as_ref() == "import { answer } from \"./answer\";\nconst value = answer()"
+            && doc.current_selection(cx) == (end, end)
+    });
+    key(cx, "escape");
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().text.as_ref() == source);
+    assert_eq!(fs::read_to_string(&js).unwrap(), source);
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified suggestion cancellation, lazy import, follow-up command, caret and atomic undo."
+    );
+
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.
     click(cx, 1135., 52.);

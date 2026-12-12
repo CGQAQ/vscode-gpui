@@ -97,6 +97,7 @@ const themes = createThemes({ extensions: init.extensions.allExtensions, ext, se
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
+  if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest' });
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
   if (id === 'workbench.action.toggleAuxiliaryBar') return send({ type: 'secondaryBar' });
@@ -159,7 +160,7 @@ const services = {
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared,
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
-      'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar'])],
+      'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest'])],
     $fireCommandActivationEvent: id => activate('onCommand:' + id),
     $executeCommand: (id, args) => execute(id, args?.value ?? args),
   },
@@ -262,7 +263,9 @@ const events = {
   format({ path }) { dispatch(docs.format(path)); },
   language(event) { dispatch(docs.language(event)); },
   debug(event) { dispatch(debug.action(event)); },
-  complete(event) { dispatch(docs.complete(event)); },
+  complete(event) { dispatch(docs.completions.complete(event)); },
+  acceptCompletion(event) { dispatch(docs.completions.accept(event)); },
+  dismissCompletion: docs.completions.dismiss,
 };
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 for await (const line of input) {
@@ -276,6 +279,7 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
+docs.completions.cancel();
 tasks.shutdown();
 for (const finish of requests.values()) finish();
 await debug.shutdown()?.catch(report);

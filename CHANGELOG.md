@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.24.0
+
+Accepting a suggestion now resolves its additional edits and applies them with the insertion in one undo step. Extensions can run a command after the edit succeeds and ask for another suggestion list. Moving the caret, switching editors or pressing Escape cancels the request.
+
 ## 0.23.0
 
 Source Control now separates staged and unstaged changes. Click a row for a native diff, open its file, or use the plus and minus buttons to stage and unstage individual paths. Staging requires saved changes and asks for confirmation on conflicts.

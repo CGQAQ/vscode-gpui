@@ -185,9 +185,17 @@ pub struct PickItem {
 pub struct Completion {
     pub label: String,
     pub detail: Option<String>,
-    pub insert_text: String,
-    pub start: Pos,
-    pub end: Pos,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompletionEdit {
+    pub request_id: u64,
+    pub session: u64,
+    pub path: PathBuf,
+    pub version: u64,
+    pub text: String,
+    pub position: Pos,
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -375,7 +383,10 @@ pub enum Event {
     Diagnostics {
         items: Vec<Problem>,
     },
+    TriggerSuggest,
+    CompletionEdit(CompletionEdit),
     Completions {
+        session: u64,
         path: PathBuf,
         version: u64,
         items: Vec<Completion>,

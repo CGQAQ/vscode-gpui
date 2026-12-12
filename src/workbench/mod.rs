@@ -1,4 +1,5 @@
 mod bridge;
+mod completions;
 mod custom;
 mod debug;
 #[cfg(feature = "smoke")]
@@ -269,6 +270,7 @@ pub struct Workbench {
     searching: bool,
     search_task: Option<Task<()>>,
     query: Entity<InputState>,
+    completion: completions::Completions,
     picker: Option<Picker>,
     choices: Vec<Choice>,
     selected: usize,
@@ -372,6 +374,7 @@ impl Workbench {
             searching: false,
             search_task: None,
             query,
+            completion: Default::default(),
             picker: None,
             choices: vec![],
             selected: 0,
@@ -601,7 +604,7 @@ impl Workbench {
             | "references" | "renameSymbol" | "codeAction" => {
                 self.language_command(cmd.0, window, cx)
             }
-            "complete" => self.complete(cx),
+            "complete" => self.complete(window, cx),
             "format" => {
                 if let Some(path) = self.active_path()
                     && self.host.is_some()

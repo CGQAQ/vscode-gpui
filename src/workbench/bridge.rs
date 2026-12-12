@@ -16,21 +16,6 @@ impl Workbench {
         self.send(json!({"type":"command","id":id,"args":[]}));
     }
 
-    pub(super) fn complete(&mut self, cx: &mut Context<Self>) {
-        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
-            && doc.path.is_some()
-            && self.host.is_some()
-        {
-            self.send(json!({"type":"complete","path":doc.path,"version":doc.version,"position":doc.selection.1}));
-        } else {
-            self.message(
-                "info",
-                "Open a saved document and load a completion provider first.",
-                cx,
-            )
-        }
-    }
-
     pub(super) fn can_restart_host(&mut self, cx: &mut Context<Self>) -> bool {
         if self.tasks.busy() || self.debug.status != host::debug::Status::Idle {
             self.message(
@@ -111,6 +96,7 @@ impl Workbench {
 
     fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.host = None;
+        self.cancel_completion(window, cx);
         self.last_tabs = None;
         self.progress.clear();
         self.decorations.clear(cx);
@@ -472,28 +458,19 @@ impl Workbench {
                     });
                 }
             }
+            Event::TriggerSuggest => self.complete(window, cx),
             Event::Completions {
+                session,
                 path,
                 version,
                 items,
             } => {
-                if self.active_path() == Some(&path)
-                    && self.tabs[self.active].doc().unwrap().version == version
-                {
-                    if items.is_empty() {
-                        self.message("info", "No suggestions.", cx)
-                    } else {
-                        self.pick(
-                            Picker::Completions {
-                                path,
-                                version,
-                                items,
-                            },
-                            window,
-                            cx,
-                        )
-                    }
-                }
+                self.suggestions(session, &path, version, items, window, cx);
+            }
+            Event::CompletionEdit(edit) => {
+                let id = edit.request_id;
+                let ok = self.apply_completion(edit, window, cx);
+                self.reply(id, ok, Value::Null);
             }
             Event::CloseCustom { id } => {
                 if let Some(ix) = self.panel_index(&id) {

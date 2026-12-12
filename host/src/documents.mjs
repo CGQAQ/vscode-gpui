@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
+import { createCompletions } from './completions.mjs';
 import { targetColumn } from './tabs.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
@@ -10,8 +11,6 @@ import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionTo
 import { Range } from 'vs/editor/common/core/range.js';
 import { score } from 'vs/editor/common/languageSelector.js';
 import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
-import { CompletionItemInsertTextRule } from 'vs/editor/common/languages.js';
-import { ISuggestDataDtoField as field, ISuggestResultDtoField as list } from 'vs/workbench/api/common/extHost.protocol.js';
 
 const start = { line: 0, character: 0 };
 const options = {
@@ -78,7 +77,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   let visible = new Map();
   const decorations = createDecorations({ docs, send, visible: path => visible.has(path) });
   const formatters = new Map();
-  const completions = new Map();
+  const completions = createCompletions({ ext, docs, active: () => active, activate, providers, request, send, execute });
 
   // Native layout and document snapshots can arrive in either order. Keep
   // desired positions even if the corresponding document has not arrived yet.
@@ -106,6 +105,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     visible = next;
     const focused = next.has(selected) ? selected : null;
     if (focused !== active) delta.newActiveEditor = active = focused;
+    completions.invalidate();
     if (Object.keys(moved).length) await ext.ExtHostEditors.$acceptEditorPositionData(moved);
     if (Object.keys(delta).length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
   }
@@ -133,6 +133,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     if (!doc) return;
     const previous = selection(prior ?? doc);
     Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition });
+    completions.invalidate();
     const next = selection(doc);
     if (visible.has(event.path) && Object.keys(next).some(k => previous[k] !== next[k])) {
       await ext.ExtHostEditors.$acceptEditorPropertiesChanged(event.path, {
@@ -156,6 +157,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     // Change listeners can call setDecorations (or edit) before the upstream
     // notification resolves. Their coordinates belong to this new snapshot.
     docs.set(path, event);
+    completions.invalidate();
     if (!prev) {
       await focus(event.active ? path : active, {
         addedDocuments: [{
@@ -214,39 +216,6 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     const uri = URI.file(doc.path);
     return [...registry].map(([handle, selector]) => [handle, score(selector, uri, doc.languageId, true)])
       .filter(([, rank]) => rank > 0).sort((a, b) => b[1] - a[1]).map(([handle]) => handle);
-  }
-
-  async function complete({ path, version, position }) {
-    const doc = docs.get(path);
-    if (!doc || doc.version !== version) return;
-    await activate('onLanguage:' + doc.languageId);
-    const items = [];
-    const pos = { lineNumber: position.line + 1, column: position.character + 1 };
-    const features = ext.ExtHostLanguageFeatures;
-    for (const handle of providers(completions, doc)) {
-      const result = await features.$provideCompletionItems(
-        handle, URI.file(path), pos, { triggerKind: 0 }, CancellationToken.None);
-      if (!result) continue;
-      try {
-        for (const dto of result[list.completions]) {
-          const label = dto[field.label].label ?? dto[field.label];
-          const ranges = dto[field.range] ?? result[list.defaultRanges];
-          const range = ranges.insert ?? ranges;
-          let insertText = dto[field.insertText] ?? label;
-          if (dto[field.insertTextRules] & CompletionItemInsertTextRule.InsertAsSnippet) {
-            insertText = SnippetParser.asInsertText(insertText);
-          }
-          items.push({
-            label, detail: dto[field.detail] ?? dto[field.label].detail, insertText,
-            start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
-            end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
-          });
-        }
-      } finally {
-        if (typeof result.x === 'number') await features.$releaseCompletionItems(handle, result.x);
-      }
-    }
-    if (docs.get(path)?.version === version) send({ type: 'completions', path, version, items });
   }
 
   async function format(path = active) {
@@ -311,7 +280,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     activeDocument: () => docs.get(active),
     virtual, text: path => docs.get(path)?.text,
     syncEditors,
-    format, save, open, complete, language, api, runApi,
+    format, save, open, completions, language, api, runApi,
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,
     events: {
@@ -393,8 +362,8 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       MainThreadLanguageFeatures: {
         ...services,
         $registerDocumentFormattingSupport: (handle, selector) => { formatters.set(handle, selector); },
-        $registerCompletionsProvider: (handle, selector) => { completions.set(handle, selector); },
-        $unregister(handle) { formatters.delete(handle); completions.delete(handle); unregister(handle); },
+        $registerCompletionsProvider: completions.register,
+        $unregister(handle) { formatters.delete(handle); completions.unregister(handle); unregister(handle); },
       },
     },
   };

@@ -1,0 +1,14 @@
+{
+  "publisher": "gpui",
+  "name": "completion-test",
+  "displayName": "Completion provider test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript", "onLanguage:plaintext"],
+  "contributes": {
+    "commands": [
+      { "command": "test.triggerCompletion", "title": "Trigger Completion" }
+    ]
+  }
+}
