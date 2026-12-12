@@ -67,6 +67,7 @@ pub struct Panel {
 
 #[derive(Default)]
 struct Page {
+    state: Option<gpui::SharedString>,
     roots: Arc<[PathBuf]>,
     revision: u64,
     url: String,
@@ -76,6 +77,18 @@ struct Page {
     pending: Vec<String>,
     pending_bytes: usize,
     theme: Option<String>,
+}
+
+impl Page {
+    fn set_state(&mut self, payload: &str) {
+        if let Some((url, json)) = payload.split_once('\n')
+            && self.url == url
+        {
+            self.state = (json.len() <= MAX_STATE_BYTES
+                && serde_json::from_str::<serde::de::IgnoredAny>(json).is_ok())
+            .then(|| json.to_owned().into());
+        }
+    }
 }
 
 fn theme_script(cx: &App) -> Option<String> {
@@ -127,11 +140,29 @@ impl Panel {
         roots: Vec<PathBuf>,
         on_message: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {
+        Self::new_with_state(window, cx, html, enable_scripts, roots, None, on_message)
+    }
+
+    #[allow(dead_code)] // Only the workbench checkpoints open panels.
+    pub fn state(&self) -> Option<gpui::SharedString> {
+        self.page.borrow().state.clone()
+    }
+
+    pub fn new_with_state(
+        window: &mut Window,
+        cx: &mut App,
+        html: &str,
+        enable_scripts: bool,
+        roots: Vec<PathBuf>,
+        state: Option<gpui::SharedString>,
+        on_message: impl Fn(Value, Vec<String>) + 'static,
+    ) -> Result<Self> {
         let roots: Arc<[PathBuf]> = roots
             .iter()
             .filter_map(|root| root.canonicalize().ok())
             .collect();
         let page = Rc::new(RefCell::new(Page {
+            state,
             roots,
             ..Default::default()
         }));
@@ -183,7 +214,10 @@ impl Panel {
 
         if enable_scripts {
             builder = builder
-                .with_initialization_script(include_str!("bridge.js"))
+                .with_initialization_script(include_str!("bridge.js").replace(
+                    "/*initial-state*/null",
+                    &serde_json::to_string(&page.borrow().state)?,
+                ))
                 .with_ipc_handler({
                     let page = page.clone();
                     let browser = weak_browser.clone();
@@ -191,6 +225,10 @@ impl Panel {
                         if request.uri() != page.borrow().url.as_str()
                             || request.body().len() > MAX_MESSAGE_BYTES
                         {
+                            return;
+                        }
+                        if let Some(payload) = request.body().strip_prefix("state:") {
+                            page.borrow_mut().set_state(payload);
                             return;
                         }
                         // Wry reports the WKWebView's current URL, even if an
@@ -455,6 +493,23 @@ fn missing() -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panel_state_distinguishes_null_clear_and_stale_document_revisions() {
+        let mut page = Page {
+            url: "current".into(),
+            ..Default::default()
+        };
+        page.set_state("current\nnull");
+        page.set_state("previous\n42");
+        assert_eq!(page.state.as_deref(), Some("null"));
+        page.set_state("current\n");
+        assert!(page.state.is_none());
+        page.set_state("current\n{\"value\":2}");
+        assert!(page.state.is_some());
+        page.set_state(&format!("current\n\"{}\"", "x".repeat(MAX_STATE_BYTES)));
+        assert!(page.state.is_none());
+    }
 
     #[test]
     fn validates_encoded_buffers_before_crossing_the_webview_bridge() {

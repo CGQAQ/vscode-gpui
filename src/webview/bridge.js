@@ -1,5 +1,5 @@
 // Installed at document start, before the extension's own scripts.
-(() => {
+(initialState => {
     // WebView2 injects initialization scripts into subframes too.
     if (window !== window.top) return;
     const documentURL = window.location.href;
@@ -8,8 +8,16 @@
     let acquired = false;
     let state;
     try {
-        const saved = sessionStorage.getItem(key);
-        if (saved !== null) state = JSON.parse(saved);
+        // Initialization scripts also run on webview.html replacement.
+        // Seed the first revision only, otherwise setState(undefined) could
+        // resurrect a stale value after navigating to the next revision.
+        if (initialState !== null && documentURL.endsWith("/.gpui-webview/1")) {
+            state = JSON.parse(initialState);
+            sessionStorage.setItem(key, initialState);
+        } else {
+            const saved = sessionStorage.getItem(key);
+            if (saved !== null) state = JSON.parse(saved);
+        }
     } catch {
         // Storage can be disabled. Keep state in memory for this document.
     }
@@ -136,9 +144,14 @@
             },
             setState(value) {
                 state = value;
+                // Keep persistence out of the extension's postMessage channel.
+                // An empty payload clears a previous value. JSON null is data.
+                const json = JSON.stringify(value);
+                const snapshot = json && json.length <= 1024 * 1024 ? json : "";
+                window.ipc.postMessage("state:" + documentURL + "\n" + snapshot);
                 try {
-                    if (value === undefined) sessionStorage.removeItem(key);
-                    else sessionStorage.setItem(key, JSON.stringify(value));
+                    if (json === undefined) sessionStorage.removeItem(key);
+                    else sessionStorage.setItem(key, json);
                 } catch {
                     // The state stays available even when storage is disabled.
                 }
@@ -146,4 +159,4 @@
             }
         });
     };
-})();
+})(/*initial-state*/null);

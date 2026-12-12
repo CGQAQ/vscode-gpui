@@ -1,0 +1,14 @@
+{
+  "name": "serializer",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onWebviewPanel:test.serialized"],
+  "contributes": {
+    "commands": [
+      { "command": "test.openSerialized", "title": "Open Serialized Panel" },
+      { "command": "test.toggleSerializer", "title": "Toggle Serializer" }
+    ]
+  }
+}

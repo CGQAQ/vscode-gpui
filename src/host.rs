@@ -710,7 +710,15 @@ pub enum Event {
         description: Option<String>,
         badge: Option<ViewBadge>,
     },
+    WebviewRestored {
+        id: String,
+        from: String,
+        #[serde(default)]
+        disposed: bool,
+    },
     Panel {
+        serializer: Option<String>,
+        restored_from: Option<String>,
         #[serde(flatten)]
         placement: Placement,
         #[serde(default)]

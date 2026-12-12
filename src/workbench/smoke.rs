@@ -273,6 +273,11 @@ pub(crate) fn run(cx: &mut App) {
             }
         })).unwrap()).unwrap();
     }
+    if std::env::var_os("CODE_GPUI_WEBVIEW_RESTORE_PROBE").is_some() {
+        launch.files.clear();
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/serializer-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_CUSTOM_BACKUP_PROBE").is_some() {
         launch.files.clear();
         launch.extensions =
@@ -1253,6 +1258,69 @@ async fn exercise(
             assert_eq!(app.tabs[app.active].doc().unwrap().text.as_ref(), text);
         });
         println!("Verified native folding, extension regions, keyboard chords and source reveal.");
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WEBVIEW_RESTORE_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.read_with(cx, |app, _| app.execute("test.openSerialized"));
+        let expected = json!({"page":17,"label":"東京 😀"});
+        let received = |app: &Workbench, restored: bool| {
+            app.output
+                .iter()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .any(|value| value["restored"] == restored && value["state"] == expected)
+        };
+        wait_for!(|app: &Workbench, _: &App| received(app, false));
+        let first = view
+            .downgrade()
+            .update_in(cx, |app, w, cx| {
+                let drafts = app.webview_drafts();
+                assert_eq!(drafts.len(), 1);
+                let first = drafts[0].id.clone();
+                assert_eq!(drafts[0].owner, "test.serializer");
+                assert_eq!(
+                    serde_json::from_str::<Value>(drafts[0].state.as_ref().unwrap()).unwrap(),
+                    expected
+                );
+                app.finish_session(false).unwrap();
+                app.host_task = None;
+                app.clear_host(w, cx);
+                app.pending_webviews.clear();
+                app.session.take();
+                assert!(app.tabs.is_empty());
+                first
+            })
+            .unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                // Reacquire the same workspace session and recover only from disk.
+                app.start_session(w, cx);
+                assert_eq!(app.pending_webviews[0].id, first);
+                assert!(app.start_host(w, cx));
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.pending_webviews.is_empty() && received(app, true));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert_eq!(app.tabs.len(), 1);
+                assert_ne!(app.webview_drafts()[0].id, first);
+                assert!(
+                    app.output
+                        .iter()
+                        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                        .any(|value| value["title"] == "Saved Panel" && value["state"] == expected)
+                );
+                app.close(app.active, w, cx);
+                assert!(app.webview_drafts().is_empty());
+                assert!(app.start_host(w, cx));
+                assert!(app.pending_webviews.is_empty());
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.read_with(cx, |app, _| assert!(app.tabs.is_empty()));
+        println!(
+            "Verified native webview state, disk recovery, serializer activation and close cleanup."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_CUSTOM_BACKUP_PROBE").is_some() {

@@ -146,6 +146,9 @@ impl Workbench {
         if self.trust.trusted
             && let Some(store) = &self.session
         {
+            if !self.disable_extensions && !self.pending_webviews.is_empty() {
+                self.send(json!({"type":"restoreWebviews", "panels":self.pending_webviews}));
+            }
             match store.custom_drafts() {
                 Ok(drafts) => {
                     let drafts: Vec<_> = drafts
@@ -177,6 +180,9 @@ impl Workbench {
     }
 
     pub(super) fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.is_some() {
+            self.pending_webviews = self.webview_drafts();
+        }
         self.disconnect_saves(cx);
         self.explorer.cancel_pending();
         self.host = None;
@@ -954,7 +960,20 @@ impl Workbench {
                     view.badge = badge.filter(|b| b.value > 0);
                 }
             }
+            Event::WebviewRestored { id, from, disposed } => {
+                if let Some(ix) = self.panel_index(&id)
+                    && let Tab::Web(view) = &mut self.tabs[ix]
+                {
+                    view.restoring = false;
+                } else if !disposed {
+                    // Native creation failed. Keep the saved state for retry.
+                    return Ok(());
+                }
+                self.pending_webviews.retain(|draft| draft.id != from);
+            }
             Event::Panel {
+                serializer,
+                restored_from,
                 placement,
                 secondary,
                 custom,
@@ -968,6 +987,21 @@ impl Workbench {
             } => {
                 let tab = self.panel_index(&id);
                 let side = self.views.iter().position(|v| v.id == id);
+                let state = if let Some(ix) = tab {
+                    self.tabs[ix].pane().and_then(|view| view.panel.state())
+                } else if let Some(from) = &restored_from {
+                    let Some(draft) = self.pending_webviews.iter().find(|draft| {
+                        draft.id == *from
+                            && Some(&draft.view_type) == view_type.as_ref()
+                            && Some(&draft.owner) == serializer.as_ref()
+                    }) else {
+                        self.send(json!({"type":"dispose","id":id}));
+                        return Ok(());
+                    };
+                    draft.state.clone()
+                } else {
+                    None
+                };
                 let existing = if let Some(ix) = side {
                     Some(&mut self.views[ix])
                 } else if let Some(ix) = tab {
@@ -981,6 +1015,7 @@ impl Workbench {
                     && view.roots == roots
                 {
                     view.title = title;
+                    view.serializer = serializer;
                     if view.html != html {
                         view.panel.set_html(&html)?;
                         view.html = html;
@@ -989,12 +1024,13 @@ impl Workbench {
                 } else {
                     let sender = self.host.as_ref().unwrap().sender.clone();
                     let handle = id.clone();
-                    let panel = Panel::new_with_buffers(
+                    let panel = Panel::new_with_state(
                         window,
                         cx,
                         &html,
                         enable_scripts,
                         roots.clone(),
+                        state,
                         move |message, buffers| {
                             let _ = sender.send(
                                 json!({"type":"webviewMessage","id":handle,"message":message,"buffers":buffers}),
@@ -1030,6 +1066,8 @@ impl Workbench {
                         #[cfg(any(target_os = "macos", windows))]
                         _focus_subscription: focus_subscription,
                         secondary: view_id.clone().filter(|_| secondary),
+                        serializer,
+                        restoring: restored_from.is_some(),
                         view_type,
                         id,
                         title,

@@ -23,6 +23,9 @@ export function placement({ viewColumn, preserveFocus } = {}) {
 export function createPanels({ ext, send, workspace }) {
   const panels = new Map();
   const providers = new Map();
+  const serializers = new Map();
+  const waiting = new Map();
+  const requested = new Set();
   let focused;
 
   // A provider may set all three header fields before supplying its HTML.
@@ -47,6 +50,8 @@ export function createPanels({ ext, send, workspace }) {
     const { title, html = '', options, viewId } = panel;
     send({
       type: 'panel', id, title, viewId, viewType: panel.viewType, secondary: panel.secondary, custom: panel.custom,
+      serializer: serializers.get(panel.viewType) === panel.owner ? panel.owner : undefined,
+      restoredFrom: panel.restoredFrom,
       ...panel.placement,
       html, enableScripts: options.enableScripts === true,
       roots: (options.localResourceRoots || []).filter(isLocalResource).map(filePath),
@@ -62,10 +67,65 @@ export function createPanels({ ext, send, workspace }) {
     setImmediate(() => { if (panels.get(id)?.html === undefined) update(id, {}, true); });
   }
 
+  // Restoration must not block the stdin queue. A serializer can await a
+  // workbench prompt, or wait for its page to send a ready message.
+  async function restore(draft, activate, dispatch) {
+    if (requested.has(draft.id)) return;
+    requested.add(draft.id);
+    await activate('onWebviewPanel:' + draft.viewType);
+    const attempt = () => {
+      if (serializers.get(draft.viewType) !== draft.owner) return;
+      waiting.delete(draft.id);
+      dispatch(deserialize(draft));
+    };
+    waiting.set(draft.id, attempt);
+    attempt();
+  }
+
+  function register(viewType, owner) {
+    if (owner) serializers.set(viewType, owner);
+    else serializers.delete(viewType);
+    // Registration can follow creation or be disposed while a panel is open.
+    for (const [id, panel] of panels) {
+      if (panel.owner && panel.viewType === viewType && panel.published) update(id, {}, true);
+    }
+    if (owner) for (const attempt of waiting.values()) attempt();
+  }
+
+  function restored(id, panel) {
+    if (panel.restoredFrom) {
+      send({ type: 'webviewRestored', id, from: panel.restoredFrom, disposed: !panels.has(id) || undefined });
+      panel.restoredFrom = undefined;
+    }
+  }
+
+  async function deserialize({ id: from, viewType, owner, title, state, column, active }) {
+    const id = randomUUID();
+    // Never recover markup, file access or script privileges from disk.
+    // The current serializer supplies its own webview.options and HTML.
+    const panel = { owner, viewType, title, restoredFrom: from, options: {},
+      placement: { column, background: !active } };
+    panels.set(id, panel);
+    try {
+      await ext.ExtHostWebviewPanels.$deserializeWebviewPanel(id, viewType, {
+        title, owner, state, active, webviewOptions: {}, panelOptions: {},
+      }, column + 1);
+      if (panels.get(id) !== panel) return;
+      if (!panel.published) update(id, {}, true);
+      restored(id, panel);
+    } catch (error) {
+      // Leave the last known-good snapshot available for the next host.
+      panel.restoredFrom = undefined;
+      await dispose(id, true);
+      throw error;
+    }
+  }
+
   async function dispose(id, fromExtension) {
     const panel = panels.get(id);
     if (!panel) return;
     panels.delete(id);
+    restored(id, panel);
     if (fromExtension) send({ type: 'dispose', id });
     if (panel.viewId) await ext.ExtHostWebviewViews.$disposeWebviewView(id);
     else await ext.ExtHostWebviewPanels.$onDidDisposeWebviewPanel(id);
@@ -122,7 +182,7 @@ export function createPanels({ ext, send, workspace }) {
   }
 
   return {
-    showView, create, dispose, reveal, focused: () => focused, registered: viewId => providers.has(viewId),
+    showView, create, dispose, reveal, restore, focused: () => focused, registered: viewId => providers.has(viewId),
     isViewFocused: () => !!panels.get(focused)?.viewId,
     events: {
       panelFocus,
@@ -135,8 +195,8 @@ export function createPanels({ ext, send, workspace }) {
     },
     services: {
       MainThreadWebviewPanels: {
-        $createWebviewPanel(_extension, id, viewType, { title, webviewOptions }, showOptions) {
-          create(id, { title, viewType, options: webviewOptions, placement: placement(showOptions) });
+        $createWebviewPanel(extension, id, viewType, { title, webviewOptions }, showOptions) {
+          create(id, { owner: extension.id.value.toLowerCase(), title, viewType, options: webviewOptions, placement: placement(showOptions) });
         },
         $disposeWebview(id) {
           // A binary provider owns its model. Keep it available until the
@@ -146,8 +206,8 @@ export function createPanels({ ext, send, workspace }) {
         },
         $setTitle: (id, title) => update(id, { title }),
         $reveal: reveal,
-        // The host owns serializer callbacks. There is no cross-session restore yet.
-        $registerSerializer() {}, $unregisterSerializer() {},
+        $registerSerializer(viewType, { owner }) { register(viewType, owner); },
+        $unregisterSerializer(viewType) { register(viewType); },
       },
       MainThreadWebviewViews: {
         $registerWebviewViewProvider(extension, viewId) { providers.set(viewId, extension); },

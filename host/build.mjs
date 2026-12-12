@@ -105,6 +105,21 @@ await build({
         return { loader: 'ts', contents: source.replace(update,
           'if (newMetadata) this._metadata = Object.freeze({ ...newMetadata });') };
       });
+      // Upstream registers serializers by view type alone. Carry the owning
+      // extension across RPC and check it again at invocation, in case the
+      // registration changed while the call was queued. Keep arbitrary JSON
+      // out of the protocol's special URI/buffer object revival.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostWebviewPanels\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const register = 'this._proxy.$registerSerializer(viewType, {';
+        const lookup = 'const { serializer, extension } = entry;';
+        const restore = 'await serializer.deserializeWebviewPanel(revivedPanel, initData.state);';
+        if (![register, lookup, restore].every(part => source.includes(part))) throw new Error('Review Code - OSS webview serializers');
+        return { loader: 'ts', contents: source
+          .replace(register, register + ' owner: extension.identifier.value.toLowerCase(),')
+          .replace(lookup, lookup + " if (initData.owner !== extension.identifier.value.toLowerCase()) throw new Error('Webview serializer owner changed');")
+          .replace(restore, 'await serializer.deserializeWebviewPanel(revivedPanel, initData.state == null ? undefined : JSON.parse(initData.state));') };
+      });
       // Route local files through the native webview's protocol handler.
       context.onResolve({ filter: /\/contrib\/webview\/common\/webview\.js$/ },
         () => ({ path: resolve('src/webview-uri.mjs') }));

@@ -34,8 +34,45 @@ struct Entry {
     preview: bool,
 }
 
+// Store the JSON as text to distinguish setState(null) from no state and
+// avoid interpreting user keys as RPC objects. Never checkpoint HTML, local
+// resource roots or script privileges. Limit webviews independently of drafts.
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WebviewDraft {
+    pub id: String,
+    pub view_type: String,
+    pub owner: String,
+    title: String,
+    column: usize,
+    active: bool,
+    pub state: Option<SharedString>,
+}
+
+fn bounded_panels(panels: impl Iterator<Item = WebviewDraft>) -> Vec<WebviewDraft> {
+    panels
+        .filter(|item| {
+            !item.id.is_empty()
+                && item.id.len() <= 128
+                && !item.owner.is_empty()
+                && item.owner.len() <= 512
+                && !item.view_type.is_empty()
+                && item.view_type.len() <= 1024
+                && item.title.len() <= 4096
+                && item.column < 64
+                && item
+                    .state
+                    .as_ref()
+                    .is_none_or(|s| s.len() <= crate::webview::MAX_STATE_BYTES)
+        })
+        .take(16)
+        .collect()
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct Snapshot {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    webviews: Vec<WebviewDraft>,
     panes: Vec<Vec<Entry>>,
     #[serde(default)]
     layout: Option<groups::Layout>,
@@ -233,6 +270,27 @@ impl Entry {
 }
 
 impl Workbench {
+    pub(super) fn webview_drafts(&self) -> Vec<WebviewDraft> {
+        let live = self.tabs.iter().enumerate().filter_map(|(ix, tab)| {
+            let Tab::Web(view) = tab else { return None };
+            // The provisional panel can already talk to its serializer, but
+            // only replace the old snapshot after deserialization succeeds.
+            if view.restoring {
+                return None;
+            }
+            Some(WebviewDraft {
+                id: view.id.clone(),
+                owner: view.serializer.clone()?,
+                view_type: view.view_type.clone()?,
+                title: view.title.clone(),
+                column: self.groups.group_of(ix).unwrap_or_default(),
+                active: self.active == ix,
+                state: view.panel.state(),
+            })
+        });
+        bounded_panels(live.chain(self.pending_webviews.iter().cloned()))
+    }
+
     fn snapshot_session(&self, discard: bool) -> Snapshot {
         let panes = (0..self.groups.len())
             .map(|group| {
@@ -265,6 +323,7 @@ impl Workbench {
             .collect();
         let (stacked, split) = self.groups.layout.root();
         Snapshot {
+            webviews: self.webview_drafts(),
             panes,
             layout: Some(self.groups.layout.clone()),
             focused: self.groups.focused(),
@@ -289,6 +348,7 @@ impl Workbench {
     }
 
     fn restore_session(&mut self, state: Snapshot, w: &mut Window, cx: &mut Context<Self>) {
+        self.pending_webviews = bounded_panels(state.webviews.into_iter());
         self.wrap = state.wrap;
         self.debug.restore_watches(state.watches);
         self.debug.restore_functions(state.function_breakpoints);
@@ -763,6 +823,15 @@ mod tests {
         assert!(previous.is_none());
         assert!(Store::open(dir.path()).is_err());
         let dirty = Snapshot {
+            webviews: vec![WebviewDraft {
+                id: "panel".into(),
+                view_type: "test.view".into(),
+                owner: "test.ext".into(),
+                title: "Panel".into(),
+                column: 1,
+                active: false,
+                state: Some("null".into()),
+            }],
             panes: vec![vec![draft(None)], vec![]],
             layout: None,
             focused: 0,

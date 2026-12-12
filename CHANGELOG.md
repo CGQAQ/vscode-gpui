@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.129.0
+
+Reopen a trusted workspace to restore webview panels from extensions that register serializers. The extension receives the saved JSON and supplies fresh HTML and permissions. The page can read its state with getState after the restart.
+
 ## 0.128.0
 
 Extensions can open documents, webviews and custom editors in columns one through nine. Empty groups accept dropped tabs and new documents. Opening beside the active editor follows the configured split direction.

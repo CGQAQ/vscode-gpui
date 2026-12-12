@@ -5,6 +5,8 @@ use gpui::{AnyElement, App, Window};
 use serde_json::Value;
 use std::path::PathBuf;
 
+pub const MAX_STATE_BYTES: usize = 1024 * 1024;
+
 pub struct WebTheme(pub Value);
 impl gpui::Global for WebTheme {}
 
@@ -50,6 +52,22 @@ impl Panel {
         _: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {
         anyhow::bail!("Native webview panels require macOS or Windows")
+    }
+
+    pub fn new_with_state(
+        _: &mut Window,
+        _: &mut App,
+        _: &str,
+        _: bool,
+        _: Vec<PathBuf>,
+        _: Option<gpui::SharedString>,
+        _: impl Fn(Value, Vec<String>) + 'static,
+    ) -> Result<Self> {
+        anyhow::bail!("Native webview panels require macOS or Windows")
+    }
+
+    pub fn state(&self) -> Option<gpui::SharedString> {
+        match *self {}
     }
 
     pub fn set_html(&mut self, _: &str) -> Result<()> {
