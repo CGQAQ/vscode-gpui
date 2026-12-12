@@ -149,6 +149,11 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_SCM_PROBE").is_some() {
+        launch
+            .extensions
+            .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-fixture"));
+    }
     if std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {
         let second = root.with_file_name("second");
         fs::create_dir(&second).unwrap();
@@ -588,6 +593,48 @@ async fn exercise(
             wait_for!(|a: &Workbench, _: &App| a.tabs.is_empty());
             exercise_custom_editors(handle, &view, &root, cx).await;
         }
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SCM_PROBE").is_some() {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("scm"), w, cx))
+            .unwrap();
+        wait_for!(|a: &Workbench, _: &App| a
+            .scm
+            .entries
+            .values()
+            .any(|e| !e.model.groups.is_empty()));
+        let id = view.update(cx, |app, cx| {
+            let id = *app.scm.entries.keys().next().unwrap();
+            app.select_provider(Some(id), cx);
+            let group = &app.scm.entries[&id].model.groups[0];
+            assert_eq!(group.resources.len(), 4);
+            app.scm_resource(id, group.handle, group.resources[1].handle, cx);
+            id
+        });
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Inspected d false")));
+        draw(cx, "scm-provider");
+        handle
+            .update(cx, |_, w, cx| {
+                w.focus(&view.read(cx).scm.entries[&id].input.focus_handle(cx), cx);
+            })
+            .unwrap();
+        key(cx, "cmd-a");
+        key(cx, "x");
+        key(cx, "cmd-enter");
+        wait_for!(
+            |app: &Workbench, cx: &App| app.output.iter().any(|s| s.contains("Submitted x"))
+                && app.scm.entries[&id].input.read(cx).value().is_empty()
+        );
+        view.read_with(cx, |app, _| app.execute("fixture.dispose"));
+        wait_for!(|app: &Workbench, _: &App| app.scm.active.is_none() && app.scm.entries.is_empty());
+        draw(cx, "");
+        println!(
+            "Verified native SCM resource actions, input changes, keyboard submission and disposal."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_SAVE_PROBE").is_some() {

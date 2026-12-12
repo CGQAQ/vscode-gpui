@@ -2,12 +2,14 @@
 mod branches;
 mod commit;
 mod folders;
+mod providers;
 mod repository;
 use super::*;
 pub(super) use commit::CommitBox;
 pub(super) use folders::GitFolders;
 #[cfg(feature = "smoke")]
 pub(super) use folders::exercise_selection;
+pub(super) use providers::Providers;
 pub(super) use repository::{Branches, Change, Repository};
 
 impl Workbench {
@@ -62,6 +64,11 @@ impl Workbench {
     pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
         if !self.require_trust(cx) {
             return;
+        }
+        if self.scm.active.is_some()
+            && matches!(command, "git.selectRepository" | "git.commitStaged")
+        {
+            self.select_provider(None, cx);
         }
         if command == "git.selectRepository" {
             return self.pick_repository(w, cx);

@@ -2,6 +2,7 @@
 pub mod debug;
 pub mod notebook;
 mod queue;
+pub mod scm;
 pub mod secrets;
 pub mod tasks;
 pub mod terminals;
@@ -314,6 +315,10 @@ pub enum Event {
     ExplorerMenu {
         id: u64,
         items: Vec<MenuEntry>,
+    },
+    Scm {
+        handle: usize,
+        provider: Option<Box<scm::Provider>>,
     },
     Testing {
         snapshot: testing::Snapshot,

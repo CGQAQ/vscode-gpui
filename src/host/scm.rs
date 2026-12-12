@@ -1,0 +1,41 @@
+use serde::Deserialize;
+use std::path::PathBuf;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Provider {
+    pub label: String,
+    pub root: Option<PathBuf>,
+    pub count: u64,
+    pub groups: Vec<Group>,
+    pub input: Input,
+    pub accept: Option<String>,
+    pub command_version: u64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Input {
+    pub text: String,
+    pub placeholder: String,
+    pub revision: u64,
+    pub visible: bool,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Group {
+    pub handle: usize,
+    pub label: String,
+    pub resources: Vec<Resource>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Resource {
+    pub handle: usize,
+    pub path: PathBuf,
+    pub name: String,
+    pub folder: String,
+    pub tooltip: String,
+    pub strike: bool,
+    pub faded: bool,
+}

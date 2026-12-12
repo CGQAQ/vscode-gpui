@@ -405,6 +405,7 @@ pub struct Workbench {
     terminals: terminals::Terminals,
     git: source_control::Repository,
     git_folders: source_control::GitFolders,
+    scm: source_control::Providers,
     git_commit: source_control::CommitBox,
     git_update: Option<PathBuf>,
     git_collapsed: [bool; 2],
@@ -507,6 +508,7 @@ impl Workbench {
             terminals: Default::default(),
             git: Default::default(),
             git_folders: Default::default(),
+            scm: Default::default(),
             git_commit: source_control::CommitBox::new(window, cx),
             git_update: None,
             git_collapsed: [false; 2],
@@ -649,6 +651,7 @@ impl Workbench {
         }
         if side == Sidebar::Git {
             self.refresh_git(cx);
+            self.send(json!({"type":"scm", "op":"open"}));
         }
         if side == Sidebar::Explorer {
             self.workspace.refresh();

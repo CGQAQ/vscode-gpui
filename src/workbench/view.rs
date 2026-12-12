@@ -345,9 +345,9 @@ impl Workbench {
                             colors.activity_dim
                         },
                     ))
-                    .when(side == Sidebar::Git && !self.git.changes.is_empty(), |s| {
+                    .when(side == Sidebar::Git && self.scm_count() > 0, |s| {
                         s.child(
-                            count_badge(self.git.changes.len() as u64, colors)
+                            count_badge(self.scm_count(), colors)
                                 .absolute()
                                 .right(px(5.))
                                 .bottom(px(6.)),

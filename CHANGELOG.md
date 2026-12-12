@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.79.0
+
+Source Control now lists extension-provided repositories alongside Git. Browse collapsible groups, open resources and diffs, and submit an extension’s input command. Each provider retains its own draft and can supply a commit template.
+
 ## 0.78.0
 
 Parse multiline compiler diagnostics in Tasks. Named and inline patterns can combine messages and locations across lines and loop over multiple findings for a single file. Matching stays separate for each output stream and build.

@@ -145,6 +145,7 @@ impl Workbench {
         self.disconnect_saves(cx);
         self.host = None;
         self.testing = Default::default();
+        self.scm = Default::default();
         if matches!(self.picker, Some(Picker::Extension { .. })) {
             self.dismiss(window, cx);
         }
@@ -231,6 +232,7 @@ impl Workbench {
                     self.progress.insert(progress.id, progress);
                 }
             }
+            Event::Scm { handle, provider } => self.update_provider(handle, provider, window, cx),
             Event::Testing { snapshot } => self.testing = snapshot,
             Event::Debug { update } => self.handle_debug(update, window, cx),
             Event::Tree { tree, show, reveal } => {
@@ -400,6 +402,9 @@ impl Workbench {
                     return Ok(());
                 }
                 self.modes = languages;
+                if self.sidebar_visible && self.sidebar == Sidebar::Git {
+                    self.send(json!({"type":"scm", "op":"open"}));
+                }
                 if self.sidebar_visible && self.sidebar == Sidebar::Testing {
                     self.test_action("open", None, cx);
                 }

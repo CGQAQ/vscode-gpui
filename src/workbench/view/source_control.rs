@@ -1,3 +1,4 @@
+mod providers;
 use super::*;
 use crate::workbench::source_control::Change;
 use gpui_kit::component::input::Textarea;
@@ -7,6 +8,20 @@ impl Workbench {
         if !self.trust.trusted {
             return self.restricted_panel("Git", cx);
         }
+        if self.scm.entries.is_empty() {
+            return self.git_changes(cx);
+        }
+        col()
+            .flex_1()
+            .min_h_0()
+            .child(self.provider_picker(cx))
+            .child(match self.scm.active {
+                Some(handle) => self.provider_view(handle, cx),
+                None => self.git_changes(cx),
+            })
+    }
+
+    fn git_changes(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let empty = col()
             .flex_1()

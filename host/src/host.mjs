@@ -26,6 +26,7 @@ import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { createTerminals } from './terminals.mjs';
 import { createTasks } from './tasks/index.mjs';
+import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
 import { createDebug } from './debug/index.mjs';
 import { createUI } from './ui.mjs';
@@ -103,6 +104,7 @@ const tasks = createTasks({ ext, activate, workspace: init.workspace, terminals,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, send, request, report, dispatch });
 
+const scm = createScm({ ext, activate, execute, send, dispatch });
 const testing = createTesting({ ext, activate, send, dispatch });
 const debug = createDebug({
   ext, init, docs, request, send, report, workspace: init.workspace, activate, dispatch,
@@ -250,6 +252,7 @@ const services = {
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
   // Registration notifications sent by the host at startup.
   MainThreadLanguageModelTools: { $getTools: () => [] },
+  MainThreadSCM: scm.service,
   MainThreadTesting: testing.service,
   MainThreadDebugService: debug.service,
   MainThreadSearch: { $registerTextSearchProvider() {} },
@@ -312,6 +315,7 @@ const events = {
     dispatch(trees.focus(event.tree));
     return ui.events.panelFocus(event);
   },
+  scm(event) { dispatch(scm.action(event)); },
   testing(event) { dispatch(testing.action(event)); },
   notebook: notebooks.handle,
   task: tasks.handle, terminal: terminals.handle,
