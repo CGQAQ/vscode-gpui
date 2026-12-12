@@ -1,0 +1,15 @@
+{
+  "publisher": "gpui",
+  "name": "selection-range-test",
+  "displayName": "Smart selection test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript", "onCommand:test.pauseRanges", "onCommand:test.selectionRangeApi"],
+  "contributes": {
+    "commands": [
+      { "command": "test.expandSelection", "title": "Expand Selection from Extension" },
+      { "command": "test.shrinkSelection", "title": "Shrink Selection from Extension" }
+    ]
+  }
+}

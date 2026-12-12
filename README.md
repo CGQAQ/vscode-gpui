@@ -137,6 +137,7 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | Next / previous change in a comparison | F7 / ⇧F7 |
 | Preferences: Color Theme | ⌘K then ⌘T |
 | Go to Line/Column | ⌃G |
+| Expand / shrink selection | ⌃⌘⇧→ / ⌃⌘⇧← |
 | Go to Symbol in Editor | ⇧⌘O or ⌘P then `@` |
 | Go to Symbol in Workspace | ⌘T or ⌘P then `#` |
 | Open file / folder in a new window | ⌘O / ⌘K then ⌘O |
@@ -157,6 +158,8 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | Start or continue / pause / stop | F5 / F6 / ⇧F5 |
 | Toggle breakpoint / step over / into / out | F9 / F10 / F11 / ⇧F11 |
 | Toggle word wrap | ⌥Z |
+
+Use **Selection → Expand Selection** repeatedly to select a word and its enclosing expressions. **Shrink Selection** retraces those steps to your original selection. Moving the caret or editing starts a new chain. Language extensions can supply syntax-aware ranges for saved documents. Without an extension host, word, line and document selection still work.
 
 Use **⇧⌘O** in a saved file to browse the symbols supplied by your language extension. Type part of the name to filter, or start with `@:` to sort by kind. Select a result to jump to the name. Deleting the `@` returns to file search.
 

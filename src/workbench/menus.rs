@@ -504,6 +504,10 @@ impl Workbench {
             "workbench.action.closeActiveEditor" => "close",
             "workbench.action.terminal.toggleTerminal" => "terminal",
             "workbench.action.toggleSidebarVisibility" => "sidebar",
+            "editor.action.smartSelect.expand" | "editor.action.smartSelect.grow" => {
+                "expandSelection"
+            }
+            "editor.action.smartSelect.shrink" => "shrinkSelection",
             "editor.action.triggerSuggest" => "complete",
             "editor.action.triggerParameterHints" => "signature",
             "editor.action.insertSnippet" if arg.is_none() => "insertSnippet",

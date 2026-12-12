@@ -177,6 +177,10 @@ fn main() -> Result<()> {
                     item("Format Document", "format"),
                     item("Format Selection", "formatSelection"),
                 ]),
+                Menu::new("Selection").items([
+                    item("Expand Selection", "expandSelection"),
+                    item("Shrink Selection", "shrinkSelection"),
+                ]),
                 Menu::new("View").items([
                     item("Explorer", "explorer"),
                     item("Source Control", "scm"),

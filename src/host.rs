@@ -31,6 +31,12 @@ pub struct Lookup {
     pub links: Vec<lsp_types::LocationLink>,
 }
 
+#[derive(Debug, Copy, Clone, Deserialize)]
+pub struct TextRange {
+    pub start: Pos,
+    pub end: Pos,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Symbol {
     pub name: String,
@@ -412,6 +418,15 @@ pub enum Event {
     },
     Diagnostics {
         items: Vec<Problem>,
+    },
+    SmartSelect {
+        shrink: bool,
+    },
+    SelectionRanges {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Vec<TextRange>,
     },
     TriggerSuggest,
     ShowAllSymbols,

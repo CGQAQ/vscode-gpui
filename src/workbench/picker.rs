@@ -520,6 +520,9 @@ impl Workbench {
             return;
         }
         let active = self.active == ix && self.tabs.get(ix).and_then(Tab::pane).is_none();
+        if active {
+            self.reset_smart_select();
+        }
         if let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::doc_mut) {
             doc.editor.update(cx, |state, cx| {
                 state.set_highlighter(document::grammar(&id).to_owned(), cx)

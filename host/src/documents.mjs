@@ -6,6 +6,7 @@ import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
+import { createSelectionRanges } from './selection-ranges.mjs';
 import { createDocumentSymbols } from './document-symbols.mjs';
 import { createSignatures } from './signatures.mjs';
 import { createCompletions } from './completions.mjs';
@@ -100,11 +101,18 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     ext, docs, active: () => active, activate, providers, edit, options, send, request, configuration,
   });
   const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send });
-  const documentSymbols = createDocumentSymbols({ ext, docs, active: () => active, activate, providers, send });
-  const signatures = createSignatures({ ext, docs, active: () => active, activate, providers, send });
+  const context = { ext, docs, active: () => active, activate, providers, send };
+  const documentSymbols = createDocumentSymbols(context);
+  const selectionRanges = createSelectionRanges(context);
+  const signatures = createSignatures(context);
   const completions = createCompletions({
-    ext, docs, active: () => active, activate, providers, request, send, execute, snippetFiles,
+    ...context, request, execute, snippetFiles,
   });
+  const background = { completion: completions, signature: signatures, documentSymbols, selectionRanges };
+  const queries = Object.values(background);
+  function invalidateQueries() {
+    for (const query of queries) query.invalidate();
+  }
 
   // Native layout and document snapshots can arrive in either order. Keep
   // desired positions even if the corresponding document has not arrived yet.
@@ -132,9 +140,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     visible = next;
     const focused = next.has(selected) ? selected : null;
     if (focused !== active) delta.newActiveEditor = active = focused;
-    completions.invalidate();
-    signatures.invalidate();
-    documentSymbols.invalidate();
+    invalidateQueries();
     if (Object.keys(moved).length) await ext.ExtHostEditors.$acceptEditorPositionData(moved);
     if (Object.keys(delta).length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
   }
@@ -162,9 +168,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     if (!doc) return;
     const previous = selection(prior ?? doc);
     Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition });
-    completions.invalidate();
-    signatures.invalidate();
-    documentSymbols.invalidate();
+    invalidateQueries();
     const next = selection(doc);
     if (visible.has(event.path) && Object.keys(next).some(k => previous[k] !== next[k])) {
       await ext.ExtHostEditors.$acceptEditorPropertiesChanged(event.path, {
@@ -188,9 +192,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     // Change listeners can call setDecorations (or edit) before the upstream
     // notification resolves. Their coordinates belong to this new snapshot.
     docs.set(path, event);
-    completions.invalidate();
-    signatures.invalidate();
-    documentSymbols.invalidate();
+    invalidateQueries();
     if (!prev) {
       await focus(event.active ? path : active, {
         addedDocuments: [{
@@ -330,8 +332,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   }
 
   const { language, services, unregister, api, runApi } = createLanguage({
-    ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures,
-    documentSymbols, workspaceSymbols, formatting, active: () => active,
+    ...context, request, execute, open, applyEdits, background, workspaceSymbols, formatting,
   });
 
   return {
@@ -339,7 +340,11 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     virtual, text: path => docs.get(path)?.text,
     syncEditors,
     format: formatting.format, save, open, completions, signatures, documentSymbols, workspaceSymbols,
-    insertSnippet, language, api, runApi,
+    selectionRanges, insertSnippet, language, api, runApi,
+    cancelQueries() {
+      for (const query of queries) query.cancel();
+      workspaceSymbols.cancel();
+    },
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,
     events: {
@@ -420,15 +425,14 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       MainThreadLanguageFeatures: {
         ...services,
         ...documentSymbols.services,
+        ...selectionRanges.services,
         ...workspaceSymbols.services,
         ...formatting.services,
         $registerCompletionsProvider: completions.register,
         $registerSignatureHelpProvider: signatures.register,
         $unregister(handle) {
           formatting.unregister(handle);
-          completions.unregister(handle);
-          signatures.unregister(handle);
-          documentSymbols.unregister(handle);
+          for (const query of queries) query.unregister(handle);
           workspaceSymbols.unregister(handle);
           unregister(handle);
         },

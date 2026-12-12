@@ -102,6 +102,10 @@ async function execute(id, args = []) {
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
   if (id === 'editor.action.triggerParameterHints') return send({ type: 'triggerSignature' });
   if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest' });
+  if (id === 'editor.action.smartSelect.expand' || id === 'editor.action.smartSelect.grow') {
+    return send({ type: 'smartSelect', shrink: false });
+  }
+  if (id === 'editor.action.smartSelect.shrink') return send({ type: 'smartSelect', shrink: true });
   if (id === 'workbench.action.showAllSymbols') return send({ type: 'showAllSymbols' });
   if (id === 'workbench.action.gotoSymbol') return send({ type: 'gotoSymbol' });
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
@@ -167,6 +171,7 @@ const services = {
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared,
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
+      'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'editor.action.formatDocument', 'editor.action.formatSelection',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
@@ -276,6 +281,8 @@ const events = {
   workspaceSymbols(event) { dispatch(docs.workspaceSymbols.request(event)); },
   resolveWorkspaceSymbol(event) { dispatch(docs.workspaceSymbols.resolve(event)); },
   dismissWorkspaceSymbols: docs.workspaceSymbols.dismiss,
+  selectionRanges(event) { dispatch(docs.selectionRanges.request(event)); },
+  dismissSelectionRanges: docs.selectionRanges.dismiss,
   documentSymbols(event) { dispatch(docs.documentSymbols.request(event)); },
   dismissDocumentSymbols: docs.documentSymbols.dismiss,
   signature(event) { dispatch(docs.signatures.request(event)); },
@@ -296,10 +303,7 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
-docs.completions.cancel();
-docs.signatures.cancel();
-docs.documentSymbols.cancel();
-docs.workspaceSymbols.cancel();
+docs.cancelQueries();
 tasks.shutdown();
 for (const finish of requests.values()) finish();
 await debug.shutdown()?.catch(report);

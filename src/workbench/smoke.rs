@@ -101,6 +101,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/document-symbol-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/workspace-symbol-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/formatting-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/selection-range-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -1025,6 +1026,33 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!(
         "Verified range and document formatting, reverse selection tracking and single-step undo."
+    );
+
+    let selection_file = root.join("select.js");
+    fs::write(&selection_file, "/*🐈*/ wrap(value);\n").unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&selection_file, Some(column(14)), w, cx));
+        })
+        .unwrap();
+    let selected = |a: &Workbench, cx: &App| a.tabs[a.active].doc().unwrap().current_selection(cx);
+    key(cx, "ctrl-cmd-shift-right");
+    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (column(12), column(17)));
+    key(cx, "ctrl-cmd-shift-right");
+    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (column(11), column(18)));
+    view.read_with(cx, |a, _| a.execute("test.expandSelection"));
+    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (column(7), column(18)));
+    for _ in 0..3 {
+        key(cx, "ctrl-cmd-shift-left");
+    }
+    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (column(14), column(14)));
+    key(cx, "right");
+    key(cx, "ctrl-cmd-shift-left");
+    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (column(15), column(15)));
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified nested selection ranges, keyboard and extension commands, shrink and cursor reset."
     );
 
     // Split the two existing text editors, then switch groups with the mouse,

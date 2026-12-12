@@ -17,16 +17,16 @@ const providerCommands = new Map([
   ['_executeSignatureHelpProvider', 'signature'],
   ['_executeCompletionItemProvider', 'completion'],
   ['_executeDocumentSymbolProvider', 'documentSymbols'],
+  ['_executeSelectionRangeProvider', 'selectionRanges'],
   ['_executeWorkspaceSymbolProvider', 'workspaceSymbols'],
 ]);
 
 export function createLanguage({
-  ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures,
-  documentSymbols, workspaceSymbols, formatting, active,
+  ext, docs, activate, send, request, execute, open, applyEdits, providers, background,
+  workspaceSymbols, formatting, active,
 }) {
   const api = new Map(providerCommands);
   for (const id of formatting.api) api.set(id, 'formatting');
-  const background = { completion: completions, signature: signatures, documentSymbols };
   const features = ext.ExtHostLanguageFeatures;
   const registries = {};
   const prepareRename = new Set();

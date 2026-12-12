@@ -65,7 +65,7 @@ impl Document {
 }
 
 // Extension positions count UTF-16 code units. Editor selections are byte offsets.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub struct Pos {
     pub line: usize,
     pub character: usize,

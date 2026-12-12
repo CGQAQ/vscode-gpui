@@ -98,6 +98,7 @@ impl Workbench {
         self.host = None;
         self.cancel_completion(cx);
         self.signatures = Default::default();
+        self.reset_smart_select();
         self.dismiss_symbols(window, cx);
         self.last_tabs = None;
         self.progress.clear();
@@ -473,6 +474,15 @@ impl Workbench {
                 }
             }
             Event::TriggerSuggest => self.complete(window, cx),
+            Event::SmartSelect { shrink } => self.smart_select(shrink, cx),
+            Event::SelectionRanges {
+                session,
+                path,
+                version,
+                items,
+            } => {
+                self.selection_ranges(session, &path, version, items, cx);
+            }
             Event::ShowAllSymbols => self.workspace_symbols("#", window, cx),
             Event::WorkspaceSymbols { session, items } => {
                 if matches!(self.picker, Some(Picker::WorkspaceSymbols {

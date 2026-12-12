@@ -30,6 +30,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.dismiss_symbols(window, cx);
+        self.reset_smart_select();
         self.cancel_completion(cx);
         self.dismiss_signature(cx);
         self.active = ix.min(self.tabs.len().saturating_sub(1));
@@ -309,6 +310,7 @@ impl Workbench {
                 );
             }
             if ix == this.active {
+                this.check_smart_select(next);
                 this.cancel_completion(cx);
                 this.refresh_signature(None, window, cx);
             }
@@ -364,6 +366,7 @@ impl Workbench {
             host.send(doc.snapshot(text_active))
         }
         if text_active {
+            self.reset_smart_select();
             self.dismiss_symbols(window, cx);
             self.cancel_completion(cx);
         }

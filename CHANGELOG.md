@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.35.0
+
+Expand and shrink the current selection with **⌃⌘⇧→** and **⌃⌘⇧←**. The Selection menu uses language extensions for nested expressions and supports basic expansion without a host. Extensions can request selection ranges for multiple positions.
+
 ## 0.34.0
 
 Use **⌘K then ⌘F** to format the primary selection or current line with an extension. The selection follows the edit and **⌘Z** undoes it in one step. Document formatting can also use range providers. Multiple matches use `editor.defaultFormatter` or open a picker. Added both public formatting query commands.

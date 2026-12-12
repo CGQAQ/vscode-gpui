@@ -24,6 +24,7 @@ mod review;
 mod secondary;
 mod services;
 mod signatures;
+mod smart_select;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
 mod source_control;
@@ -64,6 +65,24 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("quick", "Go to File…", "cmd-p"),
     ("theme", "Preferences: Color Theme", "cmd-k cmd-t"),
     ("line", "Go to Line/Column…", "ctrl-g"),
+    (
+        "expandSelection",
+        "Expand Selection",
+        if cfg!(target_os = "macos") {
+            "ctrl-cmd-shift-right"
+        } else {
+            "alt-shift-right"
+        },
+    ),
+    (
+        "shrinkSelection",
+        "Shrink Selection",
+        if cfg!(target_os = "macos") {
+            "ctrl-cmd-shift-left"
+        } else {
+            "alt-shift-left"
+        },
+    ),
     ("gotoSymbol", "Go to Symbol in Editor…", "cmd-shift-o"),
     ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
@@ -279,6 +298,7 @@ pub struct Workbench {
     query: Entity<InputState>,
     completion: completions::Completions,
     signatures: signatures::Signatures,
+    smart_select: smart_select::SmartSelect,
     picker: Option<Picker>,
     symbol_session: u64,
     choices: Vec<Choice>,
@@ -385,6 +405,7 @@ impl Workbench {
             query,
             completion: Default::default(),
             signatures: Default::default(),
+            smart_select: Default::default(),
             picker: None,
             symbol_session: 0,
             choices: vec![],
@@ -521,6 +542,9 @@ impl Workbench {
             "commands" => self.show_commands(window, cx),
             "theme" => self.pick(Picker::Themes, window, cx),
             "quick" => self.quick_open("", window, cx),
+            "expandSelection" | "shrinkSelection" => {
+                self.smart_select(cmd.0 == "shrinkSelection", cx)
+            }
             "gotoSymbol" => self.document_symbols("@", window, cx),
             "showAllSymbols" => self.workspace_symbols("#", window, cx),
             "line" => self.pick(Picker::Line, window, cx),
