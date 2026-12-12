@@ -291,7 +291,9 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
     }
-    if std::env::var_os("CODE_GPUI_NOTEBOOK_EDITS_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_EDITS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_NOTEBOOK_COLUMNS_PROBE").is_some()
+    {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         launch.extensions = vec![
             base.join("examples/notebook-extension"),
@@ -2926,6 +2928,68 @@ async fn exercise(
         draw(cx, "reopen-editor");
         eprintln!(
             "Verified Reopen Closed Editor, pinned groups, UTF-16 selections, batches and already-open guards."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_COLUMNS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let first = root.join("a.gpnb");
+        let second = root.join("b.gpnb");
+        let contents=br#"{"cells":[{"language":"plaintext","text":"one"},{"language":"plaintext","text":"two"}]}"#;
+        fs::write(&first, contents).unwrap();
+        fs::write(&second, contents).unwrap();
+        let run = |cx: &mut gpui::AsyncApp, args: Value| {
+            view.read_with(cx, |app, _| {
+                app.send(json!({"type":"command","id":"test.notebookColumns","args":args}))
+            })
+        };
+        let seen =
+            |app: &Workbench, expected: &str| app.output.iter().any(|line| line.contains(expected));
+        run(cx, json!(["read", "a.gpnb"]));
+        wait_for!(
+            |app: &Workbench, _: &App| seen(app, r#""tag":"read","column":0"#)
+                && app.tabs.len() == 1
+        );
+        run(cx, json!(["first", "a.gpnb", 3, true, 1]));
+        wait_for!(|app: &Workbench, _: &App| seen(
+            app,
+            r#""tag":"first","column":3,"selected":1,"active":0,"visible":[3],"group":1"#
+        ) && app.groups.selected(2)
+            == app.notebook_index(&first)
+            && app.active_path() == Some(&file));
+        run(cx, json!(["second", "b.gpnb", -2, false]));
+        wait_for!(|app: &Workbench, _: &App| seen(
+            app,
+            r#""tag":"second","column":2,"selected":0,"active":2,"visible":[2,3],"group":2"#
+        ) && app.notebook_index(&second) == Some(app.active));
+        draw(cx, "notebook-columns");
+        run(cx, json!(["again", "a.gpnb", 4, true]));
+        wait_for!(|app: &Workbench, _: &App| seen(
+            app,
+            r#""tag":"again","column":4,"selected":1,"active":2,"visible":[2,4],"group":2"#
+        ) && app.groups.selected(3)
+            == app.notebook_index(&first)
+            && app.tabs.len() == 3);
+        key(cx, "cmd-1");
+        wait_for!(|app: &Workbench, _: &App| app.groups.focused() == 0);
+        run(cx, json!(["select", "a.gpnb"]));
+        wait_for!(|app: &Workbench, _: &App| seen(
+            app,
+            r#""tag":"select","column":4,"selected":0,"active":0,"visible":[2,4],"group":1"#
+        ) && matches!(app.tabs.get(1),Some(Tab::Notebook(book))if book.selected==0));
+        key(cx, "cmd-2");
+        wait_for!(|app: &Workbench, _: &App| app.notebook_index(&second) == Some(app.active));
+        key(cx, "cmd-w");
+        wait_for!(|app: &Workbench, _: &App| app.groups.len() == 3
+            && app.notebook_index(&second).is_none());
+        run(cx, json!(["after", "a.gpnb"]));
+        wait_for!(
+            |app: &Workbench, _: &App| seen(app, r#""tag":"after","column":3"#)
+                && app.groups.selected(2) == app.notebook_index(&first)
+        );
+        assert_eq!(fs::read(&first).unwrap(), contents);
+        println!(
+            "Verified notebook model-only loading, explicit and Beside placement, simultaneous visibility, selection, focus and column changes after close."
         );
         return;
     }

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.131.0
+
+Extensions can inspect notebooks without opening tabs, open them in specific editor groups and reveal cells while keeping focus elsewhere. The host tracks visible notebook editors and their columns as you move and close tabs.
+
 ## 0.130.0
 
 Inspect and copy exception messages, break modes, nested causes and stack traces while paused. The debugger keeps the current stop’s details across frame changes and discards late responses after execution resumes.

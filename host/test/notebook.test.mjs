@@ -215,3 +215,65 @@ test('Save As detects concurrent edits and never overwrites a racing destination
   assert.equal(readFileSync(path, 'utf8'), 'original');
   await h.stop();
 });
+
+test('notebook show waits for placement, tracks visible groups, moves a live editor and preserves focus', async t => {
+  const p = project(t);
+  for (const file of ['a.gpnb', 'b.gpnb']) writeFileSync(join(p.root, file), JSON.stringify({
+    cells: ['one', 'two'].map(text => ({ language: 'plaintext', text })),
+  }));
+  const h = await launch(t, p, extension, 'test/notebook-edit-fixture');
+  const run = (...args) => h.send({ type: 'command', id: 'test.notebookColumns', args });
+  const tabs = [{ id: 'text', kind: 'text', title: 'test.js', path: p.path }];
+  const snapshot = (active, ...layout) => h.send({ type: 'tabs', active, tabs,
+    groups: layout.map((indices, i) => ({ id: i + 1, indices, active: indices.at(-1) ?? -1 })),
+  });
+  function add({ id, path, viewType }) {
+    tabs.push({ id: 'notebook:' + id, notebookId: id, kind: 'notebook', title: path, path, viewType });
+  }
+  snapshot(0, [0]);
+  run('read', 'a.gpnb');
+  assert.deepEqual(await h.message(), { tag: 'read', column: 0, selected: 0, active: 0, visible: [], group: 1, changes: [] });
+  run('first', 'a.gpnb', 3, true, 1);
+  const first = await h.next('notebook');
+  assert.equal(first.event.op, 'opened');
+  assert.equal(first.event.column, 2);
+  assert.equal(first.event.preserveFocus, true);
+  assert.equal(first.event.cell, 1);
+  add(first.event);
+  snapshot(0, [0], [], [1]);
+  h.result(first);
+  assert.deepEqual(await h.message(), { tag: 'first', column: 3, selected: 1, active: 0, visible: [3],
+    group: 1, changes: [['visible', [3]]] });
+
+  run('second', 'b.gpnb', -2, false);
+  const second = await h.next('notebook');
+  assert.equal(second.event.column, -2);
+  add(second.event);
+  snapshot(2, [0], [2], [1]);
+  h.result(second);
+  assert.deepEqual(await h.message(), { tag: 'second', column: 2, selected: 0, active: 2, visible: [2, 3],
+    group: 2, changes: [['visible', [2, 3]], ['active', 2]] });
+
+  run('again', 'a.gpnb', 4, true);
+  const again = await h.next('notebook');
+  assert.equal(again.event.id, first.event.id);
+  assert.equal(again.event.op, 'reveal');
+  assert.equal(again.event.column, 3);
+  snapshot(2, [0], [2], [], [1]);
+  h.result(again);
+  assert.deepEqual(await h.message(), { tag: 'again', column: 4, selected: 1, active: 2,
+    visible: [2, 4], group: 2, changes: [] });
+  snapshot(0, [0], [2], [], [1]);
+  run('select', 'a.gpnb');
+  assert.deepEqual((await h.next('notebook')).event, { op: 'position', id: first.event.id, cell: 0, select: true });
+  assert.deepEqual((await h.next('notebook')).event, { op: 'position', id: first.event.id, cell: 1, select: false });
+  assert.deepEqual(await h.message(), { tag: 'select', column: 4, selected: 0, active: 0,
+    visible: [2, 4], group: 1, changes: [['active', 0]] });
+  h.send({ type: 'notebook', op: 'close', id: second.event.id });
+  tabs.pop();
+  snapshot(0, [0], [], [1]);
+  run('after', 'a.gpnb');
+  assert.deepEqual(await h.message(), { tag: 'after', column: 3, selected: 0, active: 0,
+    visible: [3], group: 1, changes: [['visible', [4]]] });
+  await h.stop();
+});

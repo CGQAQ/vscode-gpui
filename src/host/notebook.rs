@@ -84,6 +84,8 @@ pub struct NotebookEvent {
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Action {
     Opened {
+        #[serde(flatten)]
+        placement: super::Placement,
         path: PathBuf,
         source: Option<SaveAsSource>,
         reopen: Option<crate::workbench::reopen::Slot>,
@@ -92,7 +94,15 @@ pub enum Action {
         language: String,
         cells: Vec<Cell>,
     },
-    Reveal,
+    Reveal {
+        #[serde(flatten)]
+        placement: super::Placement,
+        cell: Option<usize>,
+    },
+    Position {
+        cell: usize,
+        select: bool,
+    },
     RendererMessage {
         renderer_id: Option<String>,
         token: String,

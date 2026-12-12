@@ -119,7 +119,7 @@ impl Workbench {
             .position(|t| matches!(t, Tab::Notebook(b) if b.path == path))
     }
 
-    fn notebook_by_id(&self, id: &str) -> Option<usize> {
+    pub(super) fn notebook_by_id(&self, id: &str) -> Option<usize> {
         self.tabs
             .iter()
             .position(|t| matches!(t, Tab::Notebook(b) if b.id == id))
@@ -136,16 +136,6 @@ impl Workbench {
                     cell.browsers.clear();
                 }
             }
-        }
-    }
-
-    pub(super) fn sync_notebook_focus(&self) {
-        if self.tabs.iter().any(|t| matches!(t, Tab::Notebook(_))) {
-            let id = match self.tabs.get(self.active) {
-                Some(Tab::Notebook(book)) => Some(&book.id),
-                _ => None,
-            };
-            self.send(json!({"type":"notebook","op":"focus","id":id}));
         }
     }
 
@@ -556,6 +546,7 @@ impl Workbench {
     ) {
         let NotebookEvent { id, action } = event;
         if let Action::Opened {
+            placement,
             path,
             source,
             reopen,
@@ -643,14 +634,13 @@ impl Workbench {
                     self.activate(ix, false, window, cx);
                 } else {
                     self.sync_tabs();
-                    self.sync_notebook_focus();
                 }
                 return;
             }
             self.tabs.push(tab);
-            self.activate(self.tabs.len() - 1, false, window, cx);
+            let index = self.place_tab(self.tabs.len() - 1, placement, false, window, cx);
             if let Some(slot) = reopen {
-                self.place_reopened(self.active, slot);
+                self.place_reopened(index, slot);
             }
             return;
         }
@@ -662,7 +652,31 @@ impl Workbench {
         };
         match action {
             Action::Opened { .. } => unreachable!(),
-            Action::Reveal => self.activate(ix, false, window, cx),
+            Action::Reveal { placement, cell } => {
+                if let Some(cell) = cell {
+                    book.selected = cell.min(book.cells.len().saturating_sub(1));
+                    book.scroll.scroll_to_item(book.selected);
+                }
+                self.place_tab(ix, placement, false, window, cx);
+                return;
+            }
+            Action::Position { cell, select } => {
+                let index = cell.min(book.cells.len().saturating_sub(1));
+                book.scroll.scroll_to_item(index);
+                if select {
+                    let focused = ix == self.active
+                        && book
+                            .cells
+                            .get(book.selected)
+                            .is_some_and(|cell| cell.editor.focus_handle(cx).is_focused(window));
+                    book.selected = index;
+                    if focused {
+                        book.focus(&self.focus, window, cx);
+                    }
+                }
+                cx.notify();
+                return;
+            }
             Action::RendererMessage {
                 token,
                 renderer_id,

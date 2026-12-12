@@ -1,6 +1,34 @@
 const v = require('vscode');
 const N = v.NotebookEdit;
 exports.activate = context => {
+  const changes = [];
+  const visible = () => v.window.visibleNotebookEditors.map(editor => editor.viewColumn).sort((a, b) => a - b);
+  const open = new Map();
+  context.subscriptions.push(
+    v.window.onDidChangeActiveNotebookEditor(editor => changes.push(['active', editor?.viewColumn ?? 0])),
+    v.window.onDidChangeVisibleNotebookEditors(() => changes.push(['visible', visible()])),
+    v.commands.registerCommand('test.notebookColumns', async (tag, file, viewColumn, preserveFocus, index) => {
+      const uri = v.Uri.joinPath(v.workspace.workspaceFolders[0].uri, file);
+      const book = await v.workspace.openNotebookDocument(uri);
+      let editor = open.get(file);
+      if (viewColumn != null) {
+        const shown = await v.window.showNotebookDocument(book, { viewColumn, preserveFocus,
+          selections: index == null ? undefined : [new v.NotebookRange(index, index + 1)] });
+        if (editor && editor !== shown) throw new Error('Lost notebook editor identity');
+        editor = shown;
+        open.set(file, editor);
+      } else if (tag === 'select') {
+        editor.selection = new v.NotebookRange(0, 1);
+        editor.revealRange(new v.NotebookRange(1, 2));
+      }
+      return v.window.showInformationMessage(JSON.stringify({
+        tag, column: editor?.viewColumn ?? 0, selected: editor?.selection.start ?? 0,
+        active: v.window.activeNotebookEditor?.viewColumn ?? 0, visible: visible(),
+        group: v.window.tabGroups.activeTabGroup.viewColumn, changes: changes.splice(0),
+      }));
+    })
+  );
+
   context.subscriptions.push(v.commands.registerCommand('test.notebookEdits', async mode => {
     const book = v.window.activeNotebookEditor.notebook;
     const original = book.cellAt(1);

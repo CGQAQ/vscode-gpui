@@ -910,6 +910,7 @@ pub enum Event {
         edits: Vec<notebook::Edit>,
     },
     Notebook {
+        request_id: Option<u64>,
         event: notebook::NotebookEvent,
     },
     TaskConfirm {

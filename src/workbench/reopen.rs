@@ -231,7 +231,6 @@ impl Workbench {
         self.groups.sync(self.tabs.len(), ix);
         slot.restore(&mut self.groups, ix);
         self.sync_panels();
-        self.sync_notebook_focus();
         self.sync_tabs();
     }
 

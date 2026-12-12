@@ -43,7 +43,7 @@ impl Tab {
                 json!({"kind":"custom","path":editor.path,"viewType":editor.pane.view_type})
             }
             Self::Notebook(book) => {
-                json!({"kind":"notebook","path":book.path,"viewType":book.view_type})
+                json!({"kind":"notebook","path":book.path,"viewType":book.view_type,"notebookId":book.id})
             }
             Self::Settings(_) => json!({"kind":"settings"}),
             Self::Extension(_) => json!({"kind":"extension"}),
@@ -244,7 +244,6 @@ impl Workbench {
             // editor must publish its model without stealing keyboard focus.
             self.groups.sync(self.tabs.len(), previous);
             self.sync_panels();
-            self.sync_notebook_focus();
             self.title(w);
             if let Some(doc) = self.tabs[ix].doc().filter(|doc| doc.path.is_some()) {
                 self.send(doc.snapshot(ix == previous));

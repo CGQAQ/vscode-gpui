@@ -25,6 +25,10 @@ GPUI owns the tab, cell editors, selection and output previews. Code - OSS suppl
 
 This implementation handles local files up to 16 MiB, using the first matching contributed filename selector. Previews show plain text, streams, error and JSON output up to 64 KiB per cell. The first 32 outputs per cell can show a static PNG or JPEG (up to 1 MiB and 2,097,152 pixels per image) or styled Markdown (up to 16 KiB). Preview decoding runs off the UI thread and shares a pixel budget across the notebook. The editor falls back to text or a MIME placeholder when no supported representation fits. Native previews do not execute scripts or fetch remote images. Markdown cells are editable source.
 
+## Editor groups
+
+Extensions can inspect a local notebook with `workspace.openNotebookDocument` without opening a tab. Calling `window.showNotebookDocument` opens or moves the notebook in a chosen editor group and can leave focus in the original editor. Extensions receive the visible notebooks across groups and the active notebook in the focused group. Each notebook has one native editor and one selected cell. The first selection determines the active cell, and `revealRange` scrolls to the start of the requested range.
+
 ## Extension edits
 
 Extensions can apply `NotebookEdit` operations to one or more open notebooks in a single `WorkspaceEdit`. They can insert, replace or remove cells and replace notebook or cell metadata. Cells outside the changed ranges keep their editors and individual undo histories. The workbench checks the full batch first. It rejects overlapping replacements, stale versions, edits to removed cells and changes during a save or execution. A confirmation prompt appears for edits marked `needsConfirmation`.

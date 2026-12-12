@@ -361,6 +361,7 @@ const events = {
   async tabs(event) {
     await tabs.sync(event);
     await diff.sync(event);
+    await notebooks.syncEditors(event);
   },
   treeAction(event) { dispatch(trees.act(event)); },
   panelFocus(event) {

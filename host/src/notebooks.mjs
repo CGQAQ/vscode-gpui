@@ -1,5 +1,6 @@
 // The extension host owns serializer and kernel implementations. Keep binary
 // output and metadata on this side of the pipe, including formats GPUI cannot draw.
+import { targetColumn } from './tabs.mjs';
 import { notebookEdits } from './notebook-edits.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
 import { randomUUID } from 'node:crypto';
@@ -160,27 +161,53 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
   const delta = data => api.$acceptDocumentAndEditorsDelta(new Envelope(data));
   const byPath = path => [...books.values()].find(book => book.path === path);
   let active;
+  let visible = new Set();
 
-  async function focus(book) {
-    if (active === book) return;
-    active = book;
-    await delta({ newActiveEditor: book?.id ?? null, visibleEditors: book ? [book.id] : [] });
+  async function focus(book, editors = new Set(book ? [book.id] : [])) {
+    const change = {};
+    if (active !== book) {
+      active = book;
+      change.newActiveEditor = book?.id ?? null;
+    }
+    if (visible.size !== editors.size || [...editors].some(id => !visible.has(id))) {
+      visible = editors;
+      change.visibleEditors = [...editors];
+    }
+    if (Object.keys(change).length) await delta(change);
   }
 
-  async function open(path, reopen, cell) {
-    path = URI.file(await fs.realpath(path)).fsPath;
-    const existing = byPath(path);
-    if (existing) {
-      notify(existing, 'reveal');
-      return existing;
+  // Every selected group can show a notebook. The editor in the focused
+  // group alone is active. Keep hidden editors' columns up to date too.
+  async function syncEditors({ tabs, groups, active: selected }) {
+    if (!books.size) return;
+    const editor = index => books.get(tabs[index]?.notebookId);
+    const columns = Object.create(null);
+    const next = new Set();
+    const layout = groups ?? [{ active: selected, indices: tabs.map((_, i) => i) }];
+    for (const [column, group] of layout.entries()) {
+      const shown = editor(group.active);
+      if (shown) next.add(shown.id);
+      for (const index of group.indices) {
+        const book = editor(index);
+        if (book && column !== book.column) columns[book.id] = book.column = column;
+      }
     }
+    if (Object.keys(columns).length) await ext.ExtHostNotebookEditors.$acceptEditorViewColumns(columns);
+    await focus(editor(selected), next);
+  }
+
+  // Opening a document for inspection must not create or activate a tab.
+  async function document(path, cell) {
+    path = URI.file(await fs.realpath(path)).fsPath;
     if (opening.has(path)) return opening.get(path);
-    const task = load(path, reopen, cell);
+    const existing = byPath(path);
+    if (existing) return existing;
+    const task = load(path, cell);
     opening.set(path, task);
     try { return await task; } finally { opening.delete(path); }
   }
 
-  async function load(path, reopen, cell, copy) {
+  async function load(path, cell, copy) {
     const matches = pattern => typeof pattern === 'string' &&
       (matchesGlob(basename(path), pattern) || matchesGlob(path, pattern));
     const viewType = types.find(type => type.selector?.some(s =>
@@ -204,7 +231,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     const index = Math.max(0, Math.min(cell ?? 0, cells.length - 1));
     await delta({
       addedDocuments: [{ uri, versionId, viewType, metadata, cells: cells.map(c => toModel(book, c)) }],
-      addedEditors: [{ id, documentUri: uri, viewType, viewColumn: 0,
+      addedEditors: [{ id, documentUri: uri, viewType,
         selections: [{ start: index, end: Math.min(index + 1, cells.length) }], visibleRanges: [{ start: 0, end: cells.length }] }],
     });
     books.set(id, book);
@@ -214,19 +241,56 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       book.kernel = matching[0][0];
       await controllers.$acceptNotebookAssociation(book.kernel, book.uri, true);
     }
-    const language = cells.find(c => c.cellKind === CellKind.Code)?.language ?? controller?.supportedLanguages?.[0] ?? 'plaintext';
-    const budget = { bytes: richBudget };
-    if (copy) await documents.$acceptModelSaved(book.uri);
-    // Deserialization, model registration and save listeners can all race
-    // further edits or an external replacement of the destination.
-    const intact = copy && await read(path).then(data => data.equals(saved), () => false);
-    const source = copy && { id: copy.book.id, revision: copy.revision,
-      unchanged: intact && copy.book.versionId === copy.versionId && !copy.book.closed };
-    notify(book, 'opened', { path, viewType, language, reopen, source, cell: reopen || copy ? index : undefined, cells: cells.map(cell => ({
-      handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
-      text: cell.source.replace(/\r\n|\r/g, '\n'), ...cellPreview(book, cell, budget),
-    })) });
+    book.language = cells.find(c => c.cellKind === CellKind.Code)?.language ?? controller?.supportedLanguages?.[0] ?? 'plaintext';
+    if (copy) {
+      await documents.$acceptModelSaved(book.uri);
+      // Deserialization, model registration and save listeners can all race
+      // further edits or an external replacement of the destination.
+      const intact = await read(path).then(data => data.equals(saved), () => false);
+      const source = { id: copy.book.id, revision: copy.revision,
+        unchanged: intact && copy.book.versionId === copy.versionId && !copy.book.closed };
+      send(display(book, { source, cell: index }));
+    }
     return book;
+  }
+
+  function display(book, options) {
+    const { id, path, viewType, cells, language } = book;
+    if (book.attached) return { type: 'notebook', event: { id, op: 'reveal', ...options } };
+    book.attached = true;
+    const budget = { bytes: richBudget };
+    return { type: 'notebook', event: { id, op: 'opened', path, viewType, language, ...options,
+      cells: cells.map(cell => ({
+        handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
+        text: cell.source.replace(/\r\n|\r/g, '\n'), ...cellPreview(book, cell, budget),
+      })) } };
+  }
+
+  async function open({ path, cell, reopen }) {
+    const book = await document(path, cell);
+    send(display(book, { reopen, cell }));
+  }
+
+  function selection(book, ranges) {
+    if (!Array.isArray(ranges)) return [];
+    const bound = index => Math.max(0, Math.min(index, book.cells.length));
+    return ranges.filter(range => Number.isSafeInteger(range?.start) && Number.isSafeInteger(range?.end))
+      .map(({ start, end }) => ({ start: bound(start), end: bound(Math.max(start, end)) }));
+  }
+
+  async function show(uri, _viewType, options = {}) {
+    const book = await document(filePath(uri));
+    const selections = selection(book, options.selections);
+    if (selections.length) {
+      await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, { selections: { selections } });
+    }
+    // Native sends a tab snapshot before acknowledgement. Wait for it to
+    // populate the actual column, including Beside and reused editors.
+    const result = await request(display(book, {
+      column: targetColumn(options.position), preserveFocus: !!options.preserveFocus, cell: selections[0]?.start,
+    }));
+    if (book.closed || !result.ok) throw new Error('Could not show notebook editor');
+    return book.id;
   }
 
   async function save(book, target) {
@@ -251,7 +315,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         const { path, cell } = target;
         if (bytes.length > limit) throw new Error('Serialized notebook exceeds 16 MiB');
         if (byPath(path) || opening.has(path)) throw new Error('The destination notebook is already open.');
-        const task = load(path, undefined, cell, { book, bytes, versionId, revision });
+        const task = load(path, cell, { book, bytes, versionId, revision });
         opening.set(path, task);
         try { await task; } finally { opening.delete(path); }
         return;
@@ -360,7 +424,9 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
 
   async function close(book) {
     book.closed = true;
-    if (active === book) await focus(undefined);
+    const next = new Set(visible);
+    next.delete(book.id);
+    await focus(active === book ? undefined : active, next);
     if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
     for (const [key, value] of executions) if (value.book === book) executions.delete(key);
     books.delete(book.id);
@@ -368,9 +434,10 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
   }
 
   return {
+    syncEditors,
     applyEdits: notebookEdits({ byPath, request, ext, documents, clean, toModel, cellPreview, renderers, richBudget }),
     async handle(event) {
-      if (event.op === 'open') return dispatch(open(event.path, event.reopen, event.cell));
+      if (event.op === 'open') return dispatch(open(event));
       const book = books.get(event.id);
       if (event.op === 'focus') return focus(book);
       if (!book) return;
@@ -403,7 +470,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         },
       },
       MainThreadNotebookDocuments: {
-        async $tryOpenNotebook(uri) { return (await open(filePath(uri))).uri; },
+        async $tryOpenNotebook(uri) { return (await document(filePath(uri))).uri; },
         async $trySaveNotebook(uri) {
           const book = byPath(filePath(uri));
           if (!book) return false;
@@ -413,7 +480,21 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         },
       },
       MainThreadNotebookEditors: {
-        async $tryShowNotebookDocument(uri) { return (await open(filePath(uri))).id; },
+        $tryShowNotebookDocument: show,
+        async $trySetSelections(id, ranges) {
+          const book = books.get(id);
+          if (!book?.attached) return;
+          const selections = selection(book, ranges);
+          if (!selections.length) return;
+          notify(book, 'position', { cell: selections[0].start, select: true });
+          await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(id, { selections: { selections } });
+        },
+        $tryRevealRange(id, range) {
+          const book = books.get(id);
+          if (!book?.attached) return;
+          const [target] = selection(book, [range]);
+          if (target) notify(book, 'position', { cell: target.start, select: false });
+        },
       },
       MainThreadNotebookKernels: {
         $addKernel(handle, data) { kernels.set(handle, data); },
