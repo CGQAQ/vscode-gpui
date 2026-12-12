@@ -39,7 +39,10 @@ export function createDiff({ docs, request }) {
   let active;
 
   async function source(uri) {
-    if (uri.scheme !== 'file') return text(await docs.virtual.read(uri, true));
+    if (uri.scheme !== 'file') {
+      const doc = docs.virtual.get(uri.toString());
+      return text(doc?.dirty ? doc.text : await docs.virtual.read(uri, true));
+    }
     if (uri.authority || !isAbsolute(uri.fsPath)) throw new Error('Diff requires a local file URI');
     const path = docs.has(uri.fsPath) ? uri.fsPath : await realpath(uri.fsPath);
     return text(docs.text(path) ?? await local(path));

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.101.0
+
+Edit and save native tabs backed by extension filesystems. Provider writes preserve the encoding and check for external changes. Read-only snapshots stay protected, and edits made while saving remain available for the next save.
+
 ## 0.100.0
 
 The editor marks added, modified and deleted lines in the gutter and overview ruler. Navigate between changes with Alt+F5 and Shift+Alt+F5. The editor uses the extension’s comparison when available and otherwise compares tracked files with the Git index.

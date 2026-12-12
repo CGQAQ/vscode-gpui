@@ -99,3 +99,101 @@ test('vscode.open can display UTF-8 bytes from a filesystem provider', async t =
   assert.equal((await h.message()).active, file.uri);
   await h.stop();
 });
+
+async function scratch(t) {
+  const h = await launch(t, project(t), fixture);
+  h.command('test.openScratch');
+  const open = await h.next('virtualDocument');
+  assert.equal(open.writable, true);
+  assert.equal(open.text, 'Hello 😀\r\nWorld');
+  const { model, uri } = open;
+  h.send({ type: 'tabs', active: 0, tabs: [editor('scratch', uri)] });
+  h.result(open);
+  let version = 1;
+  function change(text, reload) {
+    h.send({ type: 'virtualChanged', uri, model, version: ++version, text, dirty: !reload, reload });
+  }
+  const write = () => h.send({ type: 'virtualWrite', uri, model, version, session: 9 });
+  const info = () => { h.command('test.scratchInfo'); return h.message(); };
+  return { h, uri, model, change, write, info };
+}
+
+test('file provider supports editor edits, workspace edits, save, BOM and CRLF, and rejects stale model echoes', async t => {
+  const { h, uri, model, change, write, info } = await scratch(t);
+  h.command('test.scratchEdit');
+  for (const text of ['Hello there\r\nWorld', 'Hello there\r\nWorld!']) {
+    const edit = await h.next('workspaceEdit');
+    assert.deepEqual(edit.changes, []);
+    assert.equal(edit.virtualChanges[0].text, text);
+    change(text.replaceAll('\r\n', '\n'));
+    h.result(edit);
+  }
+  const save = await h.next('virtualSaveRequest');
+  assert.equal(save.version, 3);
+  write();
+  const result = await h.next('virtualWritten');
+  assert.equal(result.error, undefined);
+  h.result(save);
+  assert.deepEqual(await h.message(), { edit: true, applied: true, saved: true });
+  h.send({ type: 'virtualChanged', uri, model: model + 1, version: 4, text: 'stale', dirty: true });
+  assert.deepEqual(await info(), { text: 'Hello there\r\nWorld!', encoding: 'utf16be', writes: 1, saves: 1,
+    hex: Buffer.from('\uFEFFHello there\r\nWorld!', 'utf16le').swap16().toString('hex'), dirty: false });
+  await h.stop();
+});
+
+test('provider edit conflicts keep drafts until a version-checked revert', async t => {
+  const { h, uri, model, change, write, info } = await scratch(t);
+  change('draft');
+  h.command('test.scratchExternal');
+  assert.equal((await info()).text, 'draft');
+  write();
+  assert.match((await h.next('virtualWritten')).error, /changed outside/);
+  assert.equal((await info()).writes, 0);
+  h.send({ type: 'virtualRevert', uri, model, version: 2 });
+  const edit = await h.next('workspaceEdit');
+  const [reload] = edit.virtualChanges;
+  assert.equal(reload.text, 'External');
+  assert.equal(reload.force, true);
+  change(reload.text, reload.reload);
+  h.result(edit);
+  assert.equal((await info()).dirty, false);
+  assert.equal((await info()).text, 'External');
+  await h.stop();
+});
+
+test('provider write checks permissions again before saving and opens protected resources read-only', async t => {
+  const { h, change, write, info } = await scratch(t);
+  change('draft');
+  h.command('test.lockScratch');
+  await info();
+  write();
+  assert.match((await h.next('virtualWritten')).error, /read-only/);
+  assert.equal((await info()).dirty, true);
+  h.send({ type: 'command', id: 'test.virtualOpen', args: ['scratch://project/locked.txt'] });
+  const file = await h.next('virtualDocument');
+  assert.equal(file.writable, false);
+  h.result(file);
+  await h.stop();
+});
+
+test('typing during a provider write keeps newer edits dirty and allows a subsequent save', async t => {
+  const { h, change, write, info } = await scratch(t);
+  change('first');
+  h.command('test.delayScratch');
+  await info();
+  write();
+  assert.deepEqual(await h.message(), { writing: true });
+  change('second');
+  h.command('test.resumeScratch');
+  assert.equal((await h.next('virtualWritten')).error, undefined);
+  const pending = await info();
+  assert.equal(pending.dirty, true);
+  assert.equal(pending.text, 'second');
+  assert.equal(pending.hex, Buffer.from('\uFEFFfirst', 'utf16le').swap16().toString('hex'));
+  write();
+  assert.equal((await h.next('virtualWritten')).error, undefined);
+  const saved = await info();
+  assert.equal(saved.dirty, false);
+  assert.equal(saved.hex, Buffer.from('\uFEFFsecond', 'utf16le').swap16().toString('hex'));
+  await h.stop();
+});

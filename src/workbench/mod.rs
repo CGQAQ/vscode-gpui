@@ -549,7 +549,8 @@ impl Tab {
         }
     }
     fn dirty(&self) -> bool {
-        self.doc().is_some_and(Document::dirty)
+        matches!(self, Self::Virtual(doc) if doc.dirty())
+            || self.doc().is_some_and(Document::dirty)
             || self.binary().is_some_and(|editor| editor.dirty)
             || matches!(self, Self::Notebook(book) if book.dirty)
     }

@@ -52,6 +52,18 @@ impl Workbench {
             );
             return false;
         }
+        if self
+            .tabs
+            .iter()
+            .any(|tab| matches!(tab, Tab::Virtual(doc) if doc.dirty() || doc.saving()))
+        {
+            self.message(
+                "warn",
+                "Save or close edited provider files before restarting extensions.",
+                cx,
+            );
+            return false;
+        }
         if self.tabs.iter().any(|tab| matches!(tab, Tab::Notebook(_))) {
             self.message(
                 "warn",
@@ -193,7 +205,23 @@ impl Workbench {
         self.trees.clear();
         self.status.clear();
         for i in (0..self.tabs.len()).rev() {
-            if matches!(self.tabs[i], Tab::Custom(_)) {
+            if let Tab::Virtual(doc) = &self.tabs[i]
+                && doc.dirty()
+            {
+                let text = doc.editor.read(cx).value();
+                self.remove(i, window, cx);
+                self.new_file(window, cx);
+                self.tabs[self.active]
+                    .editor()
+                    .unwrap()
+                    .update(cx, |s, cx| s.set_value(text, window, cx));
+                self.changed(self.active, window, cx);
+                self.message(
+                    "warn",
+                    "The provider disconnected. Your edits are in an untitled editor.",
+                    cx,
+                );
+            } else if matches!(self.tabs[i], Tab::Custom(_)) {
                 self.detach_custom(i, window, cx);
             } else if matches!(self.tabs[i], Tab::Web(_) | Tab::Virtual(_))
                 || matches!(&self.tabs[i], Tab::Diff(editor, _) if editor.git.is_none() && !editor.original.starts_with("code-gpui-saved:"))
@@ -212,6 +240,20 @@ impl Workbench {
         match event {
             Event::Diff(request) => self.open_diff(*request, window, cx),
             Event::VirtualDocument(event) => self.virtual_document(*event, window, cx),
+            Event::VirtualSaveRequest {request_id, uri, model, version} => {
+                if let Some(i) = self.tabs.iter().position(|tab| matches!(tab, Tab::Virtual(doc)
+                    if doc.uri == uri && doc.model == model && doc.version == version && doc.writable)) {
+                    self.request_save(i, saving::Reason::Extension(request_id), window, cx);
+                } else {
+                    self.reply(request_id, false, Value::Null);
+                }
+            }
+            Event::VirtualWritten {uri, model, version, session, error} => {
+                if let Some(ix) = self.tabs.iter().position(|tab| matches!(tab, Tab::Virtual(doc)
+                    if doc.uri == uri && doc.model == model && doc.pending_write(session,version))) {
+                    self.virtual_written(ix,error,window,cx);
+                }
+            }
             Event::VirtualSelection {
                 uri,
                 anchor,
@@ -532,9 +574,14 @@ impl Workbench {
             Event::Lookup(result) => self.lookup_result(result, window, cx),
             Event::WorkspaceEdit {
                 request_id,
-                changes,
+                changes, virtual_changes,
             } => {
-                let ok = self.workspace_edit(changes, window, cx);
+                let ok = self.validate_virtual_edits(&virtual_changes,cx) && self.workspace_edit(changes, window, cx);
+                if ok {
+                    for edit in virtual_changes {
+                        self.virtual_edit(edit,window,cx);
+                    }
+                }
                 self.reply(request_id, ok, Value::Null);
             }
             Event::Edit {

@@ -140,7 +140,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn auto_mode(&self, path: Option<&Path>, language: &str) -> &str {
+    pub(super) fn auto_mode(&self, path: Option<&Path>, language: &str) -> &str {
         match self.saves.auto_override {
             Some(true) => "afterDelay",
             Some(false) => "off",
@@ -179,6 +179,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(self.tabs.get(ix), Some(Tab::Virtual(_))) {
+            self.auto_save_virtual(ix, reason, w, cx);
+            return;
+        }
         let Some(Tab::Doc(doc)) = self.tabs.get(ix) else {
             return;
         };
@@ -268,6 +272,10 @@ impl Workbench {
             self.keep_preview(ix, cx);
             self.sync_tabs();
             cx.notify();
+        }
+        if matches!(self.tabs.get(ix), Some(Tab::Virtual(_))) {
+            self.save_virtual(ix, reason, w, cx);
+            return;
         }
         if self.host.is_some()
             && let Some(Tab::Doc(doc)) = self.tabs.get(ix)

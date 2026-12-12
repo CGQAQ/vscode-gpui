@@ -3,6 +3,7 @@ import { FileChangeType } from 'vs/platform/files/common/files.js';
 import { posix } from 'node:path';
 import { targetColumn } from './tabs.mjs';
 import { decodeText } from './text-encoding.mjs';
+import { providerFiles } from './provider-files.mjs';
 import { detectMode } from './modes.mjs';
 
 // Native provider tabs have separate IDs and never enter the local-file map,
@@ -18,15 +19,15 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
   const providers = new Map();
   const fileSystems = new Map();
   const documents = new Map();
+  const files = providerFiles(ext);
+  let model = 0;
   let onChange;
   const lookup = (map, scheme) => [...map].find(([, value]) => value === scheme)?.[0];
   const providerInfo = (scheme, capabilities) =>
     ext.ExtHostFileSystemInfo.$acceptProviderInfos({ scheme }, capabilities);
 
   async function read(uri, bytes = false) {
-    if (lookup(providers, uri.scheme) === undefined && lookup(fileSystems, uri.scheme) === undefined) {
-      await activate('onFileSystem:' + uri.scheme);
-    }
+    await ensureProvider(uri);
     const handle = lookup(providers, uri.scheme);
     if (handle !== undefined) return ext.ExtHostDocumentContentProviders.$provideTextDocumentContent(handle, uri);
     const fs = lookup(fileSystems, uri.scheme);
@@ -38,29 +39,51 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
     }
   }
 
-  async function open(resource) {
-    const uri = URI.revive(resource);
-    if (documents.has(uri.toString())) return uri;
-    return adopt(uri, await read(uri));
+  async function ensureProvider(uri) {
+    if (lookup(providers, uri.scheme) === undefined && lookup(fileSystems, uri.scheme) === undefined) {
+      await activate('onFileSystem:' + uri.scheme);
+    }
   }
 
-  async function adopt(uri, text, diff = false) {
+  async function open(resource) {
+    const uri = URI.revive(resource);
+    const existing = documents.get(uri.toString());
+    if (existing && !existing.diffOnly) return uri;
+    await ensureProvider(uri);
+    const handle = lookup(fileSystems, uri.scheme);
+    if (handle === undefined || lookup(providers, uri.scheme) !== undefined) {
+      return existing ? uri : adopt(uri, await read(uri));
+    }
+    const file = await files.load(handle, uri);
+    return adopt(uri, file.text, false, file);
+  }
+
+  async function adopt(uri, text, diff = false, file) {
     validate(text);
     if (!documents.has(uri.toString())) {
       const languageId = detectMode(uri.path, text) || 'plaintext';
-      documents.set(uri.toString(), { uri, text, languageId, version: 1, managed: diff, pending: 0, revision: 0 });
+      documents.set(uri.toString(), { uri, text, languageId, version: 1, managed: diff, pending: 0, revision: 0,
+        model: ++model, diffOnly: diff, file, writable: !!file?.writable, dirty: false });
       await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ addedDocuments: [{
         uri, versionId: 1, lines: text.split(/\r\n|\r|\n/), EOL: text.includes('\r\n') ? '\r\n' : '\n',
-        languageId, isDirty: false, encoding: 'utf8',
+        languageId, isDirty: false, isReadonly: !file?.writable, encoding: file?.encoding ?? 'utf8',
       }] });
-    } else if (diff) await update(uri, text);
+    } else {
+      const doc = documents.get(uri.toString());
+      if (doc.diffOnly && file) {
+        Object.assign(doc, { file, writable: file.writable, diffOnly: false });
+        await ext.ExtHostDocuments.$acceptEncodingChanged(uri, file.encoding);
+        await ext.ExtHostDocuments.$acceptReadonlyStateChanged(uri, !file.writable);
+        await update(uri, text);
+      } else if (diff && !doc.file) await update(uri, text);
+    }
     return uri;
   }
 
   async function update(resource, text) {
     const uri = URI.revive(resource);
     const doc = documents.get(uri.toString());
-    if (!doc) return;
+    if (!doc || doc.dirty || doc.saving) return;
     const revision = ++doc.revision;
     text ??= await read(uri);
     if (documents.get(uri.toString()) !== doc || doc.revision !== revision || text === doc.text) return;
@@ -78,8 +101,96 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
     const { uri, text, version, languageId } = doc;
     return {
       type: 'virtualDocument', uri: uri.toString(), title: posix.basename(uri.path) || uri.authority || uri.scheme,
-      languageId, version, text,
+      languageId, version, text, model: doc.model, writable: doc.writable,
     };
+  }
+
+  function edit(doc, text) {
+    return { uri: doc.uri.toString(), version: doc.version, model: doc.model, text };
+  }
+
+  // A reload is proposed to GPUI first. A keystroke racing readFile must
+  // neither replace the buffer nor silently move its saved baseline.
+  async function refresh(doc, force = false) {
+    if (doc.saving || (!force && doc.dirty)) return;
+    const revision = ++doc.revision;
+    const version = doc.version;
+    const file = await files.load(doc.file.handle, doc.uri);
+    validate(file.text);
+    if (doc.revision !== revision || doc.saving || doc.version !== version ||
+        documents.get(doc.uri.toString()) !== doc) return;
+    if (doc.file.original.equals(file.original) && doc.writable === file.writable && !force) return;
+    if (!doc.displayed && !doc.pending) {
+      Object.assign(doc, { file, writable: file.writable });
+      await ext.ExtHostDocuments.$acceptEncodingChanged(doc.uri, file.encoding);
+      await ext.ExtHostDocuments.$acceptReadonlyStateChanged(doc.uri, !file.writable);
+      return update(doc.uri, file.text);
+    }
+    (doc.reloads ??= new Map()).set(revision, file);
+    try {
+      await request({ type: 'workspaceEdit', changes: [], virtualChanges: [
+        { ...edit(doc, file.text), reload: revision, writable: file.writable, force },
+      ] });
+    } finally {
+      doc.reloads.delete(revision);
+    }
+  }
+
+  async function changed({ uri, model, version, text, dirty, reload }) {
+    const doc = documents.get(uri);
+    if (!doc || doc.model !== model || version !== doc.version + 1) return;
+    const before = doc.text;
+    if (reload != null) {
+      if (!doc.reloads?.has(reload)) return;
+      doc.file = doc.reloads.get(reload);
+      doc.writable = doc.file.writable;
+      doc.reloads.delete(reload);
+      text = doc.file.text;
+    } else {
+      if (!doc.writable) return;
+      if (doc.file.text.includes('\r\n')) text = text.replace(/\r?\n/g, '\r\n');
+    }
+    Object.assign(doc, { text, version, dirty });
+    if (reload != null) await ext.ExtHostDocuments.$acceptEncodingChanged(doc.uri, doc.file.encoding);
+    if (reload != null) await ext.ExtHostDocuments.$acceptReadonlyStateChanged(doc.uri, !doc.writable);
+    await ext.ExtHostDocuments.$acceptModelChanged(doc.uri, {
+      versionId: version, changes: [change(before, text)], eol: text.includes('\r\n') ? '\r\n' : '\n',
+    }, dirty);
+    onChange?.(doc.uri);
+  }
+
+  async function write({ uri, model, version, session }) {
+    const result = { type: 'virtualWritten', uri, model, version, session };
+    const doc = documents.get(uri);
+    const current = () => doc && doc.model === model && doc.version === version && documents.get(uri) === doc;
+    if (!current() || !doc.writable || doc.saving) return send({ ...result, error: 'Provider editor changed.' });
+    doc.saving = true;
+    try {
+      validate(doc.text);
+      await files.write(doc, current);
+      if (documents.get(uri) === doc) {
+        doc.dirty = doc.text !== doc.file.text;
+        await ext.ExtHostDocuments.$acceptModelSaved(doc.uri);
+        if (doc.dirty) await ext.ExtHostDocuments.$acceptDirtyStateChanged(doc.uri, true);
+      }
+    } catch (error) {
+      result.error = String(error?.message ?? error);
+    } finally {
+      doc.saving = false;
+      send(result);
+    }
+  }
+
+  async function save(doc) {
+    if (!doc?.writable || !doc.displayed || doc.saving) return false;
+    return !doc.dirty || (await request({
+      type: 'virtualSaveRequest', uri: doc.uri.toString(), model: doc.model, version: doc.version,
+    })).ok;
+  }
+
+  async function revert({ uri, model, version }) {
+    const doc = documents.get(uri);
+    if (doc?.model === model && doc.version === version && doc.file) await refresh(doc, true);
   }
 
   async function show(resource, options, label) {
@@ -116,15 +227,22 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
   }
 
   return {
-    open, read, adopt, show,
+    open, read, adopt, show, edit, changed, write, save, revert,
     onChange(callback) { onChange = callback; },
     get: key => documents.get(key),
+    dirty: () => [...documents.values()].filter(doc => doc.displayed && doc.dirty),
     async syncTabs(retained, editors) {
       for (const [key, doc] of documents) {
         doc.displayed = editors.has(key);
         doc.managed ||= doc.displayed;
         doc.retained = doc.displayed || retained.has(key);
         if (doc.managed && !doc.pending && !doc.retained) await release(key, doc);
+        // Discarding a dirty editor must also retire its draft if a diff
+        // keeps the same URI alive. Use the last accepted file snapshot.
+        else if (!doc.displayed && !doc.pending && doc.dirty && doc.file) {
+          doc.dirty = false;
+          await update(doc.uri, doc.file.text);
+        }
       }
     },
     services: {
@@ -139,15 +257,20 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
         },
         $registerFileSystemProvider(handle, scheme, capabilities) {
           fileSystems.set(handle, scheme);
+          files.capabilities.set(handle, capabilities);
           return providerInfo(scheme, capabilities);
         },
         $unregisterProvider(handle) {
           const scheme = fileSystems.get(handle);
+          files.capabilities.delete(handle);
           if (fileSystems.delete(handle)) return providerInfo(scheme, null);
         },
         async $onFileSystemChange(handle, events) {
           for (const { resource, type } of events) {
-            if (fileSystems.get(handle) === resource.scheme && type !== FileChangeType.DELETED) await update(resource);
+            if (fileSystems.get(handle) !== resource.scheme || type === FileChangeType.DELETED) continue;
+            const doc = documents.get(URI.revive(resource).toString());
+            if (doc?.file?.handle === handle) await refresh(doc);
+            else if (!doc?.file) await update(resource);
           }
         },
       },

@@ -174,7 +174,7 @@ impl Keys {
                         .and_then(|d| d.uri.split_once(':'))
                         .map(|(s, _)| normalized(s))
                 }),
-            provider: provider.is_some(),
+            provider: provider.is_some_and(|doc| !doc.writable),
             selection: state.is_some_and(|s| !s.selected_range().is_empty()),
             multiple: state.is_some_and(|s| s.selections().len() > 1),
             dirty: tab.is_some_and(Tab::dirty),

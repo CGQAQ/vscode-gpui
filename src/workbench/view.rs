@@ -1208,7 +1208,13 @@ impl Workbench {
                         .overflow_hidden()
                         .text_size(px(12.))
                         .text_color(rgb(colors.dim))
-                        .child("Read-only")
+                        .child(if doc.saving() {
+                            "Saving…"
+                        } else if doc.writable {
+                            "File"
+                        } else {
+                            "Read-only"
+                        })
                         .child(
                             div().min_w_0().truncate().child(
                                 doc.uri
@@ -1227,7 +1233,7 @@ impl Workbench {
                         .overflow_hidden()
                         .child(
                             Editor::new(&doc.editor)
-                                .readonly(true)
+                                .readonly(!doc.writable)
                                 .context_menu(move |menu, _, cx| {
                                     owner
                                         .upgrade()

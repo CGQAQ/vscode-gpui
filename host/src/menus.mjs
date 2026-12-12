@@ -43,7 +43,7 @@ function parseGroup(value) {
 function tabKeys(tab, resource) {
   const text = ['text', 'virtual', 'diff'].includes(tab.kind);
   const diff = tab.kind === 'diff';
-  const readonly = diff || tab.kind === 'virtual';
+  const readonly = diff || (tab.kind === 'virtual' && !tab.writable);
   const editorId = text ? 'default' : tab.viewType ?? '';
   return {
     editorTitleContextEditorId: editorId,
@@ -104,11 +104,12 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
   const visibleViews = new Set();
   const active = () => {
     const doc = activeDocument();
-    return [doc?.path, doc?.languageId, activeDiff()?.modified, doc?.uri?.toString()];
+    return [doc?.path, doc?.languageId, activeDiff()?.modified, doc?.uri?.toString(), doc?.writable];
   };
 
   function refresh(explorer, scm, tab) {
-    const [file, editorLanguage, diffUri, virtualUri] = active();
+    const [file, editorLanguage, diffUri, virtualUri, writable] = active();
+    const readonly = !!diffUri || !!virtualUri && !writable;
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
     const provider = diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
     const editorPath = provider ? provider.path : file;
@@ -119,7 +120,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     const folder = resource?.scheme === 'file' && configuration.folders.length
       ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
     const folderSettings = folder && configuration.folders[folder.index][1];
-    if (!explorer && !scm && !tab) last = [file, language, diffUri, virtualUri];
+    if (!explorer && !scm && !tab) last = [file, language, diffUri, virtualUri, writable];
     const masks = new Map();
     // Precompute the small set of local editor states. GPUI can then handle
     // selection changes, dirty buffers and focus synchronously on keydown or
@@ -127,18 +128,18 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     const contexts = Array.from({ length: scm || tab ? 1 : 16 }, (_, i) => {
       const focus = scm || tab ? 3 : i >> 2;
       const editor = !explorer && !!(diff || editorPath) && focus === 0;
-      const dirty = !provider && !!editorPath && !!(i & 2);
+      const dirty = !readonly && !!editorPath && !!(i & 2);
       const values = {
         editorFocus: editor, editorTextFocus: editor, textInputFocus: editor || focus === 1,
         inputFocus: editor || focus === 1, terminalFocus: focus === 2,
         editorHasSelection: !!editorPath && !!(i & 1), editorHasMultipleSelections: false,
-        editorReadonly: !!provider, editorLangId: editorLanguage, resourceLangId: language,
+        editorReadonly: readonly, editorLangId: editorLanguage, resourceLangId: language,
         isInDiffEditor: !!diff, textCompareEditorVisible: !!diff, textCompareEditorActive: !!diff,
         resourceScheme: resource?.scheme, resourcePath: path, resourceFilename: path && basename(path),
         resourceExtname: path && extname(path), resourceDirname: path && dirname(path),
         resource: resource?.toString(), isFileSystemResource: resource?.scheme === 'file',
         activeEditor: diff ? 'workbench.editors.textDiffEditor' : editorPath && 'workbench.editors.textResourceEditor',
-        activeEditorIsDirty: dirty, activeEditorIsReadonly: !!provider, activeEditorIsUntitled: false, editorIsOpen: !!(diff || editorPath),
+        activeEditorIsDirty: dirty, activeEditorIsReadonly: readonly, activeEditorIsUntitled: false, editorIsOpen: !!(diff || editorPath),
         explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false, listFocus: !!explorer,

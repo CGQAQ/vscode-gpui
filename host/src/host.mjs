@@ -255,8 +255,10 @@ const services = {
       return false;
     },
     async $save(uri, options) {
-      return uri.scheme === 'file' && !options?.saveAs && await docs.save(filePath(uri)) ? uri : undefined;
+      if (options?.saveAs) return;
+      return await docs.save(uri.scheme === 'file' ? filePath(uri) : 'virtual:' + URI.revive(uri).toString()) ? uri : undefined;
     },
+    $saveAll: docs.saveAll,
     $isResourceTrusted: () => true,
     $requestWorkspaceTrust: () => true,
     $resolveProxy: () => undefined,
@@ -349,6 +351,8 @@ const events = {
   result: reply => requests.get(reply.requestId)?.(reply),
   // Commands may wait for responses from the same pipe. Never block the
   // state queue on them. Document updates are ordered before the next result.
+  virtualWrite(event) { dispatch(docs.virtual.write(event)); },
+  virtualRevert(event) { dispatch(docs.virtual.revert(event)); },
   openEditor(event) { dispatch(custom.open(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
   command({ id, args, resource, resourceUri }) {

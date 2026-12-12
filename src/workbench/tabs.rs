@@ -35,7 +35,9 @@ impl Tab {
                 json!({"kind":"diff","original":editor.original,"modified":editor.modified})
             }
             Self::Doc(doc) => json!({"kind":"text","path":doc.path}),
-            Self::Virtual(doc) => json!({"kind":"virtual","uri":doc.uri,"languageId":doc.language}),
+            Self::Virtual(doc) => {
+                json!({"kind":"virtual","uri":doc.uri,"languageId":doc.language,"writable":doc.writable})
+            }
             Self::Web(pane) => json!({"kind":"webview","viewType":pane.view_type}),
             Self::Custom(editor) => {
                 json!({"kind":"custom","path":editor.path,"viewType":editor.pane.view_type})
@@ -211,7 +213,9 @@ impl Workbench {
             && matches!(self.tabs[ix], Tab::Doc(_) | Tab::Virtual(_))
             && let Some(old) = self.groups.preview_tab(ix)
             && match &self.tabs[old] {
-                Tab::Virtual(_) => true,
+                Tab::Virtual(doc) => {
+                    !doc.dirty() && !doc.saving() && doc.editor.read(cx).value() == doc.text
+                }
                 Tab::Doc(doc) => {
                     !doc.dirty() && !doc.disk_warning && doc.editor.read(cx).value() == doc.text
                 }
@@ -360,7 +364,10 @@ impl Workbench {
                 return false;
             };
             let tab = &self.tabs[ix];
-            if tab.dirty() || matches!(tab, Tab::Notebook(book) if book.saving()) {
+            if tab.dirty()
+                || matches!(tab, Tab::Virtual(doc) if doc.saving())
+                || matches!(tab, Tab::Notebook(book) if book.saving())
+            {
                 return false;
             }
             indices.push(ix);

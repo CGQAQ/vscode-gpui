@@ -538,6 +538,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
+            if save_as {
+                self.save_provider_copy(doc, window, cx);
+            } else if doc.writable {
+                self.request_save(self.active, saving::Reason::Manual, window, cx);
+            }
+            return;
+        }
         if self.tabs.get(self.active).and_then(Tab::binary).is_some() {
             if save_as {
                 self.message(
@@ -670,13 +678,14 @@ impl Workbench {
             self.close_notebook(ix, window, cx);
             return;
         }
-        if tab.binary().is_some() && tab.dirty() {
+        if matches!(tab, Tab::Virtual(doc) if doc.saving()) {
+            self.message("info", "Wait for the provider save to finish.", cx);
+        } else if tab.binary().is_some() && tab.dirty() {
             self.close_binary(ix, window, cx);
-        } else if let Some(doc) = tab.doc().filter(|d| d.dirty()) {
-            let editor = doc.editor.clone();
+        } else if let Some(editor) = tab.editor().filter(|_| tab.dirty()).cloned() {
             let ask = window.prompt(
                 PromptLevel::Warning,
-                &format!("Save changes to {}?", doc.title),
+                &format!("Save changes to {}?", tab.title()),
                 Some("Your changes will be lost if you don't save them."),
                 &["Save", "Cancel", "Don't Save"],
                 cx,
@@ -684,11 +693,15 @@ impl Workbench {
             cx.spawn_in(window, async move |this, cx| {
                 let answer = ask.await;
                 let _ = this.update_in(cx, |this, window, cx| {
-                    let Some(i) = this.editor_index(&editor) else {
+                    let Some(i) = this
+                        .tabs
+                        .iter()
+                        .position(|tab| tab.editor() == Some(&editor))
+                    else {
                         return;
                     };
                     match answer {
-                        Ok(0) if this.tabs[i].doc().unwrap().path.is_none() => {
+                        Ok(0) if this.tabs[i].doc().is_some_and(|d| d.path.is_none()) => {
                             this.prompt_save(i, true, window, cx)
                         }
                         Ok(0) => this.request_save(i, saving::Reason::Close, window, cx),

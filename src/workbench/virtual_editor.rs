@@ -8,11 +8,38 @@ pub(super) struct ProviderTab {
     pub language: String,
     pub editor: Entity<EditorState>,
     pub version: u64,
+    pub model: u64,
+    pub writable: bool,
+    pub text: SharedString,
+    saved: SharedString,
+    pending: Option<Write>,
+    delay: Option<Task<()>>,
+    _changes: gpui::Subscription,
     selection: (Pos, Pos),
     _observer: gpui::Subscription,
 }
 
+struct Write {
+    reason: saving::Reason,
+    session: u64,
+    version: u64,
+    text: SharedString,
+    _timeout: Task<()>,
+}
+
 impl ProviderTab {
+    pub(super) fn dirty(&self) -> bool {
+        self.text != self.saved
+    }
+    pub(super) fn saving(&self) -> bool {
+        self.pending.is_some()
+    }
+    pub(super) fn pending_write(&self, session: u64, version: u64) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|p| p.session == session && p.version == version)
+    }
+
     pub(super) fn select(&self, anchor: Pos, active: Pos, cx: &mut Context<Workbench>) {
         self.editor.update(cx, |state, cx| {
             let a = anchor.byte(state.text());
@@ -65,6 +92,8 @@ impl Workbench {
     ) {
         let host::VirtualDocument {
             request_id,
+            writable,
+            model,
             uri,
             title,
             language_id,
@@ -74,6 +103,7 @@ impl Workbench {
             active_position,
             mut placement,
         } = event;
+        let text: SharedString = text.replace("\r\n", "\n").into();
         let existing = self
             .tabs
             .iter()
@@ -82,9 +112,17 @@ impl Workbench {
             let Tab::Virtual(doc) = &mut self.tabs[ix] else {
                 unreachable!()
             };
-            if version > doc.version {
+            if model != doc.model {
+                if let Some(id) = request_id {
+                    self.reply(id, false, Value::Null);
+                }
+                return;
+            }
+            if version > doc.version && !doc.dirty() && !doc.saving() {
                 let (a, b) = doc.current(cx);
                 doc.version = version;
+                doc.saved = text.clone();
+                doc.text = text.clone();
                 doc.editor.update(cx, |state, cx| {
                     let y = state.scroll_y_f64();
                     state.set_value(text, window, cx);
@@ -111,8 +149,8 @@ impl Workbench {
                     .language(document::grammar(&language_id))
                     .soft_wrap(self.wrap)
                     .tab_size(self.settings.tab_size(None, &language_id))
-                    .default_value(text);
-                state.set_readonly(true, cx);
+                    .default_value(text.clone());
+                state.set_readonly(!writable, cx);
                 state
             });
             let observer = cx.observe(&editor, |app, editor, cx| {
@@ -124,7 +162,33 @@ impl Workbench {
                     app.virtual_selection(ix, cx);
                 }
             });
+            let changes = cx.subscribe_in(
+                &editor,
+                window,
+                |app, editor, event: &InputEvent, window, cx| {
+                    if let Some(ix) = app
+                        .tabs
+                        .iter()
+                        .position(|t| matches!(t,Tab::Virtual(d) if d.editor == *editor))
+                    {
+                        match event {
+                            InputEvent::Change => app.virtual_changed(ix, None, window, cx),
+                            InputEvent::Blur => {
+                                app.auto_save_virtual(ix, saving::Reason::Blur, window, cx)
+                            }
+                            _ => {}
+                        }
+                    }
+                },
+            );
             self.tabs.push(Tab::Virtual(Box::new(ProviderTab {
+                model,
+                writable,
+                saved: text.clone(),
+                text,
+                pending: None,
+                delay: None,
+                _changes: changes,
                 uri,
                 title,
                 language: language_id,
@@ -146,5 +210,290 @@ impl Workbench {
         if let Some(id) = request_id {
             self.reply(id, true, Value::Null);
         }
+    }
+}
+
+impl Workbench {
+    pub(super) fn validate_virtual_edits(
+        &self,
+        edits: &[host::VirtualChange],
+        cx: &gpui::App,
+    ) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        edits.iter().all(|change| {
+            !change.text.contains('\0')
+                && change.text.len() <= 16 * 1024 * 1024
+                && seen.insert(&change.uri)
+                && self.virtual_editor(&change.uri).is_some_and(|doc| {
+                    doc.model == change.model
+                        && doc.version == change.version
+                        && doc.editor.read(cx).value() == doc.text
+                        && if change.reload.is_some() {
+                            !doc.saving() && (change.force || !doc.dirty())
+                        } else {
+                            doc.writable
+                        }
+                })
+        })
+    }
+
+    pub(super) fn virtual_edit(
+        &mut self,
+        edit: host::VirtualChange,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self
+            .tabs
+            .iter()
+            .position(|t| matches!(t,Tab::Virtual(d) if d.uri == edit.uri))
+        else {
+            return;
+        };
+        let Tab::Virtual(doc) = &mut self.tabs[ix] else {
+            return;
+        };
+        let (a, b) = doc.current(cx);
+        let text = edit.text.replace("\r\n", "\n");
+        if edit.reload.is_some() {
+            doc.writable = edit.writable;
+        }
+        doc.editor.update(cx, |state, cx| {
+            if edit.reload.is_some() {
+                let scroll = state.scroll_y_f64();
+                state.set_value(text, w, cx);
+                state.set_readonly(!doc.writable, cx);
+                state.set_scroll_y_f64(scroll, cx);
+            } else {
+                state.replace_all(text, w, cx);
+            }
+        });
+        doc.select(a, b, cx);
+        self.virtual_changed(ix, edit.reload, w, cx);
+    }
+
+    fn virtual_changed(
+        &mut self,
+        ix: usize,
+        reload: Option<u64>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Tab::Virtual(doc) = &mut self.tabs[ix] else {
+            return;
+        };
+        let text = doc.editor.read(cx).value();
+        if reload.is_none() && (!doc.writable || doc.text == text) {
+            return;
+        }
+        doc.text = text;
+        doc.version += 1;
+        if reload.is_some() {
+            doc.saved = doc.text.clone();
+        }
+        let event = json!({"type":"virtualChanged","uri":doc.uri,"model":doc.model,
+            "version":doc.version,"dirty":doc.dirty(),"text":doc.text,"reload":reload});
+        self.send(event);
+        self.virtual_selection(ix, cx);
+        if reload.is_none() {
+            self.keep_preview(ix, cx);
+        }
+        self.title(w);
+        self.auto_save_virtual(ix, saving::Reason::Delay, w, cx);
+        cx.notify();
+    }
+
+    pub(super) fn auto_save_virtual(
+        &mut self,
+        ix: usize,
+        reason: saving::Reason,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use saving::Reason;
+        let Tab::Virtual(doc) = &self.tabs[ix] else {
+            return;
+        };
+        if !doc.dirty() || doc.saving() || !doc.writable {
+            return;
+        }
+        match (reason, self.auto_mode(None, &doc.language)) {
+            (Reason::Blur, "onFocusChange")
+            | (Reason::Window, "onFocusChange" | "onWindowChange")
+                if !doc.editor.read(cx).is_composing() =>
+            {
+                self.save_virtual(ix, reason, w, cx)
+            }
+            (Reason::Delay, "afterDelay") => {
+                let delay = self
+                    .settings
+                    .at(None, "files.autoSaveDelay", &doc.language)
+                    .as_u64()
+                    .unwrap_or(1000)
+                    .min(i32::MAX as u64);
+                let (editor, version) = (doc.editor.clone(), doc.version);
+                let Tab::Virtual(doc) = &mut self.tabs[ix] else {
+                    return;
+                };
+                doc.delay = Some(cx.spawn_in(w, async move |this,cx| {
+                    cx.background_executor().timer(Duration::from_millis(delay)).await;
+                    let _ = this.update_in(cx,|app,w,cx| {
+                        if let Some(i) = app.tabs.iter().position(|tab| matches!(tab,Tab::Virtual(d)
+                            if d.editor == editor && d.version == version && d.dirty() && !d.saving()
+                            && !d.editor.read(cx).is_composing() && app.auto_mode(None,&d.language) == "afterDelay")) {
+                            app.save_virtual(i,reason,w,cx);
+                        }
+                    });
+                }));
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn save_virtual(
+        &mut self,
+        ix: usize,
+        reason: saving::Reason,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use saving::Reason;
+        let Tab::Virtual(doc) = &mut self.tabs[ix] else {
+            return;
+        };
+        doc.delay = None;
+        let ready = doc.writable
+            && !doc.saving()
+            && doc.editor.read(cx).value() == doc.text
+            && self.host.is_some();
+        if !ready || !doc.dirty() {
+            if let Reason::Extension(id) = reason {
+                self.reply(id, ready, Value::Null);
+            }
+            if ready && reason == Reason::Close {
+                self.remove(ix, w, cx);
+            }
+            return;
+        }
+        self.version += 1;
+        let session = self.version;
+        let version = doc.version;
+        let timeout = cx.spawn_in(w, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(25))
+                .await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                if let Some(i) = app.tabs.iter().position(
+                    |tab| matches!(tab,Tab::Virtual(d) if d.pending_write(session,version)),
+                ) {
+                    app.virtual_written(
+                        i,
+                        Some("Provider save timed out. Check the file before retrying.".into()),
+                        w,
+                        cx,
+                    );
+                }
+            });
+        });
+        doc.pending = Some(Write {
+            session,
+            version,
+            reason,
+            text: doc.text.clone(),
+            _timeout: timeout,
+        });
+        let event = json!({"type":"virtualWrite","uri":doc.uri,"model":doc.model,"version":version,"session":session});
+        self.send(event);
+        cx.notify();
+    }
+
+    pub(super) fn virtual_written(
+        &mut self,
+        ix: usize,
+        error: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Tab::Virtual(doc) = &mut self.tabs[ix] else {
+            return;
+        };
+        let Some(job) = doc.pending.take() else {
+            return;
+        };
+        if error.is_none() {
+            doc.saved = job.text;
+        }
+        let clean = error.is_none() && !doc.dirty() && doc.editor.read(cx).value() == doc.text;
+        if let saving::Reason::Extension(id) = job.reason {
+            self.reply(id, clean, Value::Null);
+        }
+        self.title(w);
+        if let Some(error) = error {
+            self.message("error", error, cx);
+        } else if clean && job.reason == saving::Reason::Close {
+            self.remove(ix, w, cx);
+        } else if !clean {
+            self.auto_save_virtual(ix, saving::Reason::Delay, w, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn revert_virtual(&self, doc: &ProviderTab, w: &mut Window, cx: &mut Context<Self>) {
+        if !doc.writable || doc.saving() {
+            return;
+        }
+        let ask = doc.dirty().then(|| {
+            w.prompt(
+                PromptLevel::Warning,
+                &format!("Revert {}?", doc.title),
+                Some("Unsaved edits will be replaced with the provider's current contents."),
+                &["Cancel", "Revert"],
+                cx,
+            )
+        });
+        let editor = doc.editor.clone();
+        let version = doc.version;
+        let event =
+            json!({"type":"virtualRevert","uri":doc.uri,"model":doc.model,"version":version});
+        cx.spawn(async move |this,cx| {
+            if let Some(prompt) = ask && !matches!(prompt.await,Ok(1)){return}
+            let _ = this.update(cx,|app,_| {
+                if app.tabs.iter().any(|t| matches!(t,Tab::Virtual(d) if d.editor == editor && d.version == version && !d.saving())){
+                    app.send(event);
+                }
+            });
+        }).detach();
+    }
+
+    pub(super) fn save_provider_copy(
+        &self,
+        doc: &ProviderTab,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let editor = doc.editor.clone();
+        let prompt = cx.prompt_for_new_path(&self.workspace.root, Some(&doc.title));
+        cx.spawn_in(w, async move |this, cx| {
+            if let Ok(Ok(Some(path))) = prompt.await {
+                let _ = this.update_in(cx, |app, w, cx| {
+                    if !app.tabs.iter().any(|t| t.editor() == Some(&editor)) {
+                        return;
+                    }
+                    let text = editor.read(cx).value();
+                    if app.index(&path).is_some() || app.notebook_index(&path).is_some() {
+                        app.message("error", "The destination is open in another tab.", cx);
+                        return;
+                    }
+                    match document::save(&path, &text, &Default::default(), true) {
+                        Ok(_) => {
+                            app.workspace.refresh();
+                            app.open_file(&path, None, w, cx);
+                        }
+                        Err(e) => app.message("error", e.to_string(), cx),
+                    }
+                });
+            }
+        })
+        .detach();
     }
 }

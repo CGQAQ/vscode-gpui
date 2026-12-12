@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "engines": { "vscode": "^1.100.0" },
   "main": "extension.js",
-  "activationEvents": ["onCommand:test.virtual", "onFileSystem:snapshot"],
+  "activationEvents": ["onCommand:test.virtual", "onFileSystem:snapshot", "onCommand:test.openScratch", "onFileSystem:scratch"],
   "contributes": {
     "commands": [
       { "command": "test.virtual", "title": "Show snapshot" },

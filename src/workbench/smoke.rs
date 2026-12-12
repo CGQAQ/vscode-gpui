@@ -1076,8 +1076,46 @@ async fn exercise(
             |app: &Workbench, _: &App| app.tabs.len() == 1 && app.active_path() == Some(&file)
         );
         assert_eq!(fs::read(&file).unwrap(), original);
+        view.read_with(cx, |app, _| app.execute("test.openScratch"));
+        let uri = "scratch://project/notes.txt?ref%3Dmain#v1";
+        wait_for!(|app: &Workbench, _: &App| app.menu_uri() == Some(uri)
+            && app.virtual_editor(uri).is_some_and(|d| d.writable));
+        view.read_with(cx, |app, _| app.execute("test.scratchEdit"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#""applied":true,"saved":true"#)));
+        view.read_with(cx, |app, _| {
+            let doc = app.virtual_editor(uri).unwrap();
+            assert_eq!(doc.text.as_str(), "Hello there\nWorld!");
+            assert!(!doc.dirty() && !app.groups.is_preview(app.active));
+        });
+        key(cx, "cmd-a");
+        key(cx, "x");
+        wait_for!(|app: &Workbench, _: &App| app
+            .virtual_editor(uri)
+            .is_some_and(|d| d.dirty() && d.text.as_str() == "x"));
+        draw(cx, "writable-provider");
+        key(cx, "cmd-s");
+        wait_for!(|app: &Workbench, _: &App| app.virtual_editor(uri).is_some_and(|d| !d.dirty()));
+        view.read_with(cx, |app, _| app.execute("test.scratchInfo"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#""hex":"feff0078","writes":2,"saves":2"#)));
+        view.read_with(cx, |app, _| app.execute("test.scratchExternal"));
+        wait_for!(
+            |app: &Workbench, _: &App| app
+                .virtual_editor(uri)
+                .is_some_and(|d| d.text.as_str() == "External" && !d.dirty())
+        );
+        key(cx, "cmd-w");
+        wait_for!(
+            |app: &Workbench, _: &App| app.tabs.len() == 1 && app.active_path() == Some(&file)
+        );
+        assert_eq!(fs::read(&file).unwrap(), original);
         println!(
-            "Verified a read-only provider tab beside a file, selection, refresh, extension commands and close."
+            "Verified read-only snapshots and writable providers, editor and workspace edits, native typing, save, UTF-16, reload and local file isolation."
         );
         return;
     }

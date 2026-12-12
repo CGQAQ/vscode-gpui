@@ -249,10 +249,13 @@ impl Workbench {
             return 0;
         }
         let mut index = focus << 2;
-        if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active)
-            && !doc.editor.read(cx).selected_range().is_empty()
-        {
-            index |= 1;
+        if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
+            if !doc.editor.read(cx).selected_range().is_empty() {
+                index |= 1;
+            }
+            if doc.dirty() {
+                index |= 2;
+            }
         }
         if let Some(doc) = current {
             if !doc.editor.read(cx).selected_range().is_empty() {

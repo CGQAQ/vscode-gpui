@@ -82,6 +82,10 @@ impl Workbench {
     }
 
     pub(super) fn revert(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
+            self.revert_virtual(doc, window, cx);
+            return;
+        }
         let Some(probe) = self
             .tabs
             .get(self.active)

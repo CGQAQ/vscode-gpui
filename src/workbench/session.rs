@@ -362,6 +362,18 @@ impl Workbench {
     }
 
     pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self
+            .tabs
+            .iter()
+            .any(|tab| matches!(tab, Tab::Virtual(doc) if doc.saving()))
+        {
+            self.message(
+                "info",
+                "Wait for provider saves to finish before closing the window.",
+                cx,
+            );
+            return false;
+        }
         if !self.tabs.iter().any(Tab::dirty) {
             if let Err(e) = self.finish_session(false) {
                 self.message("error", format!("Cannot save window state. {e}"), cx);

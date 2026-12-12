@@ -127,7 +127,25 @@ pub struct Placement {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VirtualChange {
+    pub uri: String,
+    pub model: u64,
+    pub version: u64,
+    pub text: String,
+    pub reload: Option<u64>,
+    #[serde(default)]
+    pub writable: bool,
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VirtualDocument {
+    #[serde(default)]
+    pub writable: bool,
+    #[serde(default)]
+    pub model: u64,
     pub request_id: Option<u64>,
     pub uri: String,
     pub title: String,
@@ -353,6 +371,19 @@ pub enum Event {
     Menus(Menus),
     Diff(Box<Diff>),
     VirtualDocument(Box<VirtualDocument>),
+    VirtualSaveRequest {
+        request_id: u64,
+        uri: String,
+        model: u64,
+        version: u64,
+    },
+    VirtualWritten {
+        uri: String,
+        model: u64,
+        version: u64,
+        session: u64,
+        error: Option<String>,
+    },
     VirtualSelection {
         uri: String,
         anchor: Pos,
@@ -448,6 +479,8 @@ pub enum Event {
     WorkspaceEdit {
         request_id: u64,
         changes: Vec<Change>,
+        #[serde(default)]
+        virtual_changes: Vec<VirtualChange>,
     },
     Edit {
         save_session: Option<u64>,

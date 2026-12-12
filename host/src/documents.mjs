@@ -279,6 +279,14 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   async function edit(path, version, edits, opts = {}) {
     const participant = saves.participant();
     if (participant && participant.current().path !== path) return false;
+    const provider = virtualEditor(path);
+    if (provider) {
+      if (!provider.writable || !provider.displayed || provider.version !== version) return false;
+      const { text } = editTransaction(provider.text, edits, opts.setEndOfLine, provider.uri.path);
+      return text === provider.text || (await request({
+        type: 'workspaceEdit', changes: [], virtualChanges: [virtual.edit(provider, text)],
+      })).ok;
+    }
     const doc = docs.get(path);
     if (!doc || doc.version !== version) return false;
     const { text, tabstops } = editTransaction(doc.text, edits, opts.setEndOfLine, path);
@@ -339,7 +347,8 @@ export function createDocuments({ ext, request, send, languages, activate, repor
 
   async function save(path = active) {
     if (saves.participant()) return false;
-    return !!path && !path.startsWith('virtual:') && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
+    if (path?.startsWith('virtual:')) return virtual.save(virtualEditor(path));
+    return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
 
   // Keep all changes in editors. The native transaction validates these
@@ -347,8 +356,16 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   async function applyEdits(edits, versions = new Map([...docs].map(([p, d]) => [p, d.version]))) {
     if (!edits.length) return true;
     const groups = new Map();
+    const providerGroups = new Map();
     for (const e of edits) {
-      if (!e.textEdit || e.textEdit.insertAsSnippet || e.metadata?.needsConfirmation || e.resource?.scheme !== 'file') return false;
+      if (!e.textEdit || e.textEdit.insertAsSnippet || e.metadata?.needsConfirmation || !e.resource?.scheme) return false;
+      if (e.resource.scheme !== 'file') {
+        const doc = virtual.get(URI.revive(e.resource).toString());
+        if (!doc?.writable || !doc.displayed || (e.versionId != null && e.versionId !== doc.version)) return false;
+        if (!providerGroups.has(doc)) providerGroups.set(doc, []);
+        providerGroups.get(doc).push(e.textEdit);
+        continue;
+      }
       const path = filePath(e.resource);
       if (e.versionId != null && e.versionId !== versions.get(path)) return false;
       if (!groups.has(path)) groups.set(path, []);
@@ -357,8 +374,13 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     const participant = saves.participant();
     if (participant) {
       const { path, version } = participant.current();
-      if (groups.size !== 1 || !groups.has(path)) return false;
+      if (providerGroups.size || groups.size !== 1 || !groups.has(path)) return false;
       return edit(path, version, groups.get(path));
+    }
+    const virtualChanges = [];
+    for (const [doc, group] of providerGroups) {
+      const { text } = editTransaction(doc.text, group);
+      if (text !== doc.text) virtualChanges.push(virtual.edit(doc, text));
     }
     const changes = [];
     for (const [path, group] of groups) {
@@ -377,6 +399,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       const { text } = editTransaction(source, group);
       if (text !== source) changes.push({ path, version, original: disk?.original, encoding: disk?.encoding, text });
     }
+    if (virtualChanges.length) return (await request({ type: 'workspaceEdit', changes, virtualChanges })).ok;
     if (!changes.length) return true;
     if (changes.length === 1 && changes[0].version != null) {
       return (await request({ type: 'edit', ...changes[0] })).ok;
@@ -390,6 +413,11 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting });
 
   return {
+    async saveAll() {
+      const dirty = [...docs].filter(([, doc]) => doc.dirty).map(([id]) => id);
+      for (const doc of virtual.dirty()) dirty.push('virtual:' + doc.uri.toString());
+      return (await Promise.all(dirty.map(id => save(id)))).every(Boolean);
+    },
     activeDocument: () => docs.get(active) ?? virtualEditor(active),
     virtual, text: path => docs.get(path)?.text,
     editorDocument, visibleEditors: () => visible,
@@ -409,6 +437,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     activeFile: () => docs.get(active)?.path,
     events: {
       document, selection: acceptSelection,
+      virtualChanged: virtual.changed,
       virtualSelection: event => acceptSelection({ ...event, path: 'virtual:' + event.uri }),
       blur: () => focus(null),
       async close({ path }) {
@@ -447,7 +476,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
           // information. Keep the current pane selected until the show call.
           return URI.file(await open(uri, false, { background: !!(layout && active) }));
         },
-        $trySaveDocument: uri => uri.scheme === 'file' && save(filePath(uri)),
+        $trySaveDocument: uri => save(uri.scheme === 'file' ? filePath(uri) : 'virtual:' + URI.revive(uri).toString()),
       },
       MainThreadTextEditors: {
         ...decorations.services,
