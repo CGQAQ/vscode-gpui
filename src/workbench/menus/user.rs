@@ -448,6 +448,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.debug.stepInto" => "debug.stepIn",
         "workbench.action.debug.stepOut" => "debug.stepOut",
         "workbench.action.debug.stepIntoTarget" => "debug.stepIntoTarget",
+        "editor.debug.action.runToCursor" => "debug.runToCursor",
+        "debug.jumpToCursor" => "debug.jumpToCursor",
         "workbench.action.debug.restartFrame" => "debug.restartFrame",
         "workbench.action.debug.callStackTop" => "debug.callStackTop",
         "workbench.action.debug.callStackBottom" => "debug.callStackBottom",

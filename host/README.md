@@ -124,6 +124,8 @@ Each debug session tracks up to 1,024 threads. The workbench uses DAP `threads`,
 
 Adapters advertising `supportsDelayedStackTraceLoading` receive `stackTrace` requests in pages of 50 frames. **Navigate to Bottom of Call Stack** can request the remaining frames in one batch. Other adapters receive one unpaged request. The client keeps up to 1,000 frames per stack. Keyboard navigation wraps at the ends and skips label and subtle rows. The commands `workbench.action.debug.callStackTop`, `callStackBottom`, `callStackUp` and `callStackDown` all use the same prefix.
 
+`editor.debug.action.runToCursor` uses the active text editor and selected debugger. For an idle workbench, it runs the usual launch picker and task approvals and targets the first session of the chosen group. While paused, it waits for verification before resuming. A temporary breakpoint exists only in that adapter and is removed on stop or failed resume. Changes to persistent breakpoints during the run are preserved. `debug.jumpToCursor` requires `supportsGotoTargetsRequest`, queries `gotoTargets`, and sends the chosen target ID to `goto` for the selected thread. Both actions accept local files and sources owned by the selected debugger.
+
 `workbench.action.debug.restartFrame` uses the focused frame. The native row menu can restart a different frame without selecting it. This requires `supportsRestartFrame` and a regular frame without `canRestart: false`. With `supportsStepInTargetsRequest`, `workbench.action.debug.stepIntoTarget` opens a picker for the focused frame and sends the chosen ID in `stepIn`. The picker closes on frame, thread or session changes, capability loss or resume. Canceling leaves the debugger paused.
 
 ### Data breakpoints
@@ -186,7 +188,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `blur` | No active text editor, except while a contributed view has focus |
 | `command` | `id, args, resource?, resourceUri?` activates and executes a command. A path or full resource URI supplies a single URI argument |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
-| `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame`, `restartFrame` or `variables` with `id, context`, `stepIntoTarget` or `callStackTop/Bottom/Up/Down/More` with `context`, `toggle` with `path, line`, `edit` with `path, line, field, value`, or `sync` with `points` |
+| `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame`, `restartFrame` or `variables` with `id, context`, `stepIntoTarget` or `callStackTop/Bottom/Up/Down/More` with `context`, `runToCursor` or `jumpToCursor` with `context, line, column` and `path` or `uri`, `toggle` with `path, line`, `edit` with `path, line, field, value`, or `sync` with `points` |
 | `format` | `path, selectionOnly?` requests formatting for the document or primary selection. An empty selection expands to the current line |
 | `complete` | `path, session, version, anchor, position` and optional `automatic, triggerCharacter` |
 | `workspaceSymbols`, `resolveWorkspaceSymbol`, `dismissWorkspaceSymbols` | Search with `session, query`, resolve an `index` in that session, or cancel the session |
@@ -250,7 +252,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `languageStatus` | `revision, items` for the current editor from `languages.createLanguageStatusItem`. Match selectors, order by severity, show busy states and Codicons. The workbench can send `languageStatusAction` with `id, revision` to run a current action. Arguments stay in the host. |
 | `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
 | `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |
-| `debug` | `update.kind` is `state` with `name, status, reason?`, `points` with all source breakpoints, `threads` with `session, revision, rows, selected?, singleThread`, `stack` with `frames, selected, context, more, reveal`, `frameSupport` with `context, restart, targets`, `variables` with `parent, items`, or `output` with `text` |
+| `debug` | `update.kind` is `state` with `name, status, reason?`, `points` with all source breakpoints, `threads` with `session, revision, rows, selected?, singleThread`, `stack` with `frames, selected, context, more, reveal`, `frameSupport` with `context, restart, targets, jump`, `variables` with `parent, items`, or `output` with `text` |
 | `showAllSymbols` | Open workspace symbol search |
 | `workspaceSymbols`, `workspaceSymbol` | `session, items` returns up to 500 ranked local file results from the first 5,000 candidates per provider. Selection returns `session, item` with a resolved range or null. `vscode.executeWorkspaceSymbolProvider` also returns non-file symbols without these limits |
 | `highlightProviders`, `documentHighlights` | Refresh provider availability (`enabled`) and return `session, path, version, position, items` with up to 5,000 occurrences. Native kinds use LSP values 1, 2 and 3. `vscode.executeDocumentHighlights` preserves the original enum values |

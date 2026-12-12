@@ -1,3 +1,4 @@
+mod cursor;
 mod data;
 mod exceptions;
 mod functions;
@@ -62,6 +63,7 @@ pub(super) struct Debugger {
     pub scroll: gpui::ScrollHandle,
     pub supports_restart: bool,
     pub supports_targets: bool,
+    pub supports_jump: bool,
     pub selected: Option<i64>,
     pub variables: BTreeMap<i64, Vec<Variable>>,
     pub output: VecDeque<String>,
@@ -172,6 +174,7 @@ impl Debugger {
         self.more_frames = false;
         self.supports_restart = false;
         self.supports_targets = false;
+        self.supports_jump = false;
         self.clear_values();
         self.selected = None;
     }
@@ -348,10 +351,12 @@ impl Workbench {
                 context,
                 restart,
                 targets,
+                jump,
             } => {
                 if self.debug.context.as_ref() == Some(&context) {
                     self.debug.supports_restart = restart;
                     self.debug.supports_targets = targets;
+                    self.debug.supports_jump = jump;
                 }
                 return;
             }
@@ -549,6 +554,9 @@ impl Workbench {
                     "Load a trusted debugger extension to start debugging.",
                     cx,
                 );
+            }
+            "runToCursor" | "jumpToCursor" => {
+                self.debug_cursor(action == "jumpToCursor", window, cx)
             }
             "restartFrame" => {
                 if let Some(target) = self

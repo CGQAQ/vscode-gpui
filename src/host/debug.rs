@@ -224,6 +224,8 @@ pub enum Update {
         context: String,
         restart: bool,
         targets: bool,
+        #[serde(default)]
+        jump: bool,
     },
     Stack {
         frames: Vec<Frame>,

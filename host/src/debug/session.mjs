@@ -1,12 +1,14 @@
 // The upstream Node host runs executable and inline adapters. This endpoint
 // owns the DAP client sequence, request lifetimes and the native view model.
 import { randomUUID } from 'node:crypto';
+import { raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { exceptionInfo } from './exception-info.mjs';
 import { Threads } from './threads.mjs';
 import { sourceInfo } from './source.mjs';
-import { pickStepTarget } from './step-target.mjs';
+import { cursorLocation, RunToCursor } from './cursor.mjs';
+import { pickDebugTarget } from './step-target.mjs';
 
 const PAGE_SIZE = 50;
 const MAX_FRAMES = 1000;
@@ -37,10 +39,11 @@ export class Session {
   #thread;
   #frame;
   #dataSource;
-  #targetSource;
+  #pendingTarget;
   #frames = [];
   #more = false;
   #sources = new Map();
+  #localSources = new Map();
   #capabilities = {};
   #variables = new Map();
   #watches = new Map();
@@ -75,13 +78,14 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, handle, config, folderUri, scope, publish, focused, configure, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, handle, config, folderUri, scope, publish, focused, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     this.handle = handle;
     this.scope = scope;
     this.publish = publish;
     this.focused = focused;
     this.configure = configure;
+    this.cursor = new RunToCursor(syncSource);
     this.breakpointEvent = breakpointEvent;
     this.revealSource = revealSource;
     this.loaded = createLoadedSources(this);
@@ -152,7 +156,7 @@ export class Session {
   // changing the extension host's active stack item or the selected editor.
   blur() {
     this.loaded.cancel();
-    this.#targetSource?.cancel();
+    this.#pendingTarget?.source.cancel();
     this.#dataSource?.cancel();
   }
 
@@ -247,7 +251,13 @@ export class Session {
       case 'output':
         if (body.category !== 'telemetry') this.publish({ kind: 'output', text: body.output || '' });
         break;
-      case 'stopped': return this.#stopAt(body);
+      case 'stopped':
+        // Restore even for unrelated stops. A slow adapter must not block
+        // loading scopes or focusing the new thread.
+        void this.cursor.clear().catch(error => {
+          if (!this.#stopping) this.publish({ kind: 'output', text: 'Could not restore breakpoints: ' + error.message });
+        });
+        return this.#stopAt(body);
       case 'continued': return this.#continued(body);
       case 'exited': this.publish({ kind: 'output', text: 'Process exited with code ' + body.exitCode }); break;
       case 'terminated': return this.stop();
@@ -267,8 +277,9 @@ export class Session {
           body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
         const hadInfo = this.#capabilities.supportsExceptionInfoRequest === true;
         Object.assign(this.#capabilities, body.capabilities);
-        if (body.capabilities?.supportsRestartFrame !== undefined || body.capabilities?.supportsStepInTargetsRequest !== undefined) {
-          if (this.#capabilities.supportsStepInTargetsRequest !== true) this.#targetSource?.cancel();
+        if (['supportsRestartFrame', 'supportsStepInTargetsRequest', 'supportsGotoTargetsRequest']
+          .some(key => body.capabilities?.[key] !== undefined)) {
+          if (this.#pendingTarget && !this.#capabilities[this.#pendingTarget.capability]) this.#pendingTarget.source.cancel();
           this.#publishFrameSupport();
         }
         if (body.capabilities?.supportsSingleThreadExecutionRequests !== undefined) this.#publishThreads();
@@ -296,7 +307,7 @@ export class Session {
 
   #invalidateFrame() {
     this.loaded.cancel();
-    this.#targetSource?.cancel();
+    this.#pendingTarget?.source.cancel();
     this.#dataSource?.dispose(true);
     this.#dataSource = undefined;
     return ++this.#epoch;
@@ -309,6 +320,7 @@ export class Session {
     this.#frames = [];
     this.#more = false;
     this.#sources.clear();
+    this.#localSources.clear();
     this.#frame = undefined;
     this.#thread = undefined;
     this.#variables.clear();
@@ -396,11 +408,13 @@ export class Session {
       seen.add(frame.id);
       const source = sourceInfo(frame.source, this.id);
       if (source) this.#sources.set(frame.id, source);
+      const path = source ? undefined : sourcePath(frame.source?.path);
+      if (path) this.#localSources.set(path, frame.source);
       const skip = ['label', 'subtle'].includes(frame.presentationHint);
       this.#frames.push({
         id: frame.id, name: frame.name, skip,
         canRestart: frame.canRestart !== false && !skip,
-        path: source ? undefined : sourcePath(frame.source?.path),
+        path,
         uri: source?.uri.toString(), sourceName: source?.title,
         line: Math.max(1, frame.line || 1), column: Math.max(1, frame.column || 1),
       });
@@ -436,6 +450,8 @@ export class Session {
   // A loadedSource event can retire an outstanding stack-frame source
   // request without changing the paused frame, scopes or watch context.
   replaceFrameSource(reference, next) {
+    const pending = this.#pendingTarget;
+    if (pending?.location?.source.sourceReference === reference) pending.source.cancel();
     let previous;
     for (const [id, source] of this.#sources) {
       if (source.source.sourceReference !== reference) continue;
@@ -448,6 +464,8 @@ export class Session {
     }
     return previous;
   }
+
+  localSource(path) { return this.#localSources.get(path); }
 
   sourceForUri(uri) {
     return [...this.#sources.values()].find(source => source.uri.toString() === uri);
@@ -581,6 +599,7 @@ export class Session {
     if (this.context) this.publish({
       kind: 'frameSupport', context: this.context, restart: this.#capabilities.supportsRestartFrame === true,
       targets: this.#capabilities.supportsStepInTargetsRequest === true,
+      jump: this.#capabilities.supportsGotoTargetsRequest === true,
     });
   }
 
@@ -592,32 +611,52 @@ export class Session {
     await this.#resume('restartFrame', this.#thread, true, { frameId: id });
   }
 
-  async stepIntoTarget({ context }, request, send) {
-    if (!context || context !== this.context || this.#capabilities.supportsStepInTargetsRequest !== true) return;
-    this.#targetSource?.cancel();
-    const source = this.#targetSource = new CancellationTokenSource();
+  async runToCursor(context, location) {
+    const frame = this.#frames.find(item => item.id === this.#frame);
+    if (!frame || !this.configured) return;
+    this.#pendingTarget?.source.cancel();
+    return this.cursor.run(location, frame, () => this.focused() && context === this.context &&
+      (!location.uri || cursorLocation(this, location)?.key === location.key),
+      () => this.#resume('continue', this.#thread, false));
+  }
+
+  async chooseTarget({ context }, request, send, location) {
+    const capability = location ? 'supportsGotoTargetsRequest' : 'supportsStepInTargetsRequest';
+    if (!context || context !== this.context || this.#capabilities[capability] !== true || this.cursor.installing) return;
+    this.#pendingTarget?.source.cancel();
+    const source = new CancellationTokenSource();
+    this.#pendingTarget = { source, capability, location };
     const token = source.token;
     const current = () => !token.isCancellationRequested && this.focused() && context === this.context;
     let targetId;
     try {
-      targetId = await pickStepTarget(this, token, request, send);
+      targetId = await pickDebugTarget(this, token, request, send, location);
       if (!current() || targetId == null) return;
+      if (location?.uri && cursorLocation(this, location)?.key !== location.key) return;
     } catch (error) {
       if (current()) throw error;
       return;
     } finally {
-      if (this.#targetSource === source) this.#targetSource = undefined;
+      if (this.#pendingTarget?.source === source) this.#pendingTarget = undefined;
       source.dispose();
     }
+    if (location) return this.#resume('goto', this.#thread, true, { targetId });
     await this.#resume('stepIn', this.#thread, this.#singleThread && this.#threads.multiple, { targetId });
   }
 
   async #resume(action, threadId, singleThread, extra = {}) {
     // A later stop on another thread cannot be consumed by this reply.
     // Selecting another frame during the request does not retire a stop.
+    if (this.cursor.restoring) {
+      const epoch = this.#epoch;
+      await this.cursor.restoring;
+      if (epoch !== this.#epoch || this.#stopping) return;
+    }
+    if (this.cursor.installing) return;
     const before = new Map(this.#threads.stops);
-    if (threadId === this.#thread) this.#targetSource?.cancel();
-    const args = action === 'restartFrame' ? extra : { threadId, singleThread: singleThread || undefined, ...extra };
+    if (threadId === this.#thread) this.#pendingTarget?.source.cancel();
+    const args = action === 'restartFrame' ? extra : { threadId, ...extra };
+    if (singleThread && action !== 'restartFrame' && action !== 'goto') args.singleThread = true;
     const reply = await this.request(action, args);
     if (this.#stopping || this.#threads.stops.get(threadId) !== before.get(threadId)) return;
     await this.#continued({ threadId, allThreadsContinued: reply?.allThreadsContinued ?? !singleThread }, before);
@@ -639,11 +678,16 @@ export class Session {
   }
 
   async #shutdown(disconnect) {
+    // Begin cleanup while setBreakpoints is still allowed. Bound it so a
+    // disconnected or hung adapter cannot hold up Stop Debugging.
+    const restore = disconnect && (this.cursor.key != null || this.cursor.restoring)
+      ? this.cursor.clear().catch(() => {}) : undefined;
     this.#stopping = true;
     this.#pauseId = undefined;
     this.#exception = undefined;
     this.#invalidateFrame();
     if (disconnect) {
+      if (restore) await raceTimeout(restore, 500);
       const terminateDebuggee = this.dto.configuration.request === 'launch';
       await this.request('disconnect', { terminateDebuggee }, 500).catch(() => {});
     }

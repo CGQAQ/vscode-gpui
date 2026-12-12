@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.155.0
+
+Run to the cursor from a launch configuration or a paused frame without changing saved breakpoints. Restore current breakpoints on stop or failure. Jump to an executable destination using the adapter’s goto targets, including generated sources, and dismiss obsolete target choices.
+
 ## 0.154.0
 
 Expand snippet variables and bounded regular expression transforms in editor inserts, workspace edits, completions and inline suggestions. Resolve file, word, workspace, selection, time, comment and random variables. Keep generated defaults identical across linked fields and protect the selection when a transform fails.

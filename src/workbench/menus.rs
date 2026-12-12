@@ -366,6 +366,9 @@ impl Workbench {
         if !menu.is_empty() {
             menu = menu.separator();
         }
+        if !title {
+            menu = self.cursor_debug_menu(menu, cx);
+        }
         if title {
             menu = menu.menu("Show All Commands…", Box::new(Cmd("commands")));
             if self.diff_uri().is_some() {

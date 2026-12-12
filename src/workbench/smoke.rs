@@ -339,6 +339,7 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_FRAME_CONTROL_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_CURSOR_PROBE").is_some()
     {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/thread-debug")];
@@ -2670,7 +2671,8 @@ async fn exercise(
         return;
     }
     let frame_control = std::env::var_os("CODE_GPUI_FRAME_CONTROL_PROBE").is_some();
-    if frame_control || std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some() {
+    let cursor_control = std::env::var_os("CODE_GPUI_DEBUG_CURSOR_PROBE").is_some();
+    if frame_control || cursor_control || std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some() {
         use host::debug::Status;
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         fs::create_dir_all(root.join(".vscode")).unwrap();
@@ -2678,7 +2680,9 @@ async fn exercise(
             root.join(".vscode/launch.json"),
             json!({
                 "configurations":[{"name":"Thread demo","type":"threaded","request":"launch",
-                    "frameControl":frame_control,"frameEvents":frame_control,"paged":frame_control}]
+                    "frameControl":frame_control,"frameEvents":frame_control,"paged":frame_control,
+                    "jump":cursor_control, "cursorEvents":cursor_control,
+                    "cursor":cursor_control.then(||root.join("notes.txt"))}]
             })
             .to_string(),
         )
@@ -2722,12 +2726,58 @@ async fn exercise(
             })
             .unwrap();
         wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker"));
-        if frame_control {
+        if frame_control || cursor_control {
             let command = |cx: &mut gpui::AsyncApp, id| {
                 view.downgrade()
                     .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
                     .unwrap();
             };
+            if cursor_control {
+                wait_for!(|app: &Workbench, _: &App| app.debug.supports_jump);
+                command(cx, "debug.jumpToCursor");
+                wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+                    && app
+                        .choices
+                        .iter()
+                        .any(|item| item.title == "Second statement"));
+                draw(cx, "debug-jump-target");
+                key(cx, "down");
+                key(cx, "enter");
+                wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker")
+                    && app.debug.reason.as_deref() == Some("goto")
+                    && app
+                        .debug
+                        .output
+                        .iter()
+                        .any(|line| line == "Jumped to target 0"));
+                view.update(cx, |app, cx| {
+                    let doc = app.tabs[app.active].doc().unwrap();
+                    doc.editor.update(cx, |state, cx| {
+                        let end = state.text().len();
+                        state.set_selected_range_with_direction(end..end, false, cx);
+                    });
+                    assert_eq!(doc.current_selection(cx).1.line, 1);
+                });
+                command(cx, "debug.runToCursor");
+                wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker")
+                    && app.debug.reason.as_deref() == Some("cursor")
+                    && app.debug.frames[0].line == 2
+                    && app.debug.output.iter().any(|line| line == "Breakpoints: 2")
+                    && app
+                        .debug
+                        .output
+                        .iter()
+                        .any(|line| line.trim_end() == "Breakpoints:")
+                    && app.debug.points.is_empty());
+                draw(cx, "debug-run-to-cursor");
+                key(cx, "shift-f5");
+                wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle
+                    && !app.debug.supports_jump);
+                println!(
+                    "Verified Jump to Cursor, target selection, Run to Cursor and temporary breakpoint cleanup."
+                );
+                return;
+            }
             wait_for!(|app: &Workbench, _: &App| app.debug.more_frames
                 && app.debug.supports_targets
                 && app.debug.supports_restart);

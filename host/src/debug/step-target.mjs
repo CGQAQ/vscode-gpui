@@ -1,16 +1,21 @@
-// Step-in target IDs are only valid for this frame. The native picker
+// Step-in and jump target IDs are only valid for this frame. The native picker
 // receives opaque list indices, never adapter IDs or executable commands.
-export async function pickStepTarget(session, token, request, send) {
-  const body = await session.request('stepInTargets', { frameId: session.frameId }, 10000);
+export async function pickDebugTarget(session, token, request, send, location) {
+  const operation = location ? 'gotoTargets' : 'stepInTargets';
+  const args = location ? { source: location.source, line: location.line, column: location.column }
+    : { frameId: session.frameId };
+  const body = await session.request(operation, args, 10000);
   if (token.isCancellationRequested) return;
-  if (!Array.isArray(body?.targets)) throw new Error('Invalid stepInTargets response');
+  if (!Array.isArray(body?.targets)) throw new Error('Invalid ' + operation + ' response');
   const targets = body.targets.filter(t => Number.isSafeInteger(t?.id) && typeof t.label === 'string' && t.label.trim());
   if (!targets.length) {
-    send({ type: 'message', level: 'info', text: 'No step targets available.' });
+    send({ type: 'message', level: 'info', text: location ? 'No executable code at the cursor.' : 'No step targets available.' });
     return;
   }
+  if (location && targets.length === 1) return targets[0].id;
   const reply = await request({
-    type: 'pick', title: 'Step Into Target', placeholder: 'Select a call to step into',
+    type: 'pick', title: location ? 'Jump to Cursor' : 'Step Into Target',
+    placeholder: location ? 'Choose the specific location' : 'Select a call to step into',
     items: targets.map(({ label, line, column }, handle) => ({
       label, handle,
       description: Number.isSafeInteger(line) ? 'Line ' + line + (Number.isSafeInteger(column) ? ':' + column : '') : undefined,

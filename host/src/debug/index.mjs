@@ -6,6 +6,7 @@ import { filePath } from '../documents.mjs';
 import { launchPicker } from './configuration.mjs';
 import { chooseDataPoint, validDataPoint } from './data.mjs';
 import { exceptionFilters } from './exceptions.mjs';
+import { cursorLocation } from './cursor.mjs';
 import { Session } from './session.mjs';
 import { debugSources } from './source.mjs';
 
@@ -58,13 +59,15 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       else enabled.push(point);
     }
     try {
-      let result;
-      if (typeof path === 'string') {
-        result = await session.request('setBreakpoints', {
-          source: { name: basename(path), path: URI.file(path) },
-          breakpoints: enabled.map(({ line, condition, hitCondition, logMessage }) =>
-            ({ line: line + 1, condition, hitCondition, logMessage })),
-        });
+      let result, cursorIndex;
+      if (typeof path === 'string' || (path && typeof path === 'object')) {
+        // An adapter-owned source uses its original DAP Source as the key.
+        // It cannot collide with a local path, even when labels match.
+        const source = typeof path === 'string' ? { name: basename(path), path: URI.file(path) } : path;
+        const rows = enabled.map(({ line, condition, hitCondition, logMessage }) =>
+          ({ line: line + 1, condition, hitCondition, logMessage }));
+        cursorIndex = session.cursor.merge(path, rows);
+        result = await session.request('setBreakpoints', { source, breakpoints: rows });
       } else if (path === DATA ? session.supportsData : session.supportsFunctions) {
         const data = path === DATA;
         try {
@@ -87,6 +90,14 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         results.set(point.id, result?.breakpoints?.[index] ?? { verified: false, message: 'Adapter returned no breakpoint' });
       });
       notifyPoints();
+      if (cursorIndex != null) {
+        const binding = result?.breakpoints?.[cursorIndex];
+        // During launch an adapter may resolve pending breakpoints only
+        // after configurationDone. A paused run requires verification.
+        if (!session.cursor.installing && !binding?.verified) publish({ kind: 'output',
+          text: 'Run to Cursor: ' + (binding?.message || 'The cursor breakpoint has not been verified.') });
+        return binding;
+      }
     } finally {
       if (syncing.get(path) === token) syncing.delete(path);
     }
@@ -202,7 +213,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     }
   }
 
-  async function start(event) {
+  async function start(event, destination) {
     if (sessions.size || pending || disconnected) return false;
     const source = pending = new CancellationTokenSource();
     const token = source.token;
@@ -227,8 +238,12 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
           focused: () => active === session,
           publish: update => updateSession(session, update),
           breakpointEvent: body => breakpointEvent(session, body),
-          configure: () => Promise.all([...new Set([...breakpoints.values()].map(pointGroup))]
-            .map(path => sync(session, path))),
+          syncSource: key => sync(session, key),
+          configure: () => {
+            const paths = new Set([...breakpoints.values()].map(pointGroup));
+            if (session.cursor.key != null) paths.add(session.cursor.key);
+            return Promise.all([...paths].map(path => sync(session, path)));
+          },
           ended(launched) {
             sessions.delete(session.id);
             adapters.delete(session.handle);
@@ -262,6 +277,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         return session;
       });
       active = group[0];
+      if (destination) active.cursor.begin(destination);
       started = true;
       try {
         // Register every handle first. Some inline adapters send initialized
@@ -366,7 +382,18 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       case 'callStackBottom':
       case 'callStackMore': return active?.navigate(event);
       case 'restartFrame': return active?.restartFrame(event);
-      case 'stepIntoTarget': return active?.stepIntoTarget(event, request, send);
+      case 'runToCursor':
+      case 'jumpToCursor': {
+        const target = cursorLocation(active, event);
+        if (!target) return;
+        if (event.action === 'runToCursor' && !active && !event.context && !event.sessionId) {
+          return start({ file: target.path }, target);
+        }
+        if (!active?.context || event.context !== active.context) return;
+        if (event.action === 'runToCursor') return active.runToCursor(event.context, target);
+        return active.chooseTarget(event, request, send, target);
+      }
+      case 'stepIntoTarget': return active?.chooseTarget(event, request, send);
       case 'variables': return active?.variables(event.id, event.context);
       case 'watch': return active?.watch(event);
       case 'setValue': return active?.setValue(event);
@@ -391,6 +418,15 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     'workbench.action.debug.' + name,
     () => action({ action: name, context: active?.context, id: active?.frameId }),
   ]));
+  for (const [id, name] of [['editor.debug.action.runToCursor', 'runToCursor'], ['debug.jumpToCursor', 'jumpToCursor']]) {
+    commands.set(id, () => {
+      const doc = docs.activeDocument();
+      if (!doc) return;
+      const pos = doc.activePosition ?? doc.anchor;
+      return action({ action: name, context: active?.context, path: doc.path, uri: doc.uri?.toString(),
+        line: (pos?.line ?? 0) + 1, column: (pos?.character ?? 0) + 1 });
+    });
+  }
   commands.set('workbench.action.debug.showLoadedScripts', () => action({ action: 'loadedSources' }));
 
   return {

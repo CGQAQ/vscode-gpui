@@ -1,5 +1,6 @@
 const vscode = require('vscode');
 const { commands, debug, window } = vscode;
+let stoppedControls;
 
 // Independent thread stacks intentionally reuse references. Switches must
 // reload scopes and ignore late replies even when every ID matches.
@@ -7,6 +8,7 @@ function createDebugAdapterDescriptor({ configuration }) {
   const emitter = new vscode.EventEmitter();
   let seq = 0, launch, selected, pendingStack, pendingList, pendingResume, pendingTargets;
   const controls = [];
+  let pendingBind, cursorLine = 1;
   const threads = new Map([[0, 'Main'], [7, 'Worker']]);
   const send = msg => emitter.fire({ seq: ++seq, ...msg });
   const emit = (event, body) => send({ type: 'event', event, body });
@@ -16,7 +18,7 @@ function createDebugAdapterDescriptor({ configuration }) {
   });
   return new vscode.DebugAdapterInlineImplementation({
     onDidSendMessage: emitter.event,
-    dispose: () => emitter.dispose(),
+    dispose: () => { stoppedControls = controls; emitter.dispose(); },
     handleMessage(request) {
       const { command, arguments: args } = request;
       const reply = body => done(request, body);
@@ -24,6 +26,8 @@ function createDebugAdapterDescriptor({ configuration }) {
         case 'initialize':
           emit('initialized');
           return reply({ supportsConfigurationDoneRequest: true,
+            supportsConditionalBreakpoints: !!configuration.cursor,
+            supportsGotoTargetsRequest: !!configuration.jump,
             supportsRestartFrame: !!configuration.frameControl,
             supportsDelayedStackTraceLoading: !!configuration.paged,
             supportsStepInTargetsRequest: !!configuration.frameControl,
@@ -49,7 +53,9 @@ function createDebugAdapterDescriptor({ configuration }) {
           const id = selected = args.threadId;
           const totalFrames = configuration.emptyStack ? 0 : configuration.paged ? 52 : 2;
           const frames = Array.from({ length: totalFrames }, (_, n) => ({
-            id: n, name: threads.get(id) + ' frame ' + n, line: 1, column: 1,
+            id: n, name: threads.get(id) + ' frame ' + n, line: cursorLine, column: 1,
+            source: configuration.cursor ? { name: 'demo', path: configuration.cursor,
+              sourceReference: configuration.reference || 0, adapterData: { opaque: true } } : undefined,
             canRestart: n === 1 ? false : undefined, presentationHint: n === 2 ? 'subtle' : undefined,
           }));
           const start = args.startFrame || 0;
@@ -67,6 +73,40 @@ function createDebugAdapterDescriptor({ configuration }) {
           controls.push({ command, ...args });
           reply();
           return emit('stopped', { reason: 'pause', threadId: args.threadId });
+        case 'source': return reply({ content: 'demo' });
+        case 'setBreakpoints': {
+          controls.push({ command, ...args });
+          const points = args.breakpoints;
+          const bindings = points.map(({ line }) => ({
+            line, verified: line !== configuration.unverifiedLine,
+            message: line === configuration.unverifiedLine ? 'No instructions here' : undefined,
+          }));
+          if (configuration.cursorEvents) {
+            cursorLine = points.at(-1)?.line ?? cursorLine;
+            output('Breakpoints: ' + points.map(row => row.line).join(','));
+          }
+          if (configuration.delayBind && points.length && !pendingBind) {
+            pendingBind = () => reply({ breakpoints: bindings });
+            return output('Binding pending');
+          }
+          return reply({ breakpoints: bindings });
+        }
+        case 'gotoTargets':
+          controls.push({ command, ...args });
+          return reply({ targets: configuration.destinations || [
+            { id: 10, label: 'First statement', line: args.line, column: args.column },
+            { id: 0, label: 'Second statement', line: args.line, column: args.column + 1 },
+          ] });
+        case 'goto':
+          controls.push({ command, ...args });
+          if (configuration.rejectJump) return send({
+            type: 'response', request_seq: request.seq, command, success: false, message: 'Jump rejected',
+          });
+          if (configuration.cursorEvents) {
+            output('Jumped to target ' + args.targetId);
+            emit('stopped', { reason: 'goto', threadId: args.threadId });
+          }
+          return reply({});
         case 'stepInTargets': {
           controls.push({ command, ...args });
           const targets = configuration.targets || [
@@ -82,6 +122,13 @@ function createDebugAdapterDescriptor({ configuration }) {
         case 'restartFrame':
         case 'stepIn': case 'next': case 'stepOut': case 'continue':
           controls.push({ command, ...args });
+          if (command === 'continue' && configuration.rejectContinue) return send({
+            type: 'response', request_seq: request.seq, command, success: false, message: 'Continue rejected',
+          });
+          if (command === 'continue' && configuration.cursorEvents) {
+            emit('stopped', { reason: 'cursor', threadId: args.threadId });
+            return reply({});
+          }
           if (command === 'restartFrame' && configuration.rejectRestart) return send({
             type: 'response', request_seq: request.seq, command, success: false, message: 'Cannot restart native frame',
           });
@@ -110,6 +157,7 @@ function createDebugAdapterDescriptor({ configuration }) {
           if (typeof pendingList === 'function') { pendingList(); pendingList = undefined; }
           pendingStack?.();
           pendingTargets?.();
+          pendingBind?.();
           pendingResume?.();
           reply();
           return output('Requests flushed');
@@ -136,6 +184,14 @@ exports.activate = context => {
       if (!(await commands.getCommands()).includes(id)) throw new Error('Missing command ' + id);
       await commands.executeCommand(id);
     }),
+    commands.registerCommand('threaded.cursorCommand', async id => {
+      if (!(await commands.getCommands()).includes(id)) throw new Error('Missing command ' + id);
+      await commands.executeCommand(id);
+    }),
+    commands.registerCommand('threaded.points', () => window.showInformationMessage(JSON.stringify(
+      debug.breakpoints.map(point => [point.location.range.start.line, point.condition ?? null])))),
+    commands.registerCommand('threaded.stoppedControls', () =>
+      window.showInformationMessage(JSON.stringify(stoppedControls))),
     commands.registerCommand('threaded.inspect', async () => {
       const { controls } = await debug.activeDebugSession.customRequest('inspect');
       return window.showInformationMessage(JSON.stringify({ controls, focus, active: serialize(debug.activeStackItem) }));

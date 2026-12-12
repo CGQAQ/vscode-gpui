@@ -51,7 +51,7 @@ impl ProviderTab {
         });
     }
 
-    fn current(&self, cx: &gpui::App) -> (Pos, Pos) {
+    pub(super) fn current(&self, cx: &gpui::App) -> (Pos, Pos) {
         let state = self.editor.read(cx);
         let range = state.selected_range();
         let a = Pos::at(state.text(), range.start);
