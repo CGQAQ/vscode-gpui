@@ -2217,8 +2217,8 @@ async fn exercise(
             "command":"/usr/bin/printf","args":["%s\\n", "Preparation complete"]
         },{
             "label":"Build sample","type":"process","group":"build",
-            "dependsOn":"Prepare sample",
-            "command":"/usr/bin/printf","args":["%s\\n", "Build complete"]
+            "dependsOn":"Prepare sample", "problemMatcher":"$gcc",
+            "command":"/usr/bin/printf","args":["%s\\n", "Build complete", "src/main.rs:2:3: warning: sample compiler warning"]
         }]})
         .to_string(),
     )
@@ -2244,6 +2244,14 @@ async fn exercise(
     view.read_with(cx, |app, _| {
         assert!(app.tasks.contains("Preparation complete"))
     });
+    wait_for!(
+        |a: &Workbench, _: &App| a.problems.iter().any(|problem| problem.path
+            == root.join("src/main.rs")
+            && problem.source.as_deref() == Some("gcc")
+            && problem.message == "sample compiler warning"
+            && problem.line == 1
+            && problem.character == 2)
+    );
     draw(cx, "task-output");
     view.update(cx, |app, _| app.execute("fixture.customTask"));
     wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());

@@ -54,12 +54,17 @@ export async function run(job, api, send, terminals) {
   const { execution, plan } = job;
   const { id, task } = execution;
   const buffer = outputBuffer(send);
+  const problems = job.matchers(task, plan.cwd);
+  function output(chunk, stream = 0) {
+    buffer.append(chunk);
+    problems?.append(chunk, stream);
+  }
   let code;
   let error;
   send({ op: 'started', name: task.name });
   try {
     await api.$onWillStartTask(id);
-    if (plan.custom) job.terminal = await terminals.task(task.name, buffer.append);
+    if (plan.custom) job.terminal = await terminals.task(task.name, output);
     await api.$onDidStartTask(execution, job.terminal?.id ?? -1, task.definition);
     if (job.cancelled) return;
     if (job.terminal) {
@@ -70,8 +75,8 @@ export async function run(job, api, send, terminals) {
       cwd: plan.cwd, env: plan.env, stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
     });
-    child.stdout.setEncoding('utf8').on('data', buffer.append);
-    child.stderr.setEncoding('utf8').on('data', buffer.append);
+    child.stdout.setEncoding('utf8').on('data', output);
+    child.stderr.setEncoding('utf8').on('data', chunk => output(chunk, 1));
     const closed = new Promise(resolve => {
       child.once('error', err => { error = err.message; });
       child.once('close', (exit, signal) => {
@@ -93,6 +98,7 @@ export async function run(job, api, send, terminals) {
   } finally {
     if (job.terminal) await job.terminal.stop().catch(err => { error ??= err.message; });
     buffer.flush();
+    problems?.finish();
     try { await api.$OnDidEndTask(execution); }
     finally { send({ op: 'ended', code, error, cancelled: !!job.cancelled }); }
   }

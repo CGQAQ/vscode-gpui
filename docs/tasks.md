@@ -48,11 +48,17 @@ The workbench asks you to review every executable before starting any of them. U
 
 References can use a label or a task definition. A task marked `"hide": true` can be a dependency without appearing in the picker. A group can contain up to 64 tasks. Circular, ambiguous, missing and background dependencies are rejected before execution.
 
+## Show compiler errors in Problems
+
+Set `"problemMatcher": "$tsc"` on a TypeScript build task to populate **Problems** while the compiler runs. Built-ins also include `$gcc`, `$eslint-compact` and `$eslint-stylish`. Custom matchers support a single regular expression, capture indices, ranges, severity, relative or absolute file paths and document filters.
+
+Running the task again clears its previous findings and leaves unrelated diagnostics intact. The panel accepts up to 8 matchers and 256 findings per run. It bounds retained output and regex evaluation time. Very long lines or bursts can be skipped.
+
 ## Coverage
 
 - Local JSONC tasks use version 2.0.0, including process and shell tasks, group selection, platform overrides, environment, working directory, shell choice and common workspace, environment and active-file variables. Shell command lines are evaluated by the configured shell. Process arguments are passed directly.
 - The host uses the Code - OSS task APIs for provider activation, discovery, resolution, execution, task start and end, process start and end, and termination. It supports `ProcessExecution`, `ShellExecution` and `CustomExecution`. Custom executions use extension pseudoterminals. The panel runs one task or group at a time and shows combined plain-text output, with a bounded tail of 2,000 lines. High-volume output may be truncated.
-- Task input, problem matchers, variable commands, interactive input variables and background readiness are unavailable. Use a terminal for interactive commands.
+- Task input, custom multiline problem matchers, variable commands, interactive input variables and background readiness are unavailable. Use a terminal for interactive commands.
 - Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host. Advanced shell integration, profiles, links, split locations and environment collections are outside this implementation.
 
 Only load trusted extensions. Task approval applies to the tasks API. Extensions can also start their own processes and terminals with your account's permissions. Closing the workbench or restarting its host ends the current task and extension terminals.

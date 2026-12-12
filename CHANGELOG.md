@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.59.0
+
+Build tasks can report TypeScript, ESLint, GCC and custom single-line diagnostics directly in Problems. Rerunning a task replaces its own findings.
+
 ## 0.58.0
 
 Extension Quick Picks support multiple selections, initially checked choices, keyboard and mouse toggles, filtering and cancellation. Duplicate labels retain their distinct identities.

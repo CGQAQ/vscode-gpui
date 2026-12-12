@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
+import { createProblemMatchers } from './problems.mjs';
 import { workspaceTasks } from './configuration.mjs';
 import { prepareGroup, runGroup, stopGroup } from './dependencies.mjs';
 
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-export function createTasks({ ext, activate, workspace, terminals, extensions, activeFile, send, request, report, dispatch }) {
+export function createTasks({ ext, activate, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
+  send, request, report, dispatch }) {
   const api = ext.ExtHostTask;
   const providers = new Map();
   const known = new Map();
@@ -12,6 +14,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
   const definitions = extensions.flatMap(e => e.contributes?.taskDefinitions ?? []);
   const emit = event => send({ type: 'task', event });
   const warn = error => send({ type: 'message', level: 'warn', text: error.message });
+  const matchers = createProblemMatchers({ workspace, diagnostics, isOpen, warn });
   let current;
   let disconnected = false;
 
@@ -37,6 +40,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
           if (resolved) {
             task = { ...resolved, _id: fingerprint(resolved), name: task.name, group: task.group ?? resolved.group,
               isBackground: task.isBackground ?? resolved.isBackground,
+              configuredMatchers: task.configuredMatchers,
               detail: task.detail ?? resolved.detail, dependencies: task.dependencies, order: task.order, hidden: task.hidden };
             break;
           }
@@ -99,6 +103,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
       throw new Error('Task execution was not approved');
     }
     job.started = true;
+    for (const step of job.reviews) step.matchers = matchers;
     dispatch(runGroup(job, api, emit, terminals).finally(() => { current = undefined; }));
     return job.execution;
   }

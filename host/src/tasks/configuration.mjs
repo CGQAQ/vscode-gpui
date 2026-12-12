@@ -34,13 +34,16 @@ export async function workspaceTasks(workspace) {
       Object.fromEntries(Object.entries(task).filter(([key]) => !generic.has(key)));
     const options = { ...defaults.options, ...task.options,
       env: { ...defaults.options?.env, ...task.options?.env } };
-    const matches = list(task.problemMatcher ?? defaults.problemMatcher).filter(m => typeof m === 'string');
+    const matcher = task.problemMatcher ?? defaults.problemMatcher;
+    const matches = list(matcher).filter(m => typeof m === 'string');
     const dto = {
       definition, name: String(label || task.task || task.script || type),
       source: { label: '.vscode/tasks.json', scope: URI.file(workspace) },
       group: group && { _id: group.kind ?? group, isDefault: group.isDefault },
       isBackground, detail, problemMatchers: matches, presentationOptions: task.presentation,
     };
+    // Only matcher names belong in the upstream Task API's string array.
+    if (matcher != null) dto.configuredMatchers = list(matcher);
     if (task.hide) dto.hidden = true;
     if (list(task.dependsOn).length) {
       dto.dependencies = list(task.dependsOn);
