@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { launch, project } from './helpers.mjs';
+
+const extension = resolve('../examples/counter-debug');
+
+async function setup(t) {
+  const projectInfo = project(t);
+  const path = join(projectInfo.root, 'demo.counter');
+  mkdirSync(join(projectInfo.root, '.vscode'));
+  copyFileSync(join(extension, '.vscode/launch.json'), join(projectInfo.root, '.vscode/launch.json'));
+  copyFileSync(join(extension, 'demo.counter'), path);
+  const h = await launch(t, projectInfo, extension);
+  const updates = [];
+  const action = (action, data = {}) => h.send({ type: 'debug', action, file: path, ...data });
+  async function until(kind, matches = () => true) {
+    for (;;) {
+      const index = updates.findIndex(u => u.kind === kind && matches(u));
+      if (index >= 0) return updates.splice(index, 1)[0];
+      updates.push((await h.next('debug')).update);
+    }
+  }
+  return { h, path, action, until, projectInfo };
+}
+
+test('stdio debug adapter, launch.json, source breakpoints, stack, variables and lifecycle', async t => {
+  const { h, path, action, until } = await setup(t);
+  action('toggle', { path, line: 3 });
+  assert.equal((await until('points')).points[0].line, 3);
+  action('start');
+  const picker = await h.next('pick');
+  assert.equal(picker.items[0].label, 'Debug Counter');
+  h.result(picker, 0);
+  await until('output', u => u.text.includes('Counter started'));
+  await until('points', u => u.points[0]?.verified);
+  const stack = await until('stack');
+  assert.equal(stack.frames[0].path, path);
+  assert.equal(stack.frames[0].line, 1);
+  const locals = () => until('variables', u => u.parent === 1);
+  assert.equal((await locals()).items[0].value, '0');
+  h.command('counter.inspect');
+  assert.deepEqual(await h.message(), { name: 'Debug Counter', value: 0, breakpoints: 1, frame: 7 });
+  action('next');
+  assert.equal((await until('stack')).frames[0].line, 2);
+  assert.equal((await locals()).items[0].value, '2');
+  action('continue');
+  await until('state', u => u.reason === 'breakpoint');
+  assert.equal((await until('stack')).frames[0].line, 3);
+  assert.equal((await locals()).items[0].value, '7');
+  action('evaluate');
+  h.result(await h.next('pick'), 'count');
+  await until('output', u => u.text === '7');
+  action('toggle', { path, line: 3 });
+  await until('points', u => u.points.length === 0);
+  action('continue');
+  await until('output', u => u.text.includes('Counter printed 4'));
+  await until('output', u => u.text.includes('Counter ended'));
+  await until('state', u => u.status === 'idle');
+  await h.stop();
+});
+
+test('extension-initiated debugging always waits for a picker and respects cancellation', async t => {
+  const { h, path, action, until } = await setup(t);
+  h.send({ type: 'document', path, text: 'add 2', version: 1, languageId: 'counter', active: true, dirty: false });
+  h.command('counter.start');
+  const first = await h.next('pick');
+  assert.equal(first.items[0].label, 'Debug active counter');
+  h.result(first, null, false);
+  h.command('counter.inspect');
+  assert.deepEqual(await h.message(), { breakpoints: 0 });
+  h.command('counter.start');
+  h.result(await h.next('pick'), 0);
+  await until('stack');
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await h.stop();
+});
+
+test('untrusted command substitutions are rejected before adapter startup', async t => {
+  const { h, action, projectInfo } = await setup(t);
+  writeFileSync(join(projectInfo.root, '.vscode/launch.json'), JSON.stringify({ configurations: [{
+    name: 'Unsupported', type: 'counter', request: 'launch', program: '${command:counter.start}',
+  }] }));
+  action('start');
+  h.result(await h.next('pick'), 0);
+  assert.match((await h.next('error')).text, /Unavailable debug variable/);
+  await h.stop('Error: Unavailable debug variable command:counter.start');
+});
+
+test('inline descriptor, initial config provider, extension source breakpoints and adapter tracker', async t => {
+  const info = project(t);
+  const h = await launch(t, info, resolve('test/inline-debug'));
+  const until = async (kind, matches) => {
+    for (;;) {
+      const { update } = await h.next('debug');
+      if (update.kind === kind && matches(update)) return;
+    }
+  };
+  h.send({ type: 'debug', action: 'start', file: info.path });
+  const picker = await h.next('pick');
+  assert.equal(picker.items[0].label, 'Initial configuration');
+  await until('points', u => u.points[0]?.line === 2);
+  h.result(picker, 0);
+  await until('output', u => u.text === info.path);
+  h.command('inline.inspect');
+  assert.deepEqual(await h.message(), { line: 2, verified: true });
+  await until('points', u => u.points.length === 0);
+  h.send({ type: 'debug', action: 'stop' });
+  await until('output', u => u.text.includes('Tracker stopped'));
+  await until('state', u => u.status === 'idle');
+  await h.stop();
+});
+
+test('step in and out, continue and pause a running process', async t => {
+  const { h, path, action, until } = await setup(t);
+  writeFileSync(path, 'add 1\n'.repeat(200));
+  action('start');
+  h.result(await h.next('pick'), 0);
+  const stopped = async reason => {
+    await until('state', u => u.reason === reason);
+    return (await until('variables', u => u.parent === 1)).items[0].value;
+  };
+  assert.equal(await stopped('entry'), '0');
+  action('stepIn');
+  assert.equal(await stopped('step'), '1');
+  action('stepOut');
+  assert.equal(await stopped('step'), '2');
+  action('continue');
+  action('pause');
+  assert.ok(Number(await stopped('pause')) >= 3);
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await h.stop();
+});
+
+test('failed launch tears down the session, another launch works and EOF closes a paused adapter', async t => {
+  const { h, action, until, projectInfo, path } = await setup(t);
+  const launchFile = join(projectInfo.root, '.vscode/launch.json');
+  writeFileSync(launchFile, JSON.stringify({ configurations: [
+    { name: 'Invalid request', type: 'counter', request: 'attach', program: path },
+  ] }));
+  action('start');
+  h.result(await h.next('pick'), 0);
+  assert.equal((await h.next('error')).text, 'Unsupported request: attach');
+  await until('output', u => u.text.includes('Counter ended'));
+  await until('state', u => u.status === 'idle');
+  copyFileSync(join(extension, '.vscode/launch.json'), launchFile);
+  action('start');
+  h.result(await h.next('pick'), 0);
+  await until('stack');
+  await h.stop('Error: Unsupported request: attach');
+});

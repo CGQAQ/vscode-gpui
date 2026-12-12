@@ -93,7 +93,7 @@ fn main() -> Result<()> {
     let smoke = false;
     let launch = if smoke { None } else { Some(Launch::parse()?) };
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(workbench::EditorAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             Theme::change(ThemeMode::Dark, None, cx);
@@ -196,6 +196,20 @@ fn main() -> Result<()> {
                     item("Toggle Primary Side Bar", "sidebar"),
                     item("Toggle Panel", "panel"),
                     item("Word Wrap", "wrap"),
+                ]),
+                Menu::new("Run").items([
+                    item("Start Debugging / Continue", "debug.start"),
+                    item("Pause", "debug.pause"),
+                    item("Stop Debugging", "debug.stop"),
+                    MenuItem::separator(),
+                    item("Step Over", "debug.next"),
+                    item("Step Into", "debug.stepIn"),
+                    item("Step Out", "debug.stepOut"),
+                    MenuItem::separator(),
+                    item("Toggle Breakpoint", "debug.toggle"),
+                    item("Run and Debug", "debug.view"),
+                    item("Debug Console", "debug.console"),
+                    item("Evaluate Expression…", "debug.evaluate"),
                 ]),
                 Menu::new("Go").items([
                     item("Go to File…", "quick"),

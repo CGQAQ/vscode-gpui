@@ -1,4 +1,5 @@
 //! The native side of the Code - OSS bridge. Never block GPUI on an extension.
+pub mod debug;
 pub mod notebook;
 mod queue;
 pub mod secrets;
@@ -146,6 +147,9 @@ pub enum Event {
     ExplorerMenu {
         id: u64,
         items: Vec<MenuEntry>,
+    },
+    Debug {
+        update: debug::Update,
     },
     Ready {
         extensions: Vec<Extension>,

@@ -1,0 +1,290 @@
+use super::*;
+use host::debug::Status;
+
+// Run and Debug activity mark drawn with the same 24-point grid as the rail.
+pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3v18l7-4M3 3l14 8M13 14h7v4a3.5 3.5 0 0 1-7 0zM15 14v-1a1.5 1.5 0 1 1 3 0v1M13 16l-2-2m2 4h-2m2 2-2 2m9-6 2-2m-2 4h2m-2 2 2 2"/></svg>"#;
+
+// Small toolbar marks use vector paths so they remain crisp at any window scale.
+const RESUME: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M2 2h1.5v12H2zM6 2l9 6-9 6z"/></svg>"#;
+const STOP: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg>"#;
+const PAUSE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M4 2h3v12H4zM9 2h3v12H9z"/></svg>"#;
+const OVER: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1.5 8a6.5 6.5 0 0 1 12.7 0M10 8h4.2V4" fill="none" stroke="black" stroke-width="1.5"/><circle cx="8" cy="12" r="2"/></svg>"#;
+const INTO: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1v8M4 5l4 4 4-4" fill="none" stroke="black" stroke-width="1.5"/><circle cx="8" cy="13" r="2"/></svg>"#;
+const OUT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 10V2M4 6l4-4 4 4" fill="none" stroke="black" stroke-width="1.5"/><circle cx="8" cy="13" r="2"/></svg>"#;
+
+fn section(
+    index: usize,
+    title: &'static str,
+    collapsed: bool,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    row()
+        .id(("debug-section", index))
+        .cursor_pointer()
+        .on_click(cx.listener(move |app, _, _, cx| {
+            app.debug.collapsed[index] = !app.debug.collapsed[index];
+            cx.notify();
+        }))
+        .flex_shrink_0()
+        .h(px(27.))
+        .gap(px(5.))
+        .pl(px(6.))
+        .mt(px(8.))
+        .border_t_1()
+        .border_color(rgb(BORDER))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(icon(
+            if collapsed {
+                icons::CHEVRON_RIGHT
+            } else {
+                icons::CHEVRON_DOWN
+            },
+            14.,
+        ))
+        .child(title)
+}
+
+fn control(
+    id: &'static str,
+    content: impl IntoElement,
+    title: &'static str,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    row()
+        .id(id)
+        .h(px(25.))
+        .px(px(7.))
+        .justify_center()
+        .rounded(px(3.))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(0x333333)))
+        .text_color(rgb(LINK))
+        .child(content)
+        .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+        .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
+}
+
+impl Workbench {
+    pub(super) fn debug_view(&self, cx: &mut Context<Self>) -> Div {
+        let mut list = col().flex_1().min_h_0();
+        if self.debug.status == Status::Idle {
+            let mut header = col().px(px(14.)).gap(px(10.));
+            if self.host.is_none() {
+                header = header.child(button("load", "Load Debugger Extension…", cx));
+            } else {
+                header = header.child(button("debug.start", "Run and Debug", cx));
+            }
+            list = list.child(
+                header.child(div().text_size(px(12.)).text_color(rgb(DIM)).child(
+                    "Choose a trusted launch configuration with F5. Toggle a breakpoint with F9.",
+                )),
+            );
+        } else {
+            let paused = self.debug.status == Status::Paused;
+            let state = if paused {
+                self.debug.reason.as_deref().unwrap_or("Paused")
+            } else if self.debug.status == Status::Starting {
+                "Starting…"
+            } else {
+                "Running"
+            };
+            let toolbar = [
+                (paused, "debug.start", RESUME, "Continue (F5)", 0x89d185),
+                (paused, "debug.next", OVER, "Step Over (F10)", LINK),
+                (paused, "debug.stepIn", INTO, "Step Into (F11)", LINK),
+                (paused, "debug.stepOut", OUT, "Step Out (⇧F11)", LINK),
+                (
+                    self.debug.status == Status::Running,
+                    "debug.pause",
+                    PAUSE,
+                    "Pause (F6)",
+                    LINK,
+                ),
+                (true, "debug.stop", STOP, "Stop (⇧F5)", 0xf48771),
+            ];
+            list = list
+                .child(
+                    row()
+                        .px(px(12.))
+                        .text_color(rgb(0xcca700))
+                        .truncate()
+                        .child(format!("{} · {}", self.debug.name, state)),
+                )
+                .child(row().px(px(7.)).my(px(3.)).children(
+                    toolbar.into_iter().filter(|item| item.0).map(
+                        |(_, id, glyph, title, color)| {
+                            control(id, icon(glyph, 16.).text_color(rgb(color)), title, cx)
+                        },
+                    ),
+                ));
+        }
+        let [variables_closed, stack_closed, points_closed] = self.debug.collapsed;
+        let mut body = col()
+            .id("debug-body")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(section(0, "VARIABLES", variables_closed, cx));
+        let mut variables = Vec::new();
+        if !variables_closed {
+            self.variable_rows(0, 0, &mut variables, cx);
+        }
+        body = body
+            .children(variables)
+            .child(section(1, "CALL STACK", stack_closed, cx));
+        let frames: &[_] = if stack_closed {
+            &[]
+        } else {
+            &self.debug.frames
+        };
+        for (i, frame) in frames.iter().enumerate() {
+            let id = frame.id;
+            let location = frame
+                .path
+                .as_deref()
+                .map(|p| format!("{}:{}", name(p), frame.line))
+                .unwrap_or_default();
+            body = body.child(
+                list_row(i, Some(id) == self.debug.selected)
+                    .pl(px(18.))
+                    .child(div().truncate().child(frame.name.clone()))
+                    .child(spacer())
+                    .child(div().truncate().text_color(rgb(DIM)).child(location))
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        this.send(json!({"type":"debug","action":"frame","id":id}))
+                    })),
+            );
+        }
+        body = body.child(section(2, "BREAKPOINTS", points_closed, cx));
+        let points: &[_] = if points_closed {
+            &[]
+        } else {
+            &self.debug.points
+        };
+        for (i, point) in points.iter().enumerate() {
+            let path = point.path.clone();
+            let file = path.clone();
+            let line = point.line;
+            let color = if point.enabled && point.verified != Some(false) {
+                0xf14c4c
+            } else {
+                DIM
+            };
+            body = body.child(
+                row()
+                    .id(("breakpoint", i))
+                    .w_full()
+                    .h(px(23.))
+                    .gap(px(6.))
+                    .px(px(12.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(HOVER)))
+                    .child(icon(icons::CIRCLE_FILLED, 13.).text_color(rgb(color)))
+                    .child(div().truncate().child(name(&path)))
+                    .child(spacer())
+                    .child(line.to_string())
+                    .child(
+                        row()
+                            .id(("remove-breakpoint", i))
+                            .child(icon(icons::CLOSE, 14.))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_point(path.clone(), line, cx);
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.open_file(
+                            &file,
+                            Some(Pos {
+                                line: line.saturating_sub(1),
+                                character: 0,
+                            }),
+                            w,
+                            cx,
+                        );
+                    })),
+            );
+        }
+        list.child(body).child(
+            row()
+                .px(px(8.))
+                .pb(px(8.))
+                .child(control(
+                    "debug.console",
+                    "Debug Console",
+                    "Show Debug Console",
+                    cx,
+                ))
+                .when(self.debug.status == Status::Paused, |s| {
+                    s.child(control(
+                        "debug.evaluate",
+                        "Evaluate…",
+                        "Evaluate Expression",
+                        cx,
+                    ))
+                }),
+        )
+    }
+
+    fn variable_rows(
+        &self,
+        parent: i64,
+        depth: usize,
+        rows: &mut Vec<Stateful<Div>>,
+        cx: &mut Context<Self>,
+    ) {
+        if depth >= 8 {
+            return;
+        }
+        let Some(items) = self.debug.variables.get(&parent) else {
+            return;
+        };
+        for item in items {
+            if rows.len() >= 500 {
+                return;
+            }
+            let id = item.reference;
+            let expandable = id > 0;
+            let expanded = expandable && self.debug.variables.contains_key(&id);
+            rows.push(
+                row()
+                    .id(("variable", rows.len()))
+                    .pl(px(11. + 12. * depth as f32))
+                    .pr(px(5.))
+                    .gap(px(4.))
+                    .h(px(22.))
+                    .flex_shrink_0()
+                    .when(expandable, |s| {
+                        s.cursor_pointer()
+                            .hover(|s| s.bg(rgb(HOVER)))
+                            .child(icon(
+                                if expanded {
+                                    icons::CHEVRON_DOWN
+                                } else {
+                                    icons::CHEVRON_RIGHT
+                                },
+                                13.,
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.debug.variables.remove(&id).is_none() {
+                                    this.send(json!({"type":"debug","action":"variables","id":id}));
+                                }
+                                cx.notify()
+                            }))
+                    })
+                    .child(div().text_color(rgb(0x9cdcfe)).child(item.name.clone()))
+                    .child(
+                        div()
+                            .font_family("Menlo")
+                            .text_size(px(12.))
+                            .truncate()
+                            .child(item.value.clone()),
+                    ),
+            );
+            if expanded {
+                self.variable_rows(id, depth + 1, rows, cx);
+            }
+        }
+    }
+}

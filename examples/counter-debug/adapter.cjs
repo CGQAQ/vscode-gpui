@@ -1,0 +1,96 @@
+// A standalone Debug Adapter Protocol server over stdin/stdout. The tiny
+// language supports signed integer addition, subtraction and printing only.
+const { readFileSync } = require('node:fs');
+let seq = 0;
+function send(message) {
+  const body = JSON.stringify({ seq: ++seq, ...message });
+  process.stdout.write('Content-Length: ' + Buffer.byteLength(body) + '\r\n\r\n' + body);
+}
+const event = (event, body) => send({ type: 'event', event, body });
+
+let config, lines, line = 1, count = 0, timer;
+const points = new Set();
+function stop(reason) {
+  clearTimeout(timer);
+  event('stopped', { reason, threadId: 1, allThreadsStopped: true });
+}
+function run(step, skipCurrent = false) {
+  if (line > lines.length) {
+    event('exited', { exitCode: 0 });
+    event('terminated');
+    return;
+  }
+  if (!skipCurrent && points.has(line)) return stop('breakpoint');
+  const instruction = lines[line++ - 1].trim();
+  const op = /^(add|sub) (-?\d+)$/.exec(instruction);
+  if (op) count += (op[1] === 'sub' ? -1 : 1) * Number(op[2]);
+  if (instruction === 'print') {
+    event('output', { category: 'stdout', output: String(count) + '\n' });
+    event('counterOutput', { value: count });
+  }
+  if (step && line <= lines.length) return stop('step');
+  timer = setTimeout(run, 40, false);
+}
+
+function handle({ seq: request_seq, command, arguments: args }) {
+  const respond = (body = {}, message) => send({
+    type: 'response', request_seq, command, success: !message, body, message,
+  });
+  try {
+    switch (command) {
+      case 'initialize': return respond({ supportsConfigurationDoneRequest: true });
+      case 'launch':
+        config = args;
+        lines = readFileSync(config.program, 'utf8').trimEnd().split(/\r?\n/);
+        count = config.initialValue;
+        respond();
+        return event('initialized');
+      case 'setBreakpoints': {
+        if (args.source.path === config.program) {
+          points.clear();
+          for (const bp of args.breakpoints) points.add(bp.line);
+        }
+        return respond({ breakpoints: args.breakpoints.map(({ line }) =>
+          ({ verified: args.source.path === config.program && line <= lines.length, line, id: line })) });
+      }
+      case 'configurationDone':
+        respond();
+        return config.stopOnEntry ? stop('entry') : run(false);
+      case 'threads': return respond({ threads: [{ id: 1, name: 'Counter' }] });
+      case 'stackTrace': return respond({ stackFrames: [
+        { id: 7, name: 'main', source: { path: config.program }, line, column: 1 },
+      ] });
+      case 'scopes': return respond({ scopes: [{ name: 'Locals', variablesReference: 1, expensive: false }] });
+      case 'variables': return respond({ variables: [
+        { name: 'count', value: String(count), type: 'number', variablesReference: 0 },
+      ] });
+      case 'counter': return respond({ count });
+      case 'evaluate': return args.expression === 'count'
+        ? respond({ result: String(count), variablesReference: 0 }) : respond({}, 'Only count is available');
+      case 'next': case 'stepIn': case 'stepOut': case 'continue':
+        respond({ allThreadsContinued: true });
+        return run(command !== 'continue', true);
+      case 'pause': respond(); return stop('pause');
+      case 'disconnect':
+        clearTimeout(timer);
+        respond();
+        return;
+      default: respond({}, 'Unsupported request: ' + command);
+    }
+  } catch (error) { respond({}, error.message); }
+}
+
+let input = Buffer.alloc(0);
+process.stdin.on('data', chunk => {
+  input = Buffer.concat([input, chunk]);
+  for (;;) {
+    const offset = input.indexOf('\r\n\r\n');
+    if (offset < 0) break;
+    const size = Number(/Content-Length: (\d+)/i.exec(input.toString('ascii', 0, offset))[1]);
+    const start = offset + 4;
+    if (input.length < start + size) break;
+    const message = JSON.parse(input.toString('utf8', start, start + size));
+    input = input.subarray(start + size);
+    handle(message);
+  }
+});

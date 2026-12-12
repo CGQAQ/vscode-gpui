@@ -1,3 +1,4 @@
+mod debug;
 use super::*;
 use gpui::{
     Div, FontWeight, MouseButton, MouseMoveEvent, Stateful, WindowControlArea, div, px, relative,
@@ -180,6 +181,7 @@ impl Workbench {
             ("explorer", icons::FILES, "Explorer", Sidebar::Explorer),
             ("search", icons::SEARCH, "Search", Sidebar::Search),
             ("scm", icons::SOURCE_CONTROL, "Source Control", Sidebar::Git),
+            ("debug.view", debug::ICON, "Run and Debug", Sidebar::Debug),
             (
                 "extensions",
                 icons::EXTENSIONS,
@@ -279,6 +281,7 @@ impl Workbench {
             Sidebar::Explorer => ("EXPLORER", self.tree(cx)),
             Sidebar::Search => ("SEARCH", self.search_results(cx)),
             Sidebar::Git => ("SOURCE CONTROL", self.changes(cx)),
+            Sidebar::Debug => ("RUN AND DEBUG", self.debug_view(cx)),
             Sidebar::Extensions => ("EXTENSIONS", self.extensions_view(cx)),
             Sidebar::Tree(ix) => (self.trees[ix].0.title.as_str(), self.extension_tree(ix, cx)),
             Sidebar::Contributed(ix) => {
@@ -786,6 +789,7 @@ impl Workbench {
                         .flex_1()
                         .min_h_0()
                         .pl(px(10.))
+                        .capture_any_mouse_down(cx.listener(Self::gutter_down))
                         .overflow_hidden()
                         .child(
                             Editor::new(&doc.editor)
@@ -909,6 +913,7 @@ impl Workbench {
         for (i, (tab, title)) in [
             (Bottom::Problems, "PROBLEMS"),
             (Bottom::Output, "OUTPUT"),
+            (Bottom::Debug, "DEBUG CONSOLE"),
             (Bottom::Terminal, "TERMINAL"),
             (
                 Bottom::Tasks,
@@ -969,6 +974,20 @@ impl Workbench {
                 .children(self.active_terminal().cloned())
                 .into_any_element(),
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),
+            Bottom::Debug => div()
+                .id("debug-console")
+                .px(px(18.))
+                .size_full()
+                .overflow_y_scroll()
+                .font_family("Menlo")
+                .text_size(px(12.))
+                .children(
+                    self.debug
+                        .output
+                        .iter()
+                        .map(|line| div().child(line.clone())),
+                )
+                .into_any_element(),
             Bottom::Output => div()
                 .id("output-body")
                 .px(px(18.))

@@ -64,6 +64,9 @@ See [packaging notes](scripts/README.md) for runtime lookup and signing. The gen
 | Go to References | ⇧F12 |
 | Rename Symbol / Quick Fix | F2 / ⌘. |
 | Change Language Mode | ⌘K then M, or click the language in the status bar |
+| Run and Debug / Debug Console | ⇧⌘D / ⇧⌘Y |
+| Start or continue / pause / stop | F5 / F6 / ⇧F5 |
+| Toggle breakpoint / step over / into / out | F9 / F10 / F11 / ⇧F11 |
 | Toggle word wrap | ⌥Z |
 
 Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Filter multiple targets by file name or position. A rename or quick fix that changes several files leaves each changed tab open for review. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
@@ -80,7 +83,8 @@ Language commands require a loaded extension that provides the feature for the c
 - [Native notebooks](docs/notebooks.md) use extension serializers and controllers. Use **Notebook: Open Notebook…** or **Notebook: Reopen Active File as Notebook**, then **Shift+Enter** to run the selected cell. Close notebooks before changing extensions.
 - [Custom editors](examples/custom-editors) support file selectors, Reopen Editor With, shared text documents and extension-owned binary models.
 - [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON messages, session state and theme variables. Native webviews currently require macOS.
-- Full parity still requires more workbench services, including debugger integration, advanced task features, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
+- [Run and Debug](examples/counter-debug) works with a trusted local debugger extension. Select a configuration with **F5** to start a session with source breakpoints, stepping, stack frames, variables and expression evaluation. The workbench never auto-starts a launch configuration.
+- Full parity still requires more workbench services, including advanced debugging, advanced task features, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
 
 ## Releases
 
@@ -99,6 +103,6 @@ cargo run --locked --example webview_smoke
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
 ```
 
-The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, a sidebar view and a panel message round trip. It renders screenshots into `target/smoke`.
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`.
 
 The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

@@ -187,6 +187,9 @@ impl Workbench {
                 .default_value(text.clone())
         });
         self.attach_language(&editor, cx);
+        let debug_lines = editor.update(cx, |state, cx| {
+            state.create_line_decorations_collection(self.debug.markers(path.as_deref()), cx)
+        });
         let changes = cx.subscribe_in(
             &editor,
             window,
@@ -225,6 +228,7 @@ impl Workbench {
             path,
             title,
             editor,
+            debug_lines,
             version: self.version,
             saved,
             disk_warning: false,
@@ -320,6 +324,8 @@ impl Workbench {
                 host.send(json!({"type":"close","path":old}));
             }
             doc.path = Some(path.clone());
+            doc.debug_lines
+                .set_provider(self.debug.markers(Some(&path)), cx);
             doc.title = name(&path);
             doc.mode = None;
             let lang = document::grammar(doc.language()).to_owned();

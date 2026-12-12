@@ -47,6 +47,9 @@ function loadExtension(root) {
     if (notebook.type) events.add('onNotebookSerializer:' + notebook.type);
   }
   for (const task of many(contributes.taskDefinitions)) events.add('onTaskType:' + task.type);
+  for (const debuggerType of many(contributes.debuggers)) {
+    if (debuggerType?.type) events.add('onDebugResolve:' + debuggerType.type);
+  }
   const views = new Map();
   for (const view of Object.values(contributes.views ?? {}).flat()) {
     if (!view.id) continue;

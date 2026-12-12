@@ -1,0 +1,39 @@
+# Debug a Counter program
+
+The Counter extension contributes a debugger, a configuration provider and two commands. Its [standalone Node adapter](adapter.cjs) interprets a tiny language over the Debug Adapter Protocol (DAP). The instructions `add` and `sub` change one integer called `count`. The instruction `print` sends it to the Debug Console.
+
+## Try it
+
+Build the extension host as described in the [project README](../../README.md). Run these commands from the repository root.
+
+```sh
+npm run build --prefix host
+cargo run --locked -- examples/counter-debug examples/counter-debug/demo.counter --extension examples/counter-debug
+```
+
+1. In `demo.counter`, click the gutter to the left of line 3 or put the caret there and press **F9**.
+2. Press **F5**, review the configuration from [launch.json](.vscode/launch.json) and select **Debug Counter**. The program pauses on entry with `count` at 0.
+3. Press **F10** to step over the first instruction. **Variables** now shows 2.
+4. Press **F5** again. Execution pauses at line 3 with `count` at 7. Click **Evaluate…**, enter `count` and press **Return**. The Debug Console displays 7.
+5. Run **Counter: Inspect Session** in the Command Palette to ask the extension for the session name, current value, breakpoint count and stack frame ID.
+6. Resume with **F5** to print 7 and 4, or stop with **⇧F5**. Use **Run** in the application menu if your keyboard maps the function keys to system controls.
+
+**Counter: Debug Active File** exercises `vscode.debug.startDebugging`. A native picker appears even when an extension proposes a single launch. Press **Escape** to cancel. Opening a folder alone never starts a debug configuration.
+
+## Scope
+
+- Only use trusted workspaces, adapters, launch configurations and extensions. These programs run with your account's permissions. Save source changes before launching. The adapter reads the files on disk.
+- The workbench supports one local session and follows the stopped thread. Use **F6** to pause a running program, **F11** to step into an instruction and **⇧F11** to step out. Counter has one stack frame, so its step commands behave alike.
+- The host reads a JSONC `.vscode/launch.json`. When the workspace has no configurations, it offers debugger contributions and initial configuration providers. It accepts launch and attach requests and resolves workspace and active file variables, including `${workspaceFolder}`, `${file}`, `${relativeFile}` and `${fileBasename}`.
+- Source breakpoints last for the window session. Their line numbers stay fixed across edits. The native view shows up to 50 stack frames and 500 variable rows, opens local source files and can evaluate expressions in the selected frame.
+- This implementation does not support launch tasks, compounds, command and input variables, terminal requests, virtual sources, watch expressions, function or data breakpoints, debug-server overrides or remote workspaces. Some third-party debuggers require these features.
+
+## Tests
+
+```sh
+npm run build --prefix host
+(cd host && node --test test/debug.test.mjs)
+CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
+```
+
+The host tests exercise the executable Counter adapter and a separate inline adapter. The native smoke test requires a macOS desktop session. It uses a disposable workspace, sends native keystrokes and a gutter click, checks the paused value and evaluates `count`. A screenshot is written to `target/smoke/debug.png`.

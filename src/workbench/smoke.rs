@@ -49,6 +49,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/notebook-extension"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/menus-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/terminal-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
         ],
     };
@@ -302,6 +303,7 @@ async fn exercise(
         })
         .unwrap();
     draw(cx, "welcome");
+    super::debug_smoke::exercise(handle, &view, &root, cx).await;
     fs::create_dir_all(root.join(".vscode")).unwrap();
     fs::write(
         root.join(".vscode/tasks.json"),

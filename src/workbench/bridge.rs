@@ -93,6 +93,8 @@ impl Workbench {
         self.disconnect_notebooks();
         self.tasks.disconnected();
         self.drop_extension_terminals();
+        self.debug.reset();
+        self.sync_debug_markers(cx);
         self.extensions.clear();
         self.modes.clear();
         self.contributions.set(None, cx);
@@ -120,6 +122,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         match event {
+            Event::Debug { update } => self.handle_debug(update, window, cx),
             Event::Tree { tree, show, reveal } => {
                 let ix = if let Some(ix) = self.trees.iter().position(|(t, _)| t.id == tree.id) {
                     self.trees[ix].0 = tree;
@@ -220,6 +223,9 @@ impl Workbench {
                 languages,
             } => {
                 self.modes = languages;
+                if !self.debug.points.is_empty() {
+                    self.send(json!({"type":"debug","action":"sync","points":self.debug.points}));
+                }
                 self.log(format!(
                     "Extension host started with {} extension(s).",
                     extensions.len()

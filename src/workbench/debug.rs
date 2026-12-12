@@ -1,0 +1,257 @@
+use super::*;
+use gpui::{App, AssetSource, MouseButton, MouseDownEvent, rgb};
+use gpui_kit::component::input::{
+    GutterColumn, InputHitArea, LineDecoration, LineDecorationProvider,
+};
+use host::debug::{Breakpoint, Frame, Status, Update, Variable};
+use std::{borrow::Cow, ops::Range, rc::Rc};
+
+// GPUI's editor draws gutter icons by asset path.
+pub(crate) struct EditorAssets;
+impl AssetSource for EditorAssets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        if path == "debug/breakpoint.svg" {
+            return Ok(Some(Cow::Borrowed(icons::CIRCLE_FILLED)));
+        }
+        gpui_kit::assets::Assets.load(path)
+    }
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        gpui_kit::assets::Assets.list(path)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Debugger {
+    pub status: Status,
+    pub collapsed: [bool; 3],
+    pub name: String,
+    pub reason: Option<String>,
+    pub points: Vec<Breakpoint>,
+    pub frames: Vec<Frame>,
+    pub selected: Option<i64>,
+    pub variables: BTreeMap<i64, Vec<Variable>>,
+    pub output: VecDeque<String>,
+}
+
+struct Markers(Vec<LineDecoration>);
+impl LineDecorationProvider for Markers {
+    fn has_gutter_icons(&self) -> bool {
+        true
+    }
+    fn line_decorations(&self, rows: Range<usize>, _: &App) -> Vec<LineDecoration> {
+        self.0
+            .iter()
+            .filter(|mark| rows.contains(&mark.row()))
+            .cloned()
+            .collect()
+    }
+}
+
+impl Debugger {
+    pub(super) fn markers(&self, path: Option<&Path>) -> Rc<dyn LineDecorationProvider> {
+        let mut marks = vec![];
+        if let Some(path) = path {
+            for point in &self.points {
+                if point.path == path {
+                    let color = if point.enabled && point.verified != Some(false) {
+                        0xe51400
+                    } else {
+                        0x858585
+                    };
+                    marks.push(
+                        LineDecoration::new(point.line.saturating_sub(1))
+                            .with_gutter_icon("debug/breakpoint.svg", rgb(color).into()),
+                    );
+                }
+            }
+            if let Some(frame) = self
+                .frames
+                .iter()
+                .find(|frame| Some(frame.id) == self.selected)
+                && frame.path.as_deref() == Some(path)
+            {
+                marks.push(
+                    LineDecoration::new(frame.line.saturating_sub(1))
+                        .with_background(rgb(0x4b431d).into())
+                        .with_gutter_icon("icons/arrow-right.svg", rgb(0xffcc00).into()),
+                );
+            }
+        }
+        Rc::new(Markers(marks))
+    }
+
+    fn clear_stack(&mut self) {
+        self.frames.clear();
+        self.variables.clear();
+        self.selected = None;
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.status = Status::Idle;
+        self.clear_stack();
+        for point in &mut self.points {
+            point.verified = None;
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn sync_debug_markers(&self, cx: &mut Context<Self>) {
+        for doc in self.tabs.iter().filter_map(Tab::doc) {
+            doc.debug_lines
+                .set_provider(self.debug.markers(doc.path.as_deref()), cx);
+        }
+    }
+
+    pub(super) fn handle_debug(
+        &mut self,
+        event: Update,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            Update::Points { points } => self.debug.points = points,
+            Update::State {
+                name,
+                status,
+                reason,
+            } => {
+                if status == Status::Idle {
+                    self.debug.reset();
+                } else {
+                    self.debug.clear_stack();
+                }
+                if status == Status::Starting {
+                    self.debug.output.clear();
+                    self.show_side(Sidebar::Debug, window, cx);
+                    self.show_bottom(Bottom::Debug, window, cx);
+                }
+                self.debug.status = status;
+                self.debug.reason = reason;
+                self.debug.name = name;
+            }
+            Update::Stack { frames, selected } => {
+                if let Some(frame) = frames.iter().find(|frame| frame.id == selected)
+                    && let Some(path) = &frame.path
+                    && path.is_absolute()
+                {
+                    let pos = Pos {
+                        line: frame.line.saturating_sub(1),
+                        character: frame.column.saturating_sub(1),
+                    };
+                    self.open_file(path, Some(pos), window, cx);
+                }
+                self.debug.frames = frames;
+                self.debug.selected = Some(selected);
+                self.debug.variables.clear();
+            }
+            Update::Variables { parent, items } => {
+                self.debug.variables.insert(parent, items);
+                return;
+            }
+            Update::Output { text } => {
+                for line in text.lines() {
+                    if self.debug.output.len() == 1000 {
+                        self.debug.output.pop_front();
+                    }
+                    self.debug.output.push_back(line.to_owned());
+                }
+                return;
+            }
+        }
+        self.sync_debug_markers(cx);
+    }
+
+    pub(super) fn gutter_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.button == MouseButton::Left
+            && let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
+            && let Some(hit) = doc.editor.read(cx).hit_test(event.position)
+            && matches!(
+                hit.area,
+                InputHitArea::Gutter {
+                    column: Some(GutterColumn::Icons),
+                    ..
+                }
+            )
+            && let Some(row) = hit.row
+            && let Some(path) = doc.path.clone()
+        {
+            self.toggle_point(path, row + 1, cx);
+            window.prevent_default();
+            cx.stop_propagation();
+        }
+    }
+
+    pub(super) fn toggle_point(&mut self, path: PathBuf, line: usize, cx: &mut Context<Self>) {
+        if self.host.is_some() {
+            self.send(json!({"type":"debug","action":"toggle", "path":path,"line":line}));
+        } else {
+            if let Some(ix) = self
+                .debug
+                .points
+                .iter()
+                .position(|p| p.path == path && p.line == line)
+            {
+                self.debug.points.remove(ix);
+            } else {
+                self.debug.points.push(Breakpoint {
+                    path,
+                    line,
+                    enabled: true,
+                    verified: None,
+                });
+            }
+            self.sync_debug_markers(cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn debug_action(
+        &mut self,
+        action: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            "view" => self.show_side(Sidebar::Debug, window, cx),
+            "console" => self.show_bottom(Bottom::Debug, window, cx),
+            "toggle" => {
+                if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
+                    && let Some(path) = doc.path.clone()
+                {
+                    self.toggle_point(path, doc.current_selection(cx).1.line + 1, cx);
+                } else {
+                    self.message(
+                        "info",
+                        "Select a saved source file to set a breakpoint.",
+                        cx,
+                    );
+                }
+            }
+            _ if self.host.is_none() => {
+                self.show_side(Sidebar::Debug, window, cx);
+                self.message(
+                    "info",
+                    "Load a trusted debugger extension to start debugging.",
+                    cx,
+                );
+            }
+            _ => {
+                let action = if action == "start" && self.debug.status != Status::Idle {
+                    "continue"
+                } else {
+                    action
+                };
+                if action == "evaluate" {
+                    self.show_bottom(Bottom::Debug, window, cx);
+                }
+                self.send(json!({"type":"debug","action":action,"file":self.active_path()}));
+            }
+        }
+    }
+}

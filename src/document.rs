@@ -12,6 +12,7 @@ pub struct Document {
     pub path: Option<PathBuf>,
     pub title: String,
     pub editor: Entity<EditorState>,
+    pub debug_lines: gpui_kit::component::input::LineDecorationCollection,
     pub version: u64,
     pub saved: FileContents,
     pub disk_warning: bool,

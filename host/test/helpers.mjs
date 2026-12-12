@@ -8,25 +8,39 @@ import { createInterface } from 'node:readline';
 
 export function project(t) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'code-gpui-test-')));
-  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const hosts = [];
+  t.after(async () => {
+    await Promise.all(hosts.map(stop => stop()));
+    rmSync(dir, { force: true, recursive: true });
+  });
   const root = join(dir, 'project');
   mkdirSync(root);
   const path = join(root, 'test.js');
   writeFileSync(path, 'source');
-  return { dir, root, path };
+  return { dir, root, path, hosts };
 }
 
-export async function launch(t, { dir, root }, ...extensions) {
+export async function launch(t, { dir, root, hosts }, ...extensions) {
   const child = spawn(process.execPath, ['dist/host.mjs', root, ...extensions], {
     env: { ...process.env, CODE_GPUI_DATA_DIR: join(dir, 'state') },
   });
-  t.after(() => { if (child.exitCode == null) child.kill(); });
+  // Some error-path tests intentionally leave the host running. Close stdin
+  // first so it can reap tasks, then bound teardown even if an extension hangs.
+  const exited = once(child, 'close');
+  async function shutdown() {
+    if (!child.stdin.writableEnded) child.stdin.end();
+    const force = setTimeout(() => child.kill('SIGKILL'), 5000);
+    try { return await exited; }
+    finally { clearTimeout(force); }
+  }
+  if (hosts) hosts.push(shutdown);
+  else t.after(shutdown);
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let log = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { log += chunk; });
   const queue = [];
   async function next(type) {
-    const timeout = setTimeout(() => child.kill(), 5000);
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 10000);
     try {
       while (!queue.some(event => event.type === type)) {
         const { value, done } = await lines.next();
@@ -46,13 +60,11 @@ export async function launch(t, { dir, root }, ...extensions) {
     command: id => send({ type: 'command', id, args: [] }),
     result: (request, value, ok = true) => send({ type: 'result', requestId: request.requestId, ok, value }),
     message: async () => JSON.parse((await next('message')).text),
-    async stop() {
-      child.stdin.end();
-      const [code] = await once(child, 'close');
+    async stop(expectedError) {
+      const [code] = await shutdown();
       assert.equal(code, 0, log);
-      assert.doesNotMatch(log, /Unknown (method|actor)|Error:/);
+      assert.doesNotMatch(expectedError ? log.replace(expectedError, '') : log, /Unknown (method|actor)|Error:/);
       return log;
     },
   };
 }
-

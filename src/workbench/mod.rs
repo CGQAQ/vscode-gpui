@@ -1,5 +1,9 @@
 mod bridge;
 mod custom;
+mod debug;
+#[cfg(feature = "smoke")]
+mod debug_smoke;
+pub(crate) use debug::EditorAssets;
 mod diagnostics;
 mod files;
 mod icons;
@@ -95,6 +99,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("addCode", "Notebook: Insert Code Cell Below", ""),
     ("addMarkdown", "Notebook: Insert Markdown Cell Below", ""),
     ("deleteCell", "Notebook: Delete Cell", ""),
+    ("debug.view", "View: Run and Debug", "cmd-shift-d"),
+    ("debug.start", "Debug: Start Debugging / Continue", "f5"),
+    ("debug.stop", "Debug: Stop", "shift-f5"),
+    ("debug.pause", "Debug: Pause", "f6"),
+    ("debug.toggle", "Debug: Toggle Breakpoint", "f9"),
+    ("debug.next", "Debug: Step Over", "f10"),
+    ("debug.stepIn", "Debug: Step Into", "f11"),
+    ("debug.stepOut", "Debug: Step Out", "shift-f11"),
+    ("debug.console", "View: Debug Console", "cmd-shift-y"),
+    ("debug.evaluate", "Debug: Evaluate Expression…", ""),
     ("quit", "File: Close Window", "cmd-q"),
 ];
 
@@ -103,6 +117,7 @@ enum Sidebar {
     Explorer,
     Search,
     Git,
+    Debug,
     Extensions,
     Contributed(usize),
     Tree(usize),
@@ -112,6 +127,7 @@ enum Bottom {
     Problems,
     Output,
     Tasks,
+    Debug,
     Terminal,
 }
 
@@ -183,6 +199,7 @@ pub struct Workbench {
     tasks: tasks::Tasks,
     terminals: terminals::Terminals,
     git: Git,
+    debug: debug::Debugger,
     git_task: Option<Task<()>>,
     tree_scroll: UniformListScrollHandle,
     search: Entity<InputState>,
@@ -264,6 +281,7 @@ impl Workbench {
             tasks: Default::default(),
             terminals: Default::default(),
             git: Git::default(),
+            debug: Default::default(),
             git_task: None,
             tree_scroll: Default::default(),
             search,
@@ -376,6 +394,7 @@ impl Workbench {
             self.dismiss(window, cx);
         }
         match cmd.0 {
+            id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
             "quit" => self.request_close(window, cx),
             "more" => self
                 .editor_menu(true, cx)

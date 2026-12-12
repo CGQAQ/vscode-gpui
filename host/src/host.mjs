@@ -21,6 +21,7 @@ import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { createTerminals } from './terminals.mjs';
 import { createTasks } from './tasks/index.mjs';
+import { createDebug } from './debug/index.mjs';
 import { createUI } from './ui.mjs';
 
 // The upstream console forwarder replaces both stream.write methods. Preserve
@@ -85,6 +86,7 @@ const terminals = createTerminals({ ext, send, dispatch, workspace, report });
 const tasks = createTasks({ ext, activate, workspace, terminals, extensions: init.extensions.allExtensions,
   activeFile: docs.activeFile, send, request, report, dispatch });
 
+const debug = createDebug({ ext, init, docs, request, send, report, workspace, activate });
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
@@ -172,7 +174,7 @@ const services = {
   MainThreadFileSystem: { $ensureActivation() {} }, // The Node host supplies local fs.
   // Registration notifications sent by the host at startup.
   MainThreadLanguageModelTools: { $getTools: () => [] },
-  MainThreadDebugService: { $registerDebugTypes() {} },
+  MainThreadDebugService: debug.service,
   MainThreadSearch: { $registerTextSearchProvider() {} },
   MainThreadTask: tasks.service,
   MainThreadTerminalService: terminals.service,
@@ -230,6 +232,7 @@ const events = {
   explorerMenu: menus.explorer,
   format({ path }) { dispatch(docs.format(path)); },
   language(event) { dispatch(docs.language(event)); },
+  debug(event) { dispatch(debug.action(event)); },
   complete(event) { dispatch(docs.complete(event)); },
 };
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -246,5 +249,6 @@ for await (const line of input) {
 disconnected = true;
 tasks.shutdown();
 for (const finish of requests.values()) finish();
+await debug.shutdown()?.catch(report);
 await Promise.race([Promise.allSettled(pending), delay(250, null, { ref: false })]);
 host.terminate('Workbench disconnected');

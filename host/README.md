@@ -46,6 +46,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain |
 | [Notebooks](../docs/notebooks.md) | Serializers, documents, editable cells, controllers, execution, cancellation and plain text output |
 | Custom editors | Local text and binary models, selectors, Reopen Editor With, save, undo and redo |
+| [Debugging](../examples/counter-debug) | One local DAP session, executable and inline adapters, initial configuration and resolution providers, descriptor and tracker factories, session events, custom requests, source breakpoints, stack frames, variables, stepping and evaluation |
 | Webviews | Panels, contributed views via `<viewId>.focus` in the sidebar, script options, local resource roots, JSON messages, visibility, reveal and disposal |
 
 User settings live under `CODE_GPUI_DATA_DIR/settings.json` and workspace settings under `.vscode/settings.json`. Extensions can update both and receive configuration change events. These settings feed the extension API. Native editor preferences are separate. File watchers coalesce bursts of changes. Where recursive OS events are unavailable, a polling fallback checks up to 5,000 entries and skips `.git`, `target` and `node_modules`. Rapid changes and atomic replacements can be coalesced or classified as creates.
@@ -58,7 +59,7 @@ Text-only workspace edits check every open buffer version and compare staged dis
 
 For [web extensions](https://code.visualstudio.com/api/extension-guides/web-extensions), the loader selects `main` when both entry points are present. Browser-only CommonJS bundles receive `require('vscode')`, worker-style globals, local asset fetch and file-based classic workers in Node threads. An extension entry runs in a Node VM context with the same privileges as other trusted extensions. This is not a security sandbox. Browser storage APIs, module workers, DOM APIs and a separate web host are unavailable.
 
-Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, advanced shell integration, task dependencies, debugging, notebook renderers, theming and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, advanced shell integration, task dependencies, compound debug sessions, notebook renderers, theming and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
 ### Menu conditions and shortcuts
 
@@ -68,7 +69,7 @@ Supported contexts cover platform constants, one trusted local folder, file and 
 
 ## GPUI protocol
 
-One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdout. Console logs are forwarded on stderr. Closing stdin starts extension deactivation. All coordinates use zero-based lines and UTF-16 characters. Paths are absolute. The numeric `requestId` correlates workbench replies. IDs for commands, panels and status entries are strings.
+One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdout. Console logs are forwarded on stderr. Closing stdin starts extension deactivation. Editor coordinates use zero-based lines and UTF-16 characters. Debug messages use one-based DAP lines and columns. Paths are absolute. The numeric `requestId` correlates workbench replies. IDs for commands, panels and status entries are strings.
 
 | From GPUI | Fields and behavior |
 | --- | --- |
@@ -78,6 +79,7 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `blur` | No active text editor, except while a contributed view has focus |
 | `command` | `id, args, resource?` activates and executes a command. A resource path is converted to a single URI argument |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
+| `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame` or `variables` with `id`, `toggle` with `path, line`, or `sync` with `points` |
 | `format`, `complete` | Both take `path`. Completion additionally takes `version, position` |
 | `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
 | `panelFocus` | `id` is the current panel or null and `sidebar` identifies the visible contributed view. Send before `blur` or the new active document |
@@ -102,6 +104,7 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `postMessage`, `reveal`, `dispose` | `id` identifies the panel. Messages include `message` |
 | `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
 | `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |
+| `debug` | `update.kind` is `state` with `name, status, reason?`, `points` with all source breakpoints, `stack` with `frames, selected`, `variables` with `parent, items`, or `output` with `text` |
 | `completions` | `path, version, items` returns `label, detail?, insertText, start, end` suggestions |
 
 Menu visibility and enablement use 16-bit masks so GPUI can respond to a keypress or selection change without a host round trip. Test bit `4 * focus + 2 * dirty + hasSelection`, where focus values 0 through 3 mean editor, search input, terminal and other respectively. A switch of document or language, or a `setContext` call, recomputes the masks.

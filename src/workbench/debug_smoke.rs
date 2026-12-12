@@ -1,0 +1,159 @@
+//! Drives the actual Run and Debug controls through GPUI's keyboard dispatch.
+use super::*;
+use gpui::{App, Keystroke, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point, px};
+use gpui_kit::component::input::{GutterColumn, InputHitArea};
+
+pub(super) async fn exercise(
+    handle: gpui::AnyWindowHandle,
+    view: &Entity<Workbench>,
+    root: &Path,
+    cx: &mut gpui::AsyncApp,
+) {
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug");
+    let program = root.join("demo.counter");
+    std::fs::create_dir_all(root.join(".vscode")).unwrap();
+    std::fs::copy(
+        sample.join(".vscode/launch.json"),
+        root.join(".vscode/launch.json"),
+    )
+    .unwrap();
+    std::fs::copy(sample.join("demo.counter"), &program).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.toast = None;
+            app.open_file(
+                &program,
+                Some(Pos {
+                    line: 2,
+                    character: 0,
+                }),
+                w,
+                cx,
+            );
+        })
+        .unwrap();
+    let key = |cx: &mut gpui::AsyncApp, key: &'static str| {
+        handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+            })
+            .unwrap();
+    };
+    macro_rules! wait {
+        ($condition:expr) => {{
+            for _ in 0..100 {
+                if view.read_with(cx, |app, _| ($condition)(app)) {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(40))
+                    .await;
+            }
+            view.read_with(cx, |app, cx: &App| {
+                assert!(
+                    ($condition)(app),
+                    "{}: {:?} {:?} points={:?}, status={:?}, doc={:?}",
+                    stringify!($condition),
+                    app.debug.output,
+                    app.output,
+                    app.debug.points,
+                    app.debug.status,
+                    app.tabs
+                        .get(app.active)
+                        .and_then(Tab::doc)
+                        .map(|doc| (doc.selection, doc.current_selection(cx)))
+                );
+            });
+        }};
+    }
+
+    key(cx, "f9");
+    wait!(|app: &Workbench| app.debug.points.iter().any(|bp| bp.line == 3));
+    key(cx, "f5");
+    wait!(|app: &Workbench| app.picker.is_some()
+        && app.choices.iter().any(|item| item.title == "Debug Counter"));
+    key(cx, "enter");
+    let count = |app: &Workbench| {
+        app.debug
+            .variables
+            .get(&1)
+            .and_then(|items| items.first())
+            .map(|item| item.value.clone())
+    };
+    wait!(|app: &Workbench| count(app).as_deref() == Some("0"));
+    key(cx, "f10");
+    wait!(|app: &Workbench| count(app).as_deref() == Some("2"));
+    key(cx, "f5");
+    wait!(|app: &Workbench| count(app).as_deref() == Some("7"));
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.debug.reason.as_deref(), Some("breakpoint"));
+        assert_eq!(app.debug.frames[0].line, 3);
+        assert_eq!(app.tabs[app.active].doc().unwrap().selection.1.line, 2);
+    });
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd("debug.evaluate"), w, cx);
+        })
+        .unwrap();
+    wait!(|app: &Workbench| app.picker.is_some());
+    for ch in ["c", "o", "u", "n", "t", "enter"] {
+        key(cx, ch);
+    }
+    wait!(|app: &Workbench| app.debug.output.back().is_some_and(|v| v == "7"));
+    handle
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            w.render_to_image()
+                .unwrap()
+                .save("target/smoke/debug.png")
+                .unwrap();
+        })
+        .unwrap();
+    key(cx, "shift-f5");
+    wait!(|app: &Workbench| app.debug.status == host::debug::Status::Idle);
+    // Click the actual icon column to clear the breakpoint set with F9.
+    handle
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            let app = view.read(cx);
+            let editor = app.tabs[app.active].doc().unwrap().editor.read(cx);
+            let row = editor.row_bounds(2).unwrap();
+            let position = (0..100)
+                .map(|x| point(row.origin.x + px(x as f32), row.center().y))
+                .find(|p| {
+                    matches!(
+                        editor.hit_test(*p).map(|hit| hit.area),
+                        Some(InputHitArea::Gutter {
+                            column: Some(GutterColumn::Icons),
+                            ..
+                        })
+                    )
+                })
+                .expect("breakpoint icon column");
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+    wait!(|app: &Workbench| app.debug.points.is_empty());
+    key(cx, "cmd-w");
+    println!(
+        "Verified DAP configuration picker, gutter breakpoints, stepping, locals, evaluation and stop."
+    );
+}

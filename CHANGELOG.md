@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.13.0
+
+Added a Run and Debug sidebar, gutter breakpoints, stepping, stack frames, variables and Debug Console evaluation. Supports a single local session with a contributed executable or inline adapter. Try the [Counter debugger](examples/counter-debug).
+
 ## 0.12.0
 
 Added task discovery, review, execution and cancellation for local tasks.json files and extension task providers. GPUI now renders extension-created process terminals and pseudoterminals. Running a task can start the host on demand.

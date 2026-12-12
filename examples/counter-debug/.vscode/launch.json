@@ -1,0 +1,13 @@
+{
+  // The program is interpreted by the local sample debug adapter.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug Counter",
+      "type": "counter",
+      "request": "launch",
+      "program": "${workspaceFolder}/demo.counter",
+      "stopOnEntry": true,
+    }
+  ]
+}
