@@ -2,12 +2,21 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 // DAP source locations are one-based. Convert only at the native editor boundary.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Breakpoint {
     pub path: PathBuf,
     pub line: usize,
     pub verified: Option<bool>,
     pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hit_condition: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log_message: Option<String>,
+    #[serde(skip_serializing)]
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

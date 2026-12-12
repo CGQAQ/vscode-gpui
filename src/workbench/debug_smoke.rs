@@ -70,6 +70,32 @@ pub(super) async fn exercise(
 
     key(cx, "f9");
     wait!(|app: &Workbench| app.debug.points.iter().any(|bp| bp.line == 3));
+    for (command, value) in [
+        ("debug.condition", "count == 7"),
+        ("debug.hitCondition", "1"),
+        ("debug.logMessage", "Count {count}"),
+        ("debug.logMessage", ""),
+    ] {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd(command), w, cx);
+                assert!(matches!(&app.picker, Some(Picker::Breakpoint(_))));
+                if value.is_empty() {
+                    assert_eq!(app.query.read(cx).value().as_ref(), "Count {count}");
+                }
+                app.query.update(cx, |q, cx| q.set_value(value, w, cx));
+            })
+            .unwrap();
+        key(cx, "enter");
+        wait!(
+            |app: &Workbench| app.debug.points.iter().any(|bp| bp.line == 3
+                && match command {
+                    "debug.condition" => bp.condition.as_deref() == Some(value),
+                    "debug.hitCondition" => bp.hit_condition.as_deref() == Some(value),
+                    _ => bp.log_message.as_deref().unwrap_or_default() == value,
+                })
+        );
+    }
     key(cx, "f5");
     wait!(|app: &Workbench| app.picker.is_some()
         && app.choices.iter().any(|item| item.title == "Debug Counter"));

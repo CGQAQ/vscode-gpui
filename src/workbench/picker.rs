@@ -8,6 +8,7 @@ pub(super) enum Picker {
         _load: Task<()>,
     },
     NewBranch(source_control::Branches),
+    Breakpoint(debug::BreakpointEdit),
     Modes(Vec<String>),
     Themes,
     IconThemes {
@@ -65,6 +66,7 @@ impl Picker {
 
     pub(super) fn prompt(&self) -> &str {
         match self {
+            Self::Breakpoint(edit) => edit.prompt(),
             Self::Modes(_) => "Select Language Mode",
             Self::Themes => "Select Color Theme",
             Self::IconThemes { .. } => "Select File Icon Theme",
@@ -438,6 +440,7 @@ impl Workbench {
                     self.set_selection(self.active, symbol.start, symbol.end, cx);
                 }
             }
+            Picker::Breakpoint(edit) => self.submit_point(edit, &query, cx),
             Picker::Modes(modes) => {
                 if let Some(id) = item.and_then(|i| modes.get(i)) {
                     self.set_mode(self.active, id.clone(), true, cx);

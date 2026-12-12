@@ -20,6 +20,12 @@ cargo run --locked -- examples/counter-debug examples/counter-debug/demo.counter
 
 **Counter: Debug Active File** exercises `vscode.debug.startDebugging`. A native picker appears even when an extension proposes a single launch. Press **Escape** to cancel. Opening a folder alone never starts a debug configuration.
 
+## Conditional breakpoints and logpoints
+
+Right-click the gutter beside line 3 or use **…** on its entry in **Breakpoints**. Choose **Breakpoint Condition** and enter `count == 7`. **Hit Count** accepts a positive integer in this adapter. The counter advances when the condition matches. Use **Log Message** with `Count is {count}` to print the value and continue without pausing. To clear a field, open it again and submit an empty value. **F9** removes the entire breakpoint.
+
+These controls are also in the Command Palette. Other adapters define their own expression syntax. When an adapter lacks a requested capability, the view marks the point unverified and explains which feature is unavailable.
+
 ## Scope
 
 - Only use trusted workspaces, adapters, launch configurations and extensions. These programs run with your account's permissions. Save source changes before launching. The adapter reads the files on disk.

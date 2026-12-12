@@ -20,7 +20,13 @@ export class Session {
   #thread;
   #frame;
   #frames = [];
-  #supportsConfigurationDone = false;
+  #capabilities = {};
+
+  unsupported(point) {
+    if (point.condition && !this.#capabilities.supportsConditionalBreakpoints) return 'conditional breakpoints';
+    if (point.hitCondition && !this.#capabilities.supportsHitConditionalBreakpoints) return 'hit counts';
+    if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
+  }
 
   constructor({ api, handle, config, workspace, publish, configure, ended }) {
     this.api = api;
@@ -70,7 +76,7 @@ export class Session {
       linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true,
       supportsRunInTerminalRequest: false, supportsStartDebuggingRequest: false,
     });
-    this.#supportsConfigurationDone = !!capabilities?.supportsConfigurationDoneRequest;
+    this.#capabilities = capabilities ?? {};
     await this.api.$acceptDebugSessionStarted(this.dto);
     await this.api.$acceptDebugSessionActiveChanged(this.id);
     const config = this.dto.configuration;
@@ -87,7 +93,7 @@ export class Session {
     if (!this.#launchSent || !this.#initialized || this.#configured || this.#stopping) return;
     this.#configured = true;
     await this.configure();
-    if (this.#supportsConfigurationDone) await this.request('configurationDone');
+    if (this.#capabilities.supportsConfigurationDoneRequest) await this.request('configurationDone');
   }
 
   async receive(message) {
@@ -119,8 +125,8 @@ export class Session {
       case 'thread':
       case 'process':
       case 'loadedSource':
-      case 'module':
-      case 'capabilities': break;
+      case 'module': break;
+      case 'capabilities': Object.assign(this.#capabilities, body.capabilities); break;
       default: await this.api.$acceptDebugSessionCustomEvent(this.id, message);
     }
   }

@@ -152,3 +152,52 @@ test('failed launch tears down the session, another launch works and EOF closes 
   await until('stack');
   await h.stop('Error: Unsupported request: attach');
 });
+
+test('conditional breakpoints, hit counts and logpoints survive synchronization and live edits', async t => {
+  const { h, path, action, until } = await setup(t);
+  const points = [
+    { path, line: 2, enabled: true, condition: 'count > 5' },
+    { path, line: 3, enabled: true, hitCondition: '2' },
+    { path, line: 4, enabled: true, condition: 'count == 7', hitCondition: '1', logMessage: 'value {count}' },
+    { path, line: 5, enabled: true, condition: 'count == 4' },
+  ];
+  action('sync', { points });
+  assert.deepEqual((await until('points')).points, points);
+  action('start');
+  h.result(await h.next('pick'), 0);
+  await until('points', u => u.points.every(p => p.verified));
+  await until('stack');
+  action('edit', { path, line: 4, field: 'logMessage', value: 'before subtraction = {count}' });
+  const update = await until('points', u => u.points[2]?.verified && u.points[2].logMessage?.startsWith('before'));
+  assert.equal(update.points[2].hitCondition, '1');
+  assert.equal(update.points[2].condition, 'count == 7');
+  action('continue');
+  await until('output', u => u.text.includes('before subtraction = 7'));
+  assert.equal((await until('stack')).frames[0].line, 5);
+  action('edit', { path, line: 4, field: 'logMessage', value: '' });
+  await until('points', u => u.points[2]?.verified && !u.points[2].logMessage);
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await h.stop();
+});
+
+test('editing an extension point preserves identity and never downgrades unsupported logpoints', async t => {
+  const p = project(t);
+  const h = await launch(t, p, resolve('test/inline-debug'));
+  const points = async matches => {
+    for (;;) {
+      const { update } = await h.next('debug');
+      if (update.kind === 'points' && matches(update.points[0])) return;
+    }
+  };
+  h.send({ type: 'debug', action: 'start', file: p.path });
+  const picker = await h.next('pick');
+  await points(bp => bp?.line === 2);
+  h.result(picker, 0);
+  await points(bp => bp?.verified);
+  h.send({ type: 'debug', action: 'edit', path: p.path, line: 2, field: 'logMessage', value: 'message' });
+  await points(bp => bp?.verified === false && bp.message.includes('logpoints'));
+  h.command('inline.changes');
+  assert.deepEqual(await h.message(), { changed: true, logMessage: 'message' });
+  await h.stop();
+});

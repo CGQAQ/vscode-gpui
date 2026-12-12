@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.60.0
+
+Edit breakpoint conditions, hit counts and log messages from the gutter, Breakpoints list or Command Palette. Debug adapters report unsupported fields. The Counter example demonstrates all three features.
+
 ## 0.59.0
 
 Build tasks can report TypeScript, ESLint, GCC and custom single-line diagnostics directly in Problems. Rerunning a task replaces its own findings.

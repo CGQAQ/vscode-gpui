@@ -172,6 +172,13 @@ impl Workbench {
         for (i, point) in points.iter().enumerate() {
             let path = point.path.clone();
             let file = path.clone();
+            let menu_path = path.clone();
+            let summary = point.summary();
+            let help = if summary.is_empty() {
+                path.display().to_string()
+            } else {
+                summary.clone()
+            };
             let line = point.line;
             let color = if point.enabled && point.verified != Some(false) {
                 0xf14c4c
@@ -182,15 +189,43 @@ impl Workbench {
                 row()
                     .id(("breakpoint", i))
                     .w_full()
-                    .h(px(23.))
+                    .min_h(px(23.))
+                    .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
                     .gap(px(6.))
                     .px(px(12.))
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(colors.hover)))
-                    .child(icon(icons::CIRCLE_FILLED, 13., color))
-                    .child(div().truncate().child(name(&path)))
-                    .child(spacer())
+                    .child(icon(point.glyph(), 13., color))
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().child(name(&path)))
+                            .when(!summary.is_empty(), |s| {
+                                s.child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .truncate()
+                                        .text_color(rgb(colors.dim))
+                                        .child(summary),
+                                )
+                            }),
+                    )
                     .child(line.to_string())
+                    .child(
+                        row()
+                            .id(("edit-point", i))
+                            .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
+                            .tooltip(|w, cx| Tooltip::new("Edit Breakpoint").build(w, cx))
+                            .on_click(move |_, w, cx| {
+                                cx.stop_propagation();
+                                crate::workbench::debug::point_menu(&menu_path, line).show(
+                                    w.mouse_position(),
+                                    w,
+                                    cx,
+                                );
+                            }),
+                    )
                     .child(
                         row()
                             .id(("remove-breakpoint", i))

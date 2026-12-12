@@ -1450,6 +1450,9 @@ impl Workbench {
             .shadow_xl()
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.dismiss(w, cx)));
+        if let Picker::Breakpoint(edit) = picker {
+            picker_view = picker_view.child(div().pb(px(6.)).child(edit.title()));
+        }
         if let Picker::Extension {
             title: Some(title), ..
         } = picker
@@ -1571,7 +1574,10 @@ impl Workbench {
             );
         } else if !matches!(
             picker,
-            Picker::Line | Picker::NewBranch(_) | Picker::Extension { items: None, .. }
+            Picker::Line
+                | Picker::NewBranch(_)
+                | Picker::Breakpoint(_)
+                | Picker::Extension { items: None, .. }
         ) {
             let message = match picker {
                 Picker::Branches { list: None, .. } => "Reading local branches…",
@@ -1657,6 +1663,7 @@ impl Render for Workbench {
             .text_color(rgb(colors.text))
             .line_height(px(19.))
             .on_action(cx.listener(Self::command))
+            .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::run_menu))
             .on_action(
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),

@@ -53,7 +53,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain |
 | [Notebooks](../docs/notebooks.md) | Serializers, documents, editable cells, controllers, execution, cancellation, text, Markdown, PNG and JPEG output |
 | Custom editors | Local text and binary models, selectors, Reopen Editor With, save, undo and redo |
-| [Debugging](../examples/counter-debug) | One local DAP session, executable and inline adapters, initial configuration and resolution providers, descriptor and tracker factories, session events, custom requests, source breakpoints, stack frames, variables, stepping and evaluation |
+| [Debugging](../examples/counter-debug) | One local DAP session, executable and inline adapters, initial configuration and resolution providers, descriptor and tracker factories, session events, custom requests, source breakpoints with conditions, hit counts and log messages, stack frames, variables, stepping and evaluation |
 | Webviews | Panels, contributed views via `<viewId>.focus` in either side bar, dynamic titles, descriptions and badges, secondary view title actions with Codicons and a native overflow menu, script options, local resource roots, JSON and binary messages, visibility, reveal and disposal |
 
 User settings live under `CODE_GPUI_DATA_DIR/settings.json` and workspace settings under `.vscode/settings.json`. Extensions can update both and receive configuration change events. These settings feed the extension API. Native editor preferences are separate. File watchers coalesce bursts of changes. Where recursive OS events are unavailable, a polling fallback checks up to 5,000 entries and skips `.git`, `target` and `node_modules`. Rapid changes and atomic replacements can be coalesced or classified as creates.
@@ -126,7 +126,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `blur` | No active text editor, except while a contributed view has focus |
 | `command` | `id, args, resource?, resourceUri?` activates and executes a command. A path or full resource URI supplies a single URI argument |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
-| `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame` or `variables` with `id`, `toggle` with `path, line`, or `sync` with `points` |
+| `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame` or `variables` with `id`, `toggle` with `path, line`, `edit` with `path, line, field, value`, or `sync` with `points` |
 | `format` | `path, selectionOnly?` requests formatting for the document or primary selection. An empty selection expands to the current line |
 | `complete` | `path, session, version, anchor, position` and optional `automatic, triggerCharacter` |
 | `workspaceSymbols`, `resolveWorkspaceSymbol`, `dismissWorkspaceSymbols` | Search with `session, query`, resolve an `index` in that session, or cancel the session |

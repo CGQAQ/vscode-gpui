@@ -214,6 +214,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("debug.stop", "Debug: Stop", "shift-f5"),
     ("debug.pause", "Debug: Pause", "f6"),
     ("debug.toggle", "Debug: Toggle Breakpoint", "f9"),
+    (
+        "debug.condition",
+        "Debug: Add or Edit Conditional Breakpoint…",
+        "",
+    ),
+    ("debug.hitCondition", "Debug: Add or Edit Hit Count…", ""),
+    ("debug.logMessage", "Debug: Add or Edit Logpoint…", ""),
     ("debug.next", "Debug: Step Over", "f10"),
     ("debug.stepIn", "Debug: Step Into", "f11"),
     ("debug.stepOut", "Debug: Step Out", "shift-f11"),

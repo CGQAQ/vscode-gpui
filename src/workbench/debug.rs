@@ -1,19 +1,24 @@
+mod points;
 use super::*;
 use gpui::{App, AssetSource, MouseButton, MouseDownEvent, rgb};
 use gpui_kit::component::input::{
     GutterColumn, InputHitArea, LineDecoration, LineDecorationProvider,
 };
 use host::debug::{Breakpoint, Frame, Status, Update, Variable};
+pub(super) use points::{BreakpointEdit, point_menu};
 use std::{borrow::Cow, ops::Range, rc::Rc};
 
 // GPUI's editor draws gutter icons by asset path.
 pub(crate) struct EditorAssets;
 impl AssetSource for EditorAssets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        if path == "debug/breakpoint.svg" {
-            return Ok(Some(Cow::Borrowed(icons::CIRCLE_FILLED)));
-        }
-        gpui_kit::assets::Assets.load(path)
+        let icon = match path {
+            "debug/breakpoint.svg" => icons::CIRCLE_FILLED,
+            "debug/conditional.svg" => points::CONDITIONAL,
+            "debug/logpoint.svg" => points::LOG,
+            _ => return gpui_kit::assets::Assets.load(path),
+        };
+        Ok(Some(Cow::Borrowed(icon)))
     }
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
         gpui_kit::assets::Assets.list(path)
@@ -60,7 +65,7 @@ impl Debugger {
                     };
                     marks.push(
                         LineDecoration::new(point.line.saturating_sub(1))
-                            .with_gutter_icon("debug/breakpoint.svg", rgb(color).into()),
+                            .with_gutter_icon(point.marker(), rgb(color).into()),
                     );
                 }
             }
@@ -91,6 +96,7 @@ impl Debugger {
         self.clear_stack();
         for point in &mut self.points {
             point.verified = None;
+            point.message = None;
         }
     }
 }
@@ -168,7 +174,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.button == MouseButton::Left
+        if matches!(event.button, MouseButton::Left | MouseButton::Right)
             && let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
             && let Some(hit) = doc.editor.read(cx).hit_test(event.position)
             && matches!(
@@ -181,7 +187,11 @@ impl Workbench {
             && let Some(row) = hit.row
             && let Some(path) = doc.path.clone()
         {
-            self.toggle_point(path, row + 1, cx);
+            if event.button == MouseButton::Right {
+                point_menu(&path, row + 1).show(event.position, window, cx);
+            } else {
+                self.toggle_point(path, row + 1, cx);
+            }
             window.prevent_default();
             cx.stop_propagation();
         }
@@ -199,12 +209,7 @@ impl Workbench {
             {
                 self.debug.points.remove(ix);
             } else {
-                self.debug.points.push(Breakpoint {
-                    path,
-                    line,
-                    enabled: true,
-                    verified: None,
-                });
+                self.debug.points.push(Breakpoint::new(path, line));
             }
             self.sync_debug_markers(cx);
         }
@@ -220,11 +225,20 @@ impl Workbench {
         match action {
             "view" => self.show_side(Sidebar::Debug, window, cx),
             "console" => self.show_bottom(Bottom::Debug, window, cx),
-            "toggle" => {
+            "toggle" | "condition" | "hitCondition" | "logMessage" => {
                 if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
                     && let Some(path) = doc.path.clone()
                 {
-                    self.toggle_point(path, doc.current_selection(cx).1.line + 1, cx);
+                    let line = doc.current_selection(cx).1.line + 1;
+                    if action == "toggle" {
+                        self.toggle_point(path, line, cx);
+                    } else {
+                        self.edit_point(
+                            &BreakpointEdit::from_command(action, path, line),
+                            window,
+                            cx,
+                        );
+                    }
                 } else {
                     self.message(
                         "info",

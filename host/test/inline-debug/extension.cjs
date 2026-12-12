@@ -33,6 +33,7 @@ function adapter() {
 }
 
 exports.activate = context => {
+  let changed;
   context.subscriptions.push(
     debug.registerDebugConfigurationProvider('inline', {
       provideDebugConfigurations(folder) {
@@ -47,6 +48,10 @@ exports.activate = context => {
         return { onWillStopSession() { debug.activeDebugConsole.appendLine('Tracker stopped'); } };
       },
     }),
+    debug.onDidChangeBreakpoints(event => { if (event.changed.length) changed = event.changed[0]; }),
+    commands.registerCommand('inline.changes', () => window.showInformationMessage(JSON.stringify({
+      changed: changed === debug.breakpoints[0], logMessage: changed?.logMessage,
+    }))),
     commands.registerCommand('inline.inspect', async () => {
       const [point] = debug.breakpoints;
       const bp = await debug.activeDebugSession.getDebugProtocolBreakpoint(point);

@@ -15,15 +15,22 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
   let active, choosing = false, counter = 0;
 
   function notifyPoints() {
-    publish({ kind: 'points', points: [...breakpoints.values()].map(({ path, line, result, enabled }) => ({
-      path, line: line + 1, verified: result?.verified, enabled,
+    publish({ kind: 'points', points: [...breakpoints.values()].map(({ path, line, result, enabled, condition, hitCondition, logMessage }) => ({
+      path, line: line + 1, verified: result?.verified, message: result?.message, enabled, condition, hitCondition, logMessage,
     })) });
   }
 
   async function sync(path) {
     const session = active;
     if (!session?.configured) return;
-    const enabled = [...breakpoints.values()].filter(point => point.path === path && point.enabled);
+    // Never downgrade a logpoint or condition to an unconditional stop.
+    const enabled = [];
+    for (const point of breakpoints.values()) {
+      if (point.path !== path || !point.enabled) continue;
+      const unsupported = session.unsupported(point);
+      if (unsupported) point.result = { verified: false, message: 'Adapter does not support ' + unsupported };
+      else enabled.push(point);
+    }
     const result = await session.request('setBreakpoints', {
       source: { name: basename(path), path: URI.file(path) },
       breakpoints: enabled.map(({ line, condition, hitCondition, logMessage }) =>
@@ -34,25 +41,26 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
     notifyPoints();
   }
 
-  async function change(added, removed) {
+  async function change(added, removed, changed = []) {
     const paths = new Set();
     for (const id of removed) {
       const point = breakpoints.get(id);
       if (point) paths.add(point.path);
       breakpoints.delete(id);
     }
-    for (const dto of added) {
+    for (const dto of [...added, ...changed]) {
       const path = filePath(dto.uri);
       paths.add(path);
       breakpoints.set(dto.id, { ...dto, path });
     }
     notifyPoints();
-    await api.$acceptBreakpointsDelta({ added, removed });
+    await api.$acceptBreakpointsDelta({ added, removed, changed });
     await Promise.all([...paths].map(sync));
   }
 
-  const point = ({ path, line, enabled = true }) => ({
+  const point = ({ path, line, enabled = true, condition, hitCondition, logMessage }) => ({
     id: randomUUID(), type: 'source', uri: URI.file(path), line: line - 1, character: 0, enabled,
+    condition, hitCondition, logMessage,
   });
 
   async function start(event) {
@@ -86,9 +94,18 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
   async function action(event) {
     switch (event.action) {
       case 'sync': return change(event.points.map(point), [...breakpoints.keys()]);
+      case 'edit':
       case 'toggle': {
         const existing = [...breakpoints.values()].find(bp => bp.path === event.path && bp.line === event.line - 1);
-        return existing ? change([], [existing.id]) : change([point(event)], []);
+        if (event.action === 'toggle') return existing ? change([], [existing.id]) : change([point(event)], []);
+        const { field, value } = event;
+        if (!['condition', 'hitCondition', 'logMessage'].includes(field) || typeof value !== 'string') return;
+        const text = value.trim() ? value : undefined;
+        if (!existing) return text ? change([point({ ...event, [field]: text })], []) : undefined;
+        if (existing[field] === text) return;
+        // Preserve the extension-side SourceBreakpoint ID and its other fields.
+        const { path, result, ...dto } = existing;
+        return change([], [], [{ ...dto, [field]: text }]);
       }
       case 'start': return start(event);
       case 'stop': return active?.stop();
