@@ -29,7 +29,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.cancel_completion(window, cx);
+        self.cancel_completion(cx);
         self.active = ix.min(self.tabs.len().saturating_sub(1));
         self.groups.sync(self.tabs.len(), self.active);
         self.sync_panels();
@@ -222,18 +222,31 @@ impl Workbench {
         let debug_lines = editor.update(cx, |state, cx| {
             state.create_line_decorations_collection(self.debug.markers(path.as_deref()), cx)
         });
+        let typing = completions::Typing::attach(&editor, cx);
         let changes = cx.subscribe_in(
             &editor,
             window,
-            |this, editor, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::Change)
-                    && let Some(ix) = this.editor_index(editor)
-                {
-                    this.changed(ix, window, cx);
+            move |this, editor, event: &InputEvent, window, cx| {
+                let Some(ix) = this.editor_index(editor) else {
+                    return;
+                };
+                match event {
+                    InputEvent::Change => {
+                        this.changed(ix, window, cx);
+                        if let Some((end, ch)) = typing.take()
+                            && ix == this.active
+                        {
+                            this.typed(end, ch, window, cx);
+                        }
+                    }
+                    InputEvent::Blur if ix == this.active => {
+                        this.cancel_completion(cx);
+                    }
+                    _ => {}
                 }
             },
         );
-        let selection = cx.observe_in(&editor, window, |this, editor, window, cx| {
+        let selection = cx.observe(&editor, |this, editor, cx| {
             let Some(ix) = (0..2)
                 .filter_map(|group| this.groups.selected(group))
                 .find(|&ix| {
@@ -261,7 +274,7 @@ impl Workbench {
                 );
             }
             if ix == this.active {
-                this.cancel_completion(window, cx);
+                this.cancel_completion(cx);
             }
             cx.notify();
         });
@@ -314,7 +327,7 @@ impl Workbench {
             host.send(doc.snapshot(text_active))
         }
         if text_active {
-            self.cancel_completion(window, cx);
+            self.cancel_completion(cx);
         }
         self.sync_diagnostics(cx);
         self.title(window);

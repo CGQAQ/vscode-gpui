@@ -334,7 +334,12 @@ async fn exercise(
         )
     });
     key(cx, "ctrl-space");
-    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Completions { .. })));
+    wait_for!(|a: &Workbench, _: &App| a.completion.menu().is_some());
+    key(cx, "down");
+    view.read_with(cx, |a, _| {
+        assert_eq!(a.completion.menu().unwrap().selected, 1)
+    });
+    key(cx, "up");
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.ends_with("TODO: "));
     view.read_with(cx, |a, _| {
@@ -513,8 +518,9 @@ async fn exercise(
         assert_eq!(doc.selection, (start, start));
     });
     let suggestions = |a: &Workbench, _: &App| {
-        matches!(a.picker, Some(Picker::Completions { .. }))
-            && a.choices.iter().any(|choice| choice.title == "answer")
+        a.completion
+            .menu()
+            .is_some_and(|menu| menu.items.iter().any(|choice| choice.label == "answer"))
     };
     view.read_with(cx, |a, _| a.execute("test.triggerCompletion"));
     wait_for!(suggestions);
@@ -522,11 +528,30 @@ async fn exercise(
     view.read_with(cx, |a, _| assert!(!a.tabs[a.active].dirty()));
     key(cx, "ctrl-space");
     wait_for!(suggestions);
+    key(cx, "escape");
+    view.update(cx, |app, cx| {
+        app.set_selection(
+            app.active,
+            Pos {
+                line: 0,
+                character: 14,
+            },
+            start,
+            cx,
+        );
+        app.toast = None;
+    });
     key(cx, "a");
+    wait_for!(suggestions);
+    // Input stays in the buffer while suggestions are open.
     key(cx, "n");
-    wait_for!(|a: &Workbench, cx: &App| suggestions(a, cx) && a.choices.len() == 1);
+    key(cx, "s");
+    wait_for!(|a: &Workbench, cx: &App| suggestions(a, cx)
+        && a.completion.menu().unwrap().items.len() == 1
+        && a.tabs[a.active].doc().unwrap().text.as_ref() == source
+        && a.picker.is_none());
     draw(cx, "completion");
-    key(cx, "enter");
+    key(cx, "tab");
     let end = Pos {
         line: 1,
         character: 22,
@@ -546,6 +571,52 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!(
         "Verified suggestion cancellation, lazy import, follow-up command, caret and atomic undo."
+    );
+
+    let member = root.join("member.js");
+    let prefix = "const value = math";
+    fs::write(&member, prefix).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(
+                &member,
+                Some(Pos {
+                    line: 0,
+                    character: prefix.len()
+                }),
+                w,
+                cx
+            ));
+        })
+        .unwrap();
+    key(cx, ".");
+    wait_for!(|a: &Workbench, _: &App| a
+        .completion
+        .menu()
+        .is_some_and(|menu| menu.items.len() == 1
+            && menu.items[0].detail.as_deref() == Some("Member of math")));
+    draw(cx, "completion-member");
+    let caret = view.read_with(cx, |app, cx| {
+        let state = app.tabs[app.active].doc().unwrap().editor.read(cx);
+        let geo = state.prepaint_caret_geometry().unwrap();
+        let bounds = geo.cursor_bounds();
+        (
+            f32::from(bounds.left()) + 20.,
+            f32::from(bounds.top() + geo.scroll_offset().y + geo.line_height()) + 12.,
+        )
+    });
+    click(cx, caret.0, caret.1);
+    wait_for!(
+        |a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().text.as_ref()
+            == "const value = math.answer"
+    );
+    key(cx, "cmd-z");
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty() && a.completion.menu().is_none());
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified automatic suggestions, editor typing, Tab, dot trigger and pointer acceptance."
     );
 
     // Split the two existing text editors, then switch groups with the mouse,

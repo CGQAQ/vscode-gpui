@@ -183,6 +183,7 @@ pub struct PickItem {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Completion {
+    pub kind: Option<u32>,
     pub label: String,
     pub detail: Option<String>,
 }

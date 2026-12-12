@@ -2,19 +2,80 @@
 //! authorize the host to replace text, even if two requests use the same caret.
 use super::*;
 use gpui::App;
-use std::ops::Range;
+use gpui_kit::component::input::{CompletionProvider, Rope};
+use lsp_types::{CompletionContext, CompletionResponse};
+use std::{cell::Cell, ops::Range, rc::Rc};
+
+// This hook runs only on text input. Silent edits (paste, undo, host updates)
+// bypass it. Keep the trigger until Change has published the new document.
+#[derive(Default)]
+pub(super) struct Typing(Cell<Option<(usize, char)>>);
+
+impl CompletionProvider for Typing {
+    fn is_completion_trigger(&self, start: usize, text: &str, _: &mut App) -> bool {
+        self.0.set(
+            text.chars()
+                .next()
+                .filter(|ch| ch.len_utf8() == text.len() && !ch.is_control())
+                .map(|ch| (start + text.len(), ch)),
+        );
+        // Workbench owns the popup and resolves items through the host.
+        false
+    }
+
+    fn completions(
+        &self,
+        _: &Rope,
+        _: usize,
+        _: CompletionContext,
+        _: &mut Window,
+        _: &mut App,
+    ) -> Task<anyhow::Result<CompletionResponse>> {
+        Task::ready(Ok(CompletionResponse::Array(Vec::new())))
+    }
+}
+
+impl Typing {
+    pub(super) fn attach(editor: &Entity<EditorState>, cx: &mut App) -> Rc<Self> {
+        let typing = Rc::new(Self::default());
+        editor.update(cx, |state, _| {
+            state.lsp_mut().completion_provider = Some(typing.clone())
+        });
+        typing
+    }
+
+    pub(super) fn take(&self) -> Option<(usize, char)> {
+        self.0.take()
+    }
+}
+
+pub(super) struct Menu {
+    pub session: u64,
+    pub items: Vec<host::Completion>,
+    pub selected: usize,
+    pub scroll: UniformListScrollHandle,
+}
 
 #[derive(Default)]
 pub(super) struct Completions {
     next: u64,
     current: Option<Request>,
+    timer: Option<Task<()>>,
 }
 
-#[derive(PartialEq)]
 enum Phase {
     Loading,
-    Choosing,
+    Choosing(Menu),
     Resolving,
+}
+
+impl Completions {
+    pub(super) fn menu(&self) -> Option<&Menu> {
+        match &self.current.as_ref()?.phase {
+            Phase::Choosing(menu) => Some(menu),
+            _ => None,
+        }
+    }
 }
 
 struct Request {
@@ -22,6 +83,7 @@ struct Request {
     path: PathBuf,
     version: u64,
     selection: (Pos, Pos),
+    automatic: bool,
     phase: Phase,
 }
 
@@ -38,14 +100,60 @@ impl Workbench {
         let Tab::Doc(doc) = self.tabs.get(self.active)? else {
             return None;
         };
-        (self.picker.is_none() && doc.editor.focus_handle(cx).is_focused(window)).then_some(doc)
+        let state = doc.editor.read(cx);
+        (self.picker.is_none()
+            && doc.editor.focus_handle(cx).is_focused(window)
+            && !state.is_composing()
+            && state.selections().len() == 1)
+            .then_some(doc)
+    }
+
+    pub(super) fn typed(
+        &mut self,
+        end: usize,
+        ch: char,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.completion_editor(window, cx) else {
+            return;
+        };
+        if self.host.is_none()
+            || doc.path.is_none()
+            || doc.editor.read(cx).selected_range() != (end..end)
+        {
+            return;
+        }
+        let version = doc.version;
+        self.completion.timer = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(100))
+                .await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                if let Some(doc) = app.completion_editor(window, cx)
+                    && doc.version == version
+                    && doc.editor.read(cx).selected_range() == (end..end)
+                {
+                    app.request_completion(Some(ch), window, cx);
+                }
+            });
+        }));
     }
 
     pub(super) fn complete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.request_completion(None, window, cx);
+    }
+
+    fn request_completion(
+        &mut self,
+        trigger: Option<char>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.picker.is_some() {
             return;
         }
-        self.cancel_completion(window, cx);
+        self.cancel_completion(cx);
         self.completion.next += 1;
         let session = self.completion.next;
         let Some(doc) = self.completion_editor(window, cx) else {
@@ -62,30 +170,25 @@ impl Workbench {
         let (anchor, position) = doc.current_selection(cx);
         let version = doc.version;
         self.send(json!({"type":"complete","session":session,"path":path,
-            "version":version,"anchor":anchor,"position":position}));
+            "version":version,"anchor":anchor,"position":position,
+            "automatic":trigger.is_some(),"triggerCharacter":trigger}));
         self.completion.current = Some(Request {
             session,
             path: path.clone(),
             version,
             selection: (anchor, position),
+            automatic: trigger.is_some(),
             phase: Phase::Loading,
         });
     }
 
-    pub(super) fn cancel_completion(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    pub(super) fn cancel_completion(&mut self, cx: &mut Context<Self>) -> bool {
+        let timer = self.completion.timer.take().is_some();
         let Some(request) = self.completion.current.take() else {
-            return false;
+            return timer;
         };
         self.send(json!({"type":"dismissCompletion", "session":request.session}));
-        if matches!(self.picker, Some(Picker::Completions { .. })) {
-            self.picker = None;
-            if self.query.focus_handle(cx).is_focused(window) {
-                self.focus_editor(window, cx);
-            }
+        if matches!(request.phase, Phase::Choosing(_)) {
             cx.notify();
         }
         true
@@ -103,7 +206,7 @@ impl Workbench {
         let Some(request) = &self.completion.current else {
             return;
         };
-        if request.session != session || request.phase != Phase::Loading {
+        if request.session != session || !matches!(request.phase, Phase::Loading) {
             return;
         }
         if request.path != path
@@ -112,38 +215,87 @@ impl Workbench {
                 .completion_editor(window, cx)
                 .is_some_and(|doc| request.matches(doc, cx))
         {
-            self.cancel_completion(window, cx);
+            self.cancel_completion(cx);
         } else if items.is_empty() {
+            let automatic = request.automatic;
             self.completion.current = None;
-            self.message("info", "No suggestions.", cx);
+            if !automatic {
+                self.message("info", "No suggestions.", cx);
+            }
         } else {
-            self.completion.current.as_mut().unwrap().phase = Phase::Choosing;
-            self.pick(Picker::Completions { session, items }, window, cx);
+            self.completion.current.as_mut().unwrap().phase = Phase::Choosing(Menu {
+                session,
+                items,
+                selected: 0,
+                scroll: Default::default(),
+            });
+            cx.notify();
         }
+    }
+
+    pub(super) fn completion_key(
+        &mut self,
+        key: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if key.modifiers.modified() || self.completion_editor(window, cx).is_none() {
+            return false;
+        }
+        if key.key == "escape" {
+            return self.cancel_completion(cx);
+        }
+        let Some(Request {
+            phase: Phase::Choosing(menu),
+            ..
+        }) = self.completion.current.as_mut()
+        else {
+            return false;
+        };
+        let count = menu.items.len();
+        let ix = menu.selected;
+        match key.key.as_str() {
+            "up" => menu.selected = (ix + count - 1) % count,
+            "down" => menu.selected = (ix + 1) % count,
+            "pageup" => menu.selected = ix.saturating_sub(8),
+            "pagedown" => menu.selected = (ix + 8).min(count - 1),
+            "enter" | "tab" => {
+                let session = menu.session;
+                self.choose_completion(session, ix, window, cx);
+                return true;
+            }
+            _ => return false,
+        }
+        menu.scroll
+            .scroll_to_item(menu.selected, ScrollStrategy::Nearest);
+        cx.notify();
+        true
     }
 
     pub(super) fn choose_completion(
         &mut self,
         session: u64,
-        index: Option<usize>,
+        index: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(request) = &self.completion.current else {
             return;
         };
-        if request.session != session || request.phase != Phase::Choosing {
+        if request.session != session
+            || !matches!(&request.phase, Phase::Choosing(menu) if index < menu.items.len())
+        {
             return;
         }
-        if let Some(index) = index
-            && self
-                .completion_editor(window, cx)
-                .is_some_and(|doc| request.matches(doc, cx))
+        if self
+            .completion_editor(window, cx)
+            .is_some_and(|doc| request.matches(doc, cx))
         {
             self.completion.current.as_mut().unwrap().phase = Phase::Resolving;
             self.send(json!({"type":"acceptCompletion","session":session,"index":index}));
+            cx.notify();
         } else {
-            self.cancel_completion(window, cx);
+            self.cancel_completion(cx);
         }
     }
 
@@ -156,7 +308,7 @@ impl Workbench {
         let Some(request) = self
             .completion
             .current
-            .take_if(|r| r.session == edit.session && r.phase == Phase::Resolving)
+            .take_if(|r| r.session == edit.session && matches!(r.phase, Phase::Resolving))
         else {
             return false;
         };

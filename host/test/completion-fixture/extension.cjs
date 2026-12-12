@@ -1,7 +1,9 @@
-const { commands, languages, window, CompletionItem, Position, Range, SnippetString, TextEdit } = require('vscode');
+const { commands, languages, window, CompletionItem, CompletionItemKind, CompletionTriggerKind,
+  Position, Range, SnippetString, TextEdit } = require('vscode');
 
 const suggest = () => commands.executeCommand('editor.action.triggerSuggest');
 const message = text => window.showInformationMessage(text);
+const protocol = { language: 'plaintext', pattern: '**/completion-protocol.txt' };
 const waiting = (name, token) => new Promise(resolve => {
   token.onCancellationRequested(() => {
     message('Cancelled ' + name);
@@ -12,6 +14,7 @@ const waiting = (name, token) => new Promise(resolve => {
 
 exports.activate = context => {
   let resolved = 0, accepted = 0;
+  let waited = false;
   context.subscriptions.push(
     commands.registerCommand('test.triggerCompletion', suggest),
     commands.registerCommand('test.completionStats', () => message(JSON.stringify({ resolved, accepted }))),
@@ -22,7 +25,7 @@ exports.activate = context => {
     }),
     languages.registerCompletionItemProvider('javascript', {
       provideCompletionItems() {
-        const item = new CompletionItem('answer');
+        const item = new CompletionItem('answer', CompletionItemKind.Function);
         item.detail = 'Auto import from ./answer';
         item.insertText = new SnippetString('answer()$0');
         item.command = { command: 'test.completionAccepted', title: 'Accepted', arguments: [{ name: 'answer' }] };
@@ -34,11 +37,32 @@ exports.activate = context => {
         return item;
       },
     }),
-    languages.registerCompletionItemProvider({ language: 'plaintext', pattern: '**/completion-protocol.txt' }, {
-      provideCompletionItems(doc, position, token) {
+    languages.registerCompletionItemProvider('javascript', {
+      provideCompletionItems(_doc, _position, _token, context) {
+        if (context.triggerKind !== CompletionTriggerKind.TriggerCharacter || context.triggerCharacter !== '.') return;
+        const item = new CompletionItem('answer', CompletionItemKind.Property);
+        item.detail = 'Member of math';
+        return [item];
+      },
+    }, '.'),
+    languages.registerCompletionItemProvider(protocol, {
+      provideCompletionItems(doc, position, token, context) {
         const mode = doc.lineAt(0).text;
-        if (mode === 'wait') return waiting('provider', token);
+        if (mode === 'wait') {
+          if (waited) return [new CompletionItem('waiting')];
+          waited = true;
+          return waiting('provider', token);
+        }
         if (mode === 'many') return Array.from({ length: 2100 }, (_, i) => new CompletionItem(String(i)));
+        if (mode === 'rank') {
+          if (context.triggerKind !== CompletionTriggerKind.Invoke || context.triggerCharacter !== undefined) return;
+          return [
+            ['ansIgnored', 'unrelated', '0'], ['second', 'answer', '2'], ['first', 'answer', '1'],
+            ['third', 'answer', '2'], ['fuzzy', 'addNewSection', '0'],
+          ].map(([label, filterText, sortText]) => Object.assign(new CompletionItem(label), {
+            filterText, sortText, range: new Range(position.translate(0, -3), position),
+          }));
+        }
         if (position.character < 3) return [];
         const eager = new CompletionItem('snippet');
         eager.range = new Range(position.translate(0, -3), position);
@@ -57,6 +81,18 @@ exports.activate = context => {
       },
       resolveCompletionItem(item, token) {
         if (item.label === 'delayed') return waiting('resolve', token);
+        if (item.label === 'first') {
+          item.additionalTextEdits = [TextEdit.insert(new Position(0, 0), 'resolved\n')];
+          return item;
+        }
+      },
+    }),
+    languages.registerCompletionItemProvider(protocol, {
+      provideCompletionItems(doc, position) {
+        if (doc.lineAt(0).text !== 'rank') return;
+        return [Object.assign(new CompletionItem('fourth'), {
+          filterText: 'answer', sortText: '2', range: new Range(position.translate(0, -3), position),
+        })];
       },
     }),
   );

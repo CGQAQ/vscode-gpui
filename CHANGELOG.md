@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.26.0
+
+Suggestions now appear next to the caret while you type. Extension trigger characters request matching providers, and word suggestions use the provider’s filter and sort text. Use the arrow keys, Enter, Tab or a click to accept a suggestion. Escape cancels pending results.
+
 ## 0.25.1
 
 Open VSX requests now retry once if the connection closes before a response arrives. The client leaves rate limits, certificate checks and interrupted downloads intact.

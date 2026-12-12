@@ -15,11 +15,12 @@ async function setup(t, text = 'const value = ans', position = pos(0, 17), langu
     anchor: position, activePosition: position, dirty: false,
   };
   h.send(doc);
-  const complete = session => h.send({
+  const complete = (session, triggerCharacter) => h.send({
     type: 'complete', path: doc.path, version: doc.version, position: doc.activePosition, anchor: doc.anchor, session,
+    ...(triggerCharacter === undefined ? {} : { automatic: true, triggerCharacter }),
   });
-  async function items(session) {
-    complete(session);
+  async function items(session, triggerCharacter) {
+    complete(session, triggerCharacter);
     const result = await h.next('completions');
     assert.equal(result.session, session);
     assert.equal(result.path, doc.path);
@@ -34,6 +35,61 @@ async function setup(t, text = 'const value = ans', position = pos(0, 17), langu
     message: async () => (await h.next('message')).text,
   };
 }
+
+test('Automatic punctuation selects only registered providers with the exact trigger context', async t => {
+  const { h, doc, items, accept } = await setup(t, 'math.', pos(0, 5));
+  assert.deepEqual(await items(1, '.'), [{ label: 'answer', detail: 'Member of math', kind: 9 }]);
+  accept(1);
+  const edit = await h.next('completionEdit');
+  assert.equal(edit.text, 'math.answer');
+  assert.deepEqual(edit.position, pos(0, 11));
+  h.result(edit, undefined, false);
+  h.send(Object.assign(doc, { text: 'math;', version: 2 }));
+  assert.deepEqual(await items(2, ';'), []);
+  assert.deepEqual(await items(3), [{ label: 'answer', detail: 'Auto import from ./answer', kind: 1 }]);
+  await h.stop();
+});
+
+test('Automatic word requests hide unrelated entries and preserve lazy imports', async t => {
+  const { h, doc, items, accept } = await setup(t, 'xyz', pos(0, 3));
+  assert.deepEqual(await items(1, 'z'), []);
+  h.send(Object.assign(doc, { text: 'ans', version: 2 }));
+  assert.deepEqual(await items(2, 's'), [{ label: 'answer', detail: 'Auto import from ./answer', kind: 1 }]);
+  accept(2);
+  const edit = await h.next('completionEdit');
+  assert.equal(edit.text, 'import { answer } from "./answer";\nanswer()');
+  assert.deepEqual(edit.position, pos(1, 8));
+  h.result(edit, undefined, false);
+  await h.stop();
+});
+
+test('Filtering uses each insertion range, stable score and sortText order, then resolves the displayed item', async t => {
+  const { h, items, accept } = await setup(t, 'rank\r\n🐈oldans', pos(1, 8), 'plaintext');
+  const labels = entries => entries.map(item => item.label);
+  assert.deepEqual(labels(await items(1)), ['ansIgnored', 'second', 'first', 'third', 'fuzzy', 'fourth']);
+  assert.deepEqual(labels(await items(2, 's')), ['first', 'second', 'third', 'fourth', 'fuzzy']);
+  accept(2, 0);
+  const edit = await h.next('completionEdit');
+  assert.equal(edit.text, 'resolved\r\nrank\r\n🐈oldfirst');
+  assert.deepEqual(edit.position, pos(2, 10));
+  h.result(edit, undefined, false);
+  await h.stop();
+});
+
+test('A newer automatic request cancels pending provider work and replaces its session', async t => {
+  const { h, complete, items, accept, message } = await setup(t, 'wait', pos(0, 4), 'plaintext');
+  complete(1, 't');
+  assert.equal(await message(), 'Waiting provider');
+  assert.deepEqual(await items(2, 't'), [{ label: 'waiting' }]);
+  assert.equal(await message(), 'Cancelled provider');
+  accept(1);
+  accept(2);
+  const edit = await h.next('completionEdit');
+  assert.equal(edit.session, 2);
+  assert.equal(edit.text, 'waiting');
+  h.result(edit, undefined, false);
+  await h.stop();
+});
 
 test('Other plaintext documents still use the workbench provider alone', async t => {
   const p = project(t);
@@ -55,7 +111,7 @@ test('Selection resolves a single import and runs its cached command only after 
   const { h, doc, items, accept, stats, message } = await setup(t);
   h.command('test.triggerCompletion');
   await h.next('triggerSuggest');
-  assert.deepEqual(await items(1), [{ label: 'answer', detail: 'Auto import from ./answer' }]);
+  assert.deepEqual(await items(1), [{ label: 'answer', detail: 'Auto import from ./answer', kind: 1 }]);
   assert.deepEqual(await stats(), { resolved: 0, accepted: 0 });
   accept(1);
   accept(1);

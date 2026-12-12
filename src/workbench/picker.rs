@@ -16,10 +16,6 @@ pub(super) enum Picker {
         targets: Vec<language::Target>,
         references: bool,
     },
-    Completions {
-        session: u64,
-        items: Vec<host::Completion>,
-    },
 }
 
 impl Picker {
@@ -38,7 +34,6 @@ impl Picker {
                     "Go to location"
                 }
             }
-            Self::Completions { .. } => "Select a suggestion",
         }
     }
 }
@@ -113,9 +108,7 @@ impl Workbench {
         if self.picker.is_some() {
             self.dismiss(window, cx)
         }
-        if !matches!(picker, Picker::Completions { .. }) {
-            self.cancel_completion(window, cx);
-        }
+        self.cancel_completion(cx);
         self.query.update(cx, |q, cx| {
             // GPUI shapes the placeholder as one line. Multiline details are
             // rendered in full above the input, including workspace trust prompts.
@@ -133,14 +126,8 @@ impl Workbench {
         self.filter(cx);
     }
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.picker.take() {
-            Some(Picker::Extension { request_id, .. }) => {
-                self.reply(request_id, false, Value::Null)
-            }
-            Some(Picker::Completions { .. }) => {
-                self.cancel_completion(window, cx);
-            }
-            _ => {}
+        if let Some(Picker::Extension { request_id, .. }) = self.picker.take() {
+            self.reply(request_id, false, Value::Null);
         }
         self.focus_editor(window, cx);
         cx.notify();
@@ -227,11 +214,6 @@ impl Workbench {
                     add(i, &display, &relative.to_string_lossy());
                 }
             }
-            Picker::Completions { items, .. } => {
-                for (ix, item) in items.iter().enumerate() {
-                    add(ix, &item.label, item.detail.as_deref().unwrap_or(""));
-                }
-            }
             _ => {}
         }
         list.sort_by_key(|c| c.score);
@@ -302,9 +284,6 @@ impl Workbench {
                     self.go_to_target(target, window, cx);
                 }
             }
-            Picker::Completions { session, items } => {
-                self.choose_completion(session, item.filter(|i| *i < items.len()), window, cx);
-            }
         }
         cx.notify();
     }
@@ -340,8 +319,6 @@ impl Workbench {
             self.gallery
                 .query
                 .update(cx, |input, cx| input.clean(window, cx));
-        } else if key == "escape" && self.cancel_completion(window, cx) {
-            // A provider can still be loading or resolving after the picker closes.
         } else if key == "escape" && self.toast.is_some() {
             self.toast = None
         } else {

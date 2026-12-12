@@ -1,5 +1,7 @@
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { fuzzyScore } from 'vs/base/common/filters.js';
+import { compareIgnoreCase } from 'vs/base/common/strings.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import { CompletionItemInsertTextRule, CompletionTriggerKind } from 'vs/editor/common/languages.js';
@@ -9,6 +11,53 @@ const limit = 2000;
 const start = { line: 0, character: 0 };
 const equal = (a, b) => a.line === b.line && a.character === b.character;
 const position = (line, column) => ({ line: line - 1, character: column - 1 });
+
+// Scan only up to the current line. Offsets in the document and the
+// provider's insertion ranges both count UTF-16 code units.
+function leadingText(text, position) {
+  let offset = 0;
+  for (let i = 0; i < position.line; i++) {
+    offset = text.indexOf('\n', offset) + 1;
+    if (!offset) return '';
+  }
+  return text.slice(offset, offset + position.character);
+}
+
+function automaticRequest({ position, triggerCharacter }, text, handles, triggers) {
+  const leading = leadingText(text, position);
+  const invoke = { triggerKind: CompletionTriggerKind.Invoke };
+  if (typeof triggerCharacter !== 'string' || !/^.$/u.test(triggerCharacter) || !leading.endsWith(triggerCharacter)) {
+    return { handles: [], context: invoke };
+  }
+  const exact = handles.filter(handle => triggers.get(handle)?.has(triggerCharacter));
+  if (exact.length) {
+    return { handles: exact, context: { triggerKind: CompletionTriggerKind.TriggerCharacter, triggerCharacter } };
+  }
+  // The upstream scorer considers at most 128 UTF-16 units.
+  const word = leading.slice(-128).match(/[$\p{ID_Continue}]+$/u)?.[0];
+  if (!word || !Number.isNaN(Number(word))) return { handles: [], context: invoke };
+  return { handles, context: invoke, leading, word };
+}
+
+function matchScore({ range, dto, label }, position, { leading, word }) {
+  if (range.startLineNumber !== position.line + 1 || range.endLineNumber !== position.line + 1 ||
+      range.startColumn < 1 || range.startColumn > position.character + 1 || range.endColumn < position.character + 1) {
+    return undefined;
+  }
+  // Explicit trigger characters (e.g. the dot in math.) don't form a
+  // word. For quick suggestions, score each provider's own replacement span.
+  if (!leading) return 0;
+  const prefix = leading.slice(range.startColumn - 1).trimStart() || word;
+  const filter = dto[field.filterText] ?? label;
+  if (typeof filter !== 'string') return undefined;
+  return fuzzyScore(prefix, prefix.toLowerCase(), 0, filter, filter.toLowerCase(), 0)?.[0];
+}
+
+function rank(items) {
+  // Stable ties retain selector priority, registration and provider order.
+  items.sort((a, b) => b.score - a.score || compareIgnoreCase(a.sort, b.sort));
+  if (items.length > limit) items.length = limit;
+}
 
 function insertion({ dto, range, label }) {
   let insertText = dto[field.insertText] ?? label;
@@ -73,6 +122,7 @@ function transaction(source, caret, item, additional = []) {
 export function createCompletions({ ext, docs, active, activate, providers, request, send, execute }) {
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map();
+  const triggers = new Map();
   const resolvable = new Set();
   let current;
 
@@ -115,12 +165,14 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
       await activate('onLanguage:' + doc.languageId);
       const pos = { lineNumber: position.line + 1, column: position.character + 1 };
       const items = [];
-      for (const handle of providers(registry, doc)) {
+      const handles = providers(registry, doc);
+      const query = event.automatic ? automaticRequest(event, doc.text, handles, triggers)
+        : { handles, context: { triggerKind: CompletionTriggerKind.Invoke } };
+      for (const handle of query.handles) {
         if (!fresh(state)) return;
         let result;
         try {
-          result = await features.$provideCompletionItems(handle, URI.file(path), pos,
-            { triggerKind: CompletionTriggerKind.Invoke }, state.source.token);
+          result = await features.$provideCompletionItems(handle, URI.file(path), pos, query.context, state.source.token);
         } catch (error) {
           if (fresh(state)) console.warn(error);
           continue;
@@ -133,21 +185,27 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
           if (typeof label !== 'string') continue;
           const detail = dto[field.detail] ?? dto[field.label].detail;
           const ranges = dto[field.range] ?? result[list.defaultRanges];
-          const item = { handle, dto, label, range: ranges.insert ?? ranges };
-          if (session == null) {
-            items.push({ label, detail, ...insertion(item) });
-          } else {
-            state.items.push(item);
-            items.push({
-              label: label.slice(0, 512).toWellFormed(),
-              detail: typeof detail === 'string' ? detail.slice(0, 1024).toWellFormed() : undefined,
-            });
-            if (items.length === limit) break;
+          const item = { handle, dto, label, detail, range: ranges.insert ?? ranges };
+          if (event.automatic) {
+            item.score = matchScore(item, position, query);
+            if (item.score === undefined) continue;
+            item.sort = typeof dto[field.sortText] === 'string' ? dto[field.sortText] : label;
+            // Keep strong matches from later providers even on large lists.
+            if (state.items.length === 2 * limit) rank(state.items);
           }
+          if (session == null) items.push({ label, detail, ...insertion(item) });
+          else state.items.push(item);
+          if (!event.automatic && state.items.length === limit) break;
         }
-        if (state.items.length === limit) break;
+        if (!event.automatic && state.items.length === limit) break;
       }
       if (!fresh(state)) return;
+      if (event.automatic) rank(state.items);
+      for (const { label, detail, dto } of state.items) items.push({
+        label: label.slice(0, 512).toWellFormed(),
+        detail: typeof detail === 'string' ? detail.slice(0, 1024).toWellFormed() : undefined,
+        kind: dto[field.kind],
+      });
       send({ type: 'completions', session, path, version, items });
       if (state.items.length) state.phase = 'ready';
     } finally {
@@ -190,10 +248,11 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
     complete, accept, cancel,
     dismiss({ session }) { if (current?.event.session === session) cancel(); },
     invalidate() { if (current && current.phase !== 'applying' && !fresh(current)) cancel(); },
-    register(handle, selector, _triggerCharacters, canResolve) {
+    register(handle, selector, triggerCharacters, canResolve) {
       registry.set(handle, selector);
+      triggers.set(handle, new Set(triggerCharacters));
       if (canResolve) resolvable.add(handle);
     },
-    unregister(handle) { registry.delete(handle); resolvable.delete(handle); },
+    unregister(handle) { registry.delete(handle); triggers.delete(handle); resolvable.delete(handle); },
   };
 }

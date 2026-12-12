@@ -3,6 +3,7 @@ mod extension;
 mod gallery;
 mod secondary;
 mod source_control;
+mod suggestions;
 use super::*;
 use gpui::{
     Div, FontWeight, MouseButton, MouseMoveEvent, Stateful, WindowControlArea, div, px, relative,
@@ -1680,5 +1681,8 @@ impl Render for Workbench {
                 )
             })
             .when_some(self.picker.as_ref(), |s, p| s.child(self.overlay(p, cx)))
+            .when_some(self.completion.menu(), |s, menu| {
+                s.child(self.suggestion_menu(menu, cx))
+            })
     }
 }

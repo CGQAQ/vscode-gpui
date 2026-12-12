@@ -96,7 +96,7 @@ impl Workbench {
 
     fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.host = None;
-        self.cancel_completion(window, cx);
+        self.cancel_completion(cx);
         self.last_tabs = None;
         self.progress.clear();
         self.decorations.clear(cx);
