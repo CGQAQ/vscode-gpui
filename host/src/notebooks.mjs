@@ -251,7 +251,10 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       const intact = await read(path).then(data => data.equals(saved), () => false);
       const source = { id: copy.book.id, revision: copy.revision,
         unchanged: intact && copy.book.versionId === copy.versionId && !copy.book.closed };
-      send(display(book, { source, cell: index }));
+      const opened = display(book, { source, cell: index });
+      if (copy.acknowledge) {
+        if (!(await request(opened)).ok) throw new Error('Could not replace the source notebook');
+      } else send(opened);
     }
     return book;
   }
@@ -332,7 +335,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         const { path, cell } = target;
         if (bytes.length > limit) throw new Error('Serialized notebook exceeds 16 MiB');
         if (byPath(path) || opening.has(path)) throw new Error('The destination notebook is already open.');
-        const task = load(path, cell, { book, bytes, versionId, revision, selections: target.selections });
+        const task = load(path, cell, { book, bytes, versionId, revision, selections: target.selections, acknowledge: target.acknowledge });
         opening.set(path, task);
         try { await task; } finally { opening.delete(path); }
         return;
@@ -479,8 +482,36 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     await delta({ removedEditors: [book.id], removedDocuments: [book.uri] });
   }
 
+  function saveTarget(path) {
+    const book = byPath(path);
+    if (!book?.attached) return;
+    const { id, revision, versionId } = book;
+    return {
+      target: { kind: 'notebook', path, id, revision },
+      async save(action) {
+        try {
+          if (book.closed || books.get(id) !== book || book.versionId !== versionId) {
+            throw new Error('Notebook changed before save');
+          }
+          if (action) {
+            await save(book, { ...action, acknowledge: true });
+            return true;
+          }
+          const result = await save(book);
+          notify(book, 'saved', result);
+          return result.clean;
+        } catch (error) {
+          if (action && !book.closed) notify(book, 'failed', { message: error.message });
+          else throw error;
+          return false;
+        }
+      },
+    };
+  }
+
   return {
-    syncEditors,
+    syncEditors, saveTarget,
+    dirtyTargets: () => [...books.values()].filter(b => b.attached && b.dirty).map(b => saveTarget(b.path)),
     contentProviders() {
       // Manifest-only entries must be visible before serializer activation.
       const entries = new Map();

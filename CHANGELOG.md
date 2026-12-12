@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.157.0
+
+Route extension Save As requests through native destination dialogs for open text, provider, notebook and custom editors. Queue them with other modal requests, recheck the model after the prompt and wait for provider completion. Include dirty untitled drafts when requested by Save All.
+
 ## 0.156.0
 
 Render extension editor title actions as compact toolbar icons for active text files, provider documents and diffs. Respect context and product icon themes, show submenu choices, and move excess actions into More as groups narrow. Revalidate targets before dispatch.

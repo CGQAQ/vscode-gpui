@@ -25,6 +25,7 @@ import { createTabs } from './tabs.mjs';
 import { createDiff } from './diff.mjs';
 import { setup } from './extensions.mjs';
 import { createLanguageStatus } from './language-status.mjs';
+import { workspaceSaves } from './workspace-save.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
 import { createTrees } from './trees.mjs';
@@ -66,7 +67,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs'];
+    const interactive = ['saveAsRequest', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs'];
     const timer = interactive.includes(message.type) ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });
@@ -271,11 +272,7 @@ const services = {
   },
   MainThreadWorkspace: {
     ...search.methods,
-    async $save(uri, options) {
-      if (options?.saveAs) return;
-      return await docs.save(uri.scheme === 'file' ? filePath(uri) : 'virtual:' + URI.revive(uri).toString()) ? uri : undefined;
-    },
-    $saveAll: docs.saveAll,
+    ...workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report }),
     $isResourceTrusted: () => true,
     $requestWorkspaceTrust: () => true,
     $resolveProxy: () => undefined,

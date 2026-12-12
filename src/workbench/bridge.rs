@@ -627,6 +627,9 @@ impl Workbench {
                 let ok = current && self.multi_cursor(&command, window, cx);
                 self.reply(request_id,ok,Value::Null);
             }
+            Event::SaveAsRequest { target, request_id } => {
+                self.workspace_save_as(target, request_id, window, cx);
+            }
             Event::SaveRequest { path, request_id } => {
                 if let Some(ix) = self.index(&path) {
                     self.request_save(ix, saving::Reason::Extension(request_id), window, cx);

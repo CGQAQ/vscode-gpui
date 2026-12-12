@@ -102,6 +102,7 @@ export function createNativeUI({ ext, request, send }) {
   const publish = state => send({ type: 'progress', ...state });
   return {
     modalMessage,
+    saveAsPrompt: target => prompt({ type: 'saveAsRequest', target }),
     services: {
       MainThreadClipboard: {
         async $readText() {

@@ -132,6 +132,8 @@ User shortcuts can override native and extension bindings. Use a leading minus o
 
 With matching extensions, set `"editor.formatOnSave": true` and configure `editor.codeActionsOnSave` (for example `{"source.fixAll":"explicit"}`). Manual saves run enabled actions, formatting and extension save listeners. Focus and window saves run actions marked `always`. Delayed saves run listeners only. Save As, custom editors and notebooks keep their own save paths. Formatting modified lines only is unavailable.
 
+Extensions can request **Save As** for an open file, notebook, custom editor or provider document. Choose a new local filename in the system dialog. A provider document remains open when you save a local copy. Extensions that include untitled files in **Save All** prompt for each unsaved draft and stop on cancellation.
+
 ## Recover a workspace
 
 Reopen the same folder to restore text tabs, pins, unsaved drafts, selections, nested editor groups, divider positions and sidebar widths, and word wrap. Choose **Keep and Close** when closing a window with unsaved text. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.

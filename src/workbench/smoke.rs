@@ -7040,6 +7040,7 @@ async fn exercise_saving(
         .update_in(cx, |a, w, cx| {
             a.extension_paths = vec![
                 PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/save-fixture"),
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/workspace-save-fixture"),
                 PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/hierarchy-fixture"),
             ];
             assert!(a.start_host(w, cx));
@@ -7070,11 +7071,42 @@ async fn exercise_saving(
         .doc()
         .is_some_and(|doc| !doc.dirty() && doc.text.as_ref() == "hook new"));
     assert_eq!(fs::read_to_string(&sample).unwrap(), "hook new");
+    let copy = root.join("workspace-copy.js");
+    let draft = root.join("workspace-untitled.txt");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.toggle_auto_save(w, cx);
+            app.new_file(w, cx);
+            let doc = app.tabs[app.active].doc().unwrap();
+            doc.editor.update(cx, |s, cx| s.replace_all("draft", w, cx));
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| app.tabs[app.active].dirty());
+    for destination in [None, Some(copy.clone())] {
+        view.update(cx, |app, _| {
+            app.saves.destinations.push_back(destination);
+            app.send(json!({"type":"command","id":"test.workspaceSaveAs","args":[sample]}));
+        });
+        wait_for!(|app: &Workbench, _: &App| app.saves.destinations.is_empty());
+    }
+    wait_for!(|app: &Workbench, _: &App| app.index(&copy).is_some());
+    view.update(cx, |app, _| {
+        assert!(app.index(&sample).is_none());
+        assert!(app.tabs[app.active].path().is_none());
+        assert_eq!(fs::read_to_string(&sample).unwrap(), "hook new");
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "hook new");
+        app.saves.destinations.push_back(Some(draft.clone()));
+        app.send(json!({"type":"command","id":"test.workspaceSaveAll","args":[true]}));
+    });
+    wait_for!(|app: &Workbench, _: &App| app.index(&draft) == Some(app.active));
+    assert_eq!(fs::read_to_string(&draft).unwrap(), "draft");
+    println!(
+        "Verified extension Save As cancellation, inactive editor identity and Save All with an untitled draft."
+    );
     let linked = root.join("linked.js");
     fs::write(&linked, "😀 demo() {\n  demo();\n}").unwrap();
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.toggle_auto_save(w, cx);
             assert!(app.open_file(
                 &linked,
                 Some(Pos {

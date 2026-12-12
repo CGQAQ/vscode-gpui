@@ -2,9 +2,12 @@
 //! can advance its version. Ordinary typing cancels the save instead.
 use super::*;
 use settings::Settings;
+mod workspace_save;
 
 #[derive(Default)]
 pub(super) struct Saves {
+    #[cfg(feature = "smoke")]
+    pub(super) destinations: VecDeque<Option<PathBuf>>,
     next: u64,
     pending: BTreeMap<PathBuf, Pending>,
     delays: BTreeMap<PathBuf, Task<()>>,

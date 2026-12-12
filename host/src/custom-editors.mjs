@@ -148,7 +148,7 @@ function customDocument({ api, uri, viewType, id, send, editable, recovery, requ
       schedule();
     }
   }
-  return { change, run, dirty, dispose() {
+  return { change, run, dirty, get revision() { return revision; }, dispose() {
     disposed = true;
     cancel();
     return api.$disposeCustomDocument(uri, viewType);
@@ -310,11 +310,26 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       return targetId;
     }
   }
+  function saveTarget(path) {
+    const editor = editors.get(path);
+    if (!editor?.model) return;
+    const { id, model } = editor;
+    const { revision } = model;
+    return {
+      target: { kind: 'binary', path, id, revision },
+      save(action) {
+        if (editors.get(path) !== editor || model.revision !== revision) return false;
+        return model.run('save', false, action?.action === 'saveAs'
+          ? (editable, base) => saveAs(editor, action, editable, base) : undefined);
+      },
+    };
+  }
   function focused() {
     return [...editors.values()].find(editor => panels.focused() === editor.id);
   }
   return {
-    open, restore,
+    open, restore, saveTarget,
+    dirtyTargets: () => [...editors.values()].filter(e => e.model?.dirty()).map(e => saveTarget(e.path)),
     focused,
     run(event) {
       const editor = [...editors.values()].find(item => item.id === event.id);

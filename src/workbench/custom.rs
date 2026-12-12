@@ -261,6 +261,16 @@ impl Workbench {
     }
 
     pub(super) fn save_binary_as(&self, ix: usize, destination: PathBuf) -> anyhow::Result<()> {
+        let (_, action) = self.binary_save_as_action(ix, destination)?;
+        self.send(action);
+        Ok(())
+    }
+
+    pub(super) fn binary_save_as_action(
+        &self,
+        ix: usize,
+        destination: PathBuf,
+    ) -> anyhow::Result<(PathBuf, Value)> {
         use anyhow::{Context as _, ensure};
         let editor = self.tabs[ix]
             .binary()
@@ -280,18 +290,18 @@ impl Workbench {
             target
         };
         if target == editor.path {
-            self.binary_action(ix, "save", false);
-            return Ok(());
+            return Ok((
+                target,
+                json!({"type":"customAction","id":editor.pane.id,"action":"save","close":false}),
+            ));
         }
         ensure!(
             self.index(&target).is_none() && self.notebook_index(&target).is_none(),
             "The destination is open in another tab"
         );
-        self.send(
-            json!({"type":"customAction", "id":editor.pane.id, "action":"saveAs",
-            "revision":editor.revision, "destination":target, "overwrite":existing}),
-        );
-        Ok(())
+        let action = json!({"type":"customAction", "id":editor.pane.id, "action":"saveAs",
+            "revision":editor.revision, "destination":target, "overwrite":existing});
+        Ok((target, action))
     }
 
     pub(super) fn binary_action(&self, ix: usize, action: &str, close: bool) {

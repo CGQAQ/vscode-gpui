@@ -574,6 +574,31 @@ pub struct StatusEntry {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SaveTarget {
+    Text {
+        path: PathBuf,
+        version: u64,
+    },
+    Virtual {
+        uri: String,
+        model: u64,
+        version: u64,
+    },
+    Notebook {
+        path: PathBuf,
+        id: String,
+        revision: u64,
+    },
+    Binary {
+        path: PathBuf,
+        id: String,
+        revision: u64,
+    },
+    Untitled,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -753,6 +778,10 @@ pub enum Event {
         version: u64,
         session: u64,
         error: Option<String>,
+    },
+    SaveAsRequest {
+        request_id: u64,
+        target: SaveTarget,
     },
     SaveRequest {
         request_id: u64,

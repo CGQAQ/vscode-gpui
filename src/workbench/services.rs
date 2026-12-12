@@ -200,7 +200,7 @@ impl Workbench {
     }
 }
 
-fn smoke_test() -> bool {
+pub(super) fn smoke_test() -> bool {
     cfg!(feature = "smoke")
         && std::env::args_os()
             .nth(1)

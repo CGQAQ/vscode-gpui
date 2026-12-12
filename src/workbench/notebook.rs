@@ -37,7 +37,7 @@ pub(super) struct Notebook {
     next_handle: u64,
     pub(super) selection: Selection,
     scroll: ScrollHandle,
-    revision: u64,
+    pub(super) revision: u64,
     saving_as: Option<PathBuf>,
     saving: Option<bool>, // whether to close after a successful save
     disconnected: bool,
@@ -455,6 +455,16 @@ impl Workbench {
     }
 
     pub(super) fn save_notebook_as(&mut self, ix: usize, path: PathBuf) -> anyhow::Result<()> {
+        let (_, action) = self.notebook_save_as_action(ix, path)?;
+        self.send(action);
+        Ok(())
+    }
+
+    pub(super) fn notebook_save_as_action(
+        &mut self,
+        ix: usize,
+        path: PathBuf,
+    ) -> anyhow::Result<(PathBuf, Value)> {
         let parent = path
             .parent()
             .ok_or_else(|| anyhow::anyhow!("Missing destination folder"))?;
@@ -484,8 +494,7 @@ impl Workbench {
         book.saving = Some(false);
         book.saving_as = Some(path.clone());
         let event = json!({"type":"notebook","op":"saveAs","path":path,"id":book.id,"cell":book.selection.focus,"selections":book.selection.ranges});
-        self.send(event);
-        Ok(())
+        Ok((path, event))
     }
 
     pub(super) fn save_notebook(&mut self, ix: usize, close: bool) -> anyhow::Result<()> {
