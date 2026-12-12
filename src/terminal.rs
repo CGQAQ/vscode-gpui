@@ -6,6 +6,7 @@ mod find;
 mod links;
 pub use extension::TerminalEvent;
 
+use crate::theme::terminal::Colors;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, FontStyle,
     FontWeight, HighlightStyle, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
@@ -21,7 +22,7 @@ use std::{
     sync::{Arc, Mutex, mpsc},
     thread,
 };
-use vt100::{Color, Parser, Screen};
+use vt100::{Parser, Screen};
 
 const FONT: &str = if cfg!(target_os = "macos") {
     "Menlo"
@@ -32,8 +33,6 @@ const FONT: &str = if cfg!(target_os = "macos") {
 };
 const FONT_SIZE: f32 = 13.;
 const LINE: f32 = 18.;
-const BG: u32 = 0x181818;
-const FG: u32 = 0xcccccc;
 
 struct Replies(mpsc::Sender<String>);
 
@@ -238,6 +237,7 @@ pub struct Terminal {
     selection: Range<Position>,
     links: links::Links,
     find: Option<find::Find>,
+    bright_bold: bool,
 }
 
 impl Terminal {
@@ -250,6 +250,13 @@ impl Terminal {
             window,
             cx,
         ))
+    }
+
+    pub fn set_bright_bold(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.bright_bold != enabled {
+            self.bright_bold = enabled;
+            cx.notify();
+        }
     }
 
     fn from_session(
@@ -278,6 +285,7 @@ impl Terminal {
                 selection: (0, 0)..(0, 0),
                 links: links::Links::default(),
                 find: None,
+                bright_bold: true,
             }
         })
     }
@@ -466,20 +474,19 @@ impl Render for Terminal {
         let closed = self.restart_dir.is_some() && self.session.child.is_none();
         let parser = self.session.parser.lock().unwrap();
         let screen = parser.screen();
-        let show_cursor = !closed
-            && !screen.hide_cursor()
-            && screen.scrollback() == 0
-            && self.focus.is_focused(window);
+        let colors = cx.global::<crate::theme::Active>().terminal;
+        let focused = self.focus.is_focused(window);
+        let show_cursor = !closed && !screen.hide_cursor() && screen.scrollback() == 0 && focused;
         let cursor = show_cursor.then(|| screen.cursor_position());
         let active = self.links.hover.and_then(|at| self.links.at(screen, at));
         let rows = (0..screen.size().0).map(|row| {
-            div().h(px(LINE)).child(render_row(
+            div().h(px(LINE)).child(self.render_row(
+                &colors,
                 screen,
                 row,
                 cursor,
-                &self.selection,
+                focused,
                 active.map(|(_, span)| span),
-                self.find.as_ref(),
             ))
         });
         let surface = div()
@@ -488,8 +495,8 @@ impl Render for Terminal {
             .relative()
             .px(px(16.))
             .py(px(5.))
-            .bg(rgb(BG))
-            .text_color(rgb(FG))
+            .bg(rgb(colors.bg))
+            .text_color(rgb(colors.fg))
             .font_family(FONT)
             .text_size(px(FONT_SIZE))
             .line_height(px(LINE))
@@ -640,84 +647,70 @@ fn encode_key(stroke: &Keystroke, application_cursor: bool) -> Option<String> {
     Some(bytes.to_owned())
 }
 
-fn render_row(
-    screen: &Screen,
-    row: u16,
-    cursor: Option<Position>,
-    selection: &Range<Position>,
-    link: Option<&std::ops::RangeInclusive<Position>>,
-    find: Option<&find::Find>,
-) -> StyledText {
-    let mut text = String::new();
-    let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
-    for col in 0..screen.size().1 {
-        let Some(cell) = screen.cell(row, col) else {
-            break;
-        };
-        if cell.is_wide_continuation() {
-            continue;
-        }
-        let start = text.len();
-        text.push_str(if cell.has_contents() {
-            cell.contents()
-        } else {
-            " "
-        });
-        let mut fg = color(cell.fgcolor(), FG);
-        let mut bg = color(cell.bgcolor(), BG);
-        if cell.inverse() {
-            std::mem::swap(&mut fg, &mut bg);
-        }
-        if cursor == Some((row, col)) {
-            (fg, bg) = (BG, FG);
-        } else if selection.contains(&(row, col)) {
-            bg = 0x264f78;
-        } else if let Some(current) = find.and_then(|f| f.highlight(screen, row, col)) {
-            (fg, bg) = if current {
-                (0xffffff, 0x9e5100)
-            } else {
-                (0xffffff, 0x51452b)
+impl Terminal {
+    fn render_row(
+        &self,
+        colors: &Colors,
+        screen: &Screen,
+        row: u16,
+        cursor: Option<Position>,
+        focused: bool,
+        link: Option<&std::ops::RangeInclusive<Position>>,
+    ) -> StyledText {
+        let mut text = String::new();
+        let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+        for col in 0..screen.size().1 {
+            let Some(cell) = screen.cell(row, col) else {
+                break;
             };
-        }
-        let style = HighlightStyle {
-            color: Some(rgb(fg).into()),
-            background_color: (bg != BG).then(|| rgb(bg).into()),
-            font_weight: cell.bold().then_some(FontWeight::BOLD),
-            font_style: cell.italic().then_some(FontStyle::Italic),
-            underline: (cell.underline() || link.is_some_and(|span| span.contains(&(row, col))))
+            if cell.is_wide_continuation() {
+                continue;
+            }
+            let start = text.len();
+            text.push_str(if cell.has_contents() {
+                cell.contents()
+            } else {
+                " "
+            });
+            let mut fg = colors.resolve(cell.fgcolor(), colors.fg, self.bright_bold && cell.bold());
+            let mut bg = colors.resolve(cell.bgcolor(), colors.bg, false);
+            if cell.inverse() {
+                std::mem::swap(&mut fg, &mut bg);
+            }
+            if cursor == Some((row, col)) {
+                (fg, bg) = colors.cursor;
+            } else if self.selection.contains(&(row, col)) {
+                (fg, bg) = colors.selection(fg, bg, focused);
+            } else if let Some(current) = self
+                .find
+                .as_ref()
+                .and_then(|f| f.highlight(screen, row, col))
+            {
+                (fg, bg) = colors.highlight(fg, bg, current);
+            }
+            let style = HighlightStyle {
+                color: Some(rgb(fg).into()),
+                background_color: (bg != colors.bg).then(|| rgb(bg).into()),
+                font_weight: cell.bold().then_some(FontWeight::BOLD),
+                font_style: cell.italic().then_some(FontStyle::Italic),
+                underline: (cell.underline()
+                    || link.is_some_and(|span| span.contains(&(row, col))))
                 .then_some(UnderlineStyle {
                     thickness: px(1.),
                     ..Default::default()
                 }),
-            fade_out: cell.dim().then_some(0.45),
-            ..Default::default()
-        };
-        if let Some((range, previous)) = runs.last_mut()
-            && *previous == style
-        {
-            range.end = text.len();
-        } else {
-            runs.push((start..text.len(), style));
+                fade_out: cell.dim().then_some(0.45),
+                ..Default::default()
+            };
+            if let Some((range, previous)) = runs.last_mut()
+                && *previous == style
+            {
+                range.end = text.len();
+            } else {
+                runs.push((start..text.len(), style));
+            }
         }
-    }
-    StyledText::new(text).with_highlights(runs)
-}
-
-fn color(value: Color, default: u32) -> u32 {
-    const ANSI: [u32; 16] = [
-        0x000000, 0xcd3131, 0x0dbc79, 0xe5e510, 0x2472c8, 0xbc3fbc, 0x11a8cd, 0xe5e5e5, 0x666666,
-        0xf14c4c, 0x23d18b, 0xf5f543, 0x3b8eea, 0xd670d6, 0x29b8db, 0xffffff,
-    ];
-    match value {
-        Color::Default => default,
-        Color::Rgb(r, g, b) => u32::from_be_bytes([0, r, g, b]),
-        Color::Idx(n @ 0..=15) => ANSI[n as usize],
-        Color::Idx(n @ 16..=231) => {
-            let i = n - 16;
-            let level = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
-            u32::from_be_bytes([0, level(i / 36), level(i / 6 % 6), level(i % 6)])
-        }
-        Color::Idx(n) => (8 + 10 * u32::from(n - 232)) * 0x010101,
+        StyledText::new(text).with_highlights(runs)
     }
 }
 
@@ -867,9 +860,7 @@ mod tests {
         parser.process(b"\x1b[38;5;196mred\x1b[0m\r\n> \x1b[6n");
         assert_eq!(keys.try_recv().unwrap(), "\x1b[2;3R");
         let screen = parser.screen();
-        assert_eq!(color(screen.cell(0, 0).unwrap().fgcolor(), FG), 0xff0000);
+        assert_eq!(screen.cell(0, 0).unwrap().fgcolor(), vt100::Color::Idx(196));
         assert_eq!(screen.contents_between(0, 0, 1, 1), "red\n>");
-        assert_eq!(color(Color::Idx(255), FG), 0xeeeeee);
-        assert_eq!(color(Color::Rgb(1, 2, 3), FG), 0x010203);
     }
 }

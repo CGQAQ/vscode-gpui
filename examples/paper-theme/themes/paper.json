@@ -13,6 +13,13 @@
     "commandCenter.background": "#fffdf7",
     "input.background": "#fffdf7",
     "input.border": "#c4c2b6",
+    "terminal.background": "#faf5e9",
+    "terminal.foreground": "#302e29",
+    "terminal.ansiBlue": "#145286",
+    "terminal.ansiBrightBlue": "#2071ac",
+    "terminal.ansiGreen": "#397326",
+    "terminal.selectionBackground": "#26756755",
+    "terminalCursor.foreground": "#205d56",
     "list.hoverBackground": "#e7e6da",
     "list.inactiveSelectionBackground": "#d7e7da"
   },

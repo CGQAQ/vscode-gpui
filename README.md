@@ -246,6 +246,8 @@ cargo run --locked -- . src/main.rs --extension examples/paper-theme
 
 Select **Paper** to apply it across windows. Select **Dark Modern** to restore the default. With an extension host running, your choice is saved to `workbench.colorTheme` in Code GPUI’s user settings. A workspace override takes precedence on startup. Load the same theme extension again to use its colors in a later session. Built-in changes made without an extension host last until the app exits.
 
+The terminal follows theme changes without restarting the shell. Themes can set the 16 ANSI colors, foreground, background, cursor, active and inactive selections and Find highlights. Indexed colors 16–255 and true-color output keep their original values. Set `terminal.integrated.drawBoldTextInBrightColors` to `false` to keep bold text in its normal ANSI color.
+
 ![Paper color theme applied to the native editor](docs/paper.png)
 
 ## File icon themes

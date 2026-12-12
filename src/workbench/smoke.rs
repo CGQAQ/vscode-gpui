@@ -706,6 +706,48 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_TERMINAL_COLORS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.themes.iter().any(|theme| theme.label == "Paper"));
+        view.update(cx, |app, _| app.execute("fixture.splitPty"));
+        wait_for!(|app: &Workbench, cx: &App| app
+            .active_terminal()
+            .is_some_and(|t| t.read(cx).contents().contains("Right pane")));
+        let term = view.read_with(cx, |app, _| app.active_terminal().unwrap().clone());
+        term.update(cx, |t, cx| {
+            t.write_data(
+                "\r\n\x1b[44m      \x1b[104m      \x1b[48;2;135;47;118m      \x1b[0m\r\n",
+                cx,
+            )
+        });
+        for (name, shade) in [
+            ("terminal-dark", [36, 114, 200]),
+            ("terminal-paper", [20, 82, 134]),
+        ] {
+            if name == "terminal-paper" {
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| app.pick(Picker::Themes, w, cx))
+                    .unwrap();
+                for ch in ["p", "a", "p", "e", "r", "enter"] {
+                    key(cx, ch);
+                }
+                wait_for!(|_: &Workbench, cx: &App| theme::palette(cx).editor == 0xfffaf0);
+            }
+            draw(cx, name);
+            let frame = handle
+                .update(cx, |_, w, _| w.render_to_image().unwrap())
+                .unwrap();
+            for rgb in [shade, [135, 47, 118]] {
+                assert!(
+                    frame.pixels().filter(|p| p.0[..3] == rgb).take(50).count() == 50,
+                    "{name} missing {rgb:?}"
+                );
+            }
+        }
+        println!(
+            "Verified terminal ANSI recoloring and true color preservation in live split panes."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_FIND_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         view.update(cx, |app, _| app.execute("fixture.splitPty"));

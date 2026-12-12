@@ -1,5 +1,6 @@
 //! GPUI Kit shares its theme across application windows. Install workbench,
 //! editor and webview colors together so each window observes the same switch.
+pub mod terminal;
 use crate::webview::WebTheme;
 use gpui::{App, Global, px, rgb};
 use gpui_kit::component::{Theme, ThemeMode};
@@ -35,6 +36,7 @@ pub struct Active {
     pub id: String,
     pub kind: String,
     palette: Palette,
+    pub terminal: terminal::Colors,
 }
 impl Global for Active {}
 
@@ -86,23 +88,42 @@ pub fn palette(cx: &App) -> Palette {
     cx.global::<Active>().palette
 }
 
-// Convert #RRGGBB[AA] to GPUI's opaque RGB over the actual surface.
-fn parse(value: &str, background: u32) -> Option<u32> {
+// Keep alpha until the destination surface is known.
+fn rgba(value: &str) -> Option<u32> {
     let hex = value.strip_prefix('#')?;
-    let rgba = u32::from_str_radix(hex, 16).ok()?;
+    if !hex.as_bytes().iter().all(u8::is_ascii_hexdigit) {
+        return None;
+    }
+    let n = u32::from_str_radix(hex, 16).ok()?;
     match hex.len() {
-        6 => Some(rgba),
-        8 => {
-            let alpha = rgba & 255;
-            let blend = |shift: u32| {
-                let fg = (rgba >> (shift + 8)) & 255;
-                let bg = (background >> shift) & 255;
-                ((fg * alpha + bg * (255 - alpha) + 127) / 255) << shift
-            };
-            Some(blend(0) | blend(8) | blend(16))
+        3 | 4 => {
+            let expanded = (0..hex.len())
+                .rev()
+                .fold(0, |acc, i| (acc << 8) | (((n >> (4 * i)) & 15) * 17));
+            Some(if hex.len() == 3 {
+                (expanded << 8) | 255
+            } else {
+                expanded
+            })
         }
+        6 => Some((n << 8) | 255),
+        8 => Some(n),
         _ => None,
     }
+}
+
+fn over(rgba: u32, background: u32) -> u32 {
+    let alpha = rgba & 255;
+    let blend = |shift: u32| {
+        let fg = (rgba >> (shift + 8)) & 255;
+        let bg = (background >> shift) & 255;
+        ((fg * alpha + bg * (255 - alpha) + 127) / 255) << shift
+    };
+    blend(0) | blend(8) | blend(16)
+}
+
+fn parse(value: &str, background: u32) -> Option<u32> {
+    Some(over(rgba(value)?, background))
 }
 
 // A light theme may still use a dark title bar or status bar. If it omits
@@ -287,7 +308,11 @@ impl ColorTheme {
             syntax.property = token("property", 0x9cdcfe, 0x001080);
             syntax.constant = token("constant", 0x4fc1ff, 0x0070c1);
         });
+        let terminal = terminal::Colors::new(self, p);
         let mut colors = self.colors.clone();
+        for (key, value) in terminal.defaults() {
+            colors.entry(key).or_insert_with(|| format!("#{value:06x}"));
+        }
         for (key, value) in [
             ("foreground", p.text),
             ("descriptionForeground", p.dim),
@@ -324,6 +349,7 @@ impl ColorTheme {
             id: self.id.clone(),
             kind: self.kind.clone(),
             palette: p,
+            terminal,
         });
     }
 }

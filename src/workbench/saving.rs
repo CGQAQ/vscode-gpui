@@ -120,6 +120,7 @@ impl Workbench {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.refresh_file_icons(cx);
+        self.configure_terminals(cx);
         for group in 0..self.groups.len() {
             if let Some(ix) = self.groups.preview(group)
                 && self

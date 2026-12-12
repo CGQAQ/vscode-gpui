@@ -141,6 +141,20 @@ impl Workbench {
         }
     }
 
+    fn configure_terminal(&self, term: &Entity<Terminal>, cx: &mut Context<Self>) {
+        let enabled = self
+            .settings
+            .get("terminal.integrated.drawBoldTextInBrightColors", "")
+            != false;
+        term.update(cx, |term, cx| term.set_bright_bold(enabled, cx));
+    }
+
+    pub(super) fn configure_terminals(&self, cx: &mut Context<Self>) {
+        for pane in self.terminals.panes.values() {
+            self.configure_terminal(&pane.terminal, cx);
+        }
+    }
+
     fn create_shell(
         &mut self,
         index: usize,
@@ -155,6 +169,7 @@ impl Workbench {
             Ok(terminal) => terminal,
             Err(error) => return self.message("error", error.to_string(), cx),
         };
+        self.configure_terminal(&terminal, cx);
         let label = if self.workspace.project.multi() {
             folder.name.clone()
         } else {
@@ -397,6 +412,7 @@ impl Workbench {
                             return Err(error);
                         }
                     };
+                self.configure_terminal(&terminal, cx);
                 if config.link_provider {
                     terminal.update(cx, |term, cx| term.enable_links(true, cx));
                 }

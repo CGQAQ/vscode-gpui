@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.119.0
+
+Color themes can style the terminal, including all 16 ANSI colors, the cursor, selections and Find matches. Switch themes without restarting a shell or losing scrollback. Bold text uses bright ANSI variants unless disabled in settings.
+
 ## 0.118.0
 
 Save As creates a new notebook through its registered serializer and keeps the current cell selected. The original file stays untouched. If the notebook changes while saving, the original editor stays open with those edits.

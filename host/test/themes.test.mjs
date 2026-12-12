@@ -13,6 +13,8 @@ test('loads a theme-only extension, resolves includes and broadcasts changes thr
   const theme = items[0];
   assert.equal(theme.kind, 'light');
   assert.equal(theme.colors['editor.background'], '#fffaf0');
+  assert.equal(theme.colors['terminal.ansiBlue'], '#145286');
+  assert.equal(theme.colors['terminal.selectionBackground'], '#26756755');
   assert.equal(theme.tokens.keyword, '#863466');
   assert.equal(theme.tokens.function, '#365483');
   host.command('test.theme');

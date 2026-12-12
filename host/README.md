@@ -140,7 +140,7 @@ Supported contexts cover platform constants, trusted local folders, file and lan
 
 The [theme loader](src/themes.mjs) accepts theme-only packages without a JavaScript entry point. A theme can use `vs`, `vs-dark`, `hc-light` or `hc-black`. Paths, including referenced JSONC and tmTheme files, must resolve inside the extension. An invalid theme is skipped and logged to Output.
 
-The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. Complex TextMate selectors, font decorations, per-language token rules, terminal ANSI palettes and product icon themes are outside this implementation. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
+The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. Complex TextMate selectors, font decorations, per-language token rules and product icon themes are outside this implementation. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
 
 ## GPUI protocol
 
