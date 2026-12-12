@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.25.1
+
+Open VSX requests now retry once if the connection closes before a response arrives. The client leaves rate limits, certificate checks and interrupted downloads intact.
+
 ## 0.25.0
 
 The Extensions sidebar now shows each installed extension once, with its display name and version when loaded. Local previews use the package’s PNG icon. README previews render common formatting tags natively and keep external image loading disabled.
