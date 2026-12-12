@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.25.0
+
+The Extensions sidebar now shows each installed extension once, with its display name and version when loaded. Local previews use the package’s PNG icon. README previews render common formatting tags natively and keep external image loading disabled.
+
 ## 0.24.0
 
 Accepting a suggestion now resolves its additional edits and applies them with the insertion in one undo step. Extensions can run a command after the edit succeeds and ask for another suggestion list. Moving the caret, switching editors or pressing Escape cancels the request.

@@ -12,25 +12,46 @@ use zip::{ZipWriter, write::SimpleFileOptions};
 
 fn sample_archive(path: &Path) {
     let mut zip = ZipWriter::new(fs::File::create(path).unwrap());
-    for file in ["package.json", "extension.js", "plaintext.js"] {
-        zip.start_file(format!("extension/{file}"), SimpleFileOptions::default())
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/workbench-extension");
+    let mut manifest: Value =
+        serde_json::from_slice(&fs::read(dir.join("package.json")).unwrap()).unwrap();
+    manifest["icon"] = json!("./art/icon.png");
+    let readme = r#"# Document Inspector
+
+<img src="https://images.invalid/overview.gif" width="880" alt="Review changes to your active document.">
+
+Select a word and press **⇧⌘P** to see the available commands.
+
+<sub>Use <kbd>⌘Z</kbd> to undo the edit.</sub>
+
+<script>neverShow()</script>
+
+## Examples
+
+The code span `<sub>` stays literal.
+"#;
+    let mut put = |name: &str, bytes: &[u8]| {
+        zip.start_file(format!("extension/{name}"), SimpleFileOptions::default())
             .unwrap();
-        zip.write_all(
-            &fs::read(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("examples/workbench-extension")
-                    .join(file),
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        zip.write_all(bytes).unwrap();
+    };
+    put("package.json", &serde_json::to_vec(&manifest).unwrap());
+    put("art/icon.png", crate::registry::details::TEST_PNG);
+    put("README.md", readme.as_bytes());
+    for file in ["extension.js", "plaintext.js"] {
+        put(file, &fs::read(dir.join(file)).unwrap());
     }
     zip.finish().unwrap();
 }
 
 pub(crate) fn run(cx: &mut App) {
     std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(90));
+        let timeout = if std::env::var_os("CODE_GPUI_LIVE_REGISTRY").is_some() {
+            150 // search and details each have an additional 30-second wait
+        } else {
+            90
+        };
+        std::thread::sleep(Duration::from_secs(timeout));
         eprintln!("Workbench smoke test timed out");
         std::process::exit(1);
     });
@@ -757,8 +778,44 @@ async fn exercise(
         |a: &Workbench, _: &App| a.previewing("code-gpui.workbench-extension", true)
             && matches!(&a.tabs[a.active], Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..}))
     );
+    draw(cx, "");
+    wait_for!(
+        |a: &Workbench, cx: &App| matches!(&a.tabs[a.active], Tab::Extension(page)
+            if matches!(&page.state, details::PageState::Ready{readme:Some(text), icon:Some(_), ..}
+                if !text.read(cx).rendered_text().is_empty()))
+    );
+    // The test view announces its visibility when Extensions takes over.
+    view.update(cx, |app, cx| {
+        app.toast = None;
+        cx.notify();
+    });
     draw(cx, "local-extension");
-    click(cx, 120., 231.);
+    view.read_with(cx, |a, cx| {
+        let Tab::Extension(page) = &a.tabs[a.active] else {
+            unreachable!()
+        };
+        let details::PageState::Ready {
+            readme: Some(readme),
+            ..
+        } = &page.state
+        else {
+            unreachable!()
+        };
+        let rendered = readme.read(cx).rendered_text();
+        let text = rendered.as_str();
+        assert!(
+            text.contains("to undo the edit.") && text.contains("span <sub> stays literal."),
+            "{text}"
+        );
+        assert!(
+            !text.contains("<img") && !text.contains("</sub>") && !text.contains("neverShow"),
+            "{text}"
+        );
+    });
+    println!(
+        "Verified packaged icon and native README formatting with inert HTML and literal code."
+    );
+    click(cx, 120., 254.);
     wait_for!(
         |a: &Workbench, _: &App| a.previewing("code-gpui.paper-theme", true)
             && matches!(&a.tabs[a.active], Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..}))
@@ -769,7 +826,7 @@ async fn exercise(
     });
     // The tenth loaded extension stays in view even when the preceding
     // extensions contribute many commands to the Command Palette.
-    click(cx, 120., 667.);
+    click(cx, 120., 690.);
     wait_for!(
         |a: &Workbench, _: &App| a.previewing("test.secondary-fixture", true)
             && matches!(&a.tabs[a.active], Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..}))

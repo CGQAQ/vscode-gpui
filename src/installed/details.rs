@@ -1,5 +1,8 @@
 //! Inspect local packages without extracting or activating them.
-use crate::registry::{Listing, details::Details};
+use crate::registry::{
+    Listing,
+    details::{Details, ICON_LIMIT, small_png},
+};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{
@@ -13,10 +16,10 @@ const MANIFEST_LIMIT: u64 = 4 * 1024 * 1024;
 const README_LIMIT: u64 = 512 * 1024;
 
 // Also bound the actual stream, since a ZIP's declared size is untrusted.
-fn text(reader: impl Read, size: u64, limit: u64) -> Result<String> {
+fn bytes(reader: impl Read, size: u64, limit: u64) -> Result<Vec<u8>> {
     ensure!(size <= limit, "File exceeds {} KiB", limit / 1024);
-    let mut data = String::new();
-    reader.take(size + 1).read_to_string(&mut data)?;
+    let mut data = Vec::new();
+    reader.take(size + 1).read_to_end(&mut data)?;
     ensure!(data.len() as u64 == size, "Unexpected file size");
     Ok(data)
 }
@@ -27,14 +30,113 @@ fn local(path: &Path, limit: u64) -> Result<String> {
         meta.is_file(),
         "Expected a regular file inside the extension"
     );
-    text(File::open(path)?, meta.len(), limit)
+    String::from_utf8(bytes(File::open(path)?, meta.len(), limit)?).context("Invalid UTF-8")
 }
 
 fn archived(zip: &mut ZipArchive<File>, name: &str, limit: u64) -> Result<String> {
     let entry = zip.by_name(name)?;
     ensure!(entry.is_file(), "Expected a regular VSIX entry");
     let size = entry.size();
-    text(entry, size, limit)
+    String::from_utf8(bytes(entry, size, limit)?).context("Invalid UTF-8")
+}
+
+fn icon_path(value: &str) -> Option<&str> {
+    // A manifest path is a literal package-relative name, never a URL.
+    let name = value.strip_prefix("./").unwrap_or(value);
+    (name.len() <= 1024
+        && !name.contains(['\\', ':', '?', '#'])
+        && !name.chars().any(char::is_control)
+        && name
+            .split('/')
+            .all(|part| !matches!(part.trim_end(), "" | "." | ".."))
+        && Path::new(name).extension()?.eq_ignore_ascii_case("png"))
+    .then_some(name)
+}
+
+#[cfg(unix)]
+fn open_icon(root: &Path, relative: &str) -> Result<File> {
+    use std::{
+        ffi::CString,
+        os::{
+            fd::{AsRawFd, FromRawFd},
+            unix::fs::OpenOptionsExt,
+        },
+    };
+    // Pin each directory so a concurrent replacement cannot redirect a later
+    // component. Do not block if the last component turns out to be a FIFO.
+    let mut file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+        .open(root)?;
+    let mut parts = relative.split('/').peekable();
+    while let Some(part) = parts.next() {
+        let part = CString::new(part)?;
+        let mut flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
+        if parts.peek().is_some() {
+            flags |= libc::O_DIRECTORY;
+        }
+        // SAFETY: the parent descriptor and NUL-terminated component are live.
+        let fd = unsafe { libc::openat(file.as_raw_fd(), part.as_ptr(), flags) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        // SAFETY: the successful openat returned a new, uniquely owned descriptor.
+        file = unsafe { File::from_raw_fd(fd) };
+    }
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+fn open_icon(root: &Path, relative: &str) -> Result<File> {
+    let mut path = root.to_owned();
+    for part in relative.split('/') {
+        path.push(part);
+        ensure!(!path.symlink_metadata()?.is_symlink(), "Linked icon path");
+    }
+    ensure!(
+        path.canonicalize()?.starts_with(root.canonicalize()?),
+        "External icon"
+    );
+    Ok(File::open(path)?)
+}
+
+fn icon(root: &Path, zip: Option<&mut ZipArchive<File>>, value: &str) -> Result<Vec<u8>> {
+    let relative = icon_path(value).context("Invalid icon path")?;
+    ensure!(!root.symlink_metadata()?.is_symlink(), "Linked extension");
+    let data = if let Some(zip) = zip {
+        let key = format!("extension/{relative}");
+        // ZIPs can omit directories. Explicit ancestors must be real folders,
+        // even when a conflicting descendant is also in the archive.
+        for (slash, _) in key.match_indices('/') {
+            ensure!(
+                zip.index_for_name(&key[..slash]).is_none(),
+                "Invalid icon parent"
+            );
+            if let Some(i) = zip.index_for_name(&key[..=slash]) {
+                let dir = zip.by_index_raw(i)?;
+                ensure!(dir.is_dir() && !dir.is_symlink(), "Linked icon parent");
+            }
+        }
+        let entry = zip.by_name(&key)?;
+        ensure!(
+            entry.is_file()
+                && matches!(
+                    entry.unix_mode().unwrap_or_default() & 0o170000,
+                    0 | 0o100000
+                )
+                && entry.compressed_size() <= 2 * ICON_LIMIT,
+            "Invalid VSIX icon"
+        );
+        let size = entry.size();
+        bytes(entry, size, ICON_LIMIT)?
+    } else {
+        let file = open_icon(root, relative)?;
+        let meta = file.metadata()?;
+        ensure!(meta.is_file(), "Expected a regular icon file");
+        bytes(file, meta.len(), ICON_LIMIT)?
+    };
+    ensure!(small_png(&data), "Invalid or oversized icon");
+    Ok(data)
 }
 
 fn readme(path: &Path, zip: Option<ZipArchive<File>>) -> Result<Option<String>> {
@@ -61,7 +163,7 @@ fn readme(path: &Path, zip: Option<ZipArchive<File>>) -> Result<Option<String>> 
 }
 
 fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
-    let (raw, zip) = if path.is_dir() {
+    let (raw, mut zip) = if path.is_dir() {
         (local(&path.join("package.json"), MANIFEST_LIMIT)?, None)
     } else {
         let meta = path.metadata()?;
@@ -94,6 +196,7 @@ fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
         version: version.to_owned(),
         downloads: 0,
     };
+    let icon = field("icon").and_then(|name| icon(path, zip.as_mut(), name).ok());
     let (readme, readme_error) = match readme(path, zip) {
         Ok(value) => (
             value.map(|s| s.trim_start_matches('\u{feff}').to_owned()),
@@ -123,7 +226,7 @@ fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
             || manifest["__metadata"]["isPreReleaseVersion"] == true,
         updated: None,
         rating: None,
-        icon: None,
+        icon,
     };
     Ok(Some((listing, details)))
 }
@@ -139,8 +242,107 @@ pub fn fetch(id: &str, paths: &[PathBuf]) -> Result<(Listing, Details)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::registry::details::TEST_PNG;
     use std::io::Write;
     use zip::{ZipWriter, write::SimpleFileOptions};
+
+    const MANIFEST: &[u8] =
+        br#"{"publisher":"test","name":"demo","version":"1.2.3","icon":"./assets/icon.PNG"}"#;
+
+    fn preview_icon(path: &Path) -> Result<Option<Vec<u8>>> {
+        let (listing, details) = fetch("test.demo", &[path.into()])?;
+        assert_eq!(listing.version, "1.2.3");
+        assert_eq!(details.readme.as_deref(), Some("Overview"));
+        Ok(details.icon)
+    }
+
+    #[test]
+    fn accepts_only_literal_relative_png_names() {
+        assert_eq!(icon_path("icon.png"), Some("icon.png"));
+        assert_eq!(icon_path("./media/a b.PNG"), Some("media/a b.PNG"));
+        for invalid in [
+            "",
+            "../other.png",
+            "/absolute.png",
+            "a/../other.png",
+            r"a\icon.png",
+            "a//icon.png",
+            "a/./icon.png",
+            "x\0.png",
+            "C:/icon.png",
+            "file:///icon.png",
+            "https://example.org/icon.png",
+            "logo.svg",
+            "image.png?other.png",
+        ] {
+            assert!(icon_path(invalid).is_none(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn folder_icon_failures_do_not_hide_metadata() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::write(root.join("package.json"), MANIFEST)?;
+        fs::write(root.join("README.md"), "Overview")?;
+        assert!(preview_icon(root)?.is_none());
+        let assets = root.join("assets");
+        fs::create_dir(&assets)?;
+        let icon = assets.join("icon.PNG");
+        fs::write(&icon, TEST_PNG)?;
+        assert_eq!(preview_icon(root)?.as_deref(), Some(TEST_PNG));
+        fs::write(&icon, b"<svg/>")?;
+        assert!(preview_icon(root)?.is_none());
+        let mut large = TEST_PNG.to_vec();
+        large[16..20].copy_from_slice(&1025_u32.to_be_bytes());
+        fs::write(&icon, large)?;
+        assert!(preview_icon(root)?.is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            fs::write(root.join("real.png"), TEST_PNG)?;
+            fs::remove_file(&icon)?;
+            symlink("../real.png", &icon)?;
+            assert!(preview_icon(root)?.is_none());
+            fs::rename(&assets, root.join("original"))?;
+            fs::remove_file(root.join("original/icon.PNG"))?;
+            fs::write(root.join("original/icon.PNG"), TEST_PNG)?;
+            symlink("original", &assets)?;
+            assert!(preview_icon(root)?.is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn vsix_icons_require_regular_entries_and_bounded_expansion() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("demo.vsix");
+        let preview = |data: &[u8], linked_parent: bool| -> Result<Option<Vec<u8>>> {
+            let mut zip = ZipWriter::new(File::create(&path)?);
+            let options =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("extension/package.json", options)?;
+            zip.write_all(MANIFEST)?;
+            zip.start_file("extension/README.md", options)?;
+            zip.write_all(b"Overview")?;
+            if linked_parent {
+                zip.add_symlink("extension/assets", "../outside", options)?;
+            } else {
+                zip.add_directory("extension/assets/", options)?;
+            }
+            zip.start_file("extension/assets/icon.PNG", options)?;
+            zip.write_all(data)?;
+            zip.finish()?;
+            preview_icon(&path)
+        };
+        assert_eq!(preview(TEST_PNG, false)?.as_deref(), Some(TEST_PNG));
+        assert!(preview(TEST_PNG, true)?.is_none());
+        assert!(preview(&vec![0; ICON_LIMIT as usize + 1], false)?.is_none());
+        let mut stream = TEST_PNG;
+        assert!(bytes(&mut stream, 3, ICON_LIMIT).is_err());
+        assert_eq!(stream.len(), TEST_PNG.len() - 4);
+        Ok(())
+    }
 
     #[test]
     fn reads_local_and_archived_metadata_and_limits_readmes() -> Result<()> {

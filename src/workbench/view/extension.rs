@@ -2,7 +2,7 @@
 use super::*;
 use crate::registry::details::{Details, https_link};
 use crate::workbench::details::{ExtensionPage, PageState};
-use gpui_kit::component::text::{MarkdownExtensions, TextView};
+use gpui_kit::component::text::TextView;
 
 fn external_link(label: &'static str, url: String, colors: theme::Palette) -> Stateful<Div> {
     let tooltip = url.clone();
@@ -281,7 +281,8 @@ impl Workbench {
                     content.child(self.extension_info(page, metadata, colors))
                 } else if let Some(readme) = readme {
                     content.child(TextView::new(readme).size_full().scrollable(true).selectable(true)
-                        .markdown_extensions(MarkdownExtensions::default().raw_html(false))
+                        // GPUI parses formatting tags natively. Block image loads,
+                        // including local files, and filter links before navigation.
                         .image_source(|_| gpui::ImageSource::from(|_: &mut Window, _: &mut gpui::App| {
                             Some(Err(gpui::ImageCacheError::Asset("README images disabled".into())))
                         }))

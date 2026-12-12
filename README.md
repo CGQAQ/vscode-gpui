@@ -32,7 +32,7 @@ The installer selects a package for this Mac or a universal package at the liste
 
 ![Native clangd extension preview with Open VSX search results](docs/extension-details.png)
 
-Opening a preview does not install or activate the extension. For search results, the app requests metadata, a README and a supported icon for the selected version from Open VSX. Installed and loaded rows use local files. README previews support Markdown up to 512 KiB. They omit embedded images, display raw HTML as text and allow external HTTPS links on click.
+Opening a preview does not install or activate the extension. For search results, the app requests metadata, a README and a supported icon for the selected version from Open VSX. The sidebar lists installed packages once, with other loaded extensions under **Loaded for Session**. Local previews use the package’s own files and can show PNG icons up to 1 MiB and 1024 × 1024 pixels. README previews support Markdown up to 512 KiB and common HTML formatting tags. The native renderer blocks embedded image requests and allows external HTTPS links on click.
 
 **Local files** Choose **Install VSIX for Workspace…** to install from disk. **Load Extension Directory…**, **Load from VSIX…** and each `--extension` argument load extensions for this session only.
 

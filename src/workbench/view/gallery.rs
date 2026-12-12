@@ -263,6 +263,79 @@ impl Workbench {
             )
     }
 
+    fn local_extension_row(
+        &self,
+        id: &str,
+        loaded: Option<&host::Extension>,
+        package: Option<&PathBuf>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let target = id.to_owned();
+        let name = loaded.map_or(id, |ext| &ext.name);
+        let label = loaded.map_or_else(
+            || "Not loaded".to_owned(),
+            |ext| {
+                let publisher = ext.id.split_once('.').map_or(&*ext.id, |parts| parts.0);
+                format!("{publisher}  v{}", ext.version)
+            },
+        );
+        let tooltip = loaded.map_or_else(
+            || id.to_owned(),
+            |ext| format!("{}  v{}", ext.id, ext.version),
+        );
+        let mut details = row()
+            .gap(px(6.))
+            .text_size(px(11.))
+            .text_color(rgb(colors.dim))
+            .child(div().flex_1().min_w_0().truncate().child(label));
+        if let Some(package) = package.cloned() {
+            details = details.child(
+                div()
+                    .id("uninstall")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_color(rgb(colors.link))
+                    .hover(|s| s.underline())
+                    .child("Uninstall")
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.uninstall_vsix(package.clone(), w, cx)
+                    })),
+            );
+        }
+        let logo = match self.tabs.get(self.active) {
+            Some(Tab::Extension(page)) if self.previewing(id, true) => {
+                extension::extension_logo(page, 28., colors.sidebar_text)
+            }
+            _ => icon(icons::EXTENSIONS, 28., colors.sidebar_text).into_any_element(),
+        };
+        row()
+            .id(SharedString::from(format!("local-extension-{id}")))
+            .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+            .cursor_pointer()
+            .when(self.previewing(id, true), |s| s.bg(rgb(colors.selected)))
+            .hover(|s| s.bg(rgb(colors.hover)))
+            .on_click(cx.listener(move |app, _, w, cx| app.preview_local(&target, w, cx)))
+            .px(px(12.))
+            .gap(px(9.))
+            .py(px(5.))
+            .child(logo)
+            .child(
+                col()
+                    .min_w_0()
+                    .flex_1()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(name.to_owned()),
+                    )
+                    .child(details),
+            )
+    }
+
     fn local_extensions(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let mut list = col().pt(px(4.));
@@ -273,87 +346,30 @@ impl Workbench {
                 colors,
             ));
         }
-        for (ix, path) in self.installed.iter().enumerate() {
-            let package = path.clone();
-            let id = path
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
-            let extension = id.clone();
-            list = list.child(
-                row()
-                    .id(("installed", ix))
-                    .cursor_pointer()
-                    .when(self.previewing(&id, true), |s| s.bg(rgb(colors.selected)))
-                    .hover(|s| s.bg(rgb(colors.hover)))
-                    .on_click(
-                        cx.listener(move |app, _, w, cx| app.preview_local(&extension, w, cx)),
-                    )
-                    .px(px(12.))
-                    .h(px(25.))
-                    .gap(px(6.))
-                    .child(div().flex_1().truncate().child(id))
-                    .child(
-                        div()
-                            .id(("uninstall", ix))
-                            .cursor_pointer()
-                            .text_size(px(11.))
-                            .text_color(rgb(colors.link))
-                            .hover(|s| s.underline())
-                            .child("Uninstall")
-                            .on_click(cx.listener(move |app, _, w, cx| {
-                                cx.stop_propagation();
-                                app.uninstall_vsix(package.clone(), w, cx)
-                            })),
-                    ),
-            );
+        for path in &self.installed {
+            let id = path.file_stem().unwrap_or_default().to_string_lossy();
+            let loaded = self
+                .extensions
+                .iter()
+                .find(|ext| ext.id.eq_ignore_ascii_case(&id));
+            list = list.child(self.local_extension_row(&id, loaded, Some(path), cx));
         }
-        list = list.child(section("LOADED", self.extensions.len(), colors));
-        if self.extensions.is_empty() {
+        let session = self
+            .extensions
+            .iter()
+            .filter(|ext| !self.is_installed(&ext.id))
+            .collect::<Vec<_>>();
+        if !session.is_empty() {
+            list = list.child(section("LOADED FOR SESSION", session.len(), colors));
+            for ext in session {
+                list = list.child(self.local_extension_row(&ext.id, Some(ext), None, cx));
+            }
+        } else if self.installed.is_empty() {
             list = list.child(
                 div()
                     .px(px(12.))
                     .text_color(rgb(colors.dim))
                     .child("No extensions loaded in this workspace."),
-            );
-        }
-        for ext in &self.extensions {
-            let extension = ext.id.clone();
-            list = list.child(
-                row()
-                    .id(SharedString::from(format!("loaded-{}", ext.id)))
-                    .cursor_pointer()
-                    .when(self.previewing(&ext.id, true), |s| {
-                        s.bg(rgb(colors.selected))
-                    })
-                    .hover(|s| s.bg(rgb(colors.hover)))
-                    .on_click(
-                        cx.listener(move |app, _, w, cx| app.preview_local(&extension, w, cx)),
-                    )
-                    .px(px(12.))
-                    .gap(px(9.))
-                    .py(px(5.))
-                    .child(icon(icons::EXTENSIONS, 25., colors.sidebar_text))
-                    .child(
-                        col()
-                            .min_w_0()
-                            .flex_1()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(ext.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(rgb(colors.dim))
-                                    .truncate()
-                                    .child(format!("{}  v{}", ext.id, ext.version)),
-                            ),
-                    ),
             );
         }
         let mut local = col()

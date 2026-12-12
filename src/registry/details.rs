@@ -5,7 +5,13 @@ use serde_json::Value;
 use url::Url;
 
 const README_LIMIT: u64 = 512 * 1024;
-const ICON_LIMIT: u64 = 1024 * 1024;
+pub(crate) const ICON_LIMIT: u64 = 1024 * 1024;
+
+#[cfg(any(test, feature = "smoke"))]
+pub(crate) const TEST_PNG: &[u8] =
+    b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x04\0\0\0\xb5\x1c\x0c\x02\
+    \0\0\0\x0bIDAT\x78\xda\x63\xfc\xff\x1f\0\x03\x03\x02\0\xef\xa2\xa7\x5b\
+    \0\0\0\0IEND\xae\x42\x60\x82";
 
 #[derive(Debug)]
 pub struct Details {
@@ -52,7 +58,7 @@ pub(crate) fn https_link(value: &str) -> Option<String> {
     .then(|| url.into())
 }
 
-fn small_png(bytes: &[u8]) -> bool {
+pub(crate) fn small_png(bytes: &[u8]) -> bool {
     // Check the PNG signature and the mandatory 13-byte IHDR before GPUI decodes it.
     bytes.len() as u64 <= ICON_LIMIT
         && bytes.len() >= 45
@@ -150,10 +156,6 @@ mod tests {
     use serde_json::json;
 
     const URL: &str = "https://open-vsx.org/api/pub/name/1.2.3";
-    const PNG: &[u8] =
-        b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x04\0\0\0\xb5\x1c\x0c\x02\
-        \0\0\0\x0bIDAT\x78\xda\x63\xfc\xff\x1f\0\x03\x03\x02\0\xef\xa3\x45\x99\
-        \0\0\0\0IEND\xae\x42\x60\x82";
 
     fn item() -> Listing {
         Listing {
@@ -184,14 +186,14 @@ mod tests {
                 }
                 ICON_LIMIT => {
                     assert_eq!(url, format!("{URL}/file/icon.png"));
-                    PNG.to_vec()
+                    TEST_PNG.to_vec()
                 }
                 _ => panic!("unexpected request"),
             };
             Ok(Some(data))
         })?;
         assert_eq!(details.readme.as_deref(), Some("# Demo"));
-        assert_eq!(details.icon.as_deref(), Some(PNG));
+        assert_eq!(details.icon.as_deref(), Some(TEST_PNG));
         assert_eq!(details.rating, Some(5.));
         assert_eq!(details.categories, ["Formatters"]);
         assert_eq!(details.engines.as_deref(), Some("^1.75.0"));
@@ -237,7 +239,7 @@ mod tests {
             assert!(https_link(url).is_none());
         }
         for (index, dimension) in [(16, 0_u32), (20, 1025)] {
-            let mut bytes = PNG.to_vec();
+            let mut bytes = TEST_PNG.to_vec();
             bytes[index..index + 4].copy_from_slice(&dimension.to_be_bytes());
             assert!(!small_png(&bytes));
         }
