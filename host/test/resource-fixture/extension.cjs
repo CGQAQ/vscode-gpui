@@ -4,6 +4,23 @@ exports.activate = context => {
   const target = path => Uri.joinPath(workspace.workspaceFolders[0].uri, path);
   const events = [];
   context.subscriptions.push(
+    commands.registerCommand('test.participants', () => {
+      const contribute = async (operation, uris) => {
+        const names = uris.map(uri => uri.path.split('/').pop()).join(',');
+        if (names === 'timeout') return new Promise(() => {});
+        const edit = new WorkspaceEdit();
+        const references = target('refs.txt');
+        if (names === 'preload') await workspace.openTextDocument(references);
+        edit.insert(references, new Position(0, 0), operation + ' ' + names + '\n');
+        return edit;
+      };
+      context.subscriptions.push(
+        workspace.onWillCreateFiles(e => e.waitUntil(contribute('creating', e.files))),
+        workspace.onWillDeleteFiles(e => e.waitUntil(contribute('deleting', e.files))),
+        workspace.onWillRenameFiles(e => e.waitUntil(contribute('renaming', e.files.map(f => f.newUri)))),
+      );
+      return window.showInformationMessage('"listening"');
+    }),
     workspace.onDidRenameFiles(e => events.push('rename ' + e.files[0].newUri.path.split('/').pop())),
     workspace.onDidCreateFiles(e => events.push('create ' + e.files[0].path.split('/').pop())),
     workspace.onDidDeleteFiles(e => events.push('delete ' + e.files[0].path.split('/').pop())),
@@ -12,6 +29,10 @@ exports.activate = context => {
       const { uri } = window.activeTextEditor.document;
       const moved = target('src/moved.txt'), generated = target('generated.txt');
       switch (mode) {
+        case 'batch':
+          edit.createFile(target('first'));
+          edit.createFile(target('second'));
+          break;
         case 'overwrite':
           edit.createFile(generated, { overwrite: true, contents: new Uint8Array([0, 1, 255]) });
           break;

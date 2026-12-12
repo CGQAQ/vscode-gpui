@@ -482,6 +482,14 @@ pub enum Event {
         tooltip: Option<String>,
     },
     Lookup(Lookup),
+    FileOperationReview {
+        session: u64,
+    },
+    FileOperationReady {
+        session: u64,
+        changes: Option<Vec<Change>>,
+        error: Option<String>,
+    },
     ResourceEdit {
         request_id: u64,
         snapshots: Vec<crate::workspace::resource::Snapshot>,

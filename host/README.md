@@ -72,6 +72,8 @@ For [web extensions](https://code.visualstudio.com/api/extension-guides/web-exte
 
 Other gaps include remote hosts, additional menu locations and context keys, language service features beyond the table, Windows shell integration, independent concurrent launch groups, product icon themes and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
+Explorer and extension file operations dispatch `onWillCreateFiles`, `onWillRenameFiles` and `onWillDeleteFiles` before mutation. Listeners can use `waitUntil` to propose workspace text edits. The workbench checks open versions and closed disk snapshots before committing a reviewed batch. Slow participants time out after five seconds. The review itself has no time limit. Nested file operations in returned edits are unsupported. After an asynchronous move to Trash, stale additional edits are skipped with a warning.
+
 ### File icon fonts
 
 The loader looks up localized labels in `package.nls.json`. It reads font sources relative to the theme file and keeps them inside the extension directory. The first font is the default. A definition can set `fontId`, `fontSize`, `fontColor` and a single Unicode character or CSS hexadecimal escape in `fontCharacter`. An `iconPath` takes precedence. The loader limits each font to 4 MiB and each theme to 12 MiB of asset data, counting both compressed and expanded WOFF tables. A local Seti installation can exercise the native picker and pixel checks with `CODE_GPUI_SETI_PROBE=/path/to/theme-seti cargo run --features smoke -- --smoke-test`.
@@ -168,6 +170,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `dismissSignature` | `session` cancels the query and releases its cached provider result |
 | `acceptCompletion`, `dismissCompletion` | Both take `session`. Acceptance uses the selected zero-based `index`. Pass `alternative: true` to invert `editor.suggest.insertMode` for paired ranges. Escape and superseding requests cancel the provider |
 | `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
+| `prepareFileOperation` | `session, operation, path, newPath?, folder` collects extension edits for an Explorer operation |
 | `fileOperation` | `operation, path, newPath?, folder` reports a successful Explorer or workspace edit create, rename or move to Trash. Code - OSS publishes `workspace.onDidCreateFiles`, `onDidRenameFiles` or `onDidDeleteFiles` separately from raw file watchers |
 | `colorTheme` | `id, kind, persist?` updates the Code - OSS color theme and optionally saves the ID in user settings |
 | `tabs` | `active, tabs, groups` describes the layout. Each group has a one-based `id`, ordered `indices` into the global tab list, a count of leading `pinned` tabs and a global `active` index. The count determines `Tab.isPinned` for each tab. The optional global `preview` index determines `Tab.isPreview`. Tabs have stable IDs, titles, dirty flags and typed inputs. An active index of -1 means no active tab |
@@ -190,6 +193,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `decorations` | `update` registers a style, sets versioned document ranges, clears an editor or disposes a style |
 | `open`, `saveRequest` | `requestId, path` requests a native open or save |
 | `edit` | `requestId, path, version, text, tabstops?, selection?` proposes a full replacement against an exact base version. Range formatting supplies `before` and `after` anchor/caret pairs. Each snippet stop has `{index, start, end, choices?}` with absolute UTF-16 offsets into the LF-normalized result |
+| `fileOperationReview`, `fileOperationReady` | Start user review for a `session`, then return versioned `changes` or cancel by omitting them |
 | `resourceEdit` | `requestId, snapshots, operations, changes` stages local file and text changes in one ordered request |
 | `workspaceEdit` | `requestId, changes` proposes a batch of `path, text` with either an open document `version` or the closed file’s `original` text including its BOM and optional `encoding` for UTF-16 |
 | `lookup` | `id?, path, version, feature, markdown?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |

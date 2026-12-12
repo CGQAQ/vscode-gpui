@@ -1,4 +1,4 @@
-import { applyResources } from './resource-edits.mjs';
+import { applyResources, prepareExplorer } from './resource-edits.mjs';
 import { createDocumentLinks } from './document-links.mjs';
 import { detectMode } from './modes.mjs';
 import { readFile, stat } from 'node:fs/promises';
@@ -386,14 +386,17 @@ export function createDocuments({ folders, ext, request, send, languages, activa
     return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
 
+  const versionsOfDocuments = () => new Map([...docs].map(([p, d]) => [p, d.version]));
+  const resourceContext = versions => ({ docs, versions, active, folders, request, send, ext, filePath, editTransaction });
+
   // Keep all changes in editors. The native transaction validates these
   // versions and disk snapshots again before changing the first buffer.
-  async function applyEdits(edits, versions = new Map([...docs].map(([p, d]) => [p, d.version]))) {
+  async function applyEdits(edits, versions = versionsOfDocuments()) {
     if (!edits.length) return true;
     if (edits.some(e => e.oldResource || e.newResource || e.metadata?.needsConfirmation)) {
       if (saves.participant()) return false;
       try {
-        return await applyResources(edits, { docs, versions, active, folders, request, filePath, editTransaction });
+        return await applyResources(edits, resourceContext(versions));
       } catch { return false; }
     }
     const groups = new Map();
@@ -466,6 +469,7 @@ export function createDocuments({ folders, ext, request, send, languages, activa
     virtual, text: path => docs.get(path)?.text,
     editorDocument, visibleEditors: () => visible,
     syncEditors, saves,
+    prepareExplorer: event => prepareExplorer(event, resourceContext(versionsOfDocuments())),
     format: formatting.format, save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
     semanticTokens,

@@ -1,7 +1,7 @@
 //! Inline Explorer operations. Keep open text editors and their undo history
 //! when a filesystem rename changes one or more document URIs.
 use super::*;
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use workspace::operations;
 
 const BIN: &str = if cfg!(windows) {
@@ -21,6 +21,63 @@ pub(super) struct Explorer {
     pub selected: Option<PathBuf>,
     pub edit: Option<Edit>,
     trashing: Option<PathBuf>,
+    sequence: u64,
+    pending: Option<Pending>,
+}
+
+struct Pending {
+    session: u64,
+    operation: Operation,
+    timeout: Option<Task<()>>,
+}
+
+// Paths are held by GPUI throughout review. A host reply can only approve or
+// cancel the original operation and propose versioned text edits alongside it.
+struct Operation {
+    path: PathBuf,
+    folder: bool,
+    kind: Kind,
+}
+
+enum Kind {
+    Create,
+    Rename { to: PathBuf, stamp: document::Stamp },
+    Delete(document::Stamp),
+}
+
+impl Operation {
+    fn event(&self) -> Value {
+        let mut event = json!({"type":"fileOperation", "path":self.path,"folder":self.folder});
+        event["operation"] = match &self.kind {
+            Kind::Create => json!("create"),
+            Kind::Rename { to, .. } => {
+                event["newPath"] = json!(to);
+                json!("rename")
+            }
+            Kind::Delete(_) => json!("delete"),
+        };
+        event
+    }
+}
+
+impl Explorer {
+    #[cfg(feature = "smoke")]
+    pub(super) fn is_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(super) fn cancel_pending(&mut self) {
+        self.pending = None;
+    }
+
+    pub(super) fn review(&mut self, session: u64) {
+        if let Some(op) = &mut self.pending
+            && op.session == session
+        {
+            // File listeners have returned. User review has no deadline.
+            op.timeout = None;
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -62,6 +119,8 @@ impl Explorer {
             selected: None,
             edit: None,
             trashing: None,
+            sequence: 0,
+            pending: None,
         }
     }
 }
@@ -124,6 +183,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.explorer.pending.is_some() {
+            return self.message("info", "Finish the pending file operation first.", cx);
+        }
         if self.explorer.trashing.is_some() {
             return self.message(
                 "info",
@@ -268,45 +330,247 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         operations::validate_name(value)?;
-        let path = &edit.path;
-        let root = &self
-            .workspace
-            .project
-            .folder(path)
-            .ok_or_else(|| anyhow::anyhow!("Outside workspace"))?
-            .path;
-        let folder = edit.folder;
-        let new = if edit.rename {
-            if path.file_name() == Some(value.as_ref()) {
+        let operation = if edit.rename {
+            if edit.path.file_name() == Some(value.as_ref()) {
                 self.explorer.edit = None;
                 w.focus(&self.explorer.focus, cx);
                 return Ok(());
             }
-            self.check_entry(path, false)?;
-            let destination = path.with_file_name(value);
-            ensure!(
-                !self
-                    .tabs
-                    .iter()
-                    .any(|t| entry_path(t).is_some_and(|p| p.starts_with(&destination))),
-                "An editor at the destination is already open."
-            );
-            let new = operations::rename(root, path, value)?;
-            self.remap_entry(path, Some(&new), w, cx);
-            self.send(json!({"type":"fileOperation","operation":"rename","path":path,"newPath":new,"folder":folder}));
-            new
+            let stamp = document::Stamp::read(&edit.path).context("Source no longer exists")?;
+            let to = edit.path.with_file_name(value);
+            Operation {
+                path: edit.path,
+                folder: edit.folder,
+                kind: Kind::Rename { to, stamp },
+            }
         } else {
-            let new = operations::create(root, path, value, folder)?;
-            self.workspace.refresh();
-            self.workspace.reveal(&new);
-            self.send(
-                json!({"type":"fileOperation","operation":"create","path":new,"folder":folder}),
-            );
-            new
+            Operation {
+                path: edit.path.join(value),
+                folder: edit.folder,
+                kind: Kind::Create,
+            }
         };
+        self.begin_file_operation(operation, w, cx)
+    }
+
+    fn validate_operation(&self, op: &Operation) -> Result<()> {
+        ensure!(
+            self.explorer.trashing.is_none(),
+            "Another move is in progress"
+        );
+        let path = &op.path;
+        let destination = match &op.kind {
+            Kind::Create => path,
+            Kind::Rename { to, stamp } => {
+                self.check_entry(path, false)?;
+                ensure!(
+                    document::Stamp::read(path) == Some(*stamp),
+                    "Source changed during rename"
+                );
+                to
+            }
+            Kind::Delete(stamp) => {
+                self.check_entry(path, true)?;
+                ensure!(
+                    document::Stamp::read(path) == Some(*stamp),
+                    "Selected item changed"
+                );
+                return Ok(());
+            }
+        };
+        ensure!(
+            self.workspace.project.folder(destination).is_some()
+                && !self.workspace.project.is_root(destination),
+            "Outside workspace"
+        );
+        ensure!(
+            !self
+                .tabs
+                .iter()
+                .any(|t| entry_path(t).is_some_and(|p| p.starts_with(destination))),
+            "An editor at the destination is already open."
+        );
+        ensure!(
+            matches!(destination.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+            "Destination is unavailable or already exists"
+        );
+        Ok(())
+    }
+
+    fn begin_file_operation(
+        &mut self,
+        operation: Operation,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        ensure!(
+            self.explorer.pending.is_none(),
+            "Another file operation is in progress"
+        );
+        self.validate_operation(&operation)?;
+        if self.host.is_none() {
+            return self.commit_file_operation(operation, Vec::new(), w, cx);
+        }
+        if self.explorer.edit.take().is_some() {
+            w.focus(&self.explorer.focus, cx);
+        }
+        self.explorer.sequence += 1;
+        let session = self.explorer.sequence;
+        let mut event = operation.event();
+        event["type"] = json!("prepareFileOperation");
+        event["session"] = json!(session);
+        let timeout = cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(15))
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                if app
+                    .explorer
+                    .pending
+                    .as_ref()
+                    .is_some_and(|p| p.session == session)
+                {
+                    app.explorer.cancel_pending();
+                    app.message(
+                        "warn",
+                        "The extension host did not respond. File operation canceled.",
+                        cx,
+                    );
+                }
+            });
+        });
+        self.explorer.pending = Some(Pending {
+            session,
+            operation,
+            timeout: Some(timeout),
+        });
+        self.send(event);
+        cx.notify();
+        Ok(())
+    }
+
+    pub(super) fn finish_file_operation(
+        &mut self,
+        session: u64,
+        changes: Option<Vec<host::Change>>,
+        error: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if self
+            .explorer
+            .pending
+            .as_ref()
+            .is_none_or(|p| p.session != session)
+        {
+            return Ok(());
+        }
+        let pending = self.explorer.pending.take().unwrap();
+        if let Some(error) = error {
+            anyhow::bail!("{error}");
+        }
+        if let Some(changes) = changes {
+            self.validate_operation(&pending.operation)?;
+            self.commit_file_operation(pending.operation, changes, w, cx)?;
+        }
+        Ok(())
+    }
+
+    fn commit_file_operation(
+        &mut self,
+        op: Operation,
+        changes: Vec<host::Change>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let path = &op.path;
+        let root = &self
+            .workspace
+            .project
+            .folder(path)
+            .context("Outside workspace")?
+            .path;
+        ensure!(
+            changes
+                .iter()
+                .all(|c| self.workspace.project.folder(&c.path).is_some()),
+            "Edit outside workspace"
+        );
+        let mut staged = self
+            .stage_changes(changes, None, cx)
+            .context("A document changed. File operation canceled.")?;
+        let new = match &op.kind {
+            Kind::Create => {
+                operations::create(
+                    root,
+                    path.parent().context("Missing parent")?,
+                    &name(path),
+                    op.folder,
+                )?;
+                self.workspace.refresh();
+                self.workspace.reveal(path);
+                path.clone()
+            }
+            Kind::Rename { to, .. } => {
+                let new = operations::rename(root, path, &name(to))?;
+                self.remap_entry(path, Some(&new), w, cx);
+                for (change, _) in &mut staged {
+                    if change.path.starts_with(path) {
+                        change.path = remap(&change.path, path, &new);
+                    }
+                }
+                new
+            }
+            Kind::Delete(stamp) => {
+                ensure!(
+                    !staged.iter().any(|(c, _)| c.path.starts_with(path)),
+                    "Cannot edit a deleted file"
+                );
+                let stamp = *stamp;
+                let root = root.clone();
+                self.explorer.trashing = Some(path.clone());
+                let target = path.clone();
+                cx.spawn_in(w, async move |this, cx| {
+                    let result = cx
+                        .background_spawn(async move {
+                            ensure!(
+                                document::Stamp::read(&target) == Some(stamp),
+                                "The selected item changed. Check it and try again."
+                            );
+                            operations::trash(&root, &target)
+                        })
+                        .await;
+                    let _ = this.update_in(cx, |app, w, cx| {
+                        app.explorer.trashing = None;
+                        if let Err(err) = result {
+                            return app.message("error", err.to_string(), cx);
+                        }
+                        app.remap_entry(&op.path, None, w, cx);
+                        // The system Trash operation was asynchronous. Never
+                        // overwrite typing that landed while it was running.
+                        let changes = staged.into_iter().map(|(c, _)| c).collect();
+                        if app.trust.trusted && !app.workspace_edit(changes, w, cx) {
+                            app.message(
+                                "warn",
+                                "Files changed during deletion. Additional edits were skipped.",
+                                cx,
+                            );
+                        }
+                        app.send(op.event());
+                        app.explorer.selected = None;
+                        app.refresh_git(cx);
+                        cx.notify();
+                    });
+                })
+                .detach();
+                return Ok(());
+            }
+        };
+        self.apply_changes(staged, w, cx);
+        self.send(op.event());
         self.explorer.edit = None;
         self.explorer.selected = Some(new.clone());
-        if !edit.rename && !folder {
+        if matches!(op.kind, Kind::Create) && !op.folder {
             self.open_file(&new, None, w, cx);
         } else {
             w.focus(&self.explorer.focus, cx);
@@ -357,7 +621,7 @@ impl Workbench {
     }
 
     pub(super) fn ask_trash(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
-        if self.explorer.trashing.is_some() {
+        if self.explorer.trashing.is_some() || self.explorer.pending.is_some() {
             return;
         }
         if let Err(err) = self.check_entry(&path, true) {
@@ -383,41 +647,15 @@ impl Workbench {
             if !matches!(prompt.await, Ok(0)) {
                 return;
             }
-            let Ok(Some(root)) = this.update(cx, |app, cx| {
-                if app.explorer.trashing.is_some() {
-                    return None;
-                }
-                if let Err(err) = app.check_entry(&path, true) {
-                    app.message("warn", err.to_string(), cx);
-                    return None;
-                }
-                app.explorer.trashing = Some(path.clone());
-                app.workspace.project.folder(&path).map(|f| f.path.clone())
-            }) else {
-                return;
-            };
-            let target = path.clone();
-            let result = cx
-                .background_spawn(async move {
-                    ensure!(
-                        document::Stamp::read(&target) == Some(stamp),
-                        "The selected item changed. Check it and try again."
-                    );
-                    operations::trash(&root, &target)
-                })
-                .await;
             let _ = this.update_in(cx, |app, w, cx| {
-                app.explorer.trashing = None;
-                if let Err(err) = result {
-                    return app.message("error", err.to_string(), cx);
+                let op = Operation {
+                    path,
+                    folder,
+                    kind: Kind::Delete(stamp),
+                };
+                if let Err(error) = app.begin_file_operation(op, w, cx) {
+                    app.message("warn", error.to_string(), cx);
                 }
-                app.remap_entry(&path, None, w, cx);
-                app.send(json!({
-                    "type":"fileOperation","operation":"delete","path":path,"folder":folder
-                }));
-                app.explorer.selected = None;
-                app.refresh_git(cx);
-                cx.notify();
             });
         })
         .detach();

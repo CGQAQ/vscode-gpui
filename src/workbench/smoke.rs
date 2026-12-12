@@ -181,7 +181,9 @@ pub(crate) fn run(cx: &mut App) {
             fs::write(root.join(file), "").unwrap();
         }
     }
-    if std::env::var_os("CODE_GPUI_RESOURCE_EDIT_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_FILE_EVENTS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_RESOURCE_EDIT_PROBE").is_some()
+    {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/resource-fixture")];
     }
@@ -1513,6 +1515,73 @@ async fn exercise(
         }
         draw(cx, "seti-icons");
         panic!("Seti font glyph colors missing from Explorer");
+    }
+    if std::env::var_os("CODE_GPUI_FILE_EVENTS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let old = root.join("notes.txt");
+        let new = root.join("moved.txt");
+        let refs = root.join("refs.txt");
+        fs::write(&refs, "refs").unwrap();
+        view.read_with(cx, |app, _| app.execute("test.participants"));
+        wait_for!(|app: &Workbench, _: &App| app.output.iter().any(|s| s.contains("listening")));
+        let rename = |cx: &mut gpui::AsyncApp| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    app.edit_entry(old.clone(), false, true, w, cx)
+                })
+                .unwrap();
+            for ch in ["m", "o", "v", "e", "d", "enter"] {
+                key(cx, ch);
+            }
+        };
+        let reviewing = |app: &Workbench, _: &App| {
+            matches!(app.picker, Some(Picker::Extension { .. }))
+                && app
+                    .choices
+                    .iter()
+                    .any(|c| c.title == "Apply Additional Edits")
+        };
+        rename(cx);
+        wait_for!(reviewing);
+        draw(cx, "file-operation-review");
+        assert!(old.is_file() && !new.exists());
+        key(cx, "down");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app
+            .choices
+            .iter()
+            .any(|c| c.title.starts_with("refs.txt:1:1")));
+        key(cx, "escape");
+        wait_for!(reviewing);
+        key(cx, "escape");
+        wait_for!(|app: &Workbench, _: &App| !app.explorer.is_pending());
+        assert!(old.is_file() && !new.exists());
+        rename(cx);
+        wait_for!(reviewing);
+        fs::write(&refs, "fresh").unwrap();
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains("A document changed")));
+        assert!(old.is_file() && !new.exists());
+        rename(cx);
+        wait_for!(reviewing);
+        key(cx, "enter");
+        wait_for!(
+            |app: &Workbench, _: &App| app.index(&new).is_some() && app.index(&refs).is_some()
+        );
+        view.read_with(cx, |app, _| {
+            let doc = app.tabs[app.index(&refs).unwrap()].doc().unwrap();
+            assert_eq!(doc.text.as_str(), "renaming moved.txt\nfresh");
+            assert!(doc.dirty());
+        });
+        assert!(new.is_file() && !old.exists());
+        assert_eq!(fs::read_to_string(refs).unwrap(), "fresh");
+        println!(
+            "Verified pre-rename extension edits, inspection, cancellation, stale guard and native dirty tab."
+        );
+        return;
     }
     if std::env::var_os("CODE_GPUI_RESOURCE_EDIT_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());

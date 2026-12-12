@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.112.0
+
+Extensions can propose edits before a file is created, renamed or deleted. Inspect the proposed changes, apply or skip them, or cancel the file operation. A changed document prevents stale edits from landing.
+
 ## 0.111.0
 
 File icon themes can draw TrueType, OpenType and WOFF 1 glyphs in Explorer, tabs and search results. The picker resolves localized theme labels. Each icon can choose its own font, size and color.

@@ -1,5 +1,7 @@
 import { join, relative, isAbsolute } from 'node:path';
 import { statSync, watch, promises as fs } from 'node:fs';
+import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { raceCancellation } from 'vs/base/common/async.js';
 import { URI } from 'vs/base/common/uri.js';
 import { FileOperation } from 'vs/platform/files/common/files.js';
 import { containingFolder } from './workspace.mjs';
@@ -7,17 +9,51 @@ import { containingFolder } from './workspace.mjs';
 // Only successful workbench actions produce workspace.onDid*Files. Raw
 // filesystem notifications below independently feed createFileSystemWatcher.
 // A folder operation has one URI pair regardless of the number of children.
-export function fileOperation(ext, { operation, path, newPath }) {
-  const service = ext.ExtHostFileSystemEventService;
+function fileEvent({ operation, path, newPath }) {
   if (!isAbsolute(path) || (operation === 'rename' && !isAbsolute(newPath))) {
     throw new Error('File operations require absolute paths');
   }
   const uri = URI.file(path);
   switch (operation) {
-    case 'create': return service.$onDidRunFileOperation(FileOperation.CREATE, [{ target: uri }]);
-    case 'delete': return service.$onDidRunFileOperation(FileOperation.DELETE, [{ target: uri }]);
-    case 'rename': return service.$onDidRunFileOperation(FileOperation.MOVE, [{ source: uri, target: URI.file(newPath) }]);
+    case 'create': return [FileOperation.CREATE, { target: uri }];
+    case 'delete': return [FileOperation.DELETE, { target: uri }];
+    case 'rename': return [FileOperation.MOVE, { source: uri, target: URI.file(newPath) }];
     default: throw new Error('Unsupported file operation ' + operation);
+  }
+}
+
+export function fileOperation(ext, event) {
+  const [kind, pair] = fileEvent(event);
+  return ext.ExtHostFileSystemEventService.$onDidRunFileOperation(kind, [pair]);
+}
+
+// Keep the participant asynchronous. A listener may itself request information
+// from the UI, so the main document and result queue must continue to drain.
+export async function fileParticipants(ext, operations, timeout = 5000) {
+  const groups = [];
+  for (const operation of operations) {
+    if (operation.replaced) continue;
+    const [kind, pair] = fileEvent(operation);
+    if (groups.at(-1)?.kind !== kind) groups.push({ kind, pairs: [] });
+    groups.at(-1).pairs.push(pair);
+  }
+  const source = new CancellationTokenSource();
+  const timer = setTimeout(() => source.cancel(), timeout);
+  const names = new Set(), edits = [];
+  try {
+    for (const { kind, pairs } of groups) {
+      const result = await raceCancellation(ext.ExtHostFileSystemEventService
+        .$onWillRunFileOperation(kind, pairs, timeout, source.token), source.token);
+      // Late replies cannot add edits to an operation that has already continued.
+      if (source.token.isCancellationRequested) return;
+      if (!result?.edit?.edits?.length) continue;
+      for (const name of result.extensionNames) names.add(name);
+      edits.push(...result.edit.edits);
+    }
+    if (edits.length) return { edits, names: [...names].join(', ') };
+  } finally {
+    clearTimeout(timer);
+    source.dispose();
   }
 }
 

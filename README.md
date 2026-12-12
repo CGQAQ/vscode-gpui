@@ -132,6 +132,8 @@ Press **Ctrl+Shift+E** on Windows or **⇧⌘E** on macOS to focus the tree. Use
 
 Use **F2** to rename the selected file or folder. Open text buffers, including unsaved edits, follow the new path. Press **Delete** on Windows or **⌘Backspace** on macOS to confirm a move to the Recycle Bin or Trash. Save or close unsaved files first. Close any affected custom editors or notebooks before changing their paths. Explorer rejects overwrites and operations through linked directories. Windows requires a local drive with a working Recycle Bin.
 
+An extension can suggest changes such as updating imports when you rename a file. Choose **Inspect Proposed Edits…** to see the locations and replacement text. Return to the review to apply the edits, continue without them or cancel the file operation. Accepted edits open in text tabs.
+
 ## Search and replace across files
 
 Use **⇧⌘F** to find or **⇧⌘H** to replace. Toggle case sensitivity, whole words or regular expressions. The **…** menu shows include and exclude fields for comma-separated globs such as `**/*.{ts,tsx}, *.js`. Searches use open buffers, including unsaved changes. In regex mode, use `\n` for a line break and `$1` or `${name}` for captures.

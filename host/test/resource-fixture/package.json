@@ -7,6 +7,9 @@
   "engines": { "vscode": "^1.100.0" },
   "activationEvents": ["onLanguage:plaintext", "onLanguage:javascript"],
   "contributes": {
-    "commands": [{ "command": "test.resources", "title": "Apply Workspace File Edits" }]
+    "commands": [
+      { "command": "test.participants", "title": "Enable File Operation Participants" },
+      { "command": "test.resources", "title": "Apply Workspace File Edits" }
+    ]
   }
 }

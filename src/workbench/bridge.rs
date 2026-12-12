@@ -162,6 +162,7 @@ impl Workbench {
 
     pub(super) fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.disconnect_saves(cx);
+        self.explorer.cancel_pending();
         self.host = None;
         self.testing = Default::default();
         self.scm = Default::default();
@@ -581,6 +582,10 @@ impl Workbench {
                 error,
             } => self.prepared_save(path, session, version, error, window, cx),
             Event::Lookup(result) => self.lookup_result(result, window, cx),
+            Event::FileOperationReview {session} => self.explorer.review(session),
+            Event::FileOperationReady {session,changes,error} => {
+                self.finish_file_operation(session, changes, error, window, cx)?;
+            }
             Event::ResourceEdit { request_id, snapshots, operations, changes } => {
                 let result = self.resource_edit(snapshots, operations, changes, window, cx);
                 self.reply(request_id, result.is_ok(), Value::Null);

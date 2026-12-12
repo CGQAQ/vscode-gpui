@@ -320,7 +320,7 @@ impl Workbench {
         Ok(())
     }
 
-    fn stage_changes(
+    pub(super) fn stage_changes(
         &self,
         changes: Vec<host::Change>,
         plan: Option<&Plan>,
@@ -351,7 +351,11 @@ impl Workbench {
             };
             let saved = match (index, change.version, &change.original) {
                 (Some(ix), Some(version), None)
-                    if self.tabs[ix].doc().is_some_and(|d| d.version == version) =>
+                    if self.tabs[ix].doc().is_some_and(|d| {
+                        d.version == version
+                            && d.editor.read(cx).value() == d.text
+                            && !d.editor.read(cx).is_composing()
+                    }) =>
                 {
                     None
                 }
@@ -391,7 +395,7 @@ impl Workbench {
         Some(staged)
     }
 
-    fn apply_changes(
+    pub(super) fn apply_changes(
         &mut self,
         staged: Vec<(host::Change, Option<document::FileContents>)>,
         window: &mut Window,

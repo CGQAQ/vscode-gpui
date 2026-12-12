@@ -381,6 +381,7 @@ const events = {
     const args = menus.tabArguments(event);
     if (args) dispatch(execute(event.command, args));
   },
+  prepareFileOperation(event) { dispatch(docs.prepareExplorer(event)); },
   fileOperation: event => fileOperation(ext, event),
   colorTheme(event) { dispatch(themes.apply(event)); },
   format({ path, selectionOnly }) { dispatch(docs.format(path, selectionOnly)); },

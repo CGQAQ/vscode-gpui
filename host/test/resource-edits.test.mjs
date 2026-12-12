@@ -60,3 +60,62 @@ test('file collisions, missing files and out-of-root edits are decided before mu
   assert.equal(readFileSync(generated, 'utf8'), 'keep');
   await h.stop();
 });
+
+test('Explorer file listeners propose preflight edits and support review, skip and cancellation', async t => {
+  const { h, p, generated, moved } = await fixture(t);
+  const path = join(p.root, 'refs.txt');
+  writeFileSync(path, '\uFEFFreferences\r\n');
+  h.command('test.participants');
+  assert.equal(await h.message(), 'listening');
+  let session = 0;
+  const prepare = async operation => {
+    h.send({ type: 'prepareFileOperation', session: ++session, operation, path: generated, newPath: moved });
+    assert.equal((await h.next('fileOperationReview')).session, session);
+    const review = await h.next('pick');
+    assert.equal(review.items[0].description, 'Workspace resource test');
+    return review;
+  };
+  h.result(await prepare('rename'), 3);
+  const details = await h.next('pick');
+  assert.match(details.items[0].label, /refs.txt:1:1/);
+  assert.match(details.items[0].description, /renaming moved.txt/);
+  h.result(details, null, false);
+  h.result(await h.next('pick'), 1);
+  const reply = await h.next('fileOperationReady');
+  assert.equal(reply.session, session);
+  assert.deepEqual(reply.changes, [{ path, original: '\uFEFFreferences\r\n', text: 'renaming moved.txt\r\nreferences\r\n' }]);
+  h.result(await prepare('create'), 0);
+  assert.deepEqual((await h.next('fileOperationReady')).changes, []);
+  h.result(await prepare('delete'), null, false);
+  assert.equal((await h.next('fileOperationReady')).changes, undefined);
+  assert.equal(readFileSync(path, 'utf8'), '\uFEFFreferences\r\n');
+  await h.stop();
+});
+
+test('WorkspaceEdit groups file events and commits participant text with the same snapshot', async t => {
+  const { h, p, run } = await fixture(t);
+  const path = join(p.root, 'refs.txt');
+  writeFileSync(path, 'refs');
+  h.command('test.participants');
+  assert.equal(await h.message(), 'listening');
+  run('batch');
+  h.result(await h.next('pick'), 1);
+  const request = await h.next('resourceEdit');
+  assert.equal(request.operations.length, 2);
+  assert.deepEqual(request.changes, [{ path, text: 'creating first,second\nrefs', original: 'refs' }]);
+  h.result(request, null, false);
+  assert.equal((await h.message()).resourceEdit, false);
+  run('batch');
+  h.result(await h.next('pick'), 2);
+  assert.equal((await h.message()).resourceEdit, false);
+  await h.stop();
+});
+
+test('unresponsive waitUntil listeners time out and leave other requests usable', async t => {
+  const { h, p } = await fixture(t);
+  h.command('test.participants');
+  assert.equal(await h.message(), 'listening');
+  h.send({ type: 'prepareFileOperation', session: 81, operation: 'create', path: join(p.root, 'timeout') });
+  assert.deepEqual(await h.next('fileOperationReady'), { type: 'fileOperationReady', session: 81, changes: [] });
+  await h.stop();
+});

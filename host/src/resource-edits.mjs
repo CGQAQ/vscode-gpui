@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { fileParticipants } from './watchers.mjs';
+import { basename, dirname, sep } from 'node:path';
 import { containingFolder } from './workspace.mjs';
 import { decodeText } from './text-encoding.mjs';
 
@@ -10,7 +11,7 @@ const normalize = path => path.replace(/^[A-Z]:/, drive => drive.toLowerCase());
 // Simulate file identities in WorkspaceEdit order. Keep the original version
 // and bytes attached to the file, even across multiple renames. Only the
 // workbench commits the plan, after checking every snapshot again.
-export async function applyResources(edits, { docs, versions, active, folders, request, filePath, editTransaction }) {
+async function planResources(edits, { docs, versions, active, folders, filePath, editTransaction }) {
   const files = new Map();
   const snapshots = [], operations = [], confirmations = new Set();
   let total = 0;
@@ -109,13 +110,101 @@ export async function applyResources(edits, { docs, versions, active, folders, r
   flush();
   const changes = [];
   for (const [path, file] of files) if (file?.change) changes.push({ path, ...file.change });
-  if (!changes.length && !operations.length) return true;
-  for (const label of confirmations) {
+  return { changes, operations, snapshots, confirmations };
+}
+
+// Show one review for the extra changes contributed through waitUntil. The
+// caller keeps ownership of the original operation and can cancel it entirely.
+async function participate(operations, context, original = []) {
+  const data = await fileParticipants(context.ext, operations);
+  if (!data) return;
+  let plan, reason;
+  const files = new Set();
+  try {
+    for (const change of data.edits) {
+      if (!change.textEdit) throw new Error('A listener requested a nested file operation');
+      const path = context.filePath(change.resource);
+      if (operations.some(op => op.operation === 'delete' && !op.replaced &&
+        (op.path === path || path.startsWith(op.path + sep)))) throw new Error('A listener edited a deleted file');
+      files.add(path);
+    }
+    // A participant may open a closed import while computing its changes.
+    // Only accept the exact model version attached by Code - OSS.
+    const versions = new Map(context.versions);
+    for (const edit of data.edits) {
+      const path = context.filePath(edit.resource);
+      if (!versions.has(path) && edit.versionId != null && edit.versionId === context.docs.get(path)?.version) {
+        versions.set(path, edit.versionId);
+      }
+    }
+    plan = await planResources([...data.edits, ...original], { ...context, versions });
+    if (!plan) throw new Error('Files changed or edits conflict');
+  } catch (error) {
+    reason = error.message;
+  }
+  const items = [];
+  if (plan) {
+    items.push({ handle: 1, label: 'Apply Additional Edits', description: data.names });
+    items.push({ handle: 3, label: 'Inspect Proposed Edits…', description: String(data.edits.length) });
+  }
+  items.push({ handle: 0, label: 'Continue Without Edits', description: reason });
+  items.push({ handle: 2, label: 'Cancel File Operation' });
+  const summary = [...files].map(path => basename(path)).join(', ');
+  if (context.session != null) context.send({ type: 'fileOperationReview', session: context.session });
+  for (;;) {
+    const reply = await context.request({
+      type: 'pick', title: 'Review File Changes', items,
+      placeholder: plan ? 'Proposed edits · ' + summary : 'Cannot apply edits from ' + data.names,
+    });
+    if (!reply.ok) return false;
+    if (reply.value === 0) return;
+    if (reply.value === 1) return plan || false;
+    if (reply.value !== 3 || !plan) return false;
+    const rows = data.edits.map(({ resource, textEdit: { range, text } }, index) => {
+      const path = context.filePath(resource);
+      const line = range.startLineNumber, column = range.startColumn;
+      const insert = line === range.endLineNumber && column === range.endColumn;
+      const action = insert ? 'Insert' : text ? 'Replace with' : 'Delete';
+      return { handle: index, label: basename(path) + ':' + line + ':' + column + ' · ' + action,
+        description: text ? JSON.stringify(text.slice(0, 300)) : 'through ' + range.endLineNumber + ':' + range.endColumn };
+    });
+    await context.request({ type: 'pick', title: 'Proposed Edits', placeholder: 'Return to review', items: rows });
+  }
+}
+
+export async function prepareExplorer(event, context) {
+  const { session } = event;
+  try {
+    const plan = await participate([event], { ...context, session });
+    context.send({ type: 'fileOperationReady', session, changes: plan === false ? undefined : plan?.changes ?? [] });
+  } catch (error) {
+    context.send({ type: 'fileOperationReady', session, error: error.message });
+  }
+}
+
+export async function applyResources(edits, context) {
+  const { request } = context;
+  let plan = await planResources(edits, context);
+  if (!plan) return false;
+  if (!plan.changes.length && !plan.operations.length) return true;
+  for (const label of plan.confirmations) {
     const { ok, value } = await request({
       type: 'pick', title: 'Confirm Workspace Edit', placeholder: label,
       items: [{ handle: 0, label: 'Cancel' }, { handle: 1, label }],
     });
     if (!ok || value !== 1) return false;
   }
+  if (plan.operations.length) {
+    const merged = await participate(plan.operations, context, edits);
+    if (merged === false) return false;
+    if (merged) {
+      // No listener or external writer can change the resources approved above.
+      const after = new Map(merged.snapshots.map(s => [s.path, s]));
+      if (plan.snapshots.some(s => !after.has(s.path) || after.get(s.path).digest !== s.digest
+        || after.get(s.path).version !== s.version)) return false;
+      plan = merged;
+    }
+  }
+  const { operations, snapshots, changes } = plan;
   return (await request({ type: 'resourceEdit', operations, snapshots, changes })).ok;
 }
