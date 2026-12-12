@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.152.0
+
+Match workspace regexes within each line unless Code - OSS detects a multiline pattern or the caller requests one. Preserve complete matches beside Unicode preview boundaries, handle zero-width matches safely, and honor case-sensitive query globs by default on all platforms.
+
 ## 0.151.0
 
 Show matching extension language tools beside the editor language mode with severity, busy indicators, details, actions and persistent per-profile pins. Recheck selectors on file or mode changes and reject actions from stale menus. Cover command identity and the GPUI menu with host and desktop tests.

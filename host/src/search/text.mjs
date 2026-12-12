@@ -1,6 +1,7 @@
 import { Script, createContext } from 'node:vm';
 import { URI } from 'vs/base/common/uri.js';
 import { escapeRegExpCharacters } from 'vs/base/common/strings.js';
+import { isMultilineRegexSource } from 'vs/editor/common/model/textModelSearch.js';
 import { DEFAULT_MAX_SEARCH_RESULTS } from 'vs/workbench/services/search/common/search.js';
 import { localFiles, readText } from './files.mjs';
 
@@ -9,18 +10,30 @@ const maxPreviewChars = 16 * 1024 * 1024;
 const bounded = (value, fallback, maximum) =>
   Number.isSafeInteger(value) && value >= 0 ? Math.min(value, maximum) : fallback;
 
-// Store offsets only. matchAll advances even for zero-length regex matches.
+// Store offsets only. Reuse the same global regex across lines and files.
 // A static VM entry point limits pathological backtracking in a single file.
-function offsets(text, pattern, multiline, limit) {
+function offsets(text, pattern, byLine, limit) {
   const result = [];
-  for (const match of text.matchAll(pattern)) {
-    if (!multiline && match[0].includes('\n')) continue;
-    result.push([match.index, match.index + match[0].length]);
-    if (result.length >= limit) break;
+  // A whole-buffer match can consume the next line even if the result is
+  // discarded. Lookarounds must also stay within a single line.
+  let base = 0;
+  pattern.lastIndex = 0;
+  for (;;) {
+    const end = byLine ? text.indexOf('\n', base) : -1;
+    const line = end < 0 ? text.slice(base) : text.slice(base, end);
+    let match;
+    while ((match = pattern.exec(line))) {
+      const start = base + match.index;
+      result.push([start, start + match[0].length]);
+      if (result.length >= limit) return result;
+      // Empty matches advance by one Unicode code point, just as matchAll does.
+      if (!match[0].length) pattern.lastIndex += line.codePointAt(match.index) > 0xffff ? 2 : 1;
+    }
+    if (end < 0) return result;
+    base = end + 1;
   }
-  return result;
 }
-const evaluate = new Script('offsets(text, pattern, multiline, limit)');
+const evaluate = new Script('offsets(text, pattern, byLine, limit)');
 
 function compile(query) {
   if (typeof query.pattern !== 'string' || query.pattern.length > 4096) {
@@ -30,9 +43,9 @@ function compile(query) {
   let source = query.isRegExp ? raw : escapeRegExpCharacters(raw);
   if (query.isWordMatch) source = String.raw`(?<![\p{L}\p{N}_])(?:${source})(?![\p{L}\p{N}_])`;
   const pattern = new RegExp(source, query.isCaseSensitive ? 'gmu' : 'gimu');
-  const multiline = query.isMultiline || raw.includes('\n') || (query.isRegExp && raw.includes('\\n'));
-  if (!query.isRegExp) return (text, limit) => offsets(text, pattern, multiline, limit);
-  const context = createContext({ offsets, pattern, multiline });
+  if (!query.isRegExp) return (text, limit) => offsets(text, pattern, false, limit);
+  const byLine = !query.isMultiline && !isMultilineRegexSource(raw);
+  const context = createContext({ offsets, pattern, byLine });
   return (text, limit) => {
     context.text = text;
     context.limit = limit;
@@ -49,9 +62,10 @@ function compile(query) {
 
 // ExtHostWorkspace expects zero-based lines and UTF-16 columns in both
 // source and preview. Never split a surrogate pair at a preview boundary.
-function clip(line, offset) {
+function clip(line, offset, direction = -1) {
   const end = Math.min(line.length, offset);
-  return end && /[\uDC00-\uDFFF]/.test(line[end] ?? '') ? end - 1 : end;
+  return end && /[\uD800-\uDBFF]/.test(line[end - 1]) && /[\uDC00-\uDFFF]/.test(line[end] ?? '')
+    ? end + direction : end;
 }
 function* previews(text, matches, options) {
   const lines = text.split('\n');
@@ -80,7 +94,8 @@ function* previews(text, matches, options) {
     // Prefer the complete match to leading context on a clipped line.
     const length = (first === last ? ranges[index].endColumn : lines[first].length) - startColumn;
     const prefix = Math.max(0, Math.min(width - length, Math.floor(width / 5)));
-    const left = clip(lines[first], Math.max(0, startColumn - prefix));
+    // Trim a split leading pair inward so it cannot displace the end of the match.
+    const left = clip(lines[first], Math.max(0, startColumn - prefix), 1);
     const visibleEnd = Math.min(last, first + height - 1);
     const parts = [lines[first].slice(left, clip(lines[first], left + width))];
     for (let i = first + 1; i <= visibleEnd; i++) parts.push(snippet(i));

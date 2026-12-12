@@ -215,3 +215,65 @@ test('text search decodes BOMs, escapes literals and skips oversized or out-of-r
   assert.deepEqual(await h.message(), [false, [['test.js', 3, '.+']]]);
   await h.stop();
 });
+
+test('regex searches preserve line boundaries unless the query enables multiline matching', async t => {
+  const p = project(t);
+  writeFileSync(p.path, '🐈 foo\r\nfoo\r\nalpha\r\nbeta');
+  const h = await fixture(t, p, async (v, w) => {
+    const search = async (pattern, isMultiline) => {
+      const hits = [];
+      await w.findTextInFiles({ pattern, isRegExp: true, isMultiline }, {}, result => {
+        for (const { start, end } of result.ranges) {
+          hits.push([start.line, start.character, end.line, end.character]);
+        }
+      });
+      return hits;
+    };
+    return [
+      await search('foo\\s*'), await search('foo(?=\\s+foo)'), await search('alpha\\W+beta'),
+      await search('alpha\\s+beta', true), await search('^|(?= )', false),
+    ];
+  }, ['findTextInFiles']);
+  h.command('test.run');
+  assert.deepEqual(await h.message(), [
+    [[0, 3, 0, 6], [1, 0, 1, 3]], [], [[2, 0, 3, 4]], [[2, 0, 3, 4]],
+    [[0, 0, 0, 0], [0, 2, 0, 2], [1, 0, 1, 0], [2, 0, 2, 0], [3, 0, 3, 0]],
+  ]);
+  await h.stop();
+});
+
+test('file and text API searches only fold glob case when requested', async t => {
+  const p = project(t);
+  writeFileSync(join(p.root, 'caps.JS'), 'source');
+  const h = await fixture(t, p, async (v, w) => {
+    const search = async options => {
+      const files = await w.findFiles2(['**/*.js'], options);
+      const text = w.findTextInFiles2({ pattern: 'source' }, { ...options, include: ['**/*.js'] });
+      const hits = [];
+      for await (const hit of text.results) hits.push(w.asRelativePath(hit.uri));
+      await text.complete;
+      return [files.map(u => w.asRelativePath(u)).sort(), hits.sort()];
+    };
+    return [await search({}), await search({ caseInsensitive: false }), await search({ caseInsensitive: true })];
+  }, ['findFiles2', 'findTextInFiles2', 'textSearchProvider2']);
+  h.command('test.run');
+  const one = ['test.js'], both = ['caps.JS', 'test.js'];
+  assert.deepEqual(await h.message(), [[one, one], [one, one], [both, both]]);
+  await h.stop();
+});
+
+test('a UTF-16 preview boundary before a match never cuts off its last character', async t => {
+  const p = project(t);
+  writeFileSync(p.path, '🌕code');
+  const h = await fixture(t, p, async (v, w) => {
+    const hits = [];
+    await w.findTextInFiles({ pattern: 'code' }, { previewOptions: { charsPerLine: 5, matchLines: 1 } }, r => {
+      const range = r.preview.matches[0];
+      hits.push([r.preview.text, range.start.character, range.end.character]);
+    });
+    return hits;
+  }, ['findTextInFiles']);
+  h.command('test.run');
+  assert.deepEqual(await h.message(), [['code', 0, 4]]);
+  await h.stop();
+});

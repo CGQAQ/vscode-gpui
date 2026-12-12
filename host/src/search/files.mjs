@@ -72,7 +72,8 @@ function explicitExcludes(options, ignoreCase) {
 
 export async function* localFiles(workspace, configuration, folder, options, token, dirty) {
   const pattern = options.includePattern ?? options.filePattern ?? '**/*';
-  const ignoreCase = options.ignoreGlobCase ?? (process.platform !== 'linux');
+  // API globs default to case-sensitive matching on every platform.
+  const ignoreCase = options.ignoreGlobCase ?? false;
   const patterns = array(pattern).filter(p => typeof p === 'string' && p.length <= 4096 && !isAbsolute(p))
     .map(p => p.replace(/^\.\//, ''));
   const includes = patterns.map(p => parse(p, { ignoreCase }));
