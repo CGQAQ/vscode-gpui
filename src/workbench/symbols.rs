@@ -174,6 +174,11 @@ impl Workbench {
     }
 
     pub(super) fn query_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Extensions can set initial focus. After a user edit, focus the
+        // best match even if the previous row still matches the filter.
+        if let Some(Picker::Extension { input, .. }) = &mut self.picker {
+            input.options.active = None;
+        }
         self.input_changed(cx);
         let query = self.query.read(cx).value();
         if let Some(live) = self.live_input() {

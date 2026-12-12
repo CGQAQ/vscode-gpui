@@ -40,7 +40,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Area | Implemented scope |
 | --- | --- |
 | Activation | Desktop CommonJS and ES modules, browser ES modules and bundled CommonJS entries, manifest commands, startup, workspaceContains, language events, tree and webview views and explicitly supplied dependencies |
-| Workspace | One or more local folders, workspace files, local filesystem, basic glob search, configuration defaults, JSONC updates, settings and file change events, workspace and global extension state |
+| Workspace | One or more local folders, workspace files, `window.showWorkspaceFolderPick` with named roots, local filesystem, basic glob search, configuration defaults, JSONC updates, settings and file change events, workspace and global extension state |
 | Editor | Live editor tabs and tab events, open editor pickers and recent-editor cycling, `workbench.action.reopenClosedEditor`, text diffs, range and whole-line decorations, closing clean tabs, saved file changes, active document and selection, range reveal, open and save requests, multi-buffer text edits and diagnostics |
 | Snippets | `contributes.snippets`, `editor.action.insertSnippet`, `TextEditor.insertSnippet`, snippet completion items, linked placeholders, Tab and Shift+Tab |
 | Languages | Contributed extensions, filenames, filename patterns and first-line rules, startup `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses the shipped grammars |

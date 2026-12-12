@@ -2405,6 +2405,13 @@ impl Workbench {
                                     .child(spacer())
                                     .child(
                                         div()
+                                            .id("choice-detail")
+                                            .when(!choice.detail.is_empty(), |s| {
+                                                let text = choice.detail.clone();
+                                                s.tooltip(move |w, cx| {
+                                                    Tooltip::new(text.clone()).build(w, cx)
+                                                })
+                                            })
                                             .max_w(relative(0.5))
                                             .text_size(px(11.))
                                             .truncate()

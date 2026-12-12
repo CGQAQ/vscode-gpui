@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.142.0
+
+Extensions can use window.showWorkspaceFolderPick to choose a project by name or path. Duplicate labels show full paths and the extension receives the original workspace folder object. Typing in a picker now focuses the best match even when the previous item still matches.
+
 ## 0.141.0
 
 Select multiple notebook cells, run or cancel the selected code cells together, and delete cell ranges in one edit. Native selection ranges stay in sync with extensions and survive edits, Save As and reopening a closed tab.

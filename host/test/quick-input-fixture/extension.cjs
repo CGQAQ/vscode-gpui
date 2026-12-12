@@ -69,6 +69,14 @@ exports.activate = context => {
     context.subscriptions.push(box);
     box.show();
   });
+  register('testFolder', async options => {
+    const folders = vscode.workspace.workspaceFolders;
+    const selected = await window.showWorkspaceFolderPick(options);
+    return report(selected === undefined ? null : {
+      path: selected.uri.fsPath, name: selected.name, index: selected.index,
+      same: selected === folders[selected.index] && selected === vscode.workspace.getWorkspaceFolder(selected.uri),
+    });
+  });
   register('testPreview', async () => {
     const items = [{ label: 'A' }, { label: 'B' }];
     const result = await window.showQuickPick(items, {

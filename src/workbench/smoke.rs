@@ -429,6 +429,9 @@ pub(crate) fn run(cx: &mut App) {
         launch.project = workspace::Project::open(vec![saved]).unwrap();
         launch.files.push(other);
         launch.extensions.truncate(1);
+        launch
+            .extensions
+            .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/quick-input-fixture"));
     }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -722,6 +725,10 @@ async fn exercise(
             && app.selected == 1
             && app.choices.len() == 3);
         draw(cx, "live-picker");
+        // Both labels match. The initial focus on Beta must yield to Alpha.
+        key(cx, "a");
+        wait_for!(|app: &Workbench, _: &App| app.selected == 0 && app.choices.len() == 3);
+        key(cx, "down");
         key(cx, "space");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app.picker.is_none()
@@ -3705,6 +3712,27 @@ async fn exercise(
             );
         });
         draw(cx, "multi-root");
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.quick-input-test"));
+        view.read_with(cx, |app, _| app.execute("quick.testFolder"));
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. }))
+                && app.choices.len() == 2
+                && app.choices[0].title == "API"
+                && app.choices[1].title == "Web"
+        );
+        draw(cx, "workspace-folder-picker");
+        key(cx, "w");
+        wait_for!(|app: &Workbench, _: &App| app.selected == 0
+            && app.choices.first().is_some_and(|row| row.title == "Web"));
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_none()
+            && app
+                .output
+                .iter()
+                .any(|line| line.contains(r#""name":"Web","index":1,"same":true"#)));
+        println!(
+            "Verified extension workspace folder selection with original named root identity."
+        );
         view.downgrade()
             .update_in(cx, |app, w, cx| {
                 app.command(&Cmd("terminalNew"), w, cx);

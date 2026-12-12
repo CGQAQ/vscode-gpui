@@ -12,6 +12,7 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isWithin } from './workspace.mjs';
+import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createAccounts } from './accounts.mjs';
 import { foldingCommands } from './folding.mjs';
@@ -184,6 +185,8 @@ async function execute(id, args = []) {
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
   if (id === 'workbench.action.toggleAuxiliaryBar') return send({ type: 'secondaryBar' });
+  // ExtHostQuickOpen sends a single [options] tuple as the command argument.
+  if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(init.workspace, request, args[0]?.[0]);
   if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args);
   if (docs.api.has(id)) return docs.runApi(id, args);
   const view = menus.findView(id);
@@ -260,7 +263,7 @@ const services = {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
-      'workbench.action.selectProductIconTheme',
+      'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
       ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
