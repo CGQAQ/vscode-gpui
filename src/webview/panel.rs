@@ -67,6 +67,7 @@ pub struct Panel {
 
 #[derive(Default)]
 struct Page {
+    roots: Arc<[PathBuf]>,
     revision: u64,
     url: String,
     resource_url: String,
@@ -103,6 +104,21 @@ impl Panel {
         )
     }
 
+    /// Grant a validated renderer module access to its own package only
+    /// when it is loaded. Other installed renderers remain inaccessible.
+    #[allow(dead_code)] // The standalone webview smoke example has no notebook host.
+    pub fn allow_module(&self, root: &Path, src: &str) -> Result<()> {
+        let root = module_root(root, src)
+            .ok_or_else(|| anyhow::anyhow!("Invalid notebook module or resource origin"))?;
+        let mut page = self.page.borrow_mut();
+        if !page.roots.contains(&root) {
+            let mut roots = page.roots.to_vec();
+            roots.push(root);
+            page.roots = roots.into();
+        }
+        Ok(())
+    }
+
     pub fn new_with_buffers(
         window: &mut Window,
         cx: &mut App,
@@ -115,7 +131,10 @@ impl Panel {
             .iter()
             .filter_map(|root| root.canonicalize().ok())
             .collect();
-        let page = Rc::new(RefCell::new(Page::default()));
+        let page = Rc::new(RefCell::new(Page {
+            roots,
+            ..Default::default()
+        }));
         let weak_browser = Rc::new(OnceCell::<Weak<WebView>>::new());
         let executor = cx.background_executor().clone();
         #[cfg(windows)]
@@ -150,7 +169,7 @@ impl Panel {
                         let html = page.borrow().html.as_bytes().to_vec();
                         responder.respond(content("text/html; charset=utf-8", html));
                     } else {
-                        let roots = roots.clone();
+                        let roots = page.borrow().roots.clone();
                         executor
                             .spawn(async move {
                                 responder.respond(
@@ -362,6 +381,31 @@ impl Panel {
     }
 }
 
+fn module_root(root: &Path, src: &str) -> Option<PathBuf> {
+    let encoded = src.strip_prefix(PAGE_ORIGIN)?.strip_prefix('/')?;
+    if encoded.starts_with('/') || encoded.contains(['?', '#']) || !root.is_absolute() {
+        return None;
+    }
+    // The host supplied a realpath. A subsequently swapped directory
+    // symlink must not redirect a deferred getRenderer() grant elsewhere.
+    let canonical = root.canonicalize().ok()?;
+    #[cfg(windows)]
+    let unchanged = dunce::simplified(&canonical)
+        .as_os_str()
+        .eq_ignore_ascii_case(root.as_os_str());
+    #[cfg(not(windows))]
+    let unchanged = canonical == root;
+    if !unchanged {
+        return None;
+    }
+    let root = canonical;
+    let decoded = percent_decode_str(&src[PAGE_ORIGIN.len()..])
+        .decode_utf8()
+        .ok()?;
+    let path = local_path(&decoded)?.canonicalize().ok()?;
+    (path.starts_with(&root) && path.is_file()).then_some(root)
+}
+
 fn resource(uri: &Uri, roots: &[PathBuf]) -> Option<Response<Vec<u8>>> {
     if uri.scheme_str()? != "vscode-resource" || uri.authority()?.as_str() != "local" {
         return None;
@@ -424,6 +468,45 @@ mod tests {
         }
         assert!(!valid_buffers(&vec![String::new(); MAX_BUFFERS + 1]));
         assert!(!valid_buffers(&["AAAA".repeat(MAX_BUFFER_BYTES / 4 + 1)]));
+    }
+
+    #[test]
+    fn module_grants_require_the_local_origin_and_the_contributing_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap().join("renderer");
+        #[cfg(windows)]
+        let root = dunce::simplified(&root).to_path_buf();
+        fs::create_dir(&root).unwrap();
+        let module = root.join("runner script.mjs");
+        fs::write(&module, "export const x = 1;").unwrap();
+        let outside = dir.path().join("outside.mjs");
+        fs::write(&outside, "export const y = 2;").unwrap();
+        let source = |file: &Path| {
+            format!(
+                "{PAGE_ORIGIN}{}",
+                url::Url::from_file_path(file).unwrap().path()
+            )
+        };
+        let src = source(&module);
+        assert_eq!(module_root(&root, &src), Some(root.canonicalize().unwrap()));
+        assert!(module_root(&root, &source(&outside)).is_none());
+        assert!(module_root(&root, &src.replace(PAGE_ORIGIN, "https://invalid.example")).is_none());
+        assert!(
+            module_root(
+                &root,
+                &src.replace(PAGE_ORIGIN, &format!("{PAGE_ORIGIN}.invalid"))
+            )
+            .is_none()
+        );
+        #[cfg(unix)]
+        {
+            let swapped = dir.path().canonicalize().unwrap().join("swapped");
+            std::os::unix::fs::symlink(&root, &swapped).unwrap();
+            assert!(module_root(&swapped, &source(&swapped.join("runner script.mjs"))).is_none());
+            let link = root.join("linked.mjs");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            assert!(module_root(&root, &source(&link)).is_none());
+        }
     }
 
     #[test]

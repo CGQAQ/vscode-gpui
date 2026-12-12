@@ -2,13 +2,30 @@ use serde::Deserialize;
 use std::path::PathBuf;
 
 #[derive(Debug, Deserialize)]
-pub struct Renderer {
-    pub id: String,
+pub struct Module {
     pub root: PathBuf,
     pub src: String,
+    #[serde(default)]
+    pub provides: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RendererModule {
+    pub id: String,
+    pub parent: Option<String>,
+    pub messaging: bool,
+    pub dependencies: Vec<String>,
+    #[serde(flatten)]
+    pub script: Module,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Renderer {
+    pub id: String,
+    pub modules: Vec<RendererModule>,
+    pub preloads: Vec<Module>,
     pub token: String,
     pub output: String,
-    pub messaging: bool,
     pub metadata: serde_json::Value,
 }
 
@@ -53,6 +70,7 @@ pub enum Action {
     },
     Reveal,
     RendererMessage {
+        renderer_id: Option<String>,
         token: String,
         message: serde_json::Value,
     },

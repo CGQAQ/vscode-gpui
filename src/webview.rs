@@ -37,6 +37,10 @@ impl Panel {
         anyhow::bail!("Native webview panels require macOS or Windows")
     }
 
+    pub fn allow_module(&self, _: &std::path::Path, _: &str) -> Result<()> {
+        match *self {}
+    }
+
     pub fn new_with_buffers(
         _: &mut Window,
         _: &mut App,

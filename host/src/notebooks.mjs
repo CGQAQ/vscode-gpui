@@ -115,7 +115,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
   const documents = ext.ExtHostNotebookDocuments;
   const controllers = ext.ExtHostNotebookKernels;
   const notify = (book, op, fields = {}) => send({ type: 'notebook', event: { id: book.id, op, ...fields } });
-  const renderers = createRenderers({ extensions, ext, books, notify, activate });
+  const renderers = createRenderers({ extensions, ext, books, notify, activate, kernels });
   function cellPreview(book, cell, budget, changed = true) {
     // A kernel start/end signal does not replace live interactive output.
     if (!changed && [...book.renderers.values()].some(slot => slot.handle === cell.handle)) {
@@ -123,6 +123,14 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     }
     renderers.clear(book, cell.handle);
     return preview(cell.outputs, (entry, limit) => renderers.select(book, cell.handle, entry, limit), budget);
+  }
+  function refreshPreloads(book) {
+    const budget = { bytes: richBudget };
+    for (const cell of book.cells) {
+      if (!cell.outputs.length) continue;
+      notify(book, 'output', { handle: cell.handle, ...cellPreview(book, cell, budget),
+        running: !!cell.running, success: cell.internalMetadata?.lastRunSuccess, dirty: false });
+    }
   }
   const delta = data => api.$acceptDocumentAndEditorsDelta(new Envelope(data));
   const byPath = path => [...books.values()].find(book => book.path === path);
@@ -171,7 +179,12 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         selections: [{ start: index, end: Math.min(index + 1, cells.length) }], visibleRanges: [{ start: 0, end: cells.length }] }],
     });
     books.set(id, book);
-    const controller = [...kernels.values()].find(k => k.notebookType === viewType);
+    const matching = [...kernels.entries()].filter(([, k]) => k.notebookType === viewType);
+    const controller = matching[0]?.[1];
+    if (matching.length === 1 && controller.preloads?.length) {
+      book.kernel = matching[0][0];
+      await controllers.$acceptNotebookAssociation(book.kernel, book.uri, true);
+    }
     const language = cells.find(c => c.cellKind === CellKind.Code)?.language ?? controller?.supportedLanguages?.[0] ?? 'plaintext';
     const budget = { bytes: richBudget };
     notify(book, 'opened', { path, viewType, language, reopen, cell: reopen ? index : undefined, cells: cells.map(cell => ({
@@ -255,9 +268,11 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     }
     if (book.closed || !book.cells.includes(cell)) return;
     if (book.kernel !== selected) {
+      const changed = kernels.get(book.kernel)?.preloads?.length || kernels.get(selected)?.preloads?.length;
       if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
       await controllers.$acceptNotebookAssociation(selected, book.uri, true);
       book.kernel = selected;
+      if (changed) refreshPreloads(book);
     }
     await controllers.$executeCells(selected, book.uri, [handle]);
   }
@@ -312,7 +327,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       if (event.op === 'focus') return focus(book);
       if (!book) return;
       switch (event.op) {
-        case 'rendererReady': case 'rendererFailed': case 'rendererMessage':
+        case 'rendererReady': case 'rendererFailed': case 'rendererMessage': case 'rendererDisabled': case 'kernelMessage':
           return dispatch(renderers.receive(book, event));
         case 'select':
           return ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, {
@@ -353,7 +368,16 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       MainThreadNotebookKernels: {
         $addKernel(handle, data) { kernels.set(handle, data); },
         $updateKernel(handle, data) { Object.assign(kernels.get(handle) ?? {}, data); },
-        $removeKernel(handle) { kernels.delete(handle); },
+        $postMessage: renderers.postKernelMessage,
+        $removeKernel(handle) {
+          const changed = kernels.get(handle)?.preloads?.length;
+          kernels.delete(handle);
+          for (const book of books.values()) {
+            if (book.closed || book.kernel !== handle) continue;
+            book.kernel = undefined;
+            if (changed) refreshPreloads(book);
+          }
+        },
         $updateNotebookPriority() {},
         $createExecution(handle, _controllerId, uri, cellHandle) {
           const book = byPath(filePath(uri));

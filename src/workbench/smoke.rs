@@ -144,6 +144,8 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/profile-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/testing-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/notebook-renderer-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("host/test/notebook-renderer-inheritance"),
         ],
     };
     if typescript {
@@ -283,8 +285,34 @@ async fn exercise_renderer(
         .update_in(cx, |app, w, cx| app.command(&Cmd("close"), w, cx))
         .unwrap();
     wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs.len() == count);
+    let metrics = root.join("metrics.gpchart");
+    fs::write(&metrics, r#"["application/vnd.test.chart"]"#).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.open_notebook(&metrics, w, cx))
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| matches!(
+        app.tabs.get(app.active), Some(Tab::Notebook(book)) if book.has_renderer()
+    ));
+    handle.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+    // Only the extending module can signal after the kernel preload receives
+    // its scoped reply, lazy formatter activation and the parent's DOM update.
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .output
+        .iter()
+        .any(|line| line.contains("Decorated 70%")));
+    view.read_with(cx, |app, _| {
+        assert!(
+            app.output
+                .iter()
+                .any(|line| line.contains("Broken optional extension"))
+        )
+    });
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.command(&Cmd("close"), w, cx))
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs.len() == count);
     println!(
-        "Verified a native notebook renderer, editor-scoped extension messages and output replacement."
+        "Verified renderer inheritance, kernel preloads, messaging, failure isolation and output replacement."
     );
 }
 

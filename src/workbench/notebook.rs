@@ -449,8 +449,12 @@ impl Workbench {
         match action {
             Action::Opened { .. } => unreachable!(),
             Action::Reveal => self.activate(ix, false, window, cx),
-            Action::RendererMessage { token, message } => {
-                book.post_renderer_message(&token, &message);
+            Action::RendererMessage {
+                token,
+                renderer_id,
+                message,
+            } => {
+                book.post_renderer_message(&token, renderer_id.as_deref(), &message);
                 return;
             }
             Action::Output {

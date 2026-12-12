@@ -1,0 +1,28 @@
+{
+  "publisher": "test",
+  "name": "notebook-renderer-inheritance",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.85.0" },
+  "enabledApiProposals": ["notebookMessaging"],
+  "main": "./extension.cjs",
+  "contributes": {
+    "notebooks": [{ "type": "test.metrics", "displayName": "Metrics", "selector": [{ "filenamePattern": "*.gpchart" }] }],
+    "notebookPreload": [{ "type": "test.metrics", "entrypoint": "./static.mjs" }],
+    "notebookRenderer": [
+      { "id": "test.decorator", "displayName": "Chart extension",
+        "entrypoint": { "extends": "test.chart", "path": "./decorate.mjs" },
+        "requiresMessaging": "always", "dependencies": ["test.metrics"] },
+      { "id": "test.format", "displayName": "Formatter", "entrypoint": "./format.mjs",
+        "dependencies": ["missing", "test.metrics"], "mimeTypes": ["application/vnd.test.format"] },
+      { "id": "test.optional", "displayName": "Optional", "entrypoint": "./format.mjs",
+        "optionalDependencies": ["test.metrics"], "mimeTypes": ["application/vnd.test.format", "application/vnd.test.optional"] },
+      { "id": "test.broken", "displayName": "Broken", "dependencies": ["test.metrics"],
+        "entrypoint": { "extends": "test.format", "path": "./broken.mjs" } },
+      { "id": "test.absent", "displayName": "Absent", "dependencies": ["untrusted"],
+        "entrypoint": "./format.mjs", "mimeTypes": ["application/absent"] },
+      { "id": "test.orphan", "displayName": "Orphan", "entrypoint": { "extends": "missing", "path": "./format.mjs" } },
+      { "id": "test.self", "displayName": "Self", "entrypoint": { "extends": "test.self", "path": "./format.mjs" } },
+      { "id": "test.outside", "displayName": "Outside", "entrypoint": { "extends": "test.chart", "path": "../notebook.test.mjs" } }
+    ]
+  }
+}

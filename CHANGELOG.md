@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.87.0
+
+Notebook outputs can load inherited renderers, resolve other renderer APIs and use static and kernel preloads. Messages stay scoped to the selected controller and renderer. A failing optional extension no longer prevents the base renderer from showing output.
+
 ## 0.86.0
 
 Reopen Closed Editor restores the last closed file or batch with its tab position, group, pin and selection. It reads the latest file from disk and skips missing or already open files. Text and Settings history survives a restart.

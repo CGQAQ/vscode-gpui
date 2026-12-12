@@ -1,47 +1,109 @@
-// A notebook selects data, never the code or resource root for its preview.
-// Only contributed modules from the loaded extension registry can render it.
+// Notebook data selects a MIME type, never a module path or a resource root.
 import { randomUUID } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { parse } from 'vs/base/common/glob.js';
 import { URI } from 'vs/base/common/uri.js';
+import { NotebookOutputRendererInfo } from 'vs/workbench/contrib/notebook/common/notebookOutputRenderer.js';
+import { NotebookRendererMatch } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { isWithin } from './workspace.mjs';
-import { asWebviewUri } from './webview-uri.mjs';
+import { asWebviewUri, isLocalResource } from './webview-uri.mjs';
 
 const maxPanels = 8;
 const maxBytes = 1024 * 1024;
+const strings = values => Array.isArray(values) && values.every(v => typeof v === 'string' && v.length);
+
+function localModule(extension, file) {
+  if (!extension || typeof file !== 'string' || !file) return;
+  try {
+    const root = realpathSync(extension.extensionLocation.fsPath);
+    const candidate = resolve(root, file);
+    if (!isWithin(root, candidate) || !isLocalResource(URI.file(candidate))) return;
+    const path = realpathSync(candidate);
+    const uri = URI.file(path);
+    if (isLocalResource(uri) && isWithin(root, path) && statSync(path).isFile()) {
+      return { root, src: asWebviewUri(uri).toString() };
+    }
+  } catch {
+    // Missing files or broken symlinks must not disable unrelated renderers.
+  }
+}
 
 function registry(extensions) {
   const renderers = new Map();
+  const preloads = [];
   for (const extension of extensions) {
-    const entries = extension.contributes?.notebookRenderer;
-    if (!Array.isArray(entries)) continue;
-    for (const entry of entries) {
-      const { id, entrypoint, mimeTypes, requiresMessaging } = entry ?? {};
-      // Renderer inheritance and kernel preloads need a shared browser context.
-      if (typeof id !== 'string' || !id || renderers.has(id) || typeof entrypoint !== 'string'
-        || !Array.isArray(mimeTypes) || entry.dependencies?.length) continue;
+    const { notebookRenderer, notebookPreload } = extension.contributes ?? {};
+    if (Array.isArray(notebookPreload)) {
+      for (const entry of notebookPreload) {
+        const script = localModule(extension, entry?.entrypoint);
+        if (script) preloads.push({ type: entry.type, script });
+      }
+    }
+    if (!Array.isArray(notebookRenderer)) continue;
+    for (const entry of notebookRenderer) {
+      const { id, entrypoint, mimeTypes = [], requiresMessaging } = entry ?? {};
+      const parent = entrypoint?.extends;
+      if (typeof id !== 'string' || !id || renderers.has(id) ||
+        (typeof entrypoint !== 'string' && (typeof parent !== 'string' || !parent)) ||
+        !strings(mimeTypes) || !strings(entry.dependencies ?? []) || !strings(entry.optionalDependencies ?? [])) continue;
       const messaging = ['always', 'optional'].includes(requiresMessaging)
         && !!(extension.main || extension.browser);
       if (requiresMessaging === 'always' && !messaging) continue;
-      try {
-        const root = realpathSync(extension.extensionLocation.fsPath);
-        const path = realpathSync(resolve(root, entrypoint));
-        if (!isWithin(root, path) || !statSync(path).isFile()) continue;
-        const src = asWebviewUri(URI.file(path)).toString();
-        const patterns = mimeTypes.filter(m => typeof m === 'string' && m.length)
-          .map(m => parse(m, { ignoreCase: true }));
-        renderers.set(id, { id, root, src, messaging, matches: mime => patterns.some(match => match(mime)) });
-      } catch {
-        // A broken contribution must not prevent the serializer from loading.
-      }
+      const script = localModule(extension, parent ? entrypoint.path : entrypoint);
+      if (!script) continue;
+      const info = new NotebookOutputRendererInfo({ ...entry, mimeTypes, extension });
+      renderers.set(id, { info, module: { id, parent, messaging, dependencies: entry.dependencies ?? [], ...script } });
     }
   }
-  return [...renderers.values()];
+  return { renderers, preloads };
 }
 
-export function createRenderers({ extensions, ext, books, notify, activate }) {
-  const renderers = registry(extensions);
+// Only selected controllers can contribute kernel scripts. Resolve them
+// against their registered extension, never a caller-supplied directory.
+function kernelScripts(extensions, kernel) {
+  const result = [];
+  const extension = extensions.find(e => e.identifier.value === kernel?.extensionId.value);
+  for (const { uri, provides } of kernel?.preloads ?? []) {
+    const resource = URI.revive(uri);
+    if (!resource || !isLocalResource(resource) || !strings(provides)) continue;
+    const script = localModule(extension, resource.fsPath);
+    if (script) result.push({ ...script, provides });
+  }
+  return result;
+}
+
+export function createRenderers({ extensions, ext, books, notify, activate, kernels }) {
+  const { renderers, preloads } = registry(extensions);
+  const environments = new WeakMap();
+
+  function environment(book) {
+    const kernel = kernels.get(book.kernel);
+    const previous = environments.get(book);
+    if (previous && previous.kernel === kernel) return previous;
+    const scripts = kernelScripts(extensions, kernel);
+    const provides = scripts.flatMap(script => script.provides);
+    const eligible = new Map([...renderers].filter(([, { info }]) =>
+      !info.hardDependencies.defined || info.hardDependencies.matches(provides)));
+    // A missing parent, an unsatisfied dependency anywhere in the chain or
+    // a cycle makes the entire branch unavailable, even via getRenderer().
+    for (const [id, { module }] of eligible) {
+      const seen = new Set([id]);
+      let parent = module.parent;
+      while (parent) {
+        if (seen.has(parent) || !eligible.has(parent)) {
+          eligible.delete(id);
+          break;
+        }
+        seen.add(parent);
+        parent = eligible.get(parent).module.parent;
+      }
+    }
+    const modules = [...eligible.values()].map(r => r.module);
+    const staticScripts = preloads.filter(p => p.type === book.viewType).map(p => p.script);
+    const result = { eligible, modules, kernel, provides, scripts: [...staticScripts, ...scripts] };
+    environments.set(book, result);
+    return result;
+  }
 
   function clear(book, handle) {
     for (const [token, slot] of book.renderers) {
@@ -50,55 +112,77 @@ export function createRenderers({ extensions, ext, books, notify, activate }) {
   }
 
   function select(book, handle, output, budget) {
-    if (!renderers.length || book.renderers.size >= maxPanels) return;
+    if (!renderers.size || book.renderers.size >= maxPanels) return;
+    const { eligible, modules, provides, scripts } = environment(book);
     for (const { mime, valueBytes } of output.items) {
       if (valueBytes.byteLength > Math.min(maxBytes, budget.bytes)) continue;
-      const renderer = renderers.find(r => r.matches(mime));
-      if (!renderer) continue;
+      let id;
+      let best = NotebookRendererMatch.Never;
+      for (const { info } of eligible.values()) {
+        const score = info.matches(mime, provides);
+        if (score < best) {
+          best = score;
+          id = info.id;
+        }
+      }
+      if (!id) continue;
       const metadata = output.metadata ?? {};
       const size = valueBytes.byteLength + Buffer.byteLength(JSON.stringify(metadata));
       if (size > Math.min(maxBytes, budget.bytes)) continue;
       budget.bytes -= size;
       const token = randomUUID();
-      const { id, root, src, messaging } = renderer;
-      book.renderers.set(token, { id, handle, messaging, ready: false });
+      book.renderers.set(token, { handle, eligible, ready: new Set(), kernel: book.kernel, scripts: !!scripts.length });
       return {
         mime, data: Buffer.from(valueBytes.buffer).toString('base64'),
-        renderer: { id, token, root, src, messaging, output: output.outputId ?? token, metadata },
+        renderer: { id, token, modules, preloads: scripts, output: output.outputId ?? token, metadata },
       };
     }
   }
 
-  async function receive(book, { op, token, message }) {
+  async function receive(book, { op, token, rendererId, message }) {
     const slot = book.renderers.get(token);
-    if (!slot) return;
+    if (!slot || book.closed) return;
     if (op === 'rendererFailed') return book.renderers.delete(token);
-    if (!slot.messaging) return;
+    if (op === 'kernelMessage') {
+      if (slot.scripts && slot.kernel === book.kernel && kernels.has(slot.kernel)) {
+        return ext.ExtHostNotebookKernels.$acceptKernelMessageFromRenderer(slot.kernel, book.id, message);
+      }
+      return;
+    }
+    if (!slot.eligible.get(rendererId)?.module.messaging) return;
+    if (op === 'rendererDisabled') return slot.ready.delete(rendererId);
     if (op === 'rendererReady') {
-      slot.ready = true;
-      await activate('onRenderer:' + slot.id);
-    } else if (slot.ready) {
-      await activate('onRenderer:' + slot.id);
-      if (!book.closed && book.renderers.has(token)) {
-        await ext.ExtHostNotebookRenderers.$postRendererMessage(book.id, slot.id, message);
+      slot.ready.add(rendererId);
+      await activate('onRenderer:' + rendererId);
+    } else if (slot.ready.has(rendererId)) {
+      await activate('onRenderer:' + rendererId);
+      if (!book.closed && book.renderers.has(token) && slot.ready.has(rendererId)) {
+        await ext.ExtHostNotebookRenderers.$postRendererMessage(book.id, rendererId, message);
       }
     }
   }
 
-  const service = {
-    $postMessage(editorId, rendererId, message) {
-      let sent = false;
-      for (const book of books.values()) {
-        if (book.closed || (editorId != null && book.id !== editorId)) continue;
-        for (const [token, slot] of book.renderers) {
-          if (slot.ready && slot.id === rendererId) {
-            notify(book, 'rendererMessage', { token, message });
-            sent = true;
-          }
+  function send(editorId, rendererId, message, accepts) {
+    let sent = false;
+    for (const book of books.values()) {
+      if (book.closed || (editorId != null && book.id !== editorId)) continue;
+      for (const [token, slot] of book.renderers) {
+        if (accepts(slot)) {
+          notify(book, 'rendererMessage', { token, rendererId, message });
+          sent = true;
         }
       }
-      return sent;
+    }
+    return sent;
+  }
+
+  const service = {
+    $postMessage(editorId, rendererId, message) {
+      return send(editorId, rendererId, message, slot => slot.ready.has(rendererId));
     },
   };
-  return { select, clear, receive, service };
+  function postKernelMessage(handle, editorId, message) {
+    return kernels.has(handle) && send(editorId, undefined, message, slot => slot.scripts && slot.kernel === handle);
+  }
+  return { select, clear, receive, service, postKernelMessage };
 }

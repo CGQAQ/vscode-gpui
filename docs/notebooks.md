@@ -26,6 +26,10 @@ This implementation handles local files up to 16 MiB, using the first matching c
 
 A loaded extension can contribute a standalone `notebookRenderer` module for a MIME type. Its `activate` and `renderOutputItem` functions run in WKWebView on macOS or WebView2 on Windows. The extension receives output bytes and metadata. The workbench loads the renderer module from the extension directory and routes `createRendererMessaging` messages to live outputs in the requested notebook.
 
-Each notebook can display up to eight webview outputs at once. A custom item and its metadata must fit in 1 MiB. Larger or unsupported outputs fall back to a native preview. Renderer inheritance and kernel preloads are not supported.
+Renderers can extend a parent and call `getRenderer` to use another renderer’s API. Base modules activate before extenders. Optional extender errors go to Output. Each output has its own webview context, and removing the output releases its listeners and renderer state.
+
+Static notebook preloads and scripts from the selected controller run before rendering. The host uses the capabilities they provide to match renderer dependencies. Controller scripts must be inside the controller extension. A single matching controller with preloads is associated automatically. With multiple matching controllers, run a cell and choose a controller.
+
+Each notebook can display up to eight webview outputs at once. A custom item and its metadata must fit in 1 MiB. Larger or unsupported outputs fall back to a native preview.
 
 Save As, extension-driven notebook workspace edits, and complete Jupyter compatibility are outside this implementation. Close notebook tabs before changing loaded extensions, since that restarts the host.
