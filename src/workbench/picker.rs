@@ -589,7 +589,9 @@ impl Workbench {
     ) {
         let key = event.keystroke.key.as_str();
         let count = self.choices.len();
-        if self.hierarchy_key(event, window, cx) || self.explorer_key(event, window, cx) {
+        if key == "escape" && cx.stop_active_drag(window) {
+            // Releasing the GPUI preview also cancels a pending tree transfer.
+        } else if self.hierarchy_key(event, window, cx) || self.explorer_key(event, window, cx) {
             // Focused sidebar controls own tree navigation and inline editing.
         } else if self.picker.is_some() {
             match key {

@@ -210,6 +210,7 @@ pub struct FileDialog {
 
 #[derive(Debug, Deserialize)]
 pub struct TreeRow {
+    pub resource: bool,
     pub handle: String,
     pub label: String,
     pub description: Option<String>,
@@ -221,7 +222,11 @@ pub struct TreeRow {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Tree {
+    pub version: u64,
+    pub drag_types: Vec<String>,
+    pub drop_types: Vec<String>,
     pub id: String,
     pub title: String,
     pub message: Option<String>,

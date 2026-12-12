@@ -1,0 +1,16 @@
+{
+  "name": "tree-drag-fixture",
+  "publisher": "local",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "views": {
+      "explorer": [
+        { "id": "demo.Drag", "name": "Drag" },
+        { "id": "demo.Receive", "name": "Receive" },
+        { "id": "demo.Reject", "name": "Reject" }
+      ]
+    }
+  }
+}

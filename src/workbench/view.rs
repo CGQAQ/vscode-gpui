@@ -11,6 +11,7 @@ mod source_control;
 mod suggestions;
 mod tab_drag;
 mod testing;
+mod tree_drag;
 use super::*;
 use gpui::{
     Div, FontWeight, MouseButton, MouseMoveEvent, Stateful, WindowControlArea, div, px, relative,
@@ -427,6 +428,7 @@ impl Workbench {
                                 .bottom(px(6.)),
                         )
                     })
+                    .map(|s| tree_drag::rail(s, side, cx))
                     .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if active {
@@ -595,6 +597,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let (tree, scroll) = &self.trees[ix];
         col().flex_1().min_h_0()
+            .map(|s| tree_drag::target(s, tree, None, cx))
             .when_some(tree.message.clone(), |s, message| {
                 s.child(div().px(px(16.)).py(px(6.)).text_size(px(12.)).child(message))
             })
@@ -627,6 +630,8 @@ impl Workbench {
                             .child(div().truncate().child(item.label.clone()))
                             .when_some(item.description.clone(), |s,d| s.child(div().text_color(rgb(colors.dim)).truncate().child(d)))
                             .when_some(item.tooltip.clone(), |s,t| s.tooltip(move |w,cx| Tooltip::new(t.clone()).build(w,cx)))
+                            .map(|s| tree_drag::source(s, tree, item, cx))
+                            .map(|s| tree_drag::target(s, tree, Some(item), cx))
                             .on_click(cx.listener(move |this,_,_,_| this.send(open.clone())))
                     }).collect::<Vec<_>>()
                 })

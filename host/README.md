@@ -51,7 +51,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | [Tasks](../docs/tasks.md) | JSONC tasks from all folders and saved workspaces, parallel and sequential dependencies, compound tasks, `promptString` and `pickString` inputs, background readiness, single-line and multiline problem matchers, extension providers, shell, process and custom executions, lifecycle events and cancellation |
 | Testing | Test controllers, lazy discovery, profile selection by kind, run, debug, coverage counts, cancellation, output and failure messages. No continuous runs or history. |
 | Terminals | Working directory picker, scoped environment updates, contributed profile picker, link providers in extension-owned terminals, processes and pseudoterminals, session-scoped environment variable collections for new processes, input, output, resize and lifecycle events |
-| Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
+| Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal, single-row drag and drop between compatible extension trees and disposal |
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain or Windows DPAPI |
 | [Notebooks](../docs/notebooks.md) | Serializers, documents, editable cells, controllers, execution, cancellation, text, Markdown, PNG, JPEG and standalone contributed renderers with messaging |
 | Custom editors | Local text and binary models, selectors, Reopen Editor With, save, undo and redo |
@@ -68,7 +68,7 @@ Text-only workspace edits check every open buffer version and compare staged dis
 
 For [web extensions](https://code.visualstudio.com/api/extension-guides/web-extensions), the loader selects `main` when both entry points are present. Browser-only CommonJS bundles receive `require('vscode')`, worker-style globals, local asset fetch and file-based classic workers in Node threads. An extension entry runs in a Node VM context with the same privileges as other trusted extensions. This is not a security sandbox. Browser storage APIs, module workers, DOM APIs and a separate web host are unavailable.
 
-Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, language service features beyond the table, advanced shell integration, compound debug sessions, renderer inheritance and kernel preloads, icon fonts and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+Other gaps include remote hosts, additional menu locations and context keys, language service features beyond the table, advanced shell integration, compound debug sessions, renderer inheritance and kernel preloads, icon fonts and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
 ### Hierarchies and editor providers
 

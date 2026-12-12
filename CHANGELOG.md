@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.85.0
+
+Drag an extension tree row onto another row or onto empty space to drop it at the root. Hover over a compatible tree in the Activity Bar to switch destinations. Transfers respect declared types and are cancelled on refresh or disposal.
+
 ## 0.84.0
 
 Single-click a text file in Explorer or Search to preview it. Each group reuses its own italic tab. Double-click, edit, pin, save or use Keep Open to retain the file. Extension requests can opt into previews, and the tab API reports the result.

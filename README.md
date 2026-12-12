@@ -20,7 +20,7 @@ When the trust prompt appears, choose **Trust Workspace** if you trust this chec
 
 1. Select a word, press **⇧⌘P**, and run **GPUI: Uppercase Selection**. You can also right-click the selection to run the command. Undo with **⌘Z**.
 2. Press **⌥⌘I** or choose **GPUI: Inspect Active Document** from the editor’s **…** menu. Select different text in the file, return to the inspector and press **Refresh**.
-3. Run **Show Open Documents** to try a native tree view. Click a row to switch to its document.
+3. Run **Show Open Documents** to try a native tree view. Click a row to switch to its document. In extension trees with drag and drop enabled, drag a single row to a target or to empty space for a root drop.
 4. Open a saved `.txt` file. Type `TO` and run **Trigger Suggest** to complete `TODO: `. **Format Document** trims trailing whitespace in plain text files.
 
 ## Load or install an extension

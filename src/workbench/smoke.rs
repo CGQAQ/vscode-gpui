@@ -149,6 +149,10 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_TREE_DRAG_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/tree-drag-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_SCM_PROBE").is_some() {
         launch
             .extensions
@@ -482,6 +486,24 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_RENDERER_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         exercise_renderer(handle, &view, &root, cx).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TREE_DRAG_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.update(cx, |app, _| app.execute("demo.Drag.focus"));
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Tree(0))
+                && app.trees[0].0.rows.len() >= 2
+        );
+        // Two 35px headers precede the 22px rows. Real pointer input
+        // exercises both the row and the empty-space drop targets.
+        drag(cx, 108., 81., 108., 103.);
+        wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[1].label == "Dropped on target");
+        drag(cx, 108., 81., 108., 265.);
+        wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[1].label == "Dropped on root");
+        click(cx, 108., 81.);
+        wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[0].label == "Opened once");
+        println!("Verified extension tree row and root drops and ordinary click commands.");
         return;
     }
     if std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {

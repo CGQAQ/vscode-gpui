@@ -1,12 +1,14 @@
 import { basename } from 'node:path';
+import { treeDragOptions, treeDrags } from './tree-drag.mjs';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 
 // Items and converted command arguments live in the extension host. GPUI
 // receives only the current visible rows and returns opaque item handles.
-export function createTrees({ ext, views, send, execute }) {
+export function createTrees({ ext, views, send, execute, dispatch }) {
   const api = ext.ExtHostTreeViews;
   const trees = new Map();
-  let visible;
+  const drags = treeDrags(api, trees, dispatch);
+  let visible, generation = 0;
 
   function get(id) {
     const tree = trees.get(id);
@@ -17,10 +19,11 @@ export function createTrees({ ext, views, send, execute }) {
     const { id, title, description, message, badge, rows, selected } = tree;
     if (tree.opened && trees.get(id) === tree) {
       send({ type: 'tree', show, reveal, tree: { id, title: [title, description, badge].filter(Boolean).join(' · '),
-        message, rows, selected } });
+        message, rows, selected, version: tree.version, dragTypes: tree.dragTypes, dropTypes: tree.dropTypes } });
     }
   }
   async function rebuild(tree, show, reveal) {
+    drags.invalidate(tree);
     const revision = ++tree.revision;
     const rows = [];
     const items = new Map();
@@ -35,7 +38,7 @@ export function createTrees({ ext, views, send, execute }) {
         const branch = !!collapsibleState;
         const expanded = branch && (tree.expanded.get(handle) ?? collapsibleState === 2);
         rows.push({
-          handle, branch, expanded, depth, checked: checkbox?.isChecked,
+          handle, branch, expanded, depth, resource: !!resourceUri, checked: checkbox?.isChecked,
           label: item.label?.label ?? basename(resourceUri?.path || handle),
           description: typeof description === 'string' ? description : undefined,
           tooltip: typeof tooltip === 'string' ? tooltip : tooltip?.value,
@@ -45,7 +48,8 @@ export function createTrees({ ext, views, send, execute }) {
     }
     await walk(undefined, 0);
     if (revision !== tree.revision) return;
-    Object.assign(tree, { rows, items });
+    drags.invalidate(tree);
+    Object.assign(tree, { rows, items, version: ++generation });
     publish(tree, show, reveal);
   }
   async function focus(id) {
@@ -67,7 +71,11 @@ export function createTrees({ ext, views, send, execute }) {
     await rebuild(tree, false, handle);
     if (handle && options?.select) await api.$setSelectionAndFocus(id, [handle], handle);
   }
-  async function act({ id, handle, action }) {
+  async function act(event) {
+    const { id, handle, action } = event;
+    if (action === 'drag') return drags.start(event);
+    if (action === 'drop') return drags.drop(event);
+    if (action === 'dragEnd') return drags.end(event.operation);
     const tree = get(id);
     if (action === 'refresh') return rebuild(tree);
     const item = tree.items.get(handle);
@@ -95,13 +103,15 @@ export function createTrees({ ext, views, send, execute }) {
   }
 
   return {
-    show, act, focus,
+    show, act, focus, shutdown: drags.shutdown,
     service: {
-      $registerTreeViewDataProvider(id) {
-        trees.set(id, { id, revision: 0, title: views.get(id + '.focus')?.title || id,
+      $registerTreeViewDataProvider(id, options = {}) {
+        trees.set(id, { id, revision: 0, version: ++generation, ...treeDragOptions(id, options),
+          title: views.get(id + '.focus')?.title || id,
           rows: [], expanded: new Map(), items: new Map() });
       },
       $disposeTree(id) {
+        if (trees.has(id)) drags.invalidate(trees.get(id), true);
         if (visible === id) visible = undefined;
         if (trees.get(id)?.opened) send({ type: 'disposeTree', id });
         trees.delete(id);

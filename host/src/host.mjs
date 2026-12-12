@@ -88,7 +88,7 @@ const ui = createUI({ ext, request, send, log, workspace });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });
 
-const trees = createTrees({ ext, views, send, execute });
+const trees = createTrees({ ext, views, send, execute, dispatch });
 const custom = createCustomEditors({
   ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors,
 });
@@ -382,6 +382,7 @@ for await (const line of input) {
 disconnected = true;
 docs.cancelQueries();
 tasks.shutdown();
+trees.shutdown();
 for (const finish of requests.values()) finish();
 await debug.shutdown()?.catch(report);
 await Promise.race([Promise.allSettled(pending), delay(250, null, { ref: false })]);
