@@ -43,6 +43,8 @@ struct Snapshot {
     stacked: bool,
     #[serde(default)]
     watches: Vec<String>,
+    #[serde(default)]
+    closed_editors: reopen::History,
     sidebar: bool,
     primary_width: f32,
     secondary_width: f32,
@@ -171,6 +173,7 @@ impl Workbench {
             focused: self.groups.focused(),
             split,
             stacked,
+            closed_editors: self.closed_editors.snapshot(),
             watches: self
                 .debug
                 .watches
@@ -188,6 +191,7 @@ impl Workbench {
     fn restore_session(&mut self, state: Snapshot, w: &mut Window, cx: &mut Context<Self>) {
         self.wrap = state.wrap;
         self.debug.restore_watches(state.watches);
+        self.closed_editors = state.closed_editors;
         self.sidebar_visible = state.sidebar;
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
@@ -422,6 +426,8 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         .unwrap()
         .join("session-test");
     fs::create_dir(&root).unwrap();
+    let closed = root.join("closed.txt");
+    fs::write(&closed, "restore from disk").unwrap();
     let file = root.join("session.txt");
     fs::write(&file, "before\r\n").unwrap();
     let launch = || Launch {
@@ -432,6 +438,8 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     };
     let first = cx.new(|cx| Workbench::new(launch(), w, cx));
     first.update(cx, |app, cx| {
+        assert!(app.open_file(&closed, Some(Pos::default()), w, cx));
+        app.close(app.active, w, cx);
         assert!(app.open_file(&file, None, w, cx));
         app.group_command("split.down", w, cx);
         app.group_command("split", w, cx);
@@ -471,6 +479,8 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         assert!(app.tabs[0].doc().unwrap().disk_warning);
         assert!(app.save(0, None, w, cx).is_err());
         assert_eq!(fs::read_to_string(file).unwrap(), "external");
+        app.reopen_closed(w, cx);
+        assert_eq!(app.active_path(), Some(closed.as_path()));
         app.finish_session(true).unwrap();
     });
     println!(
@@ -552,6 +562,7 @@ mod tests {
             split: 0.6,
             stacked: false,
             watches: vec![],
+            closed_editors: Default::default(),
             sidebar: true,
             primary_width: 280.,
             secondary_width: 390.,

@@ -1,0 +1,448 @@
+//! Reopen reads the current file from disk. Closed entries must never retain
+//! an editor entity, an extension handle, or the contents of a discarded draft.
+use super::*;
+use serde::{Deserialize, Serialize};
+
+const LIMIT: usize = 20;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Slot {
+    group: usize,
+    index: usize,
+    pinned: bool,
+    // Only a group's last tab can cause its divider to disappear.
+    layout: Option<groups::Layout>,
+}
+
+impl Slot {
+    fn capture(groups: &groups::Groups, ix: usize) -> Option<Self> {
+        let group = groups.group_of(ix)?;
+        let tabs = groups.indices(group);
+        Some(Self {
+            group,
+            index: tabs.iter().position(|&i| i == ix)?,
+            pinned: groups.is_pinned(ix),
+            layout: (groups.split() && tabs.len() == 1).then(|| groups.layout.clone()),
+        })
+    }
+
+    fn restore(self, groups: &mut groups::Groups, ix: usize) {
+        if let Some(layout) = self.layout {
+            groups.restore_split(ix, self.group, layout);
+        }
+        let group = self.group.min(groups.len() - 1);
+        groups.set_pinned(ix, self.pinned);
+        // insert_at takes a gap before removing the source tab.
+        let strip = groups.indices(group);
+        let offset = strip
+            .iter()
+            .position(|&i| i == ix)
+            .is_some_and(|i| i < self.index);
+        let slot = self
+            .index
+            .saturating_add(usize::from(offset))
+            .min(strip.len());
+        groups.insert_at(ix, group, slot);
+        if let Some(index) = groups.indices(group).iter().position(|&i| i == ix) {
+            groups.scroll(group).scroll_to_item(index);
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+enum Editor {
+    Text {
+        path: PathBuf,
+        selection: (Pos, Pos),
+        mode: Option<String>,
+    },
+    Settings,
+    // Provider-backed views must be opened by a live host, never restored
+    // from persisted extension identifiers.
+    #[serde(skip)]
+    Custom {
+        path: PathBuf,
+        view_type: String,
+    },
+    #[serde(skip)]
+    Notebook {
+        path: PathBuf,
+        cell: usize,
+    },
+    #[serde(skip)]
+    Extension {
+        id: String,
+        name: String,
+        version: String,
+        local: bool,
+    },
+}
+
+impl Editor {
+    fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Text { path, .. } | Self::Custom { path, .. } | Self::Notebook { path, .. } => {
+                Some(path)
+            }
+            _ => None,
+        }
+    }
+
+    fn same_as(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Settings, Self::Settings) => true,
+            (Self::Extension { id, .. }, Self::Extension { id: other, .. }) => {
+                id.eq_ignore_ascii_case(other)
+            }
+            _ => self.path().is_some() && self.path() == other.path(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Entry {
+    editor: Editor,
+    slot: Slot,
+    batch: u64,
+}
+
+#[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct History {
+    entries: VecDeque<Entry>,
+    #[serde(skip)]
+    batch: Option<u64>,
+}
+
+impl History {
+    pub(super) fn snapshot(&self) -> Self {
+        Self {
+            entries: self
+                .entries
+                .iter()
+                .filter(|entry| matches!(entry.editor, Editor::Text { .. } | Editor::Settings))
+                .cloned()
+                .collect(),
+            batch: None,
+        }
+    }
+
+    pub(super) fn remap(&mut self, old: &Path, new: Option<&Path>) {
+        self.entries.retain_mut(|entry| {
+            let path = match &mut entry.editor {
+                Editor::Text { path, .. }
+                | Editor::Notebook { path, .. }
+                | Editor::Custom { path, .. } => path,
+                _ => return true,
+            };
+            let Ok(suffix) = path.strip_prefix(old) else {
+                return true;
+            };
+            let Some(new) = new else { return false };
+            *path = if suffix.as_os_str().is_empty() {
+                new.to_owned()
+            } else {
+                new.join(suffix)
+            };
+            true
+        });
+    }
+
+    fn next_batch(&self) -> u64 {
+        self.entries
+            .back()
+            .map_or(1, |entry| entry.batch.wrapping_add(1))
+    }
+
+    pub(super) fn begin_batch(&mut self) {
+        self.batch = Some(self.next_batch());
+    }
+
+    pub(super) fn end_batch(&mut self) {
+        self.batch = None;
+    }
+
+    fn push(&mut self, editor: Editor, slot: Slot) {
+        let batch = self.batch.unwrap_or_else(|| self.next_batch());
+        self.entries.retain(|entry| !entry.editor.same_as(&editor));
+        self.entries.push_back(Entry {
+            editor,
+            slot,
+            batch,
+        });
+        while self.entries.len() > LIMIT {
+            self.entries.pop_front();
+        }
+    }
+
+    fn pop_batch(&mut self) -> Option<Vec<Entry>> {
+        let batch = self.entries.back()?.batch;
+        let mut entries = Vec::new();
+        while self
+            .entries
+            .back()
+            .is_some_and(|entry| entry.batch == batch)
+        {
+            entries.push(self.entries.pop_back().unwrap());
+        }
+        Some(entries)
+    }
+}
+
+impl Workbench {
+    pub(super) fn remember_closed(&mut self, ix: usize) {
+        let Some(slot) = Slot::capture(&self.groups, ix) else {
+            return;
+        };
+        let editor = match &self.tabs[ix] {
+            Tab::Doc(doc) if !doc.preloaded => {
+                let Some(path) = doc.path.clone() else { return };
+                Editor::Text {
+                    path,
+                    selection: doc.selection,
+                    mode: doc.mode.clone(),
+                }
+            }
+            Tab::Settings(_) => Editor::Settings,
+            Tab::Extension(page) => Editor::Extension {
+                id: page.listing.id.clone(),
+                name: page.listing.display_name.clone(),
+                version: page.listing.version.clone(),
+                local: page.local,
+            },
+            Tab::Notebook(book) if self.host.is_some() => Editor::Notebook {
+                path: book.path.clone(),
+                cell: book.selected,
+            },
+            Tab::Custom(custom) if self.host.is_some() => {
+                let Some(view_type) = custom.pane.view_type.clone() else {
+                    return;
+                };
+                Editor::Custom {
+                    path: custom.path.clone(),
+                    view_type,
+                }
+            }
+            _ => return,
+        };
+        self.closed_editors.push(editor, slot);
+    }
+
+    pub(super) fn place_reopened(&mut self, ix: usize, slot: Slot) {
+        self.groups.sync(self.tabs.len(), ix);
+        slot.restore(&mut self.groups, ix);
+        self.sync_panels();
+        self.sync_notebook_focus();
+        self.sync_tabs();
+    }
+
+    pub(super) fn reopen_closed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // Restore a batch in reverse removal order to undo the index shifts
+        // caused by earlier removals. Skip missing or already-open editors.
+        while let Some(batch) = self.closed_editors.pop_batch() {
+            let mut reopened = false;
+            for entry in batch {
+                reopened |= self.reopen_entry(entry, w, cx);
+            }
+            if reopened {
+                return;
+            }
+        }
+        self.message("info", "No closed editors to reopen.", cx);
+    }
+
+    fn reopen_entry(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(path) = entry.editor.path()
+            && (!path.is_absolute()
+                || !path.is_file()
+                || workspace::canonicalize(path).as_deref().ok() != Some(path)
+                || self.index(path).is_some()
+                || self.notebook_index(path).is_some())
+        {
+            return false;
+        }
+        match entry.editor {
+            Editor::Text {
+                path,
+                selection: (anchor, caret),
+                mode,
+            } => {
+                if !self.open_file(&path, Some(caret), w, cx) || self.active_path() != Some(&path) {
+                    return false;
+                }
+                if let Some(mode) = mode {
+                    self.set_mode(self.active, mode, true, cx);
+                }
+                self.set_selection(self.active, anchor, caret, cx);
+            }
+            Editor::Settings => {
+                if self.tabs.iter().any(|tab| matches!(tab, Tab::Settings(_))) {
+                    return false;
+                }
+                self.show_preferences(w, cx);
+            }
+            Editor::Extension {
+                id,
+                name,
+                version,
+                local,
+            } => {
+                if self.tabs.iter().any(|tab| matches!(tab, Tab::Extension(_))) {
+                    return false;
+                }
+                if local {
+                    self.preview_local(&id, w, cx);
+                } else {
+                    self.preview_listing(
+                        crate::registry::Listing {
+                            id,
+                            display_name: name,
+                            version,
+                            description: String::new(),
+                            downloads: 0,
+                        },
+                        w,
+                        cx,
+                    );
+                }
+            }
+            Editor::Custom { path, view_type } => {
+                if self.host.is_none() {
+                    return false;
+                }
+                self.send(json!({"type":"openEditor", "path":path,"viewType":view_type,"reopen":entry.slot}));
+                return true;
+            }
+            Editor::Notebook { path, cell } => {
+                if self.host.is_none() {
+                    return false;
+                }
+                self.send(json!({"type":"notebook","op":"open","path":path,"reopen":entry.slot,"cell":cell}));
+                return true;
+            }
+        }
+        self.place_reopened(self.active, entry.slot);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slot() -> Slot {
+        Slot {
+            group: 0,
+            index: 1,
+            pinned: false,
+            layout: None,
+        }
+    }
+
+    fn text(path: &str) -> Editor {
+        Editor::Text {
+            path: path.into(),
+            mode: Some("rust".into()),
+            selection: (
+                Pos {
+                    line: 0,
+                    character: 3,
+                },
+                Pos::default(),
+            ),
+        }
+    }
+
+    #[test]
+    fn history_is_limited_deduplicated_remapped_and_restored_in_batches() {
+        let mut history = History::default();
+        for i in 0..LIMIT + 5 {
+            history.push(text(&format!("folder/{i}")), slot());
+        }
+        history.push(text("folder/10"), slot());
+        assert_eq!(history.entries.len(), LIMIT);
+        assert_eq!(
+            history.entries.front().unwrap().editor.path(),
+            Some(Path::new("folder/5"))
+        );
+        history.begin_batch();
+        history.push(text("other/x"), slot());
+        history.push(text("other/y"), slot());
+        history.end_batch();
+        history.remap(Path::new("other"), Some(Path::new("new")));
+        let batch = history.pop_batch().unwrap();
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch[0].editor.path(), Some(Path::new("new/y")));
+        assert_eq!(batch[1].editor.path(), Some(Path::new("new/x")));
+        assert_eq!(
+            history.pop_batch().unwrap()[0].editor.path(),
+            Some(Path::new("folder/10"))
+        );
+        history.remap(Path::new("folder"), None);
+        assert!(history.pop_batch().is_none());
+    }
+
+    #[test]
+    fn persistent_entries_only_store_native_locations() {
+        let mut history = History::default();
+        history.push(text("a"), slot());
+        history.push(
+            Editor::Custom {
+                path: "b".into(),
+                view_type: "provider".into(),
+            },
+            slot(),
+        );
+        history.push(
+            Editor::Notebook {
+                path: "c".into(),
+                cell: 2,
+            },
+            slot(),
+        );
+        let raw = serde_json::to_string(&history.snapshot()).unwrap();
+        assert!(!raw.contains("provider"));
+        let mut restored: History = serde_json::from_str(&raw).unwrap();
+        assert!(restored.pop_batch().unwrap()[0].editor == text("a"));
+        assert!(restored.pop_batch().is_none());
+    }
+
+    #[test]
+    fn restoring_a_pruned_first_group_preserves_its_divider_and_pins() {
+        let mut groups = groups::Groups::default();
+        groups.sync(2, 1);
+        groups.split_tab(1, true);
+        groups.layout.resize(1, 0.4);
+        groups.set_pinned(0, true);
+        let slot = Slot::capture(&groups, 0).unwrap();
+        groups.removed(0);
+        groups.sync(2, 1);
+        slot.restore(&mut groups, 1);
+        assert_eq!(groups.layout.root(), (true, 0.4));
+        assert_eq!(groups.indices(0), [1]);
+        assert_eq!(groups.indices(1), [0]);
+        assert!(groups.is_pinned(1));
+        assert_eq!(groups.focused(), 0);
+    }
+
+    #[test]
+    fn restoring_a_middle_tab_respects_current_pins_and_layout() {
+        let mut groups = groups::Groups::default();
+        groups.sync(4, 1);
+        let slot = Slot::capture(&groups, 1).unwrap();
+        groups.removed(1);
+        groups.set_pinned(0, true);
+        groups.set_pinned(1, true);
+        groups.sync(4, 3);
+        slot.restore(&mut groups, 3);
+        assert_eq!(groups.indices(0), [0, 1, 3, 2]);
+        assert!(!groups.is_pinned(3));
+        groups.split_tab(3, true);
+        let slot = Slot::capture(&groups, 3).unwrap();
+        groups.removed(3);
+        groups.split_tab(2, false);
+        groups.sync(4, 3);
+        slot.restore(&mut groups, 3);
+        assert_eq!(groups.len(), 2);
+        assert!(!groups.layout.root().0);
+    }
+}

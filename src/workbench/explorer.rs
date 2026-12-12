@@ -486,6 +486,7 @@ impl Workbench {
                 }
             }
         }
+        self.closed_editors.remap(old, new);
         self.history.retain_mut(|path| {
             if !path.starts_with(old) {
                 return true;

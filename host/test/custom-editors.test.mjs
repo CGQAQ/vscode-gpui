@@ -30,7 +30,7 @@ async function panelFor(h, path, binary) {
   const post = message => h.send({ type: 'webviewMessage', id: panel.id, message });
   post({ type: 'ready' });
   const data = (await h.next('postMessage')).message;
-  return { id: panel.id, post, data };
+  return { id: panel.id, post, data, reopen: panel.custom.reopen };
 }
 
 test('automatic selector activates a custom text editor over the live document', async t => {
@@ -108,8 +108,11 @@ test('binary CustomDocument provider owns undo, redo, saved state and disposal',
   h.send({ type: 'customAction', id, action: 'save', close: true });
   assert.equal((await h.next('customState')).close, true);
   h.send({ type: 'dispose', id });
-  h.send(open);
+  const reopen = { group: 1, index: 0, pinned: true, layout: null };
+  h.send({ type: 'openEditor', path, viewType: 'sample.hex', reopen });
   const reopened = await panelFor(h, path, true);
+  assert.deepEqual(reopened.reopen, reopen);
+  assert.notEqual(reopened.id, id);
   assert.equal(reopened.data.bytes[0], 11);
   h.send({ type: 'dispose', id: reopened.id });
   await h.stop();

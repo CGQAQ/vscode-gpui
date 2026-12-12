@@ -359,6 +359,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.files.save" => "save",
         "workbench.action.files.saveAll" => "saveAll",
         "workbench.action.closeActiveEditor" => "close",
+        "workbench.action.reopenClosedEditor" => "reopenClosed",
         "workbench.action.findInFiles" => "search",
         "workbench.action.replaceInFiles" => "search.replace",
         "workbench.action.terminal.new" => "terminalNew",

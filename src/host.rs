@@ -236,6 +236,7 @@ pub struct Tree {
 
 #[derive(Debug, Deserialize)]
 pub struct Custom {
+    pub reopen: Option<crate::workbench::reopen::Slot>,
     pub path: PathBuf,
     pub binary: bool,
     pub auto: bool,
@@ -578,6 +579,7 @@ pub enum Event {
     },
     TriggerSuggest,
     ShowAllSymbols,
+    ReopenClosedEditor,
     Hierarchy(Box<Hierarchy>),
     HierarchyClosed {
         session: u64,

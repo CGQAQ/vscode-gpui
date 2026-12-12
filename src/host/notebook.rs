@@ -45,6 +45,8 @@ pub struct NotebookEvent {
 pub enum Action {
     Opened {
         path: PathBuf,
+        reopen: Option<crate::workbench::reopen::Slot>,
+        cell: Option<usize>,
         view_type: String,
         language: String,
         cells: Vec<Cell>,

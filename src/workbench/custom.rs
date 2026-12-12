@@ -133,7 +133,8 @@ impl Workbench {
     ) {
         let path = custom.path;
         let ix = self.index(&path);
-        if (!custom.binary && ix.is_none())
+        if (custom.reopen.is_some() && custom.binary && ix.is_some())
+            || (!custom.binary && ix.is_none())
             || ix.is_some_and(|i| {
                 !matches!(self.tabs[i], Tab::Doc(_)) || (custom.binary && self.tabs[i].dirty())
             })
@@ -166,6 +167,9 @@ impl Workbench {
         );
         if foreground {
             self.activate(index, false, window, cx);
+            if let Some(slot) = custom.reopen {
+                self.place_reopened(index, slot);
+            }
         } else {
             self.sync_panels();
             self.sync_tabs();
@@ -183,7 +187,9 @@ impl Workbench {
                     self.sync_tabs();
                 }
             } else {
-                self.remove(ix, window, cx);
+                // Detaching a host-owned panel is an editor replacement.
+                let next = self.discard_tab(ix, window, cx);
+                self.activate(next, false, window, cx);
                 return;
             }
             self.send(json!({"type":"dispose","id":id}));

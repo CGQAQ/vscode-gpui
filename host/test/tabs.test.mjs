@@ -125,3 +125,10 @@ test('Text editor revealRange forwards UTF-16 coordinates and each reveal type',
   }
   await h.stop();
 });
+
+test('the VS Code reopen command requests native history without replaying a stale tab id', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command('workbench.action.reopenClosedEditor');
+  assert.deepEqual(await h.next('reopenClosedEditor'), { type: 'reopenClosedEditor' });
+  await h.stop();
+});

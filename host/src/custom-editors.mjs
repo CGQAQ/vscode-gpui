@@ -69,7 +69,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const editor = editors.get(filePath(resource));
     if (editor?.viewType === viewType) editor.model?.change(edit);
   }
-  async function open({ path, viewType, pick, auto, readError, options }) {
+  async function open({ path, viewType, pick, auto, readError, options, reopen }) {
     path = realpathSync(path);
     if (!statSync(path).isFile()) throw new Error('Expected a file');
     const matchesPath = contributions.filter(item => matches(path, item));
@@ -119,7 +119,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       editors.set(path, entry);
       const title = basename(path);
       panels.create(id, {
-        title, viewType, options: {}, custom: { path, binary: provider.binary, auto: !!auto },
+        title, viewType, options: {}, custom: { path, binary: provider.binary, auto: !!auto, reopen },
         dirty: entry.model?.dirty,
         dispose() {
           source.dispose(true);

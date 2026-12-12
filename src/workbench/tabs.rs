@@ -56,6 +56,7 @@ impl Workbench {
         let id = self.tabs[ix].tab_id();
         let mut menu = NativeMenu::new()
             .menu("Close", Box::new(TabAction::Close(id.clone())))
+            .menu("Reopen Closed Editor", Box::new(Cmd("reopenClosed")))
             .menu(
                 "Close Saved Editors in Group",
                 Box::new(TabAction::CloseSaved(id.clone())),
@@ -311,9 +312,11 @@ impl Workbench {
         let focus = w
             .focused(cx)
             .filter(|_| preserve_focus && !indices.contains(&self.active));
+        self.closed_editors.begin_batch();
         for ix in indices.into_iter().rev() {
             self.remove(ix, w, cx);
         }
+        self.closed_editors.end_batch();
         if let Some(focus) = focus {
             w.focus(&focus, cx);
         }

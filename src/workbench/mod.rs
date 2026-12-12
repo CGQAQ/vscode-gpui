@@ -27,6 +27,7 @@ mod notebook;
 mod picker;
 mod projects;
 mod reload;
+pub(crate) mod reopen;
 mod review;
 mod saving;
 mod search;
@@ -140,6 +141,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("autoSave", "File: Toggle Auto Save", ""),
     ("saveAll", "File: Save All", "cmd-alt-s"),
     ("close", "View: Close Editor", "cmd-w"),
+    ("reopenClosed", "View: Reopen Closed Editor", "cmd-shift-t"),
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
     ("search", "Search: Find in Files", "cmd-shift-f"),
     ("search.replace", "Search: Replace in Files", "cmd-shift-h"),
@@ -405,6 +407,7 @@ pub struct Workbench {
     active: usize,
     untitled: usize,
     wrap: bool,
+    closed_editors: reopen::History,
     history: Vec<PathBuf>,
     history_index: usize,
     sidebar: Sidebar,
@@ -509,6 +512,7 @@ impl Workbench {
             active: 0,
             untitled: 0,
             wrap: false,
+            closed_editors: Default::default(),
             history: vec![],
             history_index: 0,
             sidebar: Sidebar::Explorer,
@@ -752,6 +756,7 @@ impl Workbench {
                     }
                 }
             }
+            "reopenClosed" => self.reopen_closed(window, cx),
             "close" => {
                 if self.tabs.is_empty() {
                     self.request_close(window, cx)

@@ -690,6 +690,7 @@ impl Workbench {
         }
     }
     pub(super) fn remove(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.remember_closed(ix);
         let next = self.discard_tab(ix, window, cx);
         self.activate(next, false, window, cx)
     }

@@ -56,8 +56,11 @@ test('Open a contributed notebook, change cells, execute a real controller and r
   assert.equal(after.cells[1].order, 1);
   assert.deepEqual(after.cells.map(c => c.text), ['heading', '😀hello\nworld', 'first']);
   send('close');
-  send('open', { path });
+  const reopen = { group: 0, index: 1, pinned: false, layout: null };
+  send('open', { path, reopen, cell: 1 });
   const reopened = await next('opened');
+  assert.deepEqual(reopened.reopen, reopen);
+  assert.equal(reopened.cell, 1);
   assert.notEqual(reopened.id, id);
   id = reopened.id;
   assert.equal(reopened.cells[1].output, cell.output);

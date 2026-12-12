@@ -32,7 +32,7 @@ pub(super) struct Notebook {
     cells: Vec<Cell>,
     budget: preview::Budget,
     next_handle: u64,
-    selected: usize,
+    pub(super) selected: usize,
     scroll: ScrollHandle,
     revision: u64,
     saving: Option<bool>, // whether to close after a successful save
@@ -387,27 +387,37 @@ impl Workbench {
         let NotebookEvent { id, action } = event;
         if let Action::Opened {
             path,
+            reopen,
+            cell,
             view_type,
             language,
             cells,
         } = action
         {
             if let Some(ix) = self.index(&path) {
+                if reopen.is_some() {
+                    self.send(json!({"type":"notebook","op":"close","id":id}));
+                    return;
+                }
                 // Deserialization is asynchronous. The user may have started editing meanwhile.
                 if self.tabs[ix].dirty() {
                     self.send(json!({"type":"notebook","op":"close","id":id}));
                     self.message("warn", "Save your changes before opening the notebook.", cx);
                     return;
                 }
-                self.remove(ix, window, cx);
+                // Switching editor types does not close the file.
+                self.active = self.discard_tab(ix, window, cx);
             }
             let next_handle = cells.len() as u64;
+            let selected = cell.unwrap_or(0).min(cells.len().saturating_sub(1));
             let budget = Default::default();
             let cells = cells
                 .into_iter()
                 .map(|data| Self::make_cell(data, &id, &budget, window, cx))
                 .collect();
             self.workspace.reveal(&path);
+            let scroll = ScrollHandle::default();
+            scroll.scroll_to_item(selected);
             self.tabs.push(Tab::Notebook(Box::new(Notebook {
                 id,
                 title: name(&path),
@@ -417,14 +427,17 @@ impl Workbench {
                 cells,
                 budget,
                 next_handle,
-                selected: 0,
-                scroll: ScrollHandle::default(),
+                selected,
+                scroll,
                 revision: 0,
                 dirty: false,
                 saving: None,
                 disconnected: false,
             })));
             self.activate(self.tabs.len() - 1, false, window, cx);
+            if let Some(slot) = reopen {
+                self.place_reopened(self.active, slot);
+            }
             return;
         }
         let Some(ix) = self.notebook_by_id(&id) else {

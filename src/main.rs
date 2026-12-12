@@ -192,6 +192,7 @@ fn main() -> Result<()> {
                     item("Compare Active File with Saved", "compareSaved"),
                     MenuItem::separator(),
                     item("Close Editor", "close"),
+                    item("Reopen Closed Editor", "reopenClosed"),
                 ]),
                 Menu::new("Edit").items([
                     MenuItem::action("Undo", input::Undo),

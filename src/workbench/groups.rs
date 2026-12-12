@@ -360,6 +360,35 @@ impl Groups {
         true
     }
 
+    // Recreate a collapsed pane only when the surviving split tree is unchanged.
+    // Never undo a layout edit made after the editor closed.
+    pub(super) fn restore_split(&mut self, ix: usize, group: usize, layout: Layout) {
+        if group > self.len() || layout.count() != self.len() + 1 {
+            return;
+        }
+        let mut remaining = layout.clone();
+        remaining.remove(group);
+        if remaining != self.layout {
+            return;
+        }
+        let Some((from, pos)) = self.locate(ix) else {
+            return;
+        };
+        if self.indices(from).len() < 2 {
+            return;
+        }
+        self.panes[from].remove(pos);
+        self.panes.insert(
+            group,
+            Pane {
+                indices: vec![ix],
+                ..Default::default()
+            },
+        );
+        self.focused = group;
+        self.layout = layout;
+    }
+
     pub(super) fn shift(&mut self, ix: usize, right: bool) -> bool {
         let Some((group, pos)) = self.locate(ix) else {
             return false;

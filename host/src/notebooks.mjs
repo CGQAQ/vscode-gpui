@@ -134,7 +134,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     await delta({ newActiveEditor: book?.id ?? null, visibleEditors: book ? [book.id] : [] });
   }
 
-  async function open(path) {
+  async function open(path, reopen, cell) {
     path = URI.file(await fs.realpath(path)).fsPath;
     const existing = byPath(path);
     if (existing) {
@@ -142,12 +142,12 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       return existing;
     }
     if (opening.has(path)) return opening.get(path);
-    const task = load(path);
+    const task = load(path, reopen, cell);
     opening.set(path, task);
     try { return await task; } finally { opening.delete(path); }
   }
 
-  async function load(path) {
+  async function load(path, reopen, cell) {
     const matches = pattern => typeof pattern === 'string' &&
       (matchesGlob(basename(path), pattern) || matchesGlob(path, pattern));
     const viewType = types.find(type => type.selector?.some(s =>
@@ -164,16 +164,17 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })),
     };
     const { id, uri, cells, metadata, versionId } = book;
+    const index = Math.max(0, Math.min(cell ?? 0, cells.length - 1));
     await delta({
       addedDocuments: [{ uri, versionId, viewType, metadata, cells: cells.map(c => toModel(book, c)) }],
       addedEditors: [{ id, documentUri: uri, viewType, viewColumn: 0,
-        selections: [{ start: 0, end: Math.min(1, cells.length) }], visibleRanges: [{ start: 0, end: cells.length }] }],
+        selections: [{ start: index, end: Math.min(index + 1, cells.length) }], visibleRanges: [{ start: 0, end: cells.length }] }],
     });
     books.set(id, book);
     const controller = [...kernels.values()].find(k => k.notebookType === viewType);
     const language = cells.find(c => c.cellKind === CellKind.Code)?.language ?? controller?.supportedLanguages?.[0] ?? 'plaintext';
     const budget = { bytes: richBudget };
-    notify(book, 'opened', { path, viewType, language, cells: cells.map(cell => ({
+    notify(book, 'opened', { path, viewType, language, reopen, cell: reopen ? index : undefined, cells: cells.map(cell => ({
       handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
       text: cell.source.replace(/\r\n|\r/g, '\n'), ...cellPreview(book, cell, budget),
     })) });
@@ -306,7 +307,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
 
   return {
     async handle(event) {
-      if (event.op === 'open') return dispatch(open(event.path));
+      if (event.op === 'open') return dispatch(open(event.path, event.reopen, event.cell));
       const book = books.get(event.id);
       if (event.op === 'focus') return focus(book);
       if (!book) return;

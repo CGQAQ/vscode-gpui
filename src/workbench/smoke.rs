@@ -483,6 +483,77 @@ async fn exercise(
         super::debug_smoke::exercise(handle, &view, &root, cx).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_REOPEN_PROBE").is_some() {
+        let sample = root.join("closed.txt");
+        fs::write(&sample, "a😀bc\n").unwrap();
+        let anchor = Pos {
+            line: 0,
+            character: 4,
+        };
+        let caret = Pos {
+            line: 0,
+            character: 1,
+        };
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&sample, Some(caret), w, cx));
+                app.command(&Cmd("split.down"), w, cx);
+                app.command(&Cmd("group.pin"), w, cx);
+                app.set_mode(app.active, "rust".into(), true, cx);
+                app.set_selection(app.active, anchor, caret, cx);
+            })
+            .unwrap();
+        draw(cx, "");
+        wait_for!(
+            |app: &Workbench, _: &App| app.tabs[app.active].doc().unwrap().selection
+                == (anchor, caret)
+        );
+        key(cx, "cmd-w");
+        wait_for!(|app: &Workbench, _: &App| app.groups.len() == 1 && app.index(&sample).is_none());
+        fs::write(&sample, "a😀bc\nnew contents").unwrap();
+        key(cx, "cmd-shift-t");
+        wait_for!(
+            |app: &Workbench, _: &App| app.active_path() == Some(sample.as_path())
+                && app.tabs[app.active].doc().unwrap().selection == (anchor, caret)
+        );
+        view.read_with(cx, |app, _| {
+            assert_eq!(app.groups.len(), 2);
+            assert!(app.groups.layout.root().0 && app.groups.is_pinned(app.active));
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert_eq!(doc.mode.as_deref(), Some("rust"));
+            assert_eq!(doc.text.as_ref(), "a😀bc\nnew contents");
+        });
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let first = root.join("Cargo.toml");
+                let second = root.join("src/main.rs");
+                assert!(app.open_file(&first, Some(Pos::default()), w, cx));
+                assert!(app.open_file(&second, Some(Pos::default()), w, cx));
+                app.command(&Cmd("group.closeSaved"), w, cx);
+                assert!(app.index(&first).is_none() && app.index(&second).is_none());
+                app.command(&Cmd("reopenClosed"), w, cx);
+                let group = app.groups.indices(1);
+                assert_eq!(
+                    group,
+                    [
+                        app.index(&sample).unwrap(),
+                        app.index(&first).unwrap(),
+                        app.index(&second).unwrap()
+                    ]
+                );
+                app.close(app.index(&first).unwrap(), w, cx);
+                app.close(app.index(&second).unwrap(), w, cx);
+                assert!(app.open_file(&second, Some(Pos::default()), w, cx));
+                app.command(&Cmd("reopenClosed"), w, cx);
+                assert_eq!(app.active_path(), Some(first.as_path()));
+            })
+            .unwrap();
+        draw(cx, "reopen-editor");
+        eprintln!(
+            "Verified Reopen Closed Editor, pinned groups, UTF-16 selections, batches and already-open guards."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_RENDERER_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         exercise_renderer(handle, &view, &root, cx).await;
