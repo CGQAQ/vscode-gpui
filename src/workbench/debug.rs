@@ -1,4 +1,5 @@
 mod data;
+mod exceptions;
 mod functions;
 mod points;
 mod watch;
@@ -47,6 +48,9 @@ pub(super) struct Debugger {
     pub functions: Vec<FunctionBreakpoint>,
     pub data: Vec<DataBreakpoint>,
     pub supports_data: bool,
+    pub exceptions: Vec<host::debug::ExceptionFilter>,
+    pub exception_settings: Vec<host::debug::ExceptionSetting>,
+    exception_revision: u64,
     pub frames: Vec<Frame>,
     pub selected: Option<i64>,
     pub variables: BTreeMap<i64, Vec<Variable>>,
@@ -137,6 +141,7 @@ impl Debugger {
         self.sessions.clear();
         self.session_id = None;
         self.supports_data = false;
+        self.exceptions.clear();
         self.data.retain(|bp| bp.can_persist);
         for point in &mut self.data {
             point.verified = None;
@@ -180,6 +185,9 @@ impl Workbench {
                     self.debug.name.clone_from(&current.name);
                 }
                 self.debug.sessions = sessions;
+                if self.debug.session_id != selected {
+                    self.debug.exceptions.clear();
+                }
                 self.debug.session_id = selected;
                 // Adapter references expire with their owning session. Other
                 // members of a compound can reuse the same numeric handles.
@@ -205,6 +213,19 @@ impl Workbench {
                     if doc.uri == uri && doc.debug_session.as_ref() == Some(&session))
                 }) {
                     self.close_tabs(&[tab.tab_id()], true, window, cx);
+                }
+                return;
+            }
+            Update::Exceptions {
+                session,
+                revision,
+                filters,
+                settings,
+            } => {
+                if self.debug.session_id.as_ref() == Some(&session) {
+                    self.debug.exceptions = filters;
+                    self.debug.exception_revision = revision;
+                    self.debug.exception_settings = settings;
                 }
                 return;
             }

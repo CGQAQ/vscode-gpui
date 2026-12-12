@@ -290,6 +290,9 @@ impl Workbench {
                 ),
         );
         if !points_closed {
+            for (index, point) in self.debug.exceptions.iter().enumerate() {
+                body = body.child(Self::exception_row(index, point, cx));
+            }
             for (index, point) in self.debug.data.iter().enumerate() {
                 body = body.child(Self::data_row(index, point, cx));
             }
@@ -400,6 +403,76 @@ impl Workbench {
                     ))
                 }),
         )
+    }
+
+    fn exception_row(
+        index: usize,
+        point: &host::debug::ExceptionFilter,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let help = point
+            .description
+            .clone()
+            .unwrap_or_else(|| point.label.clone());
+        let failed = point.verified == Some(false);
+        let summary = point
+            .message
+            .clone()
+            .or_else(|| failed.then(|| "Unverified exception breakpoint".to_owned()))
+            .or_else(|| point.condition.clone());
+        let help = match &summary {
+            Some(detail) => format!("{help}\n{detail}"),
+            None => help,
+        };
+        row()
+            .id(("exception-filter", index))
+            .w_full()
+            .flex_shrink_0()
+            .min_h(px(23.))
+            .px(px(9.))
+            .gap(px(4.))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(colors.hover)))
+            .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
+            .child(
+                div()
+                    .w(px(18.))
+                    .text_center()
+                    .child(if point.enabled { "☑" } else { "☐" }),
+            )
+            .child(
+                col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().truncate().child(point.label.clone()))
+                    .when_some(summary, |s, detail| {
+                        s.child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(rgb(if failed { 0xf14c4c } else { colors.dim }))
+                                .child(detail),
+                        )
+                    }),
+            )
+            .on_click(cx.listener(move |app, _, w, cx| app.edit_exception(index, false, w, cx)))
+            .when(point.supports_condition || point.condition.is_some(), |s| {
+                let (title, glyph) = if point.supports_condition {
+                    ("Edit Exception Condition", EDIT)
+                } else {
+                    ("Clear Unsupported Condition", icons::CLOSE)
+                };
+                s.child(
+                    tool_button(("edit-exception", index), title, cx)
+                        .size(px(18.))
+                        .child(icon(glyph, 14., colors.sidebar_text))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.edit_exception(index, true, w, cx);
+                        })),
+                )
+            })
     }
 
     fn function_row(

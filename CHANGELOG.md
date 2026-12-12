@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.127.0
+
+Choose which exceptions pause a debug session and set conditions when the adapter supports them. The workbench remembers explicit choices for each debugger type and shows verification results from the selected session.
+
 ## 0.126.0
 
 Switch between independent extension output channels and the workbench log. Select and copy output, clear a channel, pause automatic scrolling or change its log level. Extension requests to reveal, replace and hide a channel honor focus and preserve other channels.

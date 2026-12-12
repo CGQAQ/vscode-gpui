@@ -72,6 +72,31 @@ pub struct DataBreakpoint {
     pub message: Option<String>,
 }
 
+// Persist explicit choices, never adapter defaults, descriptions or binding IDs.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExceptionSetting {
+    pub debug_type: String,
+    pub filter: String,
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExceptionFilter {
+    pub filter: String,
+    pub label: String,
+    pub description: Option<String>,
+    pub condition_description: Option<String>,
+    pub supports_condition: bool,
+    pub enabled: bool,
+    pub condition: Option<String>,
+    pub verified: Option<bool>,
+    pub message: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Frame {
@@ -134,6 +159,12 @@ pub enum Update {
         functions: Vec<FunctionBreakpoint>,
         #[serde(default)]
         data: Vec<DataBreakpoint>,
+    },
+    Exceptions {
+        session: String,
+        revision: u64,
+        filters: Vec<ExceptionFilter>,
+        settings: Vec<ExceptionSetting>,
     },
     DataSupport {
         supported: bool,

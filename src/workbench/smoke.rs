@@ -247,6 +247,7 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LOADED_SOURCES_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_EXCEPTION_FILTERS_PROBE").is_some()
     {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
@@ -1726,6 +1727,80 @@ async fn exercise(
         println!(
             "Verified adding, editing, enabling, hitting and removing native function breakpoints."
         );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXCEPTION_FILTERS_PROBE").is_some() {
+        use super::debug::DebugInput;
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(root.join(".vscode/launch.json"), json!({
+            "configurations": [{
+                "name":"Exceptions", "type":"inline", "request":"launch", "program":file,
+                "exceptionCaps": {
+                    "supportsExceptionFilterOptions":true,
+                    "exceptionBreakpointFilters":[
+                        {"filter":"raised", "label":"Raised Exceptions", "supportsCondition":true,
+                            "conditionDescription":"Exception class"},
+                        {"filter":"uncaught", "label":"Uncaught Exceptions", "default":true}
+                    ]
+                }
+            }]
+        }).to_string()).unwrap();
+        for restart in [false, true] {
+            key(cx, "f5");
+            wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+                && app.choices.iter().any(|item| item.title == "Exceptions"));
+            key(cx, "enter");
+            wait_for!(
+                |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Running
+                    && app.debug.exceptions.len() == 2
+                    && app.debug.exceptions[1].verified == Some(true)
+            );
+            if !restart {
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| {
+                        assert!(!app.debug.exceptions[0].enabled);
+                        assert!(!app.debug.exceptions[1].supports_condition);
+                        app.edit_exception(0, false, w, cx);
+                    })
+                    .unwrap();
+                wait_for!(|app: &Workbench, _: &App| app.debug.exceptions[0].verified == Some(true));
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| {
+                        app.edit_exception(0, true, w, cx);
+                        assert!(matches!(
+                            app.picker,
+                            Some(Picker::Debug(DebugInput::Exception(_)))
+                        ));
+                        assert_eq!(app.picker.as_ref().unwrap().prompt(), "Exception class");
+                        app.query
+                            .update(cx, |q, cx| q.set_value("TypeError", w, cx));
+                    })
+                    .unwrap();
+                key(cx, "enter");
+            }
+            wait_for!(
+                |app: &Workbench, _: &App| app.debug.exceptions[0].verified == Some(true)
+                    && app.debug.exceptions[0].condition.as_deref() == Some("TypeError")
+            );
+            view.update(cx, |app, _| app.send(json!({
+                "type":"command", "id":"inline.loaded", "args":["raiseException", {"name":"TypeError"}]
+            })));
+            wait_for!(
+                |app: &Workbench, _: &App| app.debug.reason.as_deref() == Some("exception")
+                    && !app.debug.frames.is_empty()
+            );
+            if !restart {
+                draw(cx, "exception-filters");
+            }
+            key(cx, "shift-f5");
+            wait_for!(
+                |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle
+                    && app.debug.exceptions.is_empty()
+                    && app.debug.exception_settings.len() == 1
+            );
+        }
+        println!("Verified native exception filters, conditional stops and relaunch.");
         return;
     }
     if std::env::var_os("CODE_GPUI_LOADED_SOURCES_PROBE").is_some() {

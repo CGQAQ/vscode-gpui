@@ -63,7 +63,7 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, handle, config, folderUri, scope, publish, focused, configure, breakpointEvent, revealSource, createLoadedSources, ended }) {
+  constructor({ api, handle, config, folderUri, scope, publish, focused, configure, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     this.handle = handle;
     this.scope = scope;
@@ -78,6 +78,7 @@ export class Session {
       id: randomUUID(), type: config.type, name: config.name || config.type,
       folderUri, configuration: config,
     };
+    this.exceptions = createExceptions(this);
   }
 
   get id() { return this.dto.id; }
@@ -100,6 +101,7 @@ export class Session {
 
   async focus() {
     this.#state(this.status, this.reason);
+    this.exceptions.publish();
     this.publish({ kind: 'dataSupport', supported: this.supportsData });
     await this.api.$acceptStackFrameFocus(undefined);
     if (!this.focused() || this.#stopping) return;
@@ -136,6 +138,7 @@ export class Session {
       supportsRunInTerminalRequest: false, supportsStartDebuggingRequest: false,
     });
     this.#capabilities = capabilities ?? {};
+    this.exceptions.capabilities(this.#capabilities);
     this.loaded.capability(this.#capabilities.supportsLoadedSourcesRequest === true);
     this.publish({ kind: 'dataSupport', supported: this.supportsData });
     if (this.#stopping) return false;
@@ -157,6 +160,7 @@ export class Session {
     if (!this.#launchSent || !this.#initialized || this.#configured || this.#stopping) return;
     this.#configured = true;
     await this.configure();
+    await this.exceptions.sync();
     if (this.#capabilities.supportsConfigurationDoneRequest) await this.request('configurationDone');
   }
 
@@ -190,7 +194,7 @@ export class Session {
       case 'thread':
       case 'process':
       case 'module': break;
-      case 'breakpoint': return this.breakpointEvent(body);
+      case 'breakpoint': return this.exceptions.breakpoint(body) || this.breakpointEvent(body);
       case 'capabilities': {
         const changed = ['supportsDataBreakpoints', 'supportsFunctionBreakpoints', 'supportsConditionalBreakpoints',
           'supportsHitConditionalBreakpoints', 'supportsLogPoints'].some(key =>
@@ -201,7 +205,10 @@ export class Session {
           this.publish({ kind: 'dataSupport', supported: this.supportsData });
           if (!this.supportsData) this.#dataSource?.cancel();
         }
-        if (changed && this.configured) return this.configure();
+        const filtersChanged = ['exceptionBreakpointFilters', 'supportsExceptionFilterOptions', 'supportsConfigurationDoneRequest']
+          .some(key => body.capabilities?.[key] !== undefined) && this.exceptions.capabilities(this.#capabilities);
+        if (changed && this.configured) await this.configure();
+        if (filtersChanged && this.configured) await this.exceptions.sync();
         break;
       }
       default: await this.api.$acceptDebugSessionCustomEvent(this.id, message);

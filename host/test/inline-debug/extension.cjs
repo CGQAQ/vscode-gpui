@@ -9,6 +9,8 @@ function adapter({ configuration }) {
   }
   const emitter = new vscode.EventEmitter();
   const functionRequests = [], dataRequests = [], sourceRequests = [];
+  const exceptionRequests = [];
+  let delayedFilter, configured = false;
   let delayedSource, delayedList, listRequests = 0;
   const runtime = { name: 'runtime.js', sourceReference: 51, origin: 'inline', adapterData: { version: 1 } };
   let seq = 0, launch, delayedWatch, delayedFunctions, value = 'original';
@@ -23,11 +25,53 @@ function adapter({ configuration }) {
         case 'initialize':
           if (!configuration.failConfiguration) send({ type: 'event', event: 'initialized' });
           return respond(message, { supportsConfigurationDoneRequest: true, supportsSetExpression: true,
-            supportsLoadedSourcesRequest: !!configuration.loadedSources });
+            supportsLoadedSourcesRequest: !!configuration.loadedSources, ...configuration.exceptionCaps });
         case 'launch':
           launch = message;
           if (configuration.failConfiguration) send({ type: 'event', event: 'initialized' });
           return;
+        case 'setExceptionBreakpoints': {
+          const { filters, filterOptions } = message.arguments;
+          exceptionRequests.push({ ...message.arguments, configured });
+          const enabled = filterOptions ?? filters.map(filterId => ({ filterId }));
+          if (configuration.exceptionCaps?.supportsConfigurationDoneRequest === false && !configured) {
+            configured = true;
+            respond(launch, {});
+          }
+          if (enabled.some(f => f.condition === 'reject') || configuration.rejectExceptions) {
+            return send({ type: 'response', request_seq: message.seq, command: message.command,
+              success: false, message: 'Invalid exception configuration' });
+          }
+          if (enabled.some(f => f.condition === 'pending')) {
+            delayedFilter = message;
+            return send({ type: 'event', event: 'output', body: { output: 'Waiting for filters' } });
+          }
+          respond(message, configuration.noVerification ? undefined : {
+            breakpoints: enabled.map(({ condition }, i) => condition === 'bad'
+              ? { id: i + 50, verified: false, message: 'Invalid exception condition' }
+              : { id: i + 50, verified: true }),
+          });
+          if (delayedFilter) {
+            respond(delayedFilter, { breakpoints: [{ verified: false, message: 'Old result' }] });
+            delayedFilter = undefined;
+          }
+          return;
+        }
+        case 'exceptions':
+          return respond(message, { requests: exceptionRequests, configured });
+        case 'exceptionCaps':
+          send({ type: 'event', event: 'capabilities', body: { capabilities: message.arguments } });
+          return respond(message, {});
+        case 'exceptionEvent':
+          send({ type: 'event', event: 'breakpoint', body: message.arguments });
+          return respond(message, {});
+        case 'raiseException': {
+          const filters = exceptionRequests.at(-1)?.filterOptions ?? [];
+          if (filters.some(f => f.filterId === 'raised' && (!f.condition || f.condition === message.arguments.name))) {
+            send({ type: 'event', event: 'stopped', body: { reason: 'exception', threadId: 1 } });
+          }
+          return respond(message, {});
+        }
         case 'failLaunch':
           respond(message, {});
           return send({ type: 'response', request_seq: launch.seq, command: launch.command,
@@ -73,6 +117,7 @@ function adapter({ configuration }) {
         case 'setBreakpoints':
           return respond(message, { breakpoints: message.arguments.breakpoints.map(bp => ({ ...bp, verified: true })) });
         case 'configurationDone':
+          configured = true;
           if (configuration.failConfiguration) {
             return send({ type: 'response', request_seq: message.seq, command: message.command,
               success: false, message: 'Configuration failed' });
@@ -186,6 +231,8 @@ exports.activate = context => {
   context.subscriptions.push(
     debug.onDidStartDebugSession(session => sessions.add(session)),
     debug.onDidTerminateDebugSession(session => sessions.delete(session)),
+    commands.registerCommand('inline.exceptions', async () => window.showInformationMessage(JSON.stringify(
+      await debug.activeDebugSession.customRequest('exceptions')))),
     commands.registerCommand('inline.loaded', (command, args) => debug.activeDebugSession.customRequest(command, args)),
     commands.registerCommand('inline.listRequests', async () =>
       window.showInformationMessage(JSON.stringify(await debug.activeDebugSession.customRequest('listRequests')))),

@@ -50,6 +50,8 @@ struct Snapshot {
     #[serde(default)]
     data_breakpoints: Vec<host::debug::DataBreakpoint>,
     #[serde(default)]
+    exception_settings: Vec<host::debug::ExceptionSetting>,
+    #[serde(default)]
     closed_editors: reopen::History,
     sidebar: bool,
     primary_width: f32,
@@ -271,6 +273,7 @@ impl Workbench {
             closed_editors: self.closed_editors.snapshot(),
             function_breakpoints: self.debug.functions.clone(),
             data_breakpoints: self.debug.persisted_data(),
+            exception_settings: self.debug.exception_settings.clone(),
             watches: self
                 .debug
                 .watches
@@ -290,6 +293,7 @@ impl Workbench {
         self.debug.restore_watches(state.watches);
         self.debug.restore_functions(state.function_breakpoints);
         self.debug.restore_data(state.data_breakpoints);
+        self.debug.exception_settings = state.exception_settings;
         self.closed_editors = state.closed_editors;
         self.sidebar_visible = state.sidebar;
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
@@ -580,6 +584,14 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         app.sidebar_width = 290.;
         app.groups.layout.resize(1, 0.6);
         app.debug.restore_watches(vec!["count".into()]);
+        app.debug
+            .exception_settings
+            .push(host::debug::ExceptionSetting {
+                debug_type: "inline".into(),
+                filter: "raised".into(),
+                enabled: false,
+                condition: Some("TypeError".into()),
+            });
         app.debug.functions.push(host::debug::FunctionBreakpoint {
             id: "saved".into(),
             function_name: "print".into(),
@@ -613,6 +625,12 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         assert_eq!(app.sidebar_width, 290.);
         assert_eq!(app.groups.layout.root(), (true, 0.6));
         assert_eq!(app.debug.watches[0].name, "count");
+        assert_eq!(app.debug.exception_settings[0].debug_type, "inline");
+        assert_eq!(
+            app.debug.exception_settings[0].condition.as_deref(),
+            Some("TypeError")
+        );
+        assert!(app.debug.exceptions.is_empty());
         assert_eq!(app.debug.functions[0].function_name, "print");
         assert_eq!(app.debug.functions[0].hit_condition.as_deref(), Some("2"));
         assert_eq!(app.debug.functions[0].verified, None);
@@ -753,6 +771,7 @@ mod tests {
             watches: vec![],
             function_breakpoints: vec![],
             data_breakpoints: vec![],
+            exception_settings: vec![],
             closed_editors: Default::default(),
             sidebar: true,
             primary_width: 280.,

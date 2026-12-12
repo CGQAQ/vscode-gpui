@@ -6,6 +6,7 @@ pub(in crate::workbench) enum DebugInput {
     Watch(Option<String>),
     Function(FunctionEdit),
     Data(DataEdit),
+    Exception(exceptions::ExceptionEdit),
     Set {
         context: String,
         parent: Option<i64>,
@@ -18,16 +19,21 @@ impl DebugInput {
         match self {
             Self::Function(action) => action.title(),
             Self::Data(action) => action.title().into(),
+            Self::Exception(edit) => format!(
+                "{} · Exception Condition — Leave empty to clear",
+                edit.label
+            ),
             Self::Watch(Some(_)) => "Edit Watch Expression".into(),
             Self::Watch(None) => "Add Watch Expression".into(),
             Self::Set { name, .. } => format!("Set Value · {name}"),
         }
     }
 
-    pub(in crate::workbench) fn prompt(&self) -> &'static str {
+    pub(in crate::workbench) fn prompt(&self) -> &str {
         match self {
             Self::Function(action) => action.prompt(),
             Self::Data(action) => action.prompt(),
+            Self::Exception(edit) => &edit.prompt,
             Self::Watch(_) => "Expression to evaluate when paused",
             Self::Set { .. } => "New value in the selected stack frame",
         }
@@ -148,6 +154,7 @@ impl Workbench {
         }
         match input {
             DebugInput::Data(action) => self.change_data(&action, query, cx),
+            DebugInput::Exception(edit) => self.change_exception(&edit, Some(query)),
             DebugInput::Function(action) => self.change_function(&action, query, cx),
             DebugInput::Watch(previous) => {
                 let expression = query.trim();

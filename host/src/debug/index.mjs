@@ -5,6 +5,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { filePath } from '../documents.mjs';
 import { launchPicker } from './configuration.mjs';
 import { chooseDataPoint, validDataPoint } from './data.mjs';
+import { exceptionFilters } from './exceptions.mjs';
 import { Session } from './session.mjs';
 import { debugSources } from './source.mjs';
 
@@ -13,6 +14,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
   const providers = new Map();
   const breakpoints = new Map();
   const sessions = new Map();
+  const exceptions = exceptionFilters(sessions);
   const sources = debugSources({ docs, send, request, init, sessions });
   const adapters = new Map();
   const contributions = init.extensions.allExtensions.flatMap(item => item.contributes?.debuggers || []);
@@ -221,7 +223,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
 
       const group = plan.launches.map(launch => {
         const session = new Session({
-          api, handle: ++counter, ...sources, ...launch,
+          api, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
           focused: () => active === session,
           publish: update => updateSession(session, update),
           breakpointEvent: body => breakpointEvent(session, body),
@@ -296,6 +298,8 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         const removed = [...breakpoints.values()].filter(bp => bp.type === 'source').map(bp => bp.id);
         return change(event.points.map(point), removed);
       }
+      case 'restoreExceptions': return exceptions.restore(event.settings);
+      case 'exception': return active?.exceptions.edit(event);
       case 'restoreFunctions': {
         const added = event.functions.filter(bp => !breakpoints.has(bp.id) && bp.functionName.trim())
           .map(bp => ({ ...bp, type: 'function' }));
