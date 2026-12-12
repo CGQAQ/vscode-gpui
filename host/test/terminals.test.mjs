@@ -198,3 +198,23 @@ test('Split locations resolve immediate pseudo and later process terminal parent
   assert.equal((await next(h, 'input')).text, 'alive');
   await h.stop();
 });
+
+test('terminal Find commands target only the selected extension terminal', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command('fixture.pty');
+  const { id } = await next(h, 'open');
+  await next(h, 'show');
+  while (!(await next(h, 'data')).text.includes('input echo')) {}
+  h.send({ type: 'terminal', op: 'select', id });
+  for (const op of ['focusFind', 'findPrevious', 'findNext', 'toggleFindRegex',
+    'toggleFindWholeWord', 'toggleFindCaseSensitive', 'hideFind']) {
+    const command = 'workbench.action.terminal.' + op;
+    h.command(command);
+    assert.deepEqual(await next(h, 'find'), { id, op: 'find', command });
+  }
+  h.send({ type: 'terminal', op: 'select', id: null });
+  h.command('workbench.action.terminal.focusFind');
+  h.command('fixture.dispose');
+  assert.equal((await next(h, 'close')).id, id);
+  await h.stop();
+});

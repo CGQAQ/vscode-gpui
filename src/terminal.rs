@@ -2,6 +2,7 @@
 //! Local and extension-owned terminals share the VT renderer. Hiding a
 //! terminal preserves its session. A virtual terminal never spawns a shell.
 mod extension;
+mod find;
 mod links;
 pub use extension::TerminalEvent;
 
@@ -236,6 +237,7 @@ pub struct Terminal {
     anchor: Option<Position>,
     selection: Range<Position>,
     links: links::Links,
+    find: Option<find::Find>,
 }
 
 impl Terminal {
@@ -275,6 +277,7 @@ impl Terminal {
                 anchor: None,
                 selection: (0, 0)..(0, 0),
                 links: links::Links::default(),
+                find: None,
             }
         })
     }
@@ -283,7 +286,8 @@ impl Terminal {
         cx.spawn(async move |this, cx| {
             while let Ok(data) = changed.recv().await {
                 if this
-                    .update(cx, |_, cx| {
+                    .update(cx, |this, cx| {
+                        this.refresh_find(false, cx);
                         if !data.is_empty() {
                             cx.emit(TerminalEvent::ShellOutput(data));
                         }
@@ -333,6 +337,8 @@ impl Terminal {
             columns: size.cols,
         });
         parser.screen_mut().set_size(size.rows, size.cols);
+        drop(parser);
+        self.refresh_find(false, cx);
         self.selection = (0, 0)..(0, 0);
         self.anchor = None;
         let weak = cx.weak_entity();
@@ -361,6 +367,7 @@ impl Terminal {
             match Session::start(root, self.size()) {
                 Ok((session, changed)) => {
                     self.session = session;
+                    self.refresh_find(true, cx);
                     Self::watch(changed, cx);
                     self.selection = (0, 0)..(0, 0);
                 }
@@ -472,9 +479,10 @@ impl Render for Terminal {
                 cursor,
                 &self.selection,
                 active.map(|(_, span)| span),
+                self.find.as_ref(),
             ))
         });
-        div()
+        let surface = div()
             .size_full()
             .overflow_hidden()
             .relative()
@@ -557,7 +565,16 @@ impl Render for Terminal {
                         .bg(rgb(0x252526))
                         .child("Shell exited. Press Enter to restart."),
                 )
-            })
+            });
+        div()
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .child(surface)
+            .children(self.find_widget(screen, cx))
+            .on_action(
+                cx.listener(|this, _: &input::Search, w, cx| this.find_command("focusFind", w, cx)),
+            )
     }
 }
 
@@ -629,6 +646,7 @@ fn render_row(
     cursor: Option<Position>,
     selection: &Range<Position>,
     link: Option<&std::ops::RangeInclusive<Position>>,
+    find: Option<&find::Find>,
 ) -> StyledText {
     let mut text = String::new();
     let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
@@ -654,6 +672,12 @@ fn render_row(
             (fg, bg) = (BG, FG);
         } else if selection.contains(&(row, col)) {
             bg = 0x264f78;
+        } else if let Some(current) = find.and_then(|f| f.highlight(screen, row, col)) {
+            (fg, bg) = if current {
+                (0xffffff, 0x9e5100)
+            } else {
+                (0xffffff, 0x51452b)
+            };
         }
         let style = HighlightStyle {
             color: Some(rgb(fg).into()),

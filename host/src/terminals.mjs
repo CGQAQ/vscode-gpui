@@ -204,6 +204,10 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
     shellService: {
       $executeCommand(id, line) { entries.get(id)?.integration?.execute(line); },
     },
+    find(command) {
+      // Only request the native widget. No query or screen contents cross the bridge.
+      if (active && !active.task && !active.closed) emit(active, 'find', { command });
+    },
     async chooseProfile() {
       if (!profiles.length) {
         send({ type: 'message', level: 'info', text: 'No loaded extensions contribute terminal profiles.' });

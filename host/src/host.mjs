@@ -135,6 +135,9 @@ const editorPickers = new Set([
   'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup',
 ]);
 
+const terminalFind = new Set(['focusFind', 'findNext', 'findPrevious', 'hideFind',
+  'toggleFindCaseSensitive', 'toggleFindWholeWord', 'toggleFindRegex'].map(op => 'workbench.action.terminal.' + op));
+
 const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine']
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
@@ -197,6 +200,7 @@ async function execute(id, args = []) {
     return custom.open({ path: filePath(args[0]), options: args[1] });
   }
   if (id === 'setContext' || id === '_setContext') return menus.setContext(...args);
+  if (terminalFind.has(id)) return terminals.find(id);
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
   if (id === 'workbench.action.tasks.runTask') return tasks.choose(undefined, args[0]);
   if (id === 'workbench.action.tasks.build') return tasks.choose('build');
@@ -252,7 +256,7 @@ const services = {
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
-      'workbench.action.terminal.newWithProfile',
+      'workbench.action.terminal.newWithProfile', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection',
       ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',

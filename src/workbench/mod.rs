@@ -264,6 +264,41 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Terminal: Kill the Active Terminal",
         "",
     ),
+    (
+        "workbench.action.terminal.focusFind",
+        "Terminal: Focus Find",
+        "",
+    ),
+    (
+        "workbench.action.terminal.findNext",
+        "Terminal: Find Next",
+        "",
+    ),
+    (
+        "workbench.action.terminal.findPrevious",
+        "Terminal: Find Previous",
+        "",
+    ),
+    (
+        "workbench.action.terminal.hideFind",
+        "Terminal: Hide Find",
+        "",
+    ),
+    (
+        "workbench.action.terminal.toggleFindCaseSensitive",
+        "Terminal: Toggle Find Case Sensitive",
+        "",
+    ),
+    (
+        "workbench.action.terminal.toggleFindWholeWord",
+        "Terminal: Toggle Find Whole Word",
+        "",
+    ),
+    (
+        "workbench.action.terminal.toggleFindRegex",
+        "Terminal: Toggle Find Regular Expression",
+        "",
+    ),
     ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
     ("panel", "View: Toggle Panel", "cmd-j"),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),

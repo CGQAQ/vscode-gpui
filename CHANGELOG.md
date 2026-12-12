@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.114.0
+
+Find text across terminal output and scrollback in each split. Search handles wrapped lines, wide characters, combining marks, case, whole words and regular expressions. Matches refresh as new output arrives.
+
 ## 0.113.0
 
 Explorer renames and moves can update JavaScript and TypeScript imports and re-exports. Inspect edits before moving the file, including changes to unopened files. Each workspace folder uses its own project and language settings.

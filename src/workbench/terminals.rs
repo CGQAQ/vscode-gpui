@@ -64,6 +64,25 @@ impl Workbench {
         self.create_shell(index, None, window, cx);
     }
 
+    pub(super) fn terminal_find_key(
+        &self,
+        key: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.bottom_visible || self.bottom != Bottom::Terminal || self.picker.is_some() {
+            return false;
+        }
+        let Some(term) = self.active_terminal() else {
+            return false;
+        };
+        let Some(action) = term.read(cx).find_key(key, window, cx) else {
+            return false;
+        };
+        term.update(cx, |term, cx| term.find_command(action, window, cx));
+        true
+    }
+
     pub(super) fn terminal_command(
         &mut self,
         command: &str,
@@ -85,9 +104,41 @@ impl Workbench {
             "workbench.action.terminal.focusNextPane" => self.terminals.layout.focus(false),
             "workbench.action.terminal.focusPreviousPane" => self.terminals.layout.focus(true),
             "workbench.action.terminal.kill" => return self.close_terminal(window, cx),
-            _ => return,
+            _ => return self.terminal_find_command(command, window, cx),
         }
         self.show_bottom(Bottom::Terminal, window, cx);
+    }
+
+    fn terminal_find_command(
+        &mut self,
+        command: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(action) = command.strip_prefix("workbench.action.terminal.") else {
+            return;
+        };
+        if !matches!(
+            action,
+            "focusFind"
+                | "findNext"
+                | "findPrevious"
+                | "hideFind"
+                | "toggleFindCaseSensitive"
+                | "toggleFindWholeWord"
+                | "toggleFindRegex"
+        ) {
+            return;
+        }
+        if !self.bottom_visible || self.bottom != Bottom::Terminal {
+            if action == "hideFind" {
+                return;
+            }
+            self.show_bottom(Bottom::Terminal, window, cx);
+        }
+        if let Some(term) = self.active_terminal() {
+            term.update(cx, |term, cx| term.find_command(action, window, cx));
+        }
     }
 
     fn create_shell(
@@ -298,7 +349,7 @@ impl Workbench {
         let selected = self.terminals.layout.selected == Some(id);
         self.terminals.layout.remove(id);
         if selected && self.bottom_visible && self.bottom == Bottom::Terminal {
-            let transfer = focus || pane.terminal.focus_handle(cx).is_focused(window);
+            let transfer = focus || pane.terminal.read(cx).owns_focus(window, cx);
             if let Some(term) = self.active_terminal() {
                 if transfer {
                     window.focus(&term.focus_handle(cx), cx);
@@ -379,6 +430,14 @@ impl Workbench {
                     .layout
                     .open(key, config.parent_id.map(Id::Extension));
             }
+            Action::Find { command } => {
+                if self.bottom_visible
+                    && self.bottom == Bottom::Terminal
+                    && self.terminals.layout.selected == Some(key)
+                {
+                    self.terminal_find_command(&command, window, cx);
+                }
+            }
             Action::LinkProvider { enabled } => {
                 if let Some(Pane { terminal, .. }) = pane {
                     terminal.update(cx, |term, cx| term.enable_links(enabled, cx));
@@ -402,7 +461,7 @@ impl Workbench {
             Action::Show { preserve_focus } | Action::ShowTasks { preserve_focus } => {
                 let had_focus = self
                     .active_terminal()
-                    .is_some_and(|term| term.focus_handle(cx).is_focused(window));
+                    .is_some_and(|term| term.read(cx).owns_focus(window, cx));
                 let tab = if matches!(action, Action::ShowTasks { .. }) {
                     Bottom::Tasks
                 } else if pane.is_some() {

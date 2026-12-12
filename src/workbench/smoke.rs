@@ -693,6 +693,89 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_TERMINAL_FIND_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.update(cx, |app, _| app.execute("fixture.splitPty"));
+        wait_for!(|app: &Workbench, cx: &App| {
+            let panes = app.terminals.visible();
+            panes.len() == 2
+                && app.active_terminal() == Some(&panes[1])
+                && panes[1].read(cx).contents().contains("Right pane")
+        });
+        draw(cx, "");
+        let panes = view.read_with(cx, |app, _| app.terminals.visible());
+        let right = &panes[1];
+        right.update(cx, |term, cx| {
+            let spacer = "output line\r\n".repeat(26);
+            term.write_data(
+                &format!("old 🎯 QQ\r\n{spacer}middle qq\r\n{spacer}recent qq\r\n"),
+                cx,
+            );
+        });
+        let open = if cfg!(target_os = "macos") {
+            "cmd-f"
+        } else {
+            "ctrl-f"
+        };
+        key(cx, open);
+        key(cx, "q");
+        key(cx, "q");
+        let status = |cx: &App| right.read(cx).find_status(cx);
+        wait_for!(|_: &Workbench, cx: &App| status(cx).as_deref() == Some("3 of 3"));
+        key(cx, "enter");
+        wait_for!(
+            |_: &Workbench, cx: &App| status(cx).as_deref() == Some("2 of 3")
+                && right.read(cx).contents().contains("middle qq")
+        );
+        draw(cx, "terminal-find");
+        key(cx, "shift-enter");
+        key(cx, "f3");
+        wait_for!(
+            |_: &Workbench, cx: &App| status(cx).as_deref() == Some("1 of 3")
+                && right.read(cx).contents().contains("old 🎯 QQ")
+        );
+        key(cx, "shift-f3");
+        wait_for!(
+            |_: &Workbench, cx: &App| status(cx).as_deref() == Some("3 of 3")
+                && right.read(cx).contents().contains("recent qq")
+        );
+        right.update(cx, |t, cx| t.write_data("more qq\r\n", cx));
+        wait_for!(|_: &Workbench, cx: &App| status(cx).as_deref() == Some("3 of 4"));
+        key(
+            cx,
+            if cfg!(target_os = "macos") {
+                "cmd-alt-c"
+            } else {
+                "alt-c"
+            },
+        );
+        wait_for!(|_: &Workbench, cx: &App| status(cx).as_deref() == Some("3 of 3"));
+        click(cx, 500., 612.);
+        key(cx, open);
+        key(cx, "q");
+        wait_for!(
+            |_: &Workbench, cx: &App| panes[0].read(cx).find_status(cx).as_deref()
+                == Some("No results")
+                && status(cx).as_deref() == Some("3 of 3")
+        );
+        key(cx, "escape");
+        key(cx, "x");
+        wait_for!(
+            |_: &Workbench, cx: &App| panes[0].read(cx).find_status(cx).is_none()
+                && panes[0].read(cx).contents().contains("input x")
+                && !panes[0].read(cx).contents().contains("input q")
+        );
+        click(cx, 900., 612.);
+        key(cx, "escape");
+        key(cx, "y");
+        wait_for!(|_: &Workbench, cx: &App| status(cx).is_none()
+            && right.read(cx).contents().contains("input y")
+            && !right.read(cx).contents().contains("input q"));
+        println!(
+            "Verified terminal Find over scrollback, navigation, case, live output and independent split input."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_SPLIT_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         view.update(cx, |app, _| app.execute("fixture.splitPty"));

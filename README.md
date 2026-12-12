@@ -86,6 +86,8 @@ Use **Terminal: Create New Terminal** or the **+** button to open another privat
 
 Use **Split Terminal** or press **Ctrl+Shift+5** with a terminal focused. On macOS, **⌘\** also splits. The new private shell starts in the same workspace folder. Drag the divider to resize, or double-click it to equalize the two panes. Move between panes with **⌘⌥←** and **⌘⌥→** on macOS or **Alt+←** and **Alt+→** on Windows. **Terminal: Unsplit Terminal** moves the active pane into its own group and keeps the process running.
 
+Press **⌘F** on macOS or **Ctrl+F** on Windows in a terminal to search its output and scrollback. **Enter** goes to the previous match, **Shift+Enter** goes to the next and **Escape** returns focus to the shell. Each split keeps its own query and toggles for case, whole words and regular expressions. Regular expressions use Rust syntax and skip empty matches.
+
 Run **Terminal: Create New Terminal (With Profile)** to choose a profile contributed by a loaded extension. In extension-created terminals, hover over a link and press **⌘** or **Control** while clicking to follow it. The regular local shell stays separate from extension link providers.
 
 ## Choose multiple items in an extension

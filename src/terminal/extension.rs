@@ -80,6 +80,7 @@ impl Terminal {
     pub fn write_data(&mut self, text: &str, cx: &mut Context<Self>) {
         if self.session.master.is_none() {
             self.session.parser.lock().unwrap().process(text.as_bytes());
+            self.refresh_find(false, cx);
             cx.notify();
         }
     }

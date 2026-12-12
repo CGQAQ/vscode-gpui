@@ -48,6 +48,9 @@ pub enum Action {
         #[serde(flatten)]
         config: Box<Launch>,
     },
+    Find {
+        command: String,
+    },
     LinkProvider {
         enabled: bool,
     },
