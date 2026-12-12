@@ -5,6 +5,13 @@ import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cance
 import { match } from 'vs/base/common/glob.js';
 import { URI } from 'vs/base/common/uri.js';
 import { filePath } from './documents.mjs';
+import { containingFolder } from './workspace.mjs';
+import { localBackup, registerBackupWriter, retireRestored } from './custom-backups.mjs';
+
+function fileStamp(path) {
+  const info = statSync(path, { bigint: true });
+  return [info.dev, info.ino, info.size, info.mtimeNs].join(':');
+}
 
 const textEditor = { viewType: 'default', displayName: 'Text Editor' };
 function matches(path, editor) {
@@ -14,12 +21,69 @@ function matches(path, editor) {
 
 // CustomDocument providers own their bytes. Code - OSS retains the undo/redo
 // closures and assigns opaque edit IDs. Discard unreachable IDs after branching.
-function customDocument({ api, uri, viewType, id, send, editable }) {
+function customDocument({ api, uri, viewType, id, send, editable, recovery, request, restored, owner, storage, stamp }) {
+  const path = uri.fsPath;
+  let timer, writing, disposed = false;
+  function cancel() {
+    clearTimeout(timer);
+    if (!writing?.commit) writing?.source.cancel();
+  }
+  function schedule() {
+    cancel();
+    if (!recovery || !editable || disposed || !dirty() || busy) return;
+    // The previous checkpoint may already be durable. Wait for its reply
+    // before starting a replacement that could delete it out of order.
+    if (writing?.commit) {
+      writing.reschedule = true;
+      return;
+    }
+    timer = setTimeout(backup, 250);
+  }
+  async function backup() {
+    const source = new CancellationTokenSource();
+    const state = writing = { source };
+    const version = revision;
+    const unregister = registerBackupWriter(uri, viewType, async (backupId, local) => {
+      if (source.token.isCancellationRequested || disposed || version !== revision) return false;
+      const draft = { path, viewType, extension: owner, backupId, stamp, local };
+      if (local && !localBackup(draft, storage)) return false;
+      state.commit = request({ type: 'customBackup', id, revision: version, draft });
+      const { ok, value } = await state.commit;
+      if (!ok && value !== 'rejected') throw new Error('Checkpoint interrupted');
+      if (ok) {
+        recovery.set(path, draft);
+        if (restored && restored.backupId !== backupId) retireRestored(restored, storage, send);
+        restored = undefined;
+      }
+      return ok;
+    });
+    try {
+      state.done = api.$backup(uri, viewType, source.token);
+      await state.done;
+    } catch {
+      if (!source.token.isCancellationRequested && !disposed) {
+        send({ type: 'message', level: 'warn', text: 'Cannot back up ' + basename(path) + '. Save your changes before closing.' });
+      }
+    } finally {
+      unregister();
+      if (writing === state) {
+        writing = undefined;
+        if (state.reschedule) schedule();
+      }
+      source.dispose();
+    }
+  }
   const history = [];
-  let cursor = 0, saved = 0, revision = 0, busy = false;
+  let cursor = 0, saved = restored ? -1 : 0, revision = 0, busy = false;
   const dirty = () => cursor !== saved;
   function publish(close = false) {
-    send({ type: 'customState', id, dirty: dirty(), close: close && !dirty() });
+    if (!dirty()) {
+      recovery?.delete(path);
+      retireRestored(restored, storage, send);
+      restored = undefined;
+    }
+    send({ type: 'customState', id, revision, dirty: dirty(), close: close && !dirty() });
+    schedule();
   }
   function change(edit) {
     revision++;
@@ -41,37 +105,69 @@ function customDocument({ api, uri, viewType, id, send, editable }) {
     busy = true;
     const base = revision;
     try {
+      cancel();
+      // Once a checkpoint is on the wire, finish publishing it before save
+      // or undo can retire it. A slow provider still writing may be cancelled.
+      if (writing?.commit) await writing.done.catch(() => {});
       if (action === 'save') {
+        if (fileStamp(path) !== stamp) throw new Error('File changed on disk. The custom editor draft was kept.');
         await api.$onSave(uri, viewType, CancellationToken.None);
+        stamp = fileStamp(path);
+        if (revision === base) saved = cursor;
+      } else if (action === 'discard') {
+        await api.$revert(uri, viewType, CancellationToken.None);
         if (revision === base) saved = cursor;
       } else if (action === 'undo' || action === 'redo') {
         const undo = action === 'undo';
         const next = cursor + (undo ? -1 : 1);
         if (next < 0 || next > history.length) return false;
         await api['$' + action](uri, viewType, history[undo ? next : cursor], saved !== next);
-        if (revision === base) cursor = next;
+        if (revision === base) { cursor = next; revision++; }
       } else return false;
       publish(close);
       return action !== 'save' || !dirty();
     } finally {
       busy = false;
+      schedule();
     }
   }
-  return { change, run, dirty, dispose: () => api.$disposeCustomDocument(uri, viewType) };
+  return { change, run, dirty, dispose() {
+    disposed = true;
+    cancel();
+    return api.$disposeCustomDocument(uri, viewType);
+  } };
 }
 
-export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions }) {
+export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage }) {
   const api = ext.ExtHostCustomEditors;
   const providers = new Map();
   const editors = new Map(); // one editor per local path
   const opening = new Set();
+  let recovery;
+  async function restore({ drafts }) {
+    if (recovery) return;
+    recovery = new Map(drafts.map(draft => [draft.path, draft]));
+    for (const draft of drafts) {
+      try {
+        if (!containingFolder(folders, draft.path) || URI.file(realpathSync(draft.path)).fsPath !== draft.path) {
+          throw new Error('Invalid recovery file');
+        }
+        await open({ path: draft.path, viewType: draft.viewType });
+      } catch {
+        send({ type: 'message', level: 'warn', text: 'Could not restore ' + basename(draft.path) +
+          ' with ' + draft.extension + '. The saved draft was kept.' });
+      }
+    }
+  }
   function change(resource, viewType, edit) {
     const editor = editors.get(filePath(resource));
     if (editor?.viewType === viewType) editor.model?.change(edit);
   }
   async function open({ path, viewType, pick, auto, readError, options, reopen }) {
-    path = realpathSync(path);
+    path = URI.file(realpathSync(path)).fsPath;
     if (!statSync(path).isFile()) throw new Error('Expected a file');
+    let restored = recovery?.get(path);
+    if (restored && !viewType && !pick) viewType = restored.viewType;
     const matchesPath = contributions.filter(item => matches(path, item));
     const defaults = matchesPath.filter(({ priority }) =>
       !['option', 'explicit'].includes(typeof priority === 'string' ? priority : priority?.textEditor));
@@ -107,19 +203,39 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       await activate('onCustomEditor:' + viewType);
       const provider = providers.get(viewType);
       if (!provider) throw new Error('No custom editor registered for ' + viewType);
-      if (auto && !readError && !docs.has(path)) return;
+      if (restored && (!provider.binary || provider.owner !== restored.extension || viewType !== restored.viewType)) {
+        throw new Error('A different custom editor owns this recovered draft');
+      }
+      if (!restored && auto && !readError && !docs.has(path)) return;
       if (provider.binary && docs.isDirty(path)) throw new Error('Save changes before switching to a binary editor');
       if (!provider.binary) await docs.open(uri);
       if (current) await panels.dispose(current.id, true);
       const entry = { viewType, id, path };
       if (provider.binary) {
-        const { editable } = await api.$createCustomDocument(uri, viewType, undefined, undefined, source.token);
-        entry.model = customDocument({ api, uri, viewType, id, send, editable });
+        // A crash after save, revert or undo can leave an index entry
+        // referencing a backup the provider already removed. Only drop the
+        // exact stale checkpoint the native session still owns.
+        if (restored?.local && !localBackup(restored, storage)) {
+          const reply = await request({ type: 'missingCustomBackup', draft: restored });
+          if (!reply.ok) throw new Error('Cannot clear missing custom editor backup');
+          recovery.delete(path);
+          restored = undefined;
+          send({ type: 'message', level: 'warn', text: 'Backup for ' + basename(path) +
+            ' is missing. Opening the version on disk.' });
+        }
+        const stamp = restored?.stamp ?? fileStamp(path);
+        const { editable } = await api.$createCustomDocument(uri, viewType, restored?.backupId, undefined, source.token);
+        if (restored && !editable) {
+          await api.$disposeCustomDocument(uri, viewType);
+          throw new Error('The custom editor no longer allows edits');
+        }
+        entry.model = customDocument({ api, uri, viewType, id, send, editable, request, restored,
+          recovery: containingFolder(folders, path) ? recovery : undefined, owner: provider.owner, storage, stamp });
       }
       editors.set(path, entry);
       const title = basename(path);
       panels.create(id, {
-        title, viewType, options: {}, custom: { path, binary: provider.binary, auto: !!auto, reopen },
+        title, viewType, options: {}, custom: { path, binary: provider.binary, restored: !!restored, auto: !!auto, reopen },
         dirty: entry.model?.dirty,
         dispose() {
           source.dispose(true);
@@ -131,6 +247,9 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
         await api.$resolveCustomEditor(uri, id, viewType, {
           title, contentOptions: {}, options: provider.options, active: true,
         }, 0, source.token);
+        if (restored && fileStamp(path) !== restored.stamp) {
+          send({ type: 'message', level: 'warn', text: 'Restored ' + basename(path) + ' with a changed file on disk. Saving is blocked to protect both versions.' });
+        }
       } catch (error) {
         await panels.dispose(id, true);
         throw error;
@@ -145,12 +264,14 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     return [...editors.values()].find(editor => panels.focused() === editor.id);
   }
   return {
-    open,
+    open, restore,
     focused,
     run: ({ id, action, close }) => [...editors.values()].find(editor => editor.id === id)?.model?.run(action, close),
     service: {
       $registerTextEditorProvider(_extension, viewType, options) { providers.set(viewType, { binary: false, options }); },
-      $registerCustomEditorProvider(_extension, viewType, options) { providers.set(viewType, { binary: true, options }); },
+      $registerCustomEditorProvider(extension, viewType, options) {
+        providers.set(viewType, { binary: true, options, owner: extension.id.value });
+      },
       $unregisterEditorProvider(viewType) { providers.delete(viewType); },
       $onDidEdit: change,
       $onContentChange: (uri, viewType) => change(uri, viewType),

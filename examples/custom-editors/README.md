@@ -28,6 +28,8 @@ cargo run -- . target/demo.bytegrid --extension examples/custom-editors
 
 Enter a two-digit hexadecimal value, press Enter, then undo, redo and save. The extension owns the byte array, history callbacks and disk writes. This example reads the whole file into memory and displays 256 bytes per page. Use small test files. The sample does not watch for external edits.
 
+To try recovery, change a byte in a trusted workspace. Wait for the backup, close the window and choose **Keep and Close**. Reopen the folder with the same extension. The restored editor has unsaved bytes. Save to write them to the original file, or discard to keep the disk version.
+
 ## Verification
 
 ```sh
@@ -48,4 +50,4 @@ On both platforms, a command triggers the same DOM event handlers as a user edit
 
 ## Current scope
 
-Each local path has one editor. The standard VS Code registration entry point is `window.registerCustomEditorProvider`. Text providers implement `resolveCustomTextEditor`. Binary or read-only providers implement `openCustomDocument` and `resolveCustomEditor`. Filename patterns, default and optional priorities, explicit opens and the editor picker are supported. Conditional contributions, per-workspace associations, split and diff editors, recovery backups and binary Save As are outside this implementation. Text Save As reopens the new path in the text editor. Save edited binary files before restarting the host. A host crash loses unsaved extension-owned models.
+Each local path has one editor. The standard VS Code registration entry point is `window.registerCustomEditorProvider`. Text providers implement `resolveCustomTextEditor`. Binary or read-only providers implement `openCustomDocument` and `resolveCustomEditor`. Filename patterns, default and optional priorities, explicit opens and the editor picker are supported. Conditional contributions, per-workspace associations, split and diff editors and binary Save As are outside this implementation. Text Save As reopens the new path in the text editor. The hex provider writes to the supplied backup destination and reads from `backupId` on restore. A crash can lose edits since the last successful backup.

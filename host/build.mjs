@@ -78,6 +78,24 @@ await build({
             Object.assign(bp, { enabled: bpd.enabled, condition: bpd.condition, hitCondition: bpd.hitCondition });
           } else ${edit}`) };
       });
+      // Persist an opaque backup ID before Code - OSS retires its predecessor.
+      // An abandoned connection is ambiguous: leave both provider copies intact.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostCustomEditors\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const update = 'entry.updateBackup(backup);';
+        const create = 'const backup = await provider.backupCustomDocument';
+        const dest = 'destination: entry.getNewBackupUri()';
+        if (![update, create, dest].every(part => source.includes(part))) throw new Error('Review Code - OSS custom document backups');
+        const adapter = JSON.stringify(resolve('src/custom-backups.mjs'));
+        return { loader: 'ts', contents: `import { checkpointCustomBackup } from ${adapter};\n` +
+          source.replace(create, 'const destination = entry.getNewBackupUri(); ' + create)
+          .replace(dest, 'destination')
+          .replace(update, `if (!await checkpointCustomBackup(entry.document.uri, viewType, backup.id, destination)) {
+            backup.delete();
+            throw new CancellationError();
+          }
+          ${update}`) };
+      });
       // Route local files through the native webview's protocol handler.
       context.onResolve({ filter: /\/contrib\/webview\/common\/webview\.js$/ },
         () => ({ path: resolve('src/webview-uri.mjs') }));

@@ -40,14 +40,13 @@ impl Workbench {
             );
             return false;
         }
-        if self
-            .tabs
-            .iter()
-            .any(|tab| tab.binary().is_some_and(|editor| editor.dirty))
-        {
+        if self.tabs.iter().any(|tab| {
+            tab.binary()
+                .is_some_and(|editor| editor.dirty && !editor.backed_up)
+        }) {
             self.message(
                 "error",
-                "Save or close edited binary files before restarting extensions.",
+                "Wait for a custom editor backup or save your binary files before restarting extensions.",
                 cx,
             );
             return false;
@@ -139,6 +138,20 @@ impl Workbench {
                 && doc.path.is_some()
             {
                 self.send(doc.snapshot(ix == self.active))
+            }
+        }
+        if self.trust.trusted
+            && let Some(store) = &self.session
+        {
+            match store.custom_drafts() {
+                Ok(drafts) => {
+                    let drafts: Vec<_> = drafts
+                        .into_iter()
+                        .filter(|draft| self.workspace.project.folder(&draft.path).is_some())
+                        .collect();
+                    self.send(json!({"type":"customRecovery","drafts":drafts}));
+                }
+                Err(e) => self.message("warn", format!("Custom editor recovery disabled. {e}"), cx),
             }
         }
         self.sync_tabs();
@@ -502,10 +515,12 @@ impl Workbench {
                 if self.finish_install(None, window, cx) {
                     return Ok(());
                 }
+                let incomplete = self.tabs.iter().any(|t| t.binary().is_some_and(|e| e.dirty && !e.backed_up));
                 self.clear_host(window, cx);
                 self.message(
                     "error",
-                    "The extension host stopped. See Output for details.",
+                    if incomplete { "The extension host stopped before all custom editor changes were backed up. Recent changes may be lost." }
+                    else { "The extension host stopped. Restart extensions to recover backed-up custom editor changes." },
                     cx,
                 );
             }
@@ -867,11 +882,46 @@ impl Workbench {
                     self.close(ix, window, cx);
                 }
             }
-            Event::CustomState { id, dirty, close } => {
+            Event::MissingCustomBackup { request_id, draft } => {
+                let mut result = Ok(false);
+                if self.trust.trusted
+                    && self.workspace.project.folder(&draft.path).is_some()
+                    && self.extensions.iter().any(|ext| ext.id == draft.extension)
+                    && let Some(store) = &self.session
+                {
+                    result = store.remove_missing_custom(&draft);
+                }
+                self.reply(request_id, matches!(result, Ok(true)), Value::Null);
+                if let Err(e) = result {
+                    self.message("warn", format!("Could not clear missing custom editor backup. {e}"), cx);
+                }
+            }
+            Event::CustomBackup { request_id, id, revision, draft } => {
+                let result = self.checkpoint_custom(&id, revision, *draft);
+                let ok = matches!(result, Ok(true));
+                self.reply(request_id, ok, if ok { Value::Null } else { json!("rejected") });
+                if let Err(e) = result {
+                    self.message("warn", format!("Could not back up custom editor. {e}"), cx);
+                }
+            }
+            Event::CustomState { id, revision, dirty, close } => {
                 if let Some(ix) = self.panel_index(&id)
                     && let Tab::Custom(editor) = &mut self.tabs[ix]
                 {
+                    if revision < editor.revision { return Ok(()); }
+                    // The provider has already completed save, discard or undo.
+                    // Failure to clean the recovery index cannot undo that.
+                    let cleanup = if !dirty && editor.dirty && let Some(store) = &self.session {
+                        store.update_custom(&[&editor.path], None)
+                    } else {
+                        Ok(())
+                    };
                     editor.dirty = dirty;
+                    editor.revision = revision;
+                    editor.backed_up = false;
+                    if let Err(e) = cleanup {
+                        self.message("warn", format!("Could not clear custom editor backup. {e}"), cx);
+                    }
                     self.title(window);
                     if !dirty {
                         self.refresh_git(cx);

@@ -61,7 +61,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'closeTabs'];
+    const interactive = ['customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'closeTabs'];
     const timer = interactive.includes(message.type) ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });
@@ -93,7 +93,8 @@ const diff = createDiff({ docs, request });
 
 const trees = createTrees({ ext, views, send, execute, dispatch });
 const custom = createCustomEditors({
-  ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors,
+  ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: init.workspace.folders,
+  storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
 });
 const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
@@ -374,6 +375,7 @@ const events = {
   // state queue on them. Document updates are ordered before the next result.
   virtualWrite(event) { dispatch(docs.virtual.write(event)); },
   virtualRevert(event) { dispatch(docs.virtual.revert(event)); },
+  customRecovery(event) { dispatch(custom.restore(event)); },
   openEditor(event) { dispatch(custom.open(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
   command({ id, args, resource, resourceUri }) {

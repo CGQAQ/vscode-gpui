@@ -44,7 +44,7 @@ Opening a preview does not install or activate the extension. For search results
 
 Installed extensions live in the Code GPUI profile and load automatically when this folder reopens. Start with `--disable-extensions` to skip them. Moving a workspace or replacing its directory may require reinstalling.
 
-Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save dirty binary editors and stop tasks or debugging before changing extensions. With no user extensions, a task or a saved JavaScript or TypeScript file starts the host on demand.
+Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save binary editors or wait for their backups, and stop tasks or debugging before changing extensions. With no user extensions, a task or a saved JavaScript or TypeScript file starts the host on demand.
 
 ## Multiple folders
 
@@ -118,7 +118,9 @@ With matching extensions, set `"editor.formatOnSave": true` and configure `edito
 
 Reopen the same folder to restore text tabs, pins, unsaved drafts, selections, nested editor groups, divider positions and sidebar widths, and word wrap. Choose **Keep and Close** when closing a window with unsaved text. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
 
-One window per workspace can back up edits. Code GPUI checks for changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history, notebooks, binary custom editors and webviews are excluded. Text custom editors reopen as text.
+One window per workspace can back up edits. Code GPUI checks for text changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history, notebooks and webview state are excluded. Text custom editors reopen as text.
+
+In trusted workspaces, editable binary custom editors can also recover unsaved work if the extension supports backups. After 250 ms without another edit, Code GPUI asks the provider to back up the document. Wait for **Keep and Close** before closing or save the file. Reopen the same workspace with the same extension to restore the draft. If the original file changed on disk, saving the draft over it is blocked. If the provider is unavailable, the recovery record stays in your profile.
 
 ## Open recent files and workspaces
 

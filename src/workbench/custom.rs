@@ -9,6 +9,8 @@ pub(super) struct CustomEditor {
     pub path: PathBuf,
     pub document: Option<Box<Document>>,
     pub dirty: bool,
+    pub revision: u64,
+    pub backed_up: bool,
 }
 
 pub(super) fn configure(pane: &WebPane) {
@@ -110,6 +112,37 @@ impl CustomEditor {
 }
 
 impl Workbench {
+    pub(super) fn checkpoint_custom(
+        &mut self,
+        id: &str,
+        revision: u64,
+        draft: host::CustomDraft,
+    ) -> anyhow::Result<bool> {
+        let Some(ix) = self.panel_index(id) else {
+            return Ok(false);
+        };
+        let Some(store) = &self.session else {
+            return Ok(false);
+        };
+        let Tab::Custom(editor) = &mut self.tabs[ix] else {
+            return Ok(false);
+        };
+        if !self.trust.trusted
+            || !editor.dirty
+            || editor.document.is_some()
+            || editor.revision != revision
+            || editor.path != draft.path
+            || editor.pane.view_type.as_deref() != Some(&draft.view_type)
+            || self.workspace.project.folder(&draft.path).is_none()
+            || !self.extensions.iter().any(|ext| ext.id == draft.extension)
+        {
+            return Ok(false);
+        }
+        store.update_custom(&[], Some(draft))?;
+        editor.backed_up = true;
+        Ok(true)
+    }
+
     pub(super) fn choose_editor(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = self.tabs.get(self.active).and_then(Tab::path)
             && self.host.is_some()
@@ -162,7 +195,9 @@ impl Workbench {
                 pane,
                 path,
                 document,
-                dirty: false,
+                dirty: custom.restored,
+                revision: 0,
+                backed_up: custom.restored,
             })),
         );
         if foreground {
@@ -218,13 +253,13 @@ impl Workbench {
         );
         cx.spawn_in(window, async move |this, cx| {
             let answer = ask.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_in(cx, |this, _, _| {
                 let Some(i) = this.panel_index(&id) else {
                     return;
                 };
                 match answer {
                     Ok(0) => this.binary_action(i, "save", true),
-                    Ok(2) => this.remove(i, window, cx),
+                    Ok(2) => this.binary_action(i, "discard", true),
                     _ => {}
                 }
             });

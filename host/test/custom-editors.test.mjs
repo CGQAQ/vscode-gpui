@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { existsSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { launch, project } from './helpers.mjs';
+import { fileUri, launch, project } from './helpers.mjs';
 
 const extension = resolve('../examples/custom-editors');
 
@@ -30,7 +31,7 @@ async function panelFor(h, path, binary) {
   const post = message => h.send({ type: 'webviewMessage', id: panel.id, message });
   post({ type: 'ready' });
   const data = (await h.next('postMessage')).message;
-  return { id: panel.id, post, data, reopen: panel.custom.reopen };
+  return { id: panel.id, post, data, reopen: panel.custom.reopen, restored: panel.custom.restored };
 }
 
 test('automatic selector activates a custom text editor over the live document', async t => {
@@ -116,4 +117,184 @@ test('binary CustomDocument provider owns undo, redo, saved state and disposal',
   assert.equal(reopened.data.bytes[0], 11);
   h.send({ type: 'dispose', id: reopened.id });
   await h.stop();
+});
+
+async function backup(t) {
+  const p = project(t);
+  const path = join(p.root, 'edited.bytegrid');
+  writeFileSync(path, Buffer.from([0, 255]));
+  const h = await launch(t, p, extension);
+  h.send({ type: 'customRecovery', drafts: [] });
+  h.send({ type: 'openEditor', path, auto: true, readError: 'Binary' });
+  const panel = await panelFor(h, path, true);
+  panel.post({ type: 'edit', index: 0, value: 73 });
+  const state = await h.next('customState');
+  assert.equal(state.dirty, true);
+  const request = await h.next('customBackup');
+  assert.equal(request.revision, state.revision);
+  assert.equal(request.draft.extension, 'code-gpui.custom-editors');
+  assert.equal(request.draft.path, path);
+  assert.deepEqual([...readFileSync(new URL(request.draft.backupId))], [73, 255]);
+  assert.deepEqual([...readFileSync(path)], [0, 255]);
+  h.result(request);
+  return { p, path, h, panel, draft: request.draft };
+}
+
+test('restore dirty provider bytes after a host crash and save the restored model', async t => {
+  const { p, path, h, draft } = await backup(t);
+  await h.crash();
+  const second = await launch(t, p, extension);
+  second.send({ type: 'customRecovery', drafts: [draft] });
+  const panel = await panelFor(second, path, true);
+  assert.deepEqual(panel.data.bytes, [73, 255]);
+  second.send({ type: 'customAction', id: panel.id, action: 'save' });
+  assert.equal((await second.next('customState')).dirty, false);
+  assert.deepEqual([...readFileSync(path)], [73, 255]);
+  // The killed process leaves the Code - OSS lock for stale-lock recovery.
+  await second.stop(/Error: EEXIST: [^\n]*vscode\.lock[^\n]*/g);
+  assert.equal(existsSync(new URL(draft.backupId)), false);
+});
+
+test('checkpoint rejection preserves the last committed draft and deletes only the rejected copy', async t => {
+  const { h, panel, draft } = await backup(t);
+  await h.next('postMessage');
+  panel.post({ type: 'edit', index: 0, value: 91 });
+  const state = await h.next('customState');
+  const request = await h.next('customBackup');
+  assert.equal(request.revision, state.revision);
+  assert.notEqual(request.draft.backupId, draft.backupId);
+  h.result(request, 'rejected', false);
+  assert.match((await h.next('message')).text, /Cannot back up/);
+  await h.stop();
+  assert.deepEqual([...readFileSync(new URL(draft.backupId))], [73, 255]);
+  assert.equal(existsSync(new URL(request.draft.backupId)), false);
+});
+
+test('edits during a delayed checkpoint coalesce into the latest revision after acknowledgement', async t => {
+  const { h, panel, path } = await backup(t);
+  async function change(value) {
+    panel.post({ type: 'edit', index: 0, value });
+    return h.next('customState');
+  }
+  await change(74);
+  const pending = await h.next('customBackup');
+  await change(75);
+  await delay(400); // Exceed the debounce while the native reply is outstanding.
+  const latest = await change(76);
+  h.result(pending);
+  const current = await h.next('customBackup');
+  assert.equal(current.revision, latest.revision);
+  assert.deepEqual([...readFileSync(new URL(current.draft.backupId))], [76, 255]);
+  h.result(current);
+  await h.stop();
+  assert.equal(existsSync(new URL(pending.draft.backupId)), false);
+  assert.deepEqual([...readFileSync(path)], [0, 255]);
+});
+
+test('a different provider cannot claim a backup and discard leaves changed disk bytes untouched', async t => {
+  const { p, path, h, draft } = await backup(t);
+  await h.stop();
+  const mismatch = await launch(t, p, extension);
+  mismatch.send({ type: 'customRecovery', drafts: [{ ...draft, extension: 'someone.else' }] });
+  assert.match((await mismatch.next('message')).text, /Could not restore/);
+  await mismatch.stop();
+  writeFileSync(path, Buffer.from([32, 8, 16]));
+  const second = await launch(t, p, extension);
+  second.send({ type: 'customRecovery', drafts: [draft] });
+  const panel = await panelFor(second, path, true);
+  assert.deepEqual(panel.data.bytes, [73, 255]);
+  assert.match((await second.next('message')).text, /Saving is blocked/);
+  second.send({ type: 'customAction', id: panel.id, action: 'discard', close: true });
+  assert.equal((await second.next('customState')).close, true);
+  second.send({ type: 'dispose', id: panel.id });
+  await second.stop();
+  assert.deepEqual([...readFileSync(path)], [32, 8, 16]);
+  assert.equal(existsSync(new URL(draft.backupId)), false);
+});
+
+test('a late result cannot resurrect a checkpoint after undo to saved state', async t => {
+  const { path, h, draft, panel } = await backup(t);
+  await h.next('postMessage');
+  panel.post({ type: 'edit', index: 0, value: 42 });
+  await h.next('customState');
+  const next = await h.next('customBackup');
+  h.send({ type: 'customAction', id: panel.id, action: 'undo' });
+  h.result(next);
+  assert.equal((await h.next('customState')).dirty, true);
+  h.send({ type: 'customAction', id: panel.id, action: 'undo' });
+  assert.equal((await h.next('customState')).dirty, false);
+  await h.stop();
+  assert.equal(existsSync(new URL(draft.backupId)), false);
+  assert.equal(existsSync(new URL(next.draft.backupId)), false);
+  assert.deepEqual([...readFileSync(path)], [0, 255]);
+});
+
+test('a missing local backup reopens clean from disk only after native cleanup acknowledges that exact draft', async t => {
+  const { p, path, h, draft } = await backup(t);
+  await h.stop();
+  assert.equal(draft.local, true);
+  // Simulate a completed provider save followed by a crash before the
+  // workbench could remove the stale index entry.
+  writeFileSync(path, Buffer.from([73, 255]));
+  unlinkSync(new URL(draft.backupId));
+  const second = await launch(t, p, extension);
+  second.send({ type: 'customRecovery', drafts: [draft] });
+  const stale = await second.next('missingCustomBackup');
+  assert.deepEqual(stale.draft, draft);
+  second.result(stale);
+  assert.match((await second.next('message')).text, /missing.*version on disk/);
+  const panel = await panelFor(second, path, true);
+  assert.equal(panel.restored, false);
+  assert.deepEqual(panel.data.bytes, [73, 255]);
+  panel.post({ type: 'edit', index: 0, value: 99 });
+  assert.equal((await second.next('customState')).dirty, true);
+  const newer = await second.next('customBackup');
+  assert.notEqual(newer.draft.backupId, draft.backupId);
+  second.result(newer);
+  await second.stop();
+});
+
+test('a rejected missing-file report retains the draft and retries on explicit open', async t => {
+  const { p, path, h, draft } = await backup(t);
+  await h.stop();
+  unlinkSync(new URL(draft.backupId));
+  const second = await launch(t, p, extension);
+  second.send({ type: 'customRecovery', drafts: [draft] });
+  second.result(await second.next('missingCustomBackup'), null, false);
+  assert.match((await second.next('message')).text, /Could not restore/);
+  writeFileSync(new URL(draft.backupId), Buffer.from([73, 255]));
+  second.send({ type: 'openEditor', path, auto: true, readError: 'Binary' });
+  const panel = await panelFor(second, path, true);
+  assert.equal(panel.restored, true);
+  assert.deepEqual(panel.data.bytes, [73, 255]);
+  await second.stop();
+});
+
+test('local backup recovery refuses paths outside extension storage', async t => {
+  const { p, path, h, draft } = await backup(t);
+  await h.stop();
+  const outside = join(p.root, '03f65680-5540-4f82-a10b-adcbaf007aa2');
+  writeFileSync(outside, Buffer.from([42]));
+  const second = await launch(t, p, extension);
+  second.send({ type: 'customRecovery', drafts: [{ ...draft, backupId: fileUri(outside) }] });
+  assert.match((await second.next('message')).text, /Could not restore/);
+  assert.deepEqual([...readFileSync(outside)], [42]);
+  assert.deepEqual([...readFileSync(path)], [0, 255]);
+  await second.stop();
+});
+
+test('local backup recovery refuses a symlink replacing an owned destination', async t => {
+  const { p, path, h, draft } = await backup(t);
+  await h.stop();
+  unlinkSync(new URL(draft.backupId));
+  try { symlinkSync(path, new URL(draft.backupId)); }
+  catch (e) {
+    if (e.code === 'EPERM') return t.skip('Creating symlinks requires permission');
+    throw e;
+  }
+  const second = await launch(t, p, extension);
+  second.send({ type: 'customRecovery', drafts: [draft] });
+  assert.match((await second.next('message')).text, /Could not restore/);
+  assert.deepEqual([...readFileSync(path)], [0, 255]);
+  await second.stop();
 });

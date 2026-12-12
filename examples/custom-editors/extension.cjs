@@ -53,8 +53,8 @@ exports.activate = context => {
 
   const hex = {
     onDidChangeCustomDocument: changes.event,
-    async openCustomDocument(uri) {
-      const bytes = await vscode.workspace.fs.readFile(uri);
+    async openCustomDocument(uri, { backupId }) {
+      const bytes = await vscode.workspace.fs.readFile(backupId ? vscode.Uri.parse(backupId) : uri);
       return { uri, bytes, dispose() { this.bytes = undefined; } };
     },
     resolveCustomEditor(document, panel) {

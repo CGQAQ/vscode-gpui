@@ -282,11 +282,24 @@ pub struct Tree {
 
 #[derive(Debug, Deserialize)]
 pub struct Custom {
+    #[serde(default)]
+    pub restored: bool,
     pub reopen: Option<crate::workbench::reopen::Slot>,
     pub path: PathBuf,
     pub binary: bool,
     pub auto: bool,
 }
+#[derive(Clone, Debug, PartialEq, serde::Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomDraft {
+    pub path: PathBuf,
+    pub view_type: String,
+    pub extension: String,
+    pub backup_id: String,
+    pub stamp: String,
+    pub local: bool,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct PickItem {
     pub handle: usize,
@@ -571,8 +584,19 @@ pub enum Event {
     CloseCustom {
         id: String,
     },
+    MissingCustomBackup {
+        request_id: u64,
+        draft: Box<CustomDraft>,
+    },
+    CustomBackup {
+        request_id: u64,
+        id: String,
+        revision: u64,
+        draft: Box<CustomDraft>,
+    },
     CustomState {
         id: String,
+        revision: u64,
         dirty: bool,
         close: bool,
     },

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.116.0
+
+Editable binary custom editors can restore unsaved work after a crash or restart. Keep and Close becomes available once the provider backup is recorded. Changed files on disk are protected, and missing local backups open the saved file with a warning.
+
 ## 0.115.0
 
 Selecting a stack frame can open generated code from the debug adapter in a read-only tab at the paused line. Each session has its own sources, including when two adapters use the same reference. Stopping one session closes only its tabs.

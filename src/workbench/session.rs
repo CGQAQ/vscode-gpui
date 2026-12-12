@@ -92,6 +92,10 @@ impl Store {
     }
 
     fn write(&self, snapshot: &Snapshot, last: bool) -> Result<()> {
+        self.write_final(snapshot, last, &[])
+    }
+
+    fn write_final(&self, snapshot: &Snapshot, last: bool, discard: &[&Path]) -> Result<()> {
         let mut finished = self.finished.lock().expect("session write lock");
         if *finished {
             return Ok(());
@@ -108,7 +112,102 @@ impl Store {
         );
         file.as_file().sync_all()?;
         file.persist(&self.path)?;
+        if !discard.is_empty() {
+            self.write_custom(discard, None)?;
+        }
         *finished = last;
+        Ok(())
+    }
+}
+
+// Provider IDs can contain private data. Never put them in the workspace,
+// tab history, or ordinary session snapshots. Reuse the exclusive session
+// lock and commit each checkpoint before the provider retires its old copy.
+impl Store {
+    pub(super) fn custom_drafts(&self) -> Result<Vec<host::CustomDraft>> {
+        let path = self.path.with_file_name("custom-backups.json");
+        if !path.try_exists()? {
+            return Ok(Vec::new());
+        }
+        let meta = fs::symlink_metadata(&path)?;
+        ensure!(
+            meta.is_file() && meta.len() <= 4 * 1024 * 1024,
+            "Invalid custom editor recovery file"
+        );
+        let drafts: Vec<host::CustomDraft> = serde_json::from_slice(&fs::read(path)?)?;
+        let mut paths = std::collections::HashSet::new();
+        ensure!(
+            drafts.len() <= 256
+                && drafts.iter().all(|d| {
+                    d.path.is_absolute()
+                        && paths.insert(&d.path)
+                        && !d.backup_id.is_empty()
+                        && d.backup_id.len() <= 65536
+                        && !d.view_type.is_empty()
+                        && !d.extension.is_empty()
+                }),
+            "Invalid custom editor recovery entry"
+        );
+        Ok(drafts)
+    }
+
+    pub(super) fn update_custom(
+        &self,
+        remove: &[&Path],
+        draft: Option<host::CustomDraft>,
+    ) -> Result<()> {
+        let finished = self.finished.lock().expect("session write lock");
+        ensure!(!*finished, "Session already closed");
+        self.write_custom(remove, draft)
+    }
+
+    // Never clear an opaque provider ID or a newer checkpoint in response
+    // to a missing-file report from a previous restore.
+    pub(super) fn remove_missing_custom(&self, draft: &host::CustomDraft) -> Result<bool> {
+        let finished = self.finished.lock().expect("session write lock");
+        ensure!(!*finished, "Session already closed");
+        let mut drafts = self.custom_drafts()?;
+        let Some(index) = drafts
+            .iter()
+            .position(|saved| saved.local && saved == draft)
+        else {
+            return Ok(false);
+        };
+        drafts.remove(index);
+        self.persist_custom(&drafts)?;
+        Ok(true)
+    }
+
+    fn write_custom(&self, remove: &[&Path], draft: Option<host::CustomDraft>) -> Result<()> {
+        let mut drafts = self.custom_drafts()?;
+        let before = drafts.len();
+        drafts.retain(|d| !remove.contains(&d.path.as_path()));
+        if let Some(new) = draft {
+            for old in &drafts {
+                ensure!(
+                    old.path != new.path
+                        || (old.extension == new.extension && old.view_type == new.view_type),
+                    "Another custom editor owns a recovery copy"
+                );
+            }
+            drafts.retain(|d| d.path != new.path);
+            drafts.push(new);
+        } else if before == drafts.len() {
+            return Ok(());
+        }
+        self.persist_custom(&drafts)
+    }
+
+    fn persist_custom(&self, drafts: &[host::CustomDraft]) -> Result<()> {
+        let bytes = serde_json::to_vec(drafts)?;
+        ensure!(
+            drafts.len() <= 256 && bytes.len() <= 4 * 1024 * 1024,
+            "Custom editor recovery file is too large"
+        );
+        let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
+        file.write_all(&bytes)?;
+        file.as_file().sync_all()?;
+        file.persist(self.path.with_file_name("custom-backups.json"))?;
         Ok(())
     }
 }
@@ -363,7 +462,21 @@ impl Workbench {
 
     pub(super) fn finish_session(&self, discard: bool) -> Result<()> {
         if let Some(store) = &self.session {
-            store.write(&self.snapshot_session(discard), true)?;
+            let paths: Vec<_> = self
+                .tabs
+                .iter()
+                .filter_map(Tab::binary)
+                .filter(|editor| discard && editor.dirty)
+                .map(|editor| editor.path.as_path())
+                .collect();
+            store.write_final(&self.snapshot_session(discard), true, &paths)?;
+            if !paths.is_empty() {
+                for (ix, tab) in self.tabs.iter().enumerate() {
+                    if tab.binary().is_some_and(|editor| editor.dirty) {
+                        self.binary_action(ix, "discard", false);
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -388,11 +501,13 @@ impl Workbench {
             }
             return true;
         }
-        let can_keep =
-            self.session.is_some() && self.tabs.iter().all(|t| !t.dirty() || t.doc().is_some());
+        let can_keep = self.session.is_some()
+            && self.tabs.iter().all(|t| {
+                !t.dirty() || t.doc().is_some() || t.binary().is_some_and(|e| e.backed_up)
+            });
         let ask = if can_keep {
             w.prompt(PromptLevel::Warning, "Keep unsaved changes for the next session?",
-                Some("Reopen this folder to recover your text edits. Files on disk will stay unchanged."),
+                Some("Reopen this folder with the same extensions to recover your edits. Files on disk will stay unchanged."),
                 &["Keep and Close","Cancel","Discard Changes"],cx)
         } else {
             w.prompt(
@@ -408,7 +523,13 @@ impl Workbench {
             let discard = answer == if can_keep { 2 } else { 1 };
             if discard || (can_keep && answer == 0) {
                 let _ = this.update_in(cx, |app, w, cx| {
-                    if !discard && app.tabs.iter().any(|t| t.dirty() && t.doc().is_none()) {
+                    if !discard
+                        && app.tabs.iter().any(|t| {
+                            t.dirty()
+                                && t.doc().is_none()
+                                && !t.binary().is_some_and(|e| e.backed_up)
+                        })
+                    {
                         return;
                     }
                     match app.finish_session(discard) {
@@ -571,6 +692,50 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}b\r\n");
         let (base, conflict) = entry.contents().unwrap();
         assert!(!conflict && base.text.as_ref() == "b\n");
+    }
+
+    #[test]
+    fn custom_backups_survive_restart_and_do_not_cross_profiles_or_providers() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let workspace = dir.path().join("first");
+        let path = workspace.join("sample.bytegrid");
+        let (store, _) = Store::open(&workspace)?;
+        let mut saved = host::CustomDraft {
+            path: path.clone(),
+            view_type: "sample.hex".into(),
+            extension: "sample.owner".into(),
+            backup_id: "opaque-id".into(),
+            stamp: "unchanged".into(),
+            local: false,
+        };
+        store.update_custom(&[], Some(saved.clone()))?;
+        assert!(Store::open(&workspace).is_err());
+        let (other, _) = Store::open(&dir.path().join("second"))?;
+        assert!(other.custom_drafts()?.is_empty());
+        drop(store);
+        let (store, _) = Store::open(&workspace)?;
+        assert!(!store.remove_missing_custom(&saved)?);
+        saved.extension = "another.provider".into();
+        assert!(store.update_custom(&[], Some(saved)).is_err());
+        assert_eq!(store.custom_drafts()?[0].backup_id, "opaque-id");
+        let mut stale = store.custom_drafts()?.remove(0);
+        stale.local = true;
+        stale.backup_id = "first".into();
+        store.update_custom(&[], Some(stale.clone()))?;
+        let mut newer = stale.clone();
+        newer.backup_id = "second".into();
+        store.update_custom(&[], Some(newer.clone()))?;
+        assert!(!store.remove_missing_custom(&stale)?);
+        assert!(store.remove_missing_custom(&newer)?);
+        assert!(store.custom_drafts()?.is_empty());
+        store.update_custom(&[], Some(newer))?;
+        store.update_custom(&[&path], None)?;
+        assert!(store.custom_drafts()?.is_empty());
+        let file = workspace.join("custom-backups.json");
+        fs::write(&file, "broken")?;
+        assert!(store.update_custom(&[&path], None).is_err());
+        assert_eq!(fs::read_to_string(file)?, "broken");
+        Ok(())
     }
 
     #[test]

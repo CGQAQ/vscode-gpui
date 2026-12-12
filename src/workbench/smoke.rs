@@ -152,6 +152,11 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_CUSTOM_BACKUP_PROBE").is_some() {
+        launch.files.clear();
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors")];
+    }
     if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
@@ -953,6 +958,66 @@ async fn exercise(
             assert_eq!(app.tabs[app.active].doc().unwrap().text.as_ref(), text);
         });
         println!("Verified native folding, extension regions, keyboard chords and source reveal.");
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CUSTOM_BACKUP_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let path = root.join("edited.bytegrid");
+        fs::write(&path, [0, 255]).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.open_file(&path, None, w, cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .tabs
+            .get(app.active)
+            .and_then(Tab::binary)
+            .is_some_and(|editor| editor.pane.scripts));
+        let edit = |app: &Workbench, _: &App| {
+            let editor = app.tabs[app.active].binary().unwrap();
+            app.send(json!({"type":"webviewMessage","id":editor.pane.id,
+                "message":{"type":"edit","index":0,"value":79}}));
+        };
+        view.read_with(cx, edit);
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .binary()
+            .is_some_and(|editor| editor.dirty && editor.backed_up));
+        assert_eq!(fs::read(&path).unwrap(), [0, 255]);
+        let first = view.read_with(cx, |app, _| {
+            app.tabs[app.active].binary().unwrap().pane.id.clone()
+        });
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.start_host(w, cx));
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .tabs
+            .get(app.active)
+            .and_then(Tab::binary)
+            .is_some_and(|editor| editor.pane.scripts
+                && editor.pane.id != first
+                && editor.dirty
+                && editor.backed_up));
+        view.read_with(cx, |app, _| app.binary_action(app.active, "save", false));
+        wait_for!(|app: &Workbench, _: &App| app
+            .tabs
+            .get(app.active)
+            .and_then(Tab::binary)
+            .is_some_and(|editor| !editor.dirty));
+        assert_eq!(fs::read(&path).unwrap(), [79, 255]);
+        view.read_with(cx, |app, _| {
+            assert!(
+                app.session
+                    .as_ref()
+                    .unwrap()
+                    .custom_drafts()
+                    .unwrap()
+                    .is_empty()
+            )
+        });
+        println!("Verified provider backup, dirty restart recovery, save and metadata cleanup.");
         return;
     }
     if std::env::var_os("CODE_GPUI_EDITOR_SWITCH_PROBE").is_some() {

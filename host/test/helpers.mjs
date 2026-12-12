@@ -68,6 +68,10 @@ export async function launch(t, { dir, root, hosts, env }, ...extensions) {
     command: id => send({ type: 'command', id, args: [] }),
     result: (request, value, ok = true) => send({ type: 'result', requestId: request.requestId, ok, value }),
     message: async () => JSON.parse((await next('message')).text),
+    async crash() {
+      child.kill('SIGKILL');
+      await exited;
+    },
     async stop(expectedError) {
       const [code] = await shutdown();
       assert.equal(code, 0, log);
