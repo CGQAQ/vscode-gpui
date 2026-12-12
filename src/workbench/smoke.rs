@@ -38,7 +38,15 @@ pub(super) fn sample_archive(path: &Path) {
     manifest["contributes"]["iconThemes"] = json!([{
         "id":"smoke-inspector", "label":"Inspector Icons", "path":"./art/icons.json"
     }]);
-    let product = std::env::var_os("CODE_GPUI_PRODUCT_ICONS_PROBE").is_some();
+    let contributed = std::env::var_os("CODE_GPUI_CONTRIBUTED_ICONS_PROBE").is_some();
+    if contributed {
+        manifest["contributes"]["icons"] = json!({
+            "probe-alias":{"description":"Alias","default":"probe-icon"},
+            "probe-icon":{"description":"Custom glyph","default":{"fontPath":"art/font.ttf","fontCharacter":r"\ea60"}}
+        });
+        manifest["main"] = json!("./icon.cjs");
+    }
+    let product = contributed || std::env::var_os("CODE_GPUI_PRODUCT_ICONS_PROBE").is_some();
     if product {
         manifest["contributes"]["productIconThemes"] = json!([{
             "id":"smoke-product", "label":"Vector Icons", "path":"./art/product.json"
@@ -65,6 +73,16 @@ The code span `<sub>` stays literal.
     };
     put("package.json", &serde_json::to_vec(&manifest).unwrap());
     put("art/icon.png", crate::registry::details::TEST_PNG);
+    if contributed {
+        put(
+            "icon.cjs",
+            br#"exports.activate=context=>{
+            const item=require('vscode').window.createStatusBarItem();
+            item.text='$(probe-alias) Inspector';
+            context.subscriptions.push(item,require('vscode').commands.registerCommand('gpui.inspectDocument',()=>item.show()));
+        };"#,
+        );
+    }
     if product {
         put(
             "art/font.ttf",
@@ -73,6 +91,7 @@ The code span `<sub>` stays literal.
         put("art/product.json",br#"{
             "fonts":[{"id":"base","src":[{"path":"font.ttf","format":"truetype"}]}],
             "iconDefinitions":{"files":{"fontCharacter":"\\ea60"},"search":{"fontId":"base","fontCharacter":"\\ea82"},
+                "probe-icon":{"fontCharacter":"\\ea82"},
                 "new-file":{"fontCharacter":"\\ea82"}, "error":{"fontCharacter":"\\ea60"}}
         }"#);
     }
@@ -1931,6 +1950,40 @@ async fn exercise(
         println!(
             "Verified read-only snapshots and writable providers, editor and workspace edits, native typing, save, UTF-16, reload and local file isolation."
         );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CONTRIBUTED_ICONS_PROBE").is_some() {
+        let select = |cx: &mut gpui::AsyncApp, id: &str| {
+            view.update(cx, |app, cx| {
+                app.set_preference(true, "workbench.productIconTheme", json!(id), cx)
+            })
+        };
+        let add = icons::codicon('\u{ea60}').unwrap();
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.read_with(cx, |app, _| app.execute("gpui.inspectDocument"));
+        let history = icons::codicon('\u{ea82}').unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .status
+            .values()
+            .any(|item| item.icon_id.as_deref() == Some("probe-alias")));
+        select(cx, "Default");
+        wait_for!(
+            |app: &Workbench, _: &App| app.product_icons.lookup("probe-alias")
+                == Some(add.as_slice())
+        );
+        draw(cx, "contributed-icons");
+        select(cx, "smoke-product");
+        wait_for!(
+            |app: &Workbench, _: &App| app.product_icons.lookup("probe-alias")
+                == Some(history.as_slice())
+        );
+        draw(cx, "contributed-icons-themed");
+        select(cx, "Default");
+        wait_for!(
+            |app: &Workbench, _: &App| app.product_icons.lookup("probe-alias")
+                == Some(add.as_slice())
+        );
+        println!("Verified contributed status icon, alias resolution, theme override and reset.");
         return;
     }
     if std::env::var_os("CODE_GPUI_PRODUCT_ICONS_PROBE").is_some() {

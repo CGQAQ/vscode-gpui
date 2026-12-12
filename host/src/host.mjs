@@ -76,7 +76,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, views, viewActions, customEditors, init, configuration, languages, storage, settings } = setup(workspace, roots, report);
+const { info, views, viewActions, icons, customEditors, init, configuration, languages, storage, settings } = setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -344,7 +344,7 @@ const profile = { profileName: 'Default', path: shell, isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace(init.workspace, 1, true);
-send({ type: 'ready', extensions: info, languages: [...languages] });
+send({ type: 'ready', extensions: info, icons, languages: [...languages] });
 menus.refresh();
 themes.publish();
 

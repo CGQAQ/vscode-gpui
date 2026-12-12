@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.124.0
+
+Extensions can supply their own product icons for status items and actions. Aliases can point to built-in icons or another loaded extension’s font. Switching product themes updates the icons and choosing Default restores the original artwork.
+
 ## 0.123.0
 
 Browse loaded scripts in the selected debug session while it runs or pauses. Open local files and generated sources from Run and Debug or the Command Palette. Refresh changed generated tabs and close unloaded ones when the adapter reports a change.

@@ -6,6 +6,8 @@ type Glyphs = BTreeMap<String, Arc<Vec<u8>>>;
 
 #[derive(Default)]
 pub(in crate::workbench) struct ProductIcons {
+    contributions: Contributions,
+    registration: Option<Task<()>>,
     selected: Option<String>,
     loading: Option<Task<()>>,
     glyphs: Glyphs,
@@ -13,7 +15,18 @@ pub(in crate::workbench) struct ProductIcons {
 
 impl ProductIcons {
     pub(in crate::workbench) fn lookup(&self, id: &str) -> Option<&[u8]> {
-        self.glyphs.get(id).map(|v| v.as_slice())
+        let mut name = id;
+        for _ in 0..32 {
+            if let Some(svg) = self
+                .glyphs
+                .get(name)
+                .or_else(|| self.contributions.glyphs.get(name))
+            {
+                return Some(svg.as_slice());
+            }
+            name = self.contributions.aliases.get(name)?;
+        }
+        None
     }
 
     pub(in crate::workbench) fn get<'a>(&'a self, id: &str, default: &'a [u8]) -> &'a [u8] {
@@ -23,18 +36,21 @@ impl ProductIcons {
 
 impl Workbench {
     pub(super) fn refresh_product_icons(&mut self, cx: &mut Context<Self>) {
+        if self.host.is_none() {
+            self.product_icons = ProductIcons::default();
+            return;
+        }
         let selected = self
             .active_icon_theme(Kind::Product)
-            .filter(|id| *id != DEFAULT_PRODUCT && self.host.is_some())
+            .filter(|id| *id != DEFAULT_PRODUCT)
             .map(str::to_owned);
         if self.product_icons.selected == selected {
             return;
         }
         // Cancelling the UI task prevents a slow load replacing a newer theme.
-        self.product_icons = ProductIcons {
-            selected,
-            ..Default::default()
-        };
+        self.product_icons.loading = None;
+        self.product_icons.glyphs.clear();
+        self.product_icons.selected = selected;
         if let (Some(host), Some(id)) = (&self.host, self.product_icons.selected.clone()) {
             let roots = host.extension_roots.clone();
             let task =
@@ -48,6 +64,88 @@ impl Workbench {
             }));
         }
     }
+}
+
+#[derive(Default)]
+struct Contributions {
+    aliases: BTreeMap<String, String>,
+    glyphs: Glyphs,
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn register_icons(
+        &mut self,
+        items: Vec<host::ContributedIcon>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(host) = &self.host else {
+            return;
+        };
+        self.product_icons.registration = None;
+        self.product_icons.contributions = Contributions::default();
+        if items.is_empty() {
+            return;
+        }
+        let roots = host.extension_roots.clone();
+        let task = cx.background_spawn(async move { contributed(&roots, items) });
+        self.product_icons.registration = Some(cx.spawn(async move |this, cx| {
+            let icons = task.await;
+            let _ = this.update(cx, |app, cx| {
+                app.product_icons.contributions = icons;
+                cx.notify();
+            });
+        }));
+    }
+}
+
+// Resolve only against the original launch roots. Never accept an absolute
+// font location from the extension host. Decode each face and glyph once.
+fn contributed(roots: &[PathBuf], items: Vec<host::ContributedIcon>) -> Contributions {
+    use host::ContributedIcon;
+    let mut result = Contributions::default();
+    let mut groups = BTreeMap::new();
+    for item in items.into_iter().take(2048) {
+        match item {
+            ContributedIcon::Alias { id, alias } if valid_name(&id) && valid_name(&alias) => {
+                result.aliases.insert(id, alias);
+            }
+            ContributedIcon::Font {
+                id,
+                root,
+                path,
+                character,
+            } if valid_name(&id) => {
+                if let Some(ch) = font::character(&character) {
+                    groups
+                        .entry((root, path))
+                        .or_insert_with(Vec::new)
+                        .push((id, ch));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut budget = 12 * 1024 * 1024;
+    let mut svg_budget: usize = 8 * 1024 * 1024;
+    for ((index, path), entries) in groups.into_iter().take(64) {
+        let Some(root) = roots.get(index).and_then(|p| p.canonicalize().ok()) else {
+            continue;
+        };
+        let font = json!({"id":"custom","src":[{"path":path}]});
+        font::visit(&root, &root, &[font], &mut budget, |_, _, _, face| {
+            let mut cache = BTreeMap::new();
+            for (id, ch) in &entries {
+                if let Some(svg) = cache.entry(*ch).or_insert_with(|| {
+                    let svg = icons::glyph(face, *ch)?;
+                    svg_budget = svg_budget.checked_sub(svg.len())?;
+                    Some(Arc::new(svg))
+                }) {
+                    result.glyphs.insert(id.clone(), svg.clone());
+                }
+            }
+        });
+    }
+    result
 }
 
 fn valid_name(id: &str) -> bool {
@@ -112,6 +210,60 @@ fn load(root: &Path, id: &str) -> Option<Glyphs> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alias_chain_obeys_product_overrides_and_scoped_font_paths() {
+        use host::ContributedIcon::*;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("ext");
+        fs::create_dir(&root).unwrap();
+        let font = include_bytes!("../../../assets/codicons/codicon.ttf");
+        fs::write(root.join("ok.ttf"), font).unwrap();
+        fs::write(tmp.path().join("outside.ttf"), font).unwrap();
+        let contributions = contributed(
+            &[root],
+            vec![
+                Font {
+                    id: "test-icon".into(),
+                    root: 0,
+                    path: "ok.ttf".into(),
+                    character: r"\ea60".into(),
+                },
+                Font {
+                    id: "test-invalid".into(),
+                    root: 0,
+                    path: "../outside.ttf".into(),
+                    character: r"\ea60".into(),
+                },
+                Alias {
+                    id: "test-alias".into(),
+                    alias: "test-icon".into(),
+                },
+                Alias {
+                    id: "test-cycle".into(),
+                    alias: "test-cycle".into(),
+                },
+            ],
+        );
+        let mut icons = ProductIcons {
+            contributions,
+            ..Default::default()
+        };
+        assert!(icons.lookup("test-cycle").is_none());
+        assert!(icons.lookup("test-invalid").is_none());
+        assert_eq!(
+            icons.lookup("test-alias"),
+            icons::codicon('\u{ea60}').as_deref()
+        );
+        icons
+            .glyphs
+            .insert("test-icon".into(), Arc::new(icons::ADD.to_vec()));
+        assert_eq!(icons.lookup("test-alias"), Some(icons::ADD));
+        icons
+            .glyphs
+            .insert("test-alias".into(), Arc::new(icons::HISTORY.to_vec()));
+        assert_eq!(icons.lookup("test-alias"), Some(icons::HISTORY));
+    }
 
     #[test]
     fn localized_themes_with_scoped_fonts_and_default_fallback() {

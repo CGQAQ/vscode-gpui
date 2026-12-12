@@ -176,6 +176,21 @@ pub struct Diff {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum ContributedIcon {
+    Alias {
+        id: String,
+        alias: String,
+    },
+    Font {
+        id: String,
+        root: usize,
+        path: String,
+        character: String,
+    },
+}
+
+#[derive(Debug, Deserialize)]
 pub struct MenuEntry {
     pub icon: Option<char>,
     #[serde(rename = "iconId")]
@@ -459,6 +474,8 @@ pub enum Event {
     SelectTheme,
     SelectProductIconTheme,
     Ready {
+        #[serde(default)]
+        icons: Vec<ContributedIcon>,
         extensions: Vec<Extension>,
         languages: Vec<String>,
     },

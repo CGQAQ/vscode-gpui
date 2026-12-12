@@ -16,12 +16,58 @@ const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const hash = value => createHash('sha256').update(value).digest('hex');
 const read = path => JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
 
+// Build one registry after all manifests are validated. References may point
+// into another extension or to a declaration later in the same manifest.
+const registeredIcons = new Map();
+function collectIcons(extensions) {
+  registeredIcons.clear();
+  const definitions = new Map();
+  const builtins = getCodiconFontCharacters();
+  for (const { description, rootIndex } of extensions) {
+    if (rootIndex < 0) continue;
+    const icons = description.contributes?.icons;
+    if (!icons || typeof icons !== 'object' || Array.isArray(icons)) continue;
+    for (const [id, item] of Object.entries(icons)) {
+      if (definitions.size >= 2048) break;
+      if (id.length > 128 || !/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$/.test(id) ||
+          definitions.has(id) || Object.hasOwn(builtins, id) ||
+          typeof item?.description !== 'string' || !item.description.trim()) continue;
+      const value = item.default;
+      if (typeof value === 'string') {
+        if (value.length <= 128) definitions.set(id, { id, alias: value });
+      } else if (typeof value?.fontPath === 'string' && value.fontPath.length <= 512 &&
+          !/^[\\/]|:|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value.fontPath) &&
+          /\.(?:ttf|otf|woff)$/i.test(value.fontPath) &&
+          typeof value.fontCharacter === 'string' && /^(?:\\[0-9a-f]{1,6} ?|.)$/iu.test(value.fontCharacter)) {
+        definitions.set(id, { id, root: rootIndex, path: value.fontPath, character: value.fontCharacter });
+      }
+    }
+  }
+  const icons = [];
+  for (const [id, definition] of definitions) {
+    let current = id;
+    // Limit cycles and long alias chains. Use a visible fallback while a
+    // private font loads or if the native decoder rejects its glyph.
+    for (let i = 0; i < 32; i++) {
+      const item = definitions.get(current);
+      if (item?.alias !== undefined) { current = item.alias; continue; }
+      const code = item ? builtins.question : builtins[current];
+      if (Number.isInteger(code)) {
+        registeredIcons.set(id, code);
+        icons.push(definition);
+      }
+      break;
+    }
+  }
+  return icons;
+}
+
 // Preserve the icon id for product themes, including aliases of the same glyph.
 export function codicon(value) {
   const icon = typeof value === 'string' && ThemeIcon.fromString(value);
   if (!icon) return;
   const iconId = icon.id.split('~')[0];
-  const code = getCodiconFontCharacters()[iconId];
+  const code = getCodiconFontCharacters()[iconId] ?? registeredIcons.get(iconId);
   if (Number.isInteger(code)) return { iconId, icon: String.fromCodePoint(code) };
 }
 
@@ -50,7 +96,7 @@ function loadExtension(root) {
   const commands = many(contributes.commands).map(({ command, title, shortTitle, category, icon }) => {
     const full = label(title) || command;
     const plain = label(shortTitle) || full;
-    viewActions.set(command, { title: typeof plain === 'string' ? plain : command, ...codicon(icon) });
+    viewActions.set(command, { title: typeof plain === 'string' ? plain : command, icon });
     return { id: command, title: [label(category), full].filter(Boolean).join(': ') };
   });
   for (const theme of many(contributes.themes)) {
@@ -104,9 +150,10 @@ export function setup(workspace, roots, report) {
   if (builtin) roots = [builtin, ...roots];
   const extensions = [];
   const activationEvents = Object.create(null);
-  for (const root of roots) {
+  for (const [index, root] of roots.entries()) {
     try {
       const item = loadExtension(root);
+      item.rootIndex = index - (builtin ? 1 : 0);
       item.description.isBuiltin = root === builtin;
       const key = item.info.id.toLowerCase();
       if (activationEvents[key]) throw new Error('Duplicate extension ' + key);
@@ -115,6 +162,11 @@ export function setup(workspace, roots, report) {
     } catch (error) {
       report(error);
     }
+  }
+  const icons = collectIcons(extensions);
+  const viewActions = new Map();
+  for (const entry of extensions) {
+    for (const [id, { title, icon }] of entry.viewActions) viewActions.set(id, { title, ...codicon(icon) });
   }
   const defaults = Object.create(null);
   defaults['workbench.productIconTheme'] = 'Default';
@@ -166,7 +218,7 @@ export function setup(workspace, roots, report) {
     info: extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info),
     customEditors: extensions.flatMap(entry => entry.customEditors),
     views,
-    viewActions: new Map(extensions.flatMap(entry => [...entry.viewActions])),
+    viewActions, icons,
     languages,
     configuration: settings.configuration, settings,
     storage: {

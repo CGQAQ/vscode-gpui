@@ -270,6 +270,8 @@ The terminal follows theme changes without restarting the shell. Themes can set 
 
 Run **Preferences: Product Icon Theme** to change the activity bar, toolbar, status bar and other workbench controls. The picker lists loaded extensions that contribute product icons. Choose **Default** to restore the built-in icons. Code GPUI saves the selection in `workbench.productIconTheme`. Missing icons keep their built-in artwork. File icons have their own picker.
 
+Extensions can supply their own status bar and action icons or refer to icons from another loaded extension by name. Product themes can override either the alias or its target. Choosing **Default** restores the extension’s artwork.
+
 ## File icon themes
 
 Install or load an extension with a file icon theme. Open **Preferences: File Icon Theme** from the Command Palette and choose the theme, **Default** for the built-in icons or **None** to hide icons. Code GPUI saves the choice in `workbench.iconTheme` in your user profile, or in the workspace if it already overrides that setting.

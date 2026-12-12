@@ -483,12 +483,14 @@ impl Workbench {
                 }
             }
             Event::Ready {
+                icons,
                 extensions,
                 languages,
             } => {
                 if self.finish_install(Some(&extensions), window, cx) {
                     return Ok(());
                 }
+                self.register_icons(icons,cx);
                 self.modes = languages;
                 if self.sidebar_visible && self.sidebar == Sidebar::Git {
                     self.send(json!({"type":"scm", "op":"open"}));

@@ -147,3 +147,34 @@ test('Primary and secondary views stay visible independently and retain a live m
   assert.equal(await h.message(), false);
   await h.stop();
 });
+
+test('contributed font icons and aliases resolve across extensions, ignoring cycles and escaping paths', async t => {
+  const p = project(t);
+  const ids = ['sample-alias', 'sample-font', 'sample-cycle', 'sample-escape', 'sample-built-in'];
+  const commands = ids.map(id => ({ command: id, title: id, icon: '$(' + id + ')' }));
+  const manifest = { publisher: 'test', name: 'icons', version: '1.0.0', engines: { vscode: '^1.106.0' } };
+  writeFileSync(resolve(p.dir, 'package.json'), JSON.stringify({ ...manifest, contributes: {
+    commands,
+    viewsContainers: { secondarySidebar: [{ id: 'sample' }] },
+    views: { sample: [{ type: 'webview', id: 'sample.view', name: 'Sample' }] },
+    menus: { 'view/title': commands.map(({ command }, i) => ({ command, group: 'navigation@' + i })) },
+    icons: { 'sample-alias': { description: 'Alias', default: 'sample-font' } },
+  } }));
+  const icon = value => ({ description: 'Example', default: value });
+  writeFileSync(resolve(p.root, 'package.json'), JSON.stringify({ ...manifest, name: 'other', contributes: {
+    icons: {
+      'sample-font': icon({ fontPath: 'icons.ttf', fontCharacter: '\\ea60' }),
+      'sample-cycle': icon('sample-cycle'),
+      'sample-escape': icon({ fontPath: '../test.ttf', fontCharacter: 'x' }),
+      'sample-built-in': icon('add'),
+    },
+  } }));
+  const h = await launch(t, p, resolve('test/ui-native-fixture'), p.dir, p.root);
+  const [sidebar] = (await h.next('secondaryViews')).views;
+  assert.deepEqual(sidebar.actions.map(a => a.iconId), ['sample-alias', 'sample-font', undefined, undefined, 'sample-built-in']);
+  assert.equal(sidebar.actions[4].icon, '\uea60');
+  assert.deepEqual(h.ready.icons.find(i => i.id === 'sample-font'), { id: 'sample-font', root: 2, path: 'icons.ttf', character: '\\ea60' });
+  h.send({ type: 'command', id: 'uiTest.status', args: ['$(sample-alias) Status'] });
+  assert.equal((await h.next('status')).iconId, 'sample-alias');
+  await h.stop();
+});
