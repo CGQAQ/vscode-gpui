@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { URI } from 'vs/base/common/uri.js';
 import { ExtensionIdentifier, UNDEFINED_PUBLISHER } from 'vs/platform/extensions/common/extensions.js';
 import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.js';
+import { registerModes } from './modes.mjs';
 import { createSettings } from './settings.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
@@ -80,7 +81,9 @@ export function setup(workspace, roots, report) {
   const defaults = Object.create(null);
   defaults['editor.tabSize'] = 4;
   defaults['editor.insertSpaces'] = true;
-  const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown']);
+  const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',
+    'javascriptreact', 'typescriptreact', 'jsonc', 'toml', 'css', 'html', 'yaml', 'c', 'cpp', 'go', 'shellscript',
+    'sql', 'java', 'ruby', 'swift', 'xml']);
   for (const { description: { contributes } } of extensions) {
     for (const lang of many(contributes?.languages)) languages.add(lang.id);
     for (const group of many(contributes?.configuration)) {
@@ -98,6 +101,7 @@ export function setup(workspace, roots, report) {
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
   const settings = createSettings(workspace, dataDir, defaults, report);
   const allExtensions = extensions.map(entry => entry.description);
+  registerModes(allExtensions, settings.configuration, languages, report);
 
   return {
     info: extensions.map(entry => entry.info),

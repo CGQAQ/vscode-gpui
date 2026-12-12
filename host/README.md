@@ -33,9 +33,10 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 
 | Area | Implemented scope |
 | --- | --- |
-| Activation | Desktop CommonJS and ES modules, bundled CommonJS browser entries, manifest commands, startup, language events, webview views and explicitly supplied dependencies |
+| Activation | Desktop CommonJS and ES modules, bundled CommonJS browser entries, manifest commands, startup, workspaceContains, language events, tree and webview views and explicitly supplied dependencies |
 | Workspace | One local folder, local filesystem, basic glob search, configuration defaults, JSONC updates, settings and file change events, workspace and global extension state |
 | Editor | Saved file tabs, changes, active document and selection, open and save requests, multi-buffer text edits, basic snippets and diagnostics |
+| Languages | Contributed extensions, filenames, filename patterns and first-line rules, startup `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses the shipped grammars |
 | Language providers | Manual completions and formatting, Markdown hovers, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
 | Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor and Explorer context menus, editor title menu, ordered groups and nested submenus |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items and output |

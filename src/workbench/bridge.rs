@@ -95,6 +95,7 @@ impl Workbench {
         self.language = Default::default();
         self.disconnect_notebooks();
         self.extensions.clear();
+        self.modes.clear();
         self.contributions.set(None, cx);
         self.problems.clear();
         self.sync_diagnostics(cx);
@@ -202,7 +203,24 @@ impl Workbench {
                     self.filter(cx)
                 }
             }
-            Event::Ready { extensions } => {
+            Event::Mode {
+                path,
+                language_id,
+                version,
+            } => {
+                if let Some(ix) = self.index(&path)
+                    && self.tabs[ix]
+                        .doc()
+                        .is_some_and(|doc| doc.version == version)
+                {
+                    self.set_mode(ix, language_id, false, cx);
+                }
+            }
+            Event::Ready {
+                extensions,
+                languages,
+            } => {
+                self.modes = languages;
                 self.log(format!(
                     "Extension host started with {} extension(s).",
                     extensions.len()

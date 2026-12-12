@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.11.0
+
+Added extension-defined language matching, workspace file associations and Change Language Mode. The native status bar and extension API share the selected language. Syntax highlighting remains limited to the bundled grammars.
+
 ## 0.10.0
 
 Added automatic reload for clean text buffers and a Revert File command. Replacements preserve the selection, reload BOM and line-ending information and notify extensions. Dirty buffers retain their edits after a conflicting external change.

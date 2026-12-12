@@ -228,6 +228,7 @@ impl Workbench {
             version: self.version,
             saved,
             disk_warning: false,
+            mode: None,
             text,
             selection: Default::default(),
             _subscriptions: vec![changes, selection],
@@ -320,7 +321,8 @@ impl Workbench {
             }
             doc.path = Some(path.clone());
             doc.title = name(&path);
-            let lang = document::grammar(doc.language());
+            doc.mode = None;
+            let lang = document::grammar(doc.language()).to_owned();
             doc.editor.update(cx, |s, cx| s.set_highlighter(lang, cx));
             self.workspace.refresh();
             self.workspace.reveal(&path);

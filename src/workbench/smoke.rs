@@ -513,6 +513,14 @@ async fn exercise(
         fs::read_to_string(root.join("kept.txt")).unwrap(),
         "\u{feff}unsaved"
     );
+    key(cx, "cmd-k");
+    key(cx, "m");
+    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Modes(_))));
+    for ch in ["r", "u", "s", "t"] {
+        key(cx, ch);
+    }
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().language() == "rust");
     println!("Verified automatic reload, protected dirty edits and recovery via Save As.");
     println!(
         "Verified VSIX activation, GPUI commands, document edits, save, completions, WKWebView, diagnostics and file search."

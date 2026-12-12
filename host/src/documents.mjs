@@ -1,3 +1,4 @@
+import { detectMode } from './modes.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createLanguage } from './language.mjs';
 import { URI } from 'vs/base/common/uri.js';
@@ -104,11 +105,17 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   }
 
   async function document(event) {
-    const { path, text, version, languageId, dirty } = event;
+    const { path, text, version, dirty } = event;
     const uri = URI.file(path);
     const prev = docs.get(path);
-    const changedLanguage = prev?.languageId !== languageId;
     if (prev && prev.version > version) return;
+    const languageId = event.explicitLanguage ? event.languageId
+      : prev?.languageId ?? detectMode(path, text) ?? event.languageId;
+    if (languageId !== event.languageId) {
+      event.languageId = languageId;
+      send({ type: 'mode', path, languageId, version });
+    }
+    const changedLanguage = prev?.languageId !== languageId;
     if (!prev) {
       docs.set(path, event);
       await focus(event.active ? path : active, {
@@ -273,6 +280,21 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       },
     },
     services: {
+      MainThreadLanguages: {
+        async $changeLanguage(resource, languageId) {
+          const path = filePath(resource);
+          const doc = docs.get(path);
+          if (!doc || !languages.has(languageId)) throw new Error('Unknown document or language');
+          if (doc.languageId === languageId) return;
+          await document({ ...doc, active: path === active, languageId, explicitLanguage: true });
+          send({ type: 'mode', path, languageId, version: doc.version });
+        },
+        $setLanguageStatus(handle, status) {
+          send({ type: 'status', id: 'language:' + handle, text: status.label?.value ?? status.label ?? '' });
+        },
+        $removeLanguageStatus(handle) { send({ type: 'status', id: 'language:' + handle, text: '' }); },
+        $tokensAtPosition() {},
+      },
       MainThreadDocuments: {
         $tryOpenDocument: async uri => URI.file(await open(uri)),
         $trySaveDocument: uri => save(filePath(uri)),

@@ -188,7 +188,7 @@ await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace({
   ...init.workspace, folders: [{ uri: URI.file(workspace), index: 0, name: init.workspace.name }],
 }, 1, true);
-send({ type: 'ready', extensions: info });
+send({ type: 'ready', extensions: info, languages: [...languages] });
 menus.refresh();
 
 const pending = new Set();

@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) enum Picker {
     Commands,
+    Modes(Vec<String>),
     Files,
     Line,
     Extension {
@@ -24,6 +25,7 @@ pub(super) enum Picker {
 impl Picker {
     pub(super) fn prompt(&self) -> &str {
         match self {
+            Self::Modes(_) => "Select Language Mode",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
             Self::Line => "Go to Line/Column (e.g. 15:3)",
@@ -143,6 +145,11 @@ impl Workbench {
             }
         };
         match picker {
+            Picker::Modes(modes) => {
+                for (i, id) in modes.iter().enumerate() {
+                    add(i, &mode_name(id), id);
+                }
+            }
             Picker::Commands => {
                 for (i, (_, title, key)) in COMMANDS.iter().enumerate() {
                     let shortcut = key
@@ -217,6 +224,11 @@ impl Workbench {
         };
         self.focus_editor(window, cx);
         match picker {
+            Picker::Modes(modes) => {
+                if let Some(id) = item.and_then(|i| modes.get(i)) {
+                    self.set_mode(self.active, id.clone(), true, cx);
+                }
+            }
             Picker::Commands => {
                 if let Some(i) = item {
                     if let Some((id, _, _)) = COMMANDS.get(i) {
@@ -303,6 +315,67 @@ impl Workbench {
         window.prevent_default();
         cx.stop_propagation();
         cx.notify();
+    }
+}
+
+pub(super) fn mode_name(id: &str) -> String {
+    match id {
+        "plaintext" => "Plain Text".into(),
+        "javascript" => "JavaScript".into(),
+        "typescript" => "TypeScript".into(),
+        "javascriptreact" => "JavaScript React".into(),
+        "typescriptreact" => "TypeScript React".into(),
+        "cpp" => "C++".into(),
+        "shellscript" => "Shell Script".into(),
+        "json" | "jsonc" | "css" | "html" | "toml" | "yaml" | "sql" | "xml" => id.to_uppercase(),
+        _ => {
+            let mut chars = id.chars();
+            chars
+                .next()
+                .map(|c| format!("{}{}", c.to_uppercase(), chars.as_str()))
+                .unwrap_or_default()
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn choose_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.get(self.active).and_then(Tab::doc).is_none() {
+            return;
+        }
+        let mut modes = self.modes.clone();
+        if modes.is_empty() {
+            modes = "plaintext javascript typescript javascriptreact typescriptreact json jsonc rust toml python markdown css html yaml shellscript go c cpp java ruby sql xml swift"
+                .split_whitespace().map(str::to_owned).collect();
+        }
+        modes.sort();
+        self.pick(Picker::Modes(modes), window, cx);
+    }
+
+    pub(super) fn set_mode(
+        &mut self,
+        ix: usize,
+        id: String,
+        publish: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if id.is_empty() {
+            return;
+        }
+        let active = self.active == ix && self.tabs.get(ix).and_then(Tab::pane).is_none();
+        if let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::doc_mut) {
+            doc.editor.update(cx, |state, cx| {
+                state.set_highlighter(document::grammar(&id).to_owned(), cx)
+            });
+            doc.mode = Some(id);
+            if publish
+                && doc.path.is_some()
+                && let Some(host) = &self.host
+            {
+                host.send(doc.snapshot(active));
+            }
+            cx.notify();
+        }
     }
 }
 

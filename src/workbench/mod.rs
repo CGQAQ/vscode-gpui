@@ -72,6 +72,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("load", "Extensions: Load Extension Directory…", ""),
     ("vsix", "Extensions: Load from VSIX…", ""),
     ("complete", "Trigger Suggest", "ctrl-space"),
+    ("languageMode", "Change Language Mode", "cmd-k m"),
     ("hover", "Show Hover", "cmd-k cmd-i"),
     ("definition", "Go to Definition", "f12"),
     ("declaration", "Go to Declaration", ""),
@@ -190,6 +191,7 @@ pub struct Workbench {
     extension_paths: Vec<PathBuf>,
     contributions: menus::Contributions,
     extensions: Vec<host::Extension>,
+    modes: Vec<String>,
     problems: Vec<host::Problem>,
     status: BTreeMap<String, (String, Option<String>)>,
     output: VecDeque<String>,
@@ -268,6 +270,7 @@ impl Workbench {
             extension_paths: launch.extensions,
             contributions: menus::Contributions::new(window, cx),
             extensions: vec![],
+            modes: Default::default(),
             problems: vec![],
             status: Default::default(),
             output: Default::default(),
@@ -371,6 +374,7 @@ impl Workbench {
             "open" | "folder" | "load" | "vsix" => self.prompt(cmd.0, window, cx),
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
+            "languageMode" => self.choose_mode(window, cx),
             "revert" => self.revert(window, cx),
             "saveAll" => {
                 for ix in 0..self.tabs.len() {

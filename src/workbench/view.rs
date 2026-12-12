@@ -1105,13 +1105,7 @@ impl Workbench {
         status = status.child(spacer());
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
             let pos = doc.selection.1;
-            let lang = match doc.language() {
-                "plaintext" => "Plain Text".to_owned(),
-                "javascript" => "JavaScript".into(),
-                "typescript" => "TypeScript".into(),
-                "json" | "css" | "html" | "toml" | "yaml" => doc.language().to_uppercase(),
-                id => format!("{}{}", id[..1].to_uppercase(), &id[1..]),
-            };
+            let lang = picker::mode_name(doc.language());
             status = status
                 .child(
                     div()
@@ -1127,7 +1121,15 @@ impl Workbench {
                     "UTF-8"
                 })
                 .child(if doc.saved.crlf { "CRLF" } else { "LF" })
-                .child(row().gap(px(4.)).child(icon(icons::JSON, 14.)).child(lang));
+                .child(
+                    row()
+                        .id("language-mode")
+                        .cursor_pointer()
+                        .gap(px(4.))
+                        .child(icon(icons::JSON, 14.))
+                        .child(lang)
+                        .on_click(cx.listener(|this, _, w, cx| this.choose_mode(w, cx))),
+                );
         }
         status.child(
             row()

@@ -147,6 +147,12 @@ pub enum Event {
     },
     Ready {
         extensions: Vec<Extension>,
+        languages: Vec<String>,
+    },
+    Mode {
+        path: PathBuf,
+        language_id: String,
+        version: u64,
     },
     Tree {
         tree: Tree,

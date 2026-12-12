@@ -15,6 +15,7 @@ pub struct Document {
     pub version: u64,
     pub saved: FileContents,
     pub disk_warning: bool,
+    pub mode: Option<String>,
     pub text: SharedString,
     pub selection: (Pos, Pos),
     pub _subscriptions: Vec<Subscription>,
@@ -24,13 +25,15 @@ impl Document {
     pub fn dirty(&self) -> bool {
         self.text != self.saved.text
     }
-    pub fn language(&self) -> &'static str {
-        self.path.as_deref().map(language).unwrap_or("plaintext")
+    pub fn language(&self) -> &str {
+        self.mode
+            .as_deref()
+            .unwrap_or_else(|| self.path.as_deref().map(language).unwrap_or("plaintext"))
     }
 
     pub fn snapshot(&self, active: bool) -> serde_json::Value {
         serde_json::json!({
-            "type":"document","path":self.path,"languageId":self.language(),"version":self.version,
+            "type":"document","path":self.path,"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
             "dirty":self.dirty(),"text":self.wire_text(),"active":active,
             "anchor":self.selection.0,"activePosition":self.selection.1
         })
@@ -237,7 +240,7 @@ pub fn language(path: &Path) -> &'static str {
     }
 }
 
-pub fn grammar(lang: &'static str) -> &'static str {
+pub fn grammar(lang: &str) -> &str {
     match lang {
         "typescriptreact" => "tsx",
         "javascriptreact" => "javascript",
