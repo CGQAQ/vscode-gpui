@@ -431,6 +431,19 @@ async fn exercise(
     click(cx, 475., 171.);
     wait_for!(|a: &Workbench, _: &App| a.secondary.visible
         && a.secondary_pane().is_some_and(|p| p.id == secondary_id));
+    // The two compact toolbar buttons immediately precede the close button.
+    draw(cx, "secondary-toolbar");
+    click(cx, 1110., 52.);
+    wait_for!(|a: &Workbench, _: &App| a
+        .output
+        .iter()
+        .any(|s| s.contains("Session history requested")));
+    click(cx, 1135., 52.);
+    wait_for!(|a: &Workbench, _: &App| a
+        .output
+        .iter()
+        .any(|s| s.contains("New session requested")));
+    println!("Verified the history and add icons dispatch their extension commands.");
     key(cx, "cmd-alt-b");
     wait_for!(|a: &Workbench, _: &App| !a.secondary.visible);
     println!("Verified Open in Side Bar from extension details.");

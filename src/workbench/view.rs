@@ -85,13 +85,13 @@ fn file_icon(path: &Path) -> gpui::Svg {
     };
     icon(symbol, 16., color)
 }
-fn tool(
-    id: &'static str,
-    glyph: &[u8],
-    title: &'static str,
-    cx: &mut Context<Workbench>,
+fn tool_button(
+    id: impl Into<gpui::ElementId>,
+    title: impl Into<SharedString>,
+    cx: &gpui::App,
 ) -> Stateful<Div> {
     let colors = theme::palette(cx);
+    let title = title.into();
     row()
         .id(id)
         .size(px(23.))
@@ -99,9 +99,18 @@ fn tool(
         .justify_center()
         .rounded(px(4.))
         .cursor_pointer()
+        .text_color(rgb(colors.text))
         .hover(|s| s.bg(rgb(colors.hover)).text_color(rgb(colors.bright)))
-        .child(icon(glyph, 16., colors.text))
-        .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+        .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+}
+fn tool(
+    id: &'static str,
+    glyph: &[u8],
+    title: &'static str,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    tool_button(id, title, cx)
+        .child(icon(glyph, 16., theme::palette(cx).text))
         .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
 }
 fn label(text: impl Into<SharedString>) -> Div {
@@ -1404,6 +1413,9 @@ impl Render for Workbench {
             .line_height(px(19.))
             .on_action(cx.listener(Self::command))
             .on_action(cx.listener(Self::run_menu))
+            .on_action(
+                cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),
+            )
             .on_action(cx.listener(Self::explorer_action))
             .capture_key_down(cx.listener(Self::capture))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {

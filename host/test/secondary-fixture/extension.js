@@ -4,6 +4,7 @@ exports.activate = async context => {
   const register = (id, run) => context.subscriptions.push(commands.registerCommand(id, run));
   const execute = commands.executeCommand;
   register('test.openSidebar', () => execute('workbench.view.extension.test-sidebar'));
+  register('test.sidebarHistory', () => window.showInformationMessage('Session history requested'));
   register('test.sidebarAction', () => window.showInformationMessage('New session requested'));
   let activeView;
   register('test.setViewBadge', (value, tooltip, description, title) => {

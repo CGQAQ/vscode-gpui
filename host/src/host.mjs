@@ -62,7 +62,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, views, customEditors, init, configuration, languages, storage, settings } = setup(workspace, roots, report);
+const { info, views, viewActions, customEditors, init, configuration, languages, storage, settings } = setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -82,7 +82,7 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
-const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument, views });
+const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument, views, viewActions });
 const terminals = createTerminals({ ext, send, dispatch, workspace, report });
 const tasks = createTasks({ ext, activate, workspace, terminals, extensions: init.extensions.allExtensions,
   activeFile: docs.activeFile, send, request, report, dispatch });

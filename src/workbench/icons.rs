@@ -1,4 +1,41 @@
 //! Microsoft Codicons, see assets/codicons/LICENSE.
+use std::fmt::Write;
+
+// GPUI on macOS requires text fonts to contain a lowercase 'm'. Draw
+// extension Codicons through the same SVG renderer as the built-in tools.
+pub fn codicon(ch: char) -> Option<Vec<u8>> {
+    let face =
+        ttf_parser::Face::parse(include_bytes!("../../assets/codicons/codicon.ttf"), 0).ok()?;
+    let glyph = face.glyph_index(ch)?;
+    let size = face.units_per_em();
+    let top = face.ascender();
+    let mut svg = Outline(format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}"><path transform="translate(0 {top}) scale(1 -1)" d=""#
+    ));
+    face.outline_glyph(glyph, &mut svg)?;
+    svg.0.push_str(r#""/></svg>"#);
+    Some(svg.0.into_bytes())
+}
+
+struct Outline(String);
+impl ttf_parser::OutlineBuilder for Outline {
+    fn move_to(&mut self, x: f32, y: f32) {
+        write!(self.0, "M{x} {y}").unwrap();
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        write!(self.0, "L{x} {y}").unwrap();
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        write!(self.0, "Q{x1} {y1} {x} {y}").unwrap();
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        write!(self.0, "C{x1} {y1} {x2} {y2} {x} {y}").unwrap();
+    }
+    fn close(&mut self) {
+        self.0.push('Z');
+    }
+}
+
 pub const ADD: &[u8] = include_bytes!("../../assets/codicons/add.svg");
 pub const ARROW_LEFT: &[u8] = include_bytes!("../../assets/codicons/arrow-left.svg");
 pub const ARROW_RIGHT: &[u8] = include_bytes!("../../assets/codicons/arrow-right.svg");

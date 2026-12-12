@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.18.3
+
+Replaced the blue command links in the secondary side bar with compact icon buttons and hover tooltips. Extra commands and actions without a supported icon are available under **More Actions**.
+
 ## 0.18.2
 
 Fixed the missing `$setWebviewViewBadge` and `$setWebviewViewDescription` handlers. Extension views can change counts, tooltips, descriptions and titles without reloading the webview.

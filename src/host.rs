@@ -80,6 +80,7 @@ pub struct Extension {
 pub struct Contribution {
     pub id: String,
     pub title: String,
+    pub icon: Option<char>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -43,7 +43,7 @@ function setting(configuration, key, language) {
   }
 }
 
-export function createMenus({ info, init, configuration, send, activeDocument, views }) {
+export function createMenus({ info, init, configuration, send, activeDocument, views, viewActions }) {
   const custom = new Map();
   const expressions = new Map();
   const commands = new Map(info.flatMap(ext => ext.commands.map(c => [c.id, c.title])));
@@ -169,8 +169,9 @@ export function createMenus({ info, init, configuration, send, activeDocument, v
       const actions = (menus.get('view/title') ?? [])
         .filter(entry => entry?.command && commands.has(entry.command) && parseGroup(entry.group).group === 'navigation'
           && (mask(entry.when, viewId) & mask(enablement.get(entry.command), viewId) & visible))
-        .map(entry => ({ id: entry.command, title: commands.get(entry.command), ...parseGroup(entry.group) }))
-        .sort(compare).map(({ id, title }) => ({ id, title }));
+        .map(entry => ({ id: entry.command, title: commands.get(entry.command),
+          ...viewActions.get(entry.command), ...parseGroup(entry.group) }))
+        .sort(compare).map(({ id, title, icon }) => ({ id, title, icon }));
       secondary.push({ viewId, title, extensionId, actions: actions.length ? actions : undefined });
     }
     const serialized = JSON.stringify(secondary);

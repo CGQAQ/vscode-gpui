@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFil
 import { basename, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { URI } from 'vs/base/common/uri.js';
+import 'vs/base/common/codicons.js';
+import { getCodiconFontCharacters } from 'vs/base/common/codiconsUtil.js';
+import { ThemeIcon } from 'vs/base/common/themables.js';
 import { ExtensionIdentifier, UNDEFINED_PUBLISHER } from 'vs/platform/extensions/common/extensions.js';
 import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.js';
 import { registerModes } from './modes.mjs';
@@ -11,6 +14,14 @@ import { createSettings } from './settings.mjs';
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const hash = value => createHash('sha256').update(value).digest('hex');
 const read = path => JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
+
+// Only built-in Codicon glyphs can be rendered in the native toolbar.
+function codicon(value) {
+  const icon = typeof value === 'string' && ThemeIcon.fromString(value);
+  if (!icon) return;
+  const code = getCodiconFontCharacters()[icon.id];
+  if (code !== undefined) return String.fromCodePoint(code);
+}
 
 // Only explicit roots enter this registry. Neither workspace files nor the
 // user's VS Code installation can silently opt additional extensions in.
@@ -33,9 +44,13 @@ function loadExtension(root) {
     const key = text?.match(/^%(.+)%$/)?.[1];
     return key ? nls[key]?.message ?? nls[key] ?? text : text;
   };
-  const commands = many(contributes.commands).map(({ command, title, category }) => ({
-    id: command, title: [label(category), label(title) || command].filter(Boolean).join(': '),
-  }));
+  const viewActions = new Map();
+  const commands = many(contributes.commands).map(({ command, title, shortTitle, category, icon }) => {
+    const full = label(title) || command;
+    const plain = label(shortTitle) || full;
+    viewActions.set(command, { title: typeof plain === 'string' ? plain : command, icon: codicon(icon) });
+    return { id: command, title: [label(category), full].filter(Boolean).join(': ') };
+  });
   for (const theme of many(contributes.themes)) {
     if (theme?.label) theme.label = label(theme.label);
   }
@@ -70,7 +85,7 @@ function loadExtension(root) {
     extensionLocation: URI.file(root),
     isBuiltin: false, isUserBuiltin: false, isUnderDevelopment: false, targetPlatform: 'undefined',
   };
-  return { description, views, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
+  return { description, views, viewActions, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
 }
 
 export function setup(workspace, roots, report) {
@@ -130,6 +145,7 @@ export function setup(workspace, roots, report) {
     info: extensions.map(entry => entry.info),
     customEditors: extensions.flatMap(entry => entry.customEditors),
     views,
+    viewActions: new Map(extensions.flatMap(entry => [...entry.viewActions])),
     languages,
     configuration: settings.configuration, settings,
     storage: {

@@ -1,10 +1,34 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
 const fixture = resolve('test/secondary-fixture');
 const view = { viewId: 'test.secondary', title: 'Secondary view', extensionId: 'test.secondary-fixture' };
+
+test('Toolbar actions use localized short titles and omit unsupported icons', async t => {
+  const p = project(t);
+  const icons = [undefined, './icon.svg', { light: 'light.svg', dark: 'dark.svg' }, '$(not-a-codicon)', 'add'];
+  const commands = icons.map((icon, i) => ({
+    command: 'sample.' + i, category: 'Example', title: '%title%', shortTitle: i === 0 ? '%short%' : undefined, icon,
+  }));
+  writeFileSync(resolve(p.dir, 'package.nls.json'), JSON.stringify({ title: 'Full label', short: { message: 'Short' } }));
+  writeFileSync(resolve(p.dir, 'package.json'), JSON.stringify({
+    publisher: 'test', name: 'icons', version: '1.0.0', engines: { vscode: '^1.106.0' },
+    contributes: {
+      commands,
+      viewsContainers: { secondarySidebar: [{ id: 'sample' }] },
+      views: { sample: [{ type: 'webview', id: 'sample.view', name: 'Sample' }] },
+      menus: { 'view/title': commands.map(({ command }, i) => ({ command, group: 'navigation@' + i })) },
+    },
+  }));
+  const h = await launch(t, p, p.dir);
+  const [sidebar] = (await h.next('secondaryViews')).views;
+  assert.deepEqual(sidebar.actions, commands.map(({ command }, i) => ({ id: command, title: i ? 'Full label' : 'Short' })));
+  assert.deepEqual(h.ready.extensions[0].commands[0], { id: 'sample.0', title: 'Example: Full label' });
+  await h.stop();
+});
 
 test('Editor group exists on activation, virtual providers open documents and only HTTPS can request approval', async t => {
   const p = project(t);
@@ -32,7 +56,10 @@ test('Secondary manifests, extension focus commands, toolbar actions and context
   const h = await launch(t, project(t), fixture);
   assert.deepEqual((await h.next('secondaryViews')).views, [view]);
   h.command('test.openSidebar');
-  const actions = [{ id: 'test.sidebarAction', title: 'New Session' }];
+  const actions = [
+    { id: 'test.sidebarHistory', title: 'Session History', icon: '\uea82' },
+    { id: 'test.sidebarAction', title: 'New Session', icon: '\uea60' },
+  ];
   assert.deepEqual((await h.next('secondaryViews')).views, [{ ...view, actions }]);
   const panel = await h.next('panel');
   assert.equal(panel.viewId, view.viewId);
@@ -41,6 +68,8 @@ test('Secondary manifests, extension focus commands, toolbar actions and context
   h.command('test.secondary.focus');
   assert.equal((await h.next('reveal')).id, panel.id);
   h.command(actions[0].id);
+  assert.equal((await h.next('message')).text, 'Session history requested');
+  h.command(actions[1].id);
   assert.equal((await h.next('message')).text, 'New session requested');
   for (const key of ['test.disabled', 'test.hidden']) {
     h.send({ type: 'command', id: 'test.hideSidebar', args: [key, true] });

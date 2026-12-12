@@ -1,11 +1,12 @@
 //! Secondary webview containers are independent of the primary sidebar and editor.
 use super::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(super) struct Secondary {
     pub visible: bool,
     pub width: f32,
     pub views: Vec<host::SecondaryView>,
+    pub icons: HashMap<char, Vec<u8>>,
     pub selected: Option<String>,
     pending: HashSet<String>,
 }
@@ -16,6 +17,7 @@ impl Default for Secondary {
             visible: false,
             width: 390.,
             views: Vec::new(),
+            icons: HashMap::new(),
             selected: None,
             pending: HashSet::new(),
         }
@@ -48,6 +50,14 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        for glyph in views.iter().flat_map(|v| &v.actions).filter_map(|a| a.icon) {
+            if let std::collections::hash_map::Entry::Vacant(entry) =
+                self.secondary.icons.entry(glyph)
+                && let Some(svg) = icons::codicon(glyph)
+            {
+                entry.insert(svg);
+            }
+        }
         self.secondary.views = views;
         if let Some(id) = &self.secondary.selected
             && !self.secondary.views.iter().any(|v| &v.view_id == id)

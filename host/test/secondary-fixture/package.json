@@ -17,7 +17,8 @@
     },
     "commands": [
       { "command": "test.openSidebar", "title": "Open Test Sidebar" },
-      { "command": "test.sidebarAction", "title": "New Session" },
+      { "command": "test.sidebarHistory", "category": "Test", "title": "Session History", "icon": "$(history)" },
+      { "command": "test.sidebarAction", "category": "Test", "title": "New Session", "icon": "$(add)" },
       { "command": "test.setViewBadge", "title": "Set Test View Badge" },
       { "command": "test.hideSidebar", "title": "Hide View" },
       { "command": "test.resources", "title": "Inspect extension resources" },
@@ -26,7 +27,8 @@
     ],
     "menus": {
       "view/title": [
-        { "command": "test.sidebarAction", "group": "navigation@1", "when": "view == test.secondary && test.registered" }
+        { "command": "test.sidebarAction", "group": "navigation@2", "when": "view == test.secondary && test.registered" },
+        { "command": "test.sidebarHistory", "group": "navigation@1", "when": "view == test.secondary && test.registered" }
       ]
     }
   }

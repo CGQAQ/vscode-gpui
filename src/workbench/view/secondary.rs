@@ -1,4 +1,9 @@
 use super::*;
+use gpui_kit::component::native_menu::NativeMenu;
+
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(super) struct ViewAction(pub String);
 
 pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M9 2v12h4l1-1V3l-1-1Z" fill="black"/></svg>"#;
 
@@ -70,27 +75,48 @@ impl Workbench {
         if bar.views.is_empty() {
             tabs = tabs.child("SECONDARY SIDE BAR");
         }
-        let mut actions = row().gap(px(8.)).flex_shrink_0();
+        let mut actions = row().gap(px(2.)).flex_shrink_0();
         if let Some(view) = bar
             .views
             .iter()
             .find(|v| Some(&v.view_id) == bar.selected.as_ref())
         {
+            let mut overflow = Vec::new();
+            let mut visible = 0;
             for action in &view.actions {
+                // Keep the tab readable in narrow sidebars. Newer Codicons
+                // and extension-specific artwork may have no bundled glyph.
+                let Some(svg) = action
+                    .icon
+                    .filter(|_| visible < 3)
+                    .and_then(|ch| bar.icons.get(&ch))
+                else {
+                    overflow.push((action.title.clone(), action.id.clone()));
+                    continue;
+                };
+                visible += 1;
                 let id = action.id.clone();
-                let title = action.title.clone();
                 actions = actions.child(
-                    div()
-                        .id(SharedString::from(id.clone()))
-                        .truncate()
-                        .max_w(px(95.))
-                        .cursor_pointer()
-                        .text_color(rgb(colors.link))
-                        .text_size(px(11.))
-                        .hover(|s| s.underline())
-                        .child(title.clone())
-                        .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-                        .on_click(cx.listener(move |app, _, _, _| app.execute(&id))),
+                    tool_button(
+                        SharedString::from(format!("view-action-{id}")),
+                        action.title.clone(),
+                        cx,
+                    )
+                    .child(icon(svg, 16., colors.text))
+                    .on_click(cx.listener(move |app, _, _, _| app.execute(&id))),
+                );
+            }
+            if !overflow.is_empty() {
+                actions = actions.child(
+                    tool_button("secondary-more", "More Actions", cx)
+                        .child(icon(icons::ELLIPSIS, 16., colors.text))
+                        .on_click(move |_, w, cx| {
+                            let mut menu = NativeMenu::new();
+                            for (title, id) in &overflow {
+                                menu = menu.menu(title.clone(), Box::new(ViewAction(id.clone())));
+                            }
+                            menu.show(w.mouse_position(), w, cx);
+                        }),
                 );
             }
         }
@@ -103,13 +129,12 @@ impl Workbench {
             .border_b_1()
             .border_color(rgb(colors.border))
             .child(tabs)
-            .child(actions)
-            .child(tool(
+            .child(actions.child(tool(
                 "secondary",
                 icons::CLOSE,
                 "Hide Secondary Side Bar",
                 cx,
-            ));
+            )));
         let mut body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
         if let Some(pane) = pane {
             body = body.child(pane.panel.element());
