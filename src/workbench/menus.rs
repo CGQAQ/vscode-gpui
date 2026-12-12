@@ -275,8 +275,8 @@ impl Workbench {
             menu = menu.menu("Show All Commands…", Box::new(Cmd("commands")));
             if self.diff_uri().is_some() {
                 menu = menu
-                    .menu("Go to Previous Change", Box::new(Cmd("diff.prev")))
-                    .menu("Go to Next Change", Box::new(Cmd("diff.next")));
+                    .menu("Go to Previous Change", Box::new(Cmd("navigate.prev")))
+                    .menu("Go to Next Change", Box::new(Cmd("navigate.next")));
             } else {
                 if self.active_path().is_some() {
                     menu = menu.menu(
@@ -508,6 +508,9 @@ impl Workbench {
                 "expandSelection"
             }
             "editor.action.smartSelect.shrink" => "shrinkSelection",
+            "editor.action.wordHighlight.next" => "navigate.next",
+            "editor.action.wordHighlight.prev" => "navigate.prev",
+            "editor.action.wordHighlight.trigger" => "highlight.trigger",
             "editor.action.triggerSuggest" => "complete",
             "editor.action.triggerParameterHints" => "signature",
             "editor.action.insertSnippet" if arg.is_none() => "insertSnippet",

@@ -100,6 +100,8 @@ impl Workbench {
         self.signatures = Default::default();
         self.reset_smart_select();
         self.refresh_inlays(false, cx);
+        self.highlights.enabled = false;
+        self.refresh_highlights(true, cx);
         self.dismiss_symbols(window, cx);
         self.last_tabs = None;
         self.progress.clear();
@@ -475,6 +477,18 @@ impl Workbench {
                 }
             }
             Event::TriggerSuggest => self.complete(window, cx),
+            Event::HighlightProviders { enabled } => {
+                self.highlights.enabled = enabled;
+                self.refresh_highlights(true, cx);
+            }
+            Event::TriggerHighlight => self.request_highlights(None, cx),
+            Event::NavigateHighlight { previous } => self.navigate_highlight(previous, cx),
+            Event::DocumentHighlights {
+                session,
+                path,
+                version,
+                items,
+            } => self.receive_highlights(session, &path, version, items, cx),
             Event::RefreshInlayHints { enabled } => self.refresh_inlays(enabled, cx),
             Event::InlayHints {
                 session,

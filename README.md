@@ -134,6 +134,7 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | Split editor right | ⌘\\ |
 | Focus first / second editor group | ⌘1 / ⌘2 |
 | Source Control | ⌃⇧G |
+| Next / previous symbol occurrence in a text editor | F7 / ⇧F7 |
 | Next / previous change in a comparison | F7 / ⇧F7 |
 | Preferences: Color Theme | ⌘K then ⌘T |
 | Go to Line/Column | ⌃G |
@@ -158,6 +159,8 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | Start or continue / pause / stop | F5 / F6 / ⇧F5 |
 | Toggle breakpoint / step over / into / out | F9 / F10 / F11 / ⇧F11 |
 | Toggle word wrap | ⌥Z |
+
+When your language extension supplies **symbol highlights**, pause on a name to see reads and writes in the current file. **F7** and **⇧F7** move between occurrences and wrap at the ends. Set `"editor.occurrencesHighlight": "off"` to disable them.
 
 Extensions can display **inlay hints** such as parameter names and inferred types directly in a saved document. The labels are read-only and stay out of copied or saved text. Set `"editor.inlayHints.enabled": "off"` in settings to hide them, including per-language overrides.
 

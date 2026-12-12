@@ -38,7 +38,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Editor | Live editor tabs and tab events, text diffs, range and whole-line decorations, closing clean tabs, saved file changes, active document and selection, range reveal, open and save requests, multi-buffer text edits and diagnostics |
 | Snippets | `contributes.snippets`, `editor.action.insertSnippet`, `TextEditor.insertSnippet`, snippet completion items, linked placeholders, Tab and Shift+Tab |
 | Languages | Contributed extensions, filenames, filename patterns and first-line rules, startup `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses the shipped grammars |
-| Language providers | Automatic and manual completions with lazy resolution, auto-imports and commands, signature help with overloads and parameter documentation, document and selection formatting, Markdown hovers, document and workspace symbols, smart selection, inlay hints, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
+| Language providers | Automatic and manual completions with lazy resolution, auto-imports and commands, signature help with overloads and parameter documentation, document and selection formatting, Markdown hovers, document and workspace symbols, smart selection, inlay hints, document highlights, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
 | Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor and Explorer context menus, editor title menu, ordered groups and nested submenus |
 | Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, the native picker, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items with leading Codicons, cancellable progress, clipboard consent, native file/folder dialogs and output |
@@ -117,6 +117,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `format` | `path, selectionOnly?` requests formatting for the document or primary selection. An empty selection expands to the current line |
 | `complete` | `path, session, version, anchor, position` and optional `automatic, triggerCharacter` |
 | `workspaceSymbols`, `resolveWorkspaceSymbol`, `dismissWorkspaceSymbols` | Search with `session, query`, resolve an `index` in that session, or cancel the session |
+| `documentHighlights`, `dismissDocumentHighlights` | Request `session, path, version, position` for the active file, cancel by session |
 | `inlayHints`, `dismissInlayHints` | Request `session, path, version, start, end` for a visible document, cancel by session |
 | `selectionRanges`, `dismissSelectionRanges` | Request `session, path, version, position` at the caret, cancel by session |
 | `documentSymbols`, `dismissDocumentSymbols` | Request `session, path, version` for a saved document or cancel by `session` |
@@ -165,6 +166,8 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `debug` | `update.kind` is `state` with `name, status, reason?`, `points` with all source breakpoints, `stack` with `frames, selected`, `variables` with `parent, items`, or `output` with `text` |
 | `showAllSymbols` | Open workspace symbol search |
 | `workspaceSymbols`, `workspaceSymbol` | `session, items` returns up to 500 ranked local file results from the first 5,000 candidates per provider. Selection returns `session, item` with a resolved range or null. `vscode.executeWorkspaceSymbolProvider` also returns non-file symbols without these limits |
+| `highlightProviders`, `documentHighlights` | Refresh provider availability (`enabled`) and return `session, path, version, position, items` with up to 5,000 occurrences. Native kinds use LSP values 1, 2 and 3. `vscode.executeDocumentHighlights` preserves the original enum values |
+| `triggerHighlight`, `navigateHighlight` | Request highlights manually or navigate to the next or previous occurrence using `previous` |
 | `refreshInlayHints`, `inlayHints` | Registration and refresh events publish `enabled`. Each response contains `session, path, version, items` with up to 2,000 read-only labels of 256 UTF-16 units each. `vscode.executeInlayHintProvider` retains rich label parts, commands, tooltips and edits |
 | `smartSelect`, `selectionRanges` | Expand or shrink the primary selection. A `session, path, version, items` response supplies up to 256 nested UTF-16 ranges. `vscode.executeSelectionRangeProvider` returns typed chains for multiple positions |
 | `gotoSymbol` | Open the document symbol picker |

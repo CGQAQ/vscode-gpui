@@ -261,7 +261,14 @@ impl Workbench {
                 }
             }
             Picker::Commands => {
-                for (i, (_, title, key)) in COMMANDS.iter().enumerate() {
+                let diff = matches!(self.tabs.get(self.active), Some(Tab::Diff(..)));
+                for (i, (id, title, key)) in COMMANDS.iter().enumerate() {
+                    let title = match *id {
+                        "navigate.next" if diff => "Go to Next Change",
+                        "navigate.prev" if diff => "Go to Previous Change",
+                        "highlight.trigger" if diff => continue,
+                        _ => title,
+                    };
                     let shortcut = key
                         .replace("cmd-", "⌘")
                         .replace("ctrl-", "⌃")
@@ -534,6 +541,9 @@ impl Workbench {
                 && let Some(host) = &self.host
             {
                 host.send(doc.snapshot(active));
+            }
+            if active {
+                self.refresh_highlights(true, cx);
             }
             cx.notify();
         }

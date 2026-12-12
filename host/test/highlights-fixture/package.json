@@ -1,0 +1,15 @@
+{
+  "publisher": "gpui",
+  "name": "highlights-test",
+  "displayName": "Document highlights test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"],
+  "contributes": {
+    "commands": [
+      { "command": "test.nextHighlight", "title": "Next Test Highlight" },
+      { "command": "test.prevHighlight", "title": "Previous Test Highlight" }
+    ]
+  }
+}

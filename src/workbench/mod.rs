@@ -13,6 +13,7 @@ mod explorer;
 mod files;
 mod gallery;
 mod groups;
+mod highlights;
 mod icons;
 mod inlays;
 mod installs;
@@ -94,8 +95,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("saveAs", "File: Save As…", "cmd-shift-s"),
     ("revert", "File: Revert File", ""),
     ("compareSaved", "File: Compare Active File with Saved", ""),
-    ("diff.next", "Go to Next Change", "f7"),
-    ("diff.prev", "Go to Previous Change", "shift-f7"),
+    ("navigate.next", "Go to Next Symbol Highlight", "f7"),
+    (
+        "navigate.prev",
+        "Go to Previous Symbol Highlight",
+        "shift-f7",
+    ),
+    ("highlight.trigger", "Trigger Symbol Highlight", ""),
     ("saveAll", "File: Save All", "cmd-alt-s"),
     ("close", "View: Close Editor", "cmd-w"),
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
@@ -301,6 +307,7 @@ pub struct Workbench {
     signatures: signatures::Signatures,
     smart_select: smart_select::SmartSelect,
     inlays: inlays::Inlays,
+    highlights: highlights::Highlights,
     picker: Option<Picker>,
     symbol_session: u64,
     choices: Vec<Choice>,
@@ -357,6 +364,7 @@ impl Workbench {
         });
         cx.observe_global::<theme::Active>(|this, cx| {
             this.refresh_decorations(cx);
+            this.refresh_highlights(true, cx);
             let active = cx.global::<theme::Active>();
             this.send(json!({"type":"colorTheme","id":active.id,"kind":active.kind}));
             cx.notify();
@@ -409,6 +417,7 @@ impl Workbench {
             signatures: Default::default(),
             smart_select: Default::default(),
             inlays: Default::default(),
+            highlights: Default::default(),
             picker: None,
             symbol_session: 0,
             choices: vec![],
@@ -559,10 +568,13 @@ impl Workbench {
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),
             "compareSaved" => self.compare_saved(window, cx),
-            "diff.next" | "diff.prev" => {
+            "highlight.trigger" => self.request_highlights(None, cx),
+            "navigate.next" | "navigate.prev" => {
+                let previous = cmd.0 == "navigate.prev";
                 if let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) {
-                    editor.navigate(cmd.0 == "diff.next");
-                    cx.notify();
+                    editor.navigate(!previous);
+                } else {
+                    self.navigate_highlight(previous, cx);
                 }
             }
             "revert" => self.revert(window, cx),

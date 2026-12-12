@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.37.0
+
+Language extensions can highlight reads and writes of the symbol under the caret. Use **F7** or **⇧F7** in a text editor to navigate occurrences. In a comparison the same shortcuts still navigate changes. Added `vscode.executeDocumentHighlights`.
+
 ## 0.36.0
 
 Language extensions can show read-only type and parameter hints inside the editor. Hints respond to edits, extension refresh events and `editor.inlayHints.enabled`. Added the public `vscode.executeInlayHintProvider` command.

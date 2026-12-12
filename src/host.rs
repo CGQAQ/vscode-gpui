@@ -31,6 +31,13 @@ pub struct Lookup {
     pub links: Vec<lsp_types::LocationLink>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct Highlight {
+    pub kind: u8,
+    pub start: Pos,
+    pub end: Pos,
+}
+
 #[derive(Debug, Copy, Clone, Deserialize)]
 pub struct TextRange {
     pub start: Pos,
@@ -418,6 +425,19 @@ pub enum Event {
     },
     Diagnostics {
         items: Vec<Problem>,
+    },
+    HighlightProviders {
+        enabled: bool,
+    },
+    TriggerHighlight,
+    NavigateHighlight {
+        previous: bool,
+    },
+    DocumentHighlights {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Vec<Highlight>,
     },
     RefreshInlayHints {
         enabled: bool,

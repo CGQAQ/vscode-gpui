@@ -18,7 +18,8 @@ const child = spawn(join(contents, 'MacOS/node'), [
   join(repo, 'examples/javascript-snippets'),
   join(repo, 'host/test/signature-fixture'), join(repo, 'host/test/completion-api-fixture'),
   join(repo, 'host/test/document-symbol-fixture'), join(repo, 'host/test/workspace-symbol-fixture'),
-  join(repo, 'host/test/formatting-fixture'),
+  join(repo, 'host/test/formatting-fixture'), join(repo, 'host/test/selection-range-fixture'),
+  join(repo, 'host/test/inlay-fixture'), join(repo, 'host/test/highlights-fixture'),
 ], {
   cwd: dir, env: { HOME: dir, PATH: '', CODE_GPUI_DATA_DIR: join(dir, 'state') },
   stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
@@ -36,7 +37,7 @@ const js = (name, text = 'pair()', from = 5, to = from) => {
     anchor: { line: 0, character: from }, activePosition: { line: 0, character: to } });
   return path;
 };
-let edited = false, expanded = false, signature = false, queried = false, formatted = false;
+let edited = false, expanded = false, signature = false, queried = false, formatted = false, highlighted = false;
 try {
   for await (const line of createInterface({ input: child.stdout })) {
     const msg = JSON.parse(line);
@@ -92,6 +93,20 @@ try {
       assert.deepEqual(msg.selection.after.map(p => p.character), [19, 9]);
       formatted = true;
       send({ type: 'result', requestId: msg.requestId, ok: true });
+      const path = js('select', '/*🐈*/ wrap(value);\n', 14);
+      send({ type: 'selectionRanges', session: 3, path, version: 1, position: { line: 0, character: 14 } });
+    } else if (msg.type === 'selectionRanges') {
+      assert.deepEqual(msg.items.map(i => i.start.character), [12, 11, 7, 0, 0]);
+      const path = js('inlays', 'const size = scale(42);\n');
+      send({ type: 'inlayHints', session: 4, path, version: 1,
+        start: { line: 0, character: 0 }, end: { line: 1, character: 0 } });
+    } else if (msg.type === 'inlayHints') {
+      assert.deepEqual(msg.items.map(i => i.label), [': number', 'value:']);
+      const path = js('highlights', 'let count = 1;\n/*🐈*/ count += count;\n');
+      send({ type: 'documentHighlights', session: 5, path, version: 1, position: { line: 0, character: 5 } });
+    } else if (msg.type === 'documentHighlights') {
+      assert.deepEqual(msg.items.map(i => i.kind), [3, 3, 2]);
+      highlighted = true;
       child.stdin.end();
     }
   }
@@ -99,8 +114,8 @@ try {
   assert.equal(code, 0);
   assert.ok(edited);
   assert.ok(expanded);
-  assert.ok(signature && queried && formatted);
-  console.log('Bundled Node verified command edits, snippets, signature help, completions, both symbol pickers and selection formatting.');
+  assert.ok(signature && queried && formatted && highlighted);
+  console.log('Bundled Node verified edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints and highlights.');
 } finally {
   if (child.exitCode === null) child.kill();
   rmSync(dir, { force: true, recursive: true });

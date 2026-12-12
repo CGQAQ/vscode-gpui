@@ -78,6 +78,7 @@ impl Workbench {
         } else {
             self.send(json!({"type":"blur"}));
         }
+        self.refresh_highlights(true, cx);
         cx.notify()
     }
 
@@ -312,6 +313,7 @@ impl Workbench {
             }
             if ix == this.active {
                 this.check_smart_select(next);
+                this.refresh_highlights(false, cx);
                 this.cancel_completion(cx);
                 this.refresh_signature(None, window, cx);
             }
@@ -324,6 +326,7 @@ impl Workbench {
             title,
             editor,
             debug_lines,
+            occurrences: None,
             version: self.version,
             saved,
             disk_warning: false,
@@ -370,6 +373,7 @@ impl Workbench {
             host.send(doc.snapshot(text_active))
         }
         if text_active {
+            self.refresh_highlights(true, cx);
             self.reset_smart_select();
             self.dismiss_symbols(window, cx);
             self.cancel_completion(cx);

@@ -101,6 +101,10 @@ const declared = info.flatMap(extension => extension.commands.map(command => com
 async function execute(id, args = []) {
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
   if (id === 'editor.action.triggerParameterHints') return send({ type: 'triggerSignature' });
+  if (id === 'editor.action.wordHighlight.next' || id === 'editor.action.wordHighlight.prev') {
+    return send({ type: 'navigateHighlight', previous: id.endsWith('.prev') });
+  }
+  if (id === 'editor.action.wordHighlight.trigger') return send({ type: 'triggerHighlight' });
   if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest' });
   if (id === 'editor.action.smartSelect.expand' || id === 'editor.action.smartSelect.grow') {
     return send({ type: 'smartSelect', shrink: false });
@@ -171,6 +175,7 @@ const services = {
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared,
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
+      'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'editor.action.formatDocument', 'editor.action.formatSelection',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols',
@@ -234,6 +239,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   menus.refresh();
   themes.refresh();
   docs.inlayHints.refresh();
+  docs.documentHighlights.refresh();
 });
 await themes.initialize();
 const profile = { profileName: 'Default', path: process.env.SHELL || '/bin/sh', isDefault: true };
@@ -285,6 +291,8 @@ const events = {
   workspaceSymbols(event) { dispatch(docs.workspaceSymbols.request(event)); },
   resolveWorkspaceSymbol(event) { dispatch(docs.workspaceSymbols.resolve(event)); },
   dismissWorkspaceSymbols: docs.workspaceSymbols.dismiss,
+  documentHighlights(event) { dispatch(docs.documentHighlights.request(event)); },
+  dismissDocumentHighlights: docs.documentHighlights.dismiss,
   inlayHints(event) { dispatch(docs.inlayHints.request(event)); },
   dismissInlayHints: docs.inlayHints.dismiss,
   selectionRanges(event) { dispatch(docs.selectionRanges.request(event)); },

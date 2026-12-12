@@ -103,6 +103,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/formatting-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/selection-range-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inlay-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/highlights-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -1117,6 +1118,51 @@ async fn exercise(
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!("Verified inlay layout, refresh and disposal without text or selection changes.");
+
+    let occurrences = root.join("highlights.js");
+    fs::write(&occurrences, "let count = 1;\n/*🐈*/ count += count;\n").unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&occurrences, Some(column(5)), w, cx));
+        })
+        .unwrap();
+    draw(cx, "");
+    let marks = |a: &Workbench, cx: &App| {
+        a.tabs[a.active]
+            .doc()
+            .unwrap()
+            .occurrences
+            .as_ref()
+            .map(|layer| layer.get_ranges(cx))
+            .unwrap_or_default()
+    };
+    wait_for!(|a: &Workbench, cx: &App| marks(a, cx) == [4..9, 24..29, 33..38]);
+    draw(cx, "symbol-highlights");
+    let second = Pos {
+        line: 1,
+        character: 7,
+    };
+    let third = Pos {
+        line: 1,
+        character: 16,
+    };
+    key(cx, "f7");
+    view.read_with(cx, |app, cx| {
+        assert_eq!(selected(app, cx), (second, second))
+    });
+    view.read_with(cx, |a, _| a.execute("test.nextHighlight"));
+    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (third, third));
+    key(cx, "f7");
+    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (column(4), column(4)));
+    key(cx, "shift-f7");
+    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (third, third));
+    key(cx, "left");
+    wait_for!(|a: &Workbench, cx: &App| marks(a, cx).is_empty());
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified UTF-16 symbol highlights, F7 and Shift-F7 wrapping, extension commands and clearing."
+    );
 
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.

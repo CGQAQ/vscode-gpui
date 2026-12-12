@@ -49,7 +49,7 @@ pub(crate) struct Style {
     bold: bool,
 }
 
-fn color(value: &str, theme: Option<&theme::ColorTheme>) -> Option<Hsla> {
+pub(super) fn color(value: &str, theme: Option<&theme::ColorTheme>) -> Option<Hsla> {
     let value = theme
         .and_then(|t| t.colors.get(value))
         .map_or(value, String::as_str);

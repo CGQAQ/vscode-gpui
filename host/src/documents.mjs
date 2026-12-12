@@ -6,6 +6,7 @@ import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
+import { createDocumentHighlights } from './document-highlights.mjs';
 import { createInlayHints } from './inlay-hints.mjs';
 import { createSelectionRanges } from './selection-ranges.mjs';
 import { createDocumentSymbols } from './document-symbols.mjs';
@@ -106,11 +107,14 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const documentSymbols = createDocumentSymbols(context);
   const selectionRanges = createSelectionRanges(context);
   const inlayHints = createInlayHints({ ...context, configuration });
+  const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);
   const completions = createCompletions({
     ...context, request, execute, snippetFiles,
   });
-  const background = { completion: completions, signature: signatures, documentSymbols, selectionRanges, inlayHints };
+  const background = {
+    completion: completions, signature: signatures, documentSymbols, selectionRanges, inlayHints, documentHighlights,
+  };
   const queries = Object.values(background);
   function invalidateQueries() {
     for (const query of queries) query.invalidate();
@@ -342,7 +346,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     virtual, text: path => docs.get(path)?.text,
     syncEditors,
     format: formatting.format, save, open, completions, signatures, documentSymbols, workspaceSymbols,
-    selectionRanges, inlayHints, insertSnippet, language, api, runApi,
+    selectionRanges, inlayHints, documentHighlights, insertSnippet, language, api, runApi,
     cancelQueries() {
       for (const query of queries) query.cancel();
       workspaceSymbols.cancel();
@@ -429,6 +433,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...documentSymbols.services,
         ...selectionRanges.services,
         ...inlayHints.services,
+        ...documentHighlights.services,
         ...workspaceSymbols.services,
         ...formatting.services,
         $registerCompletionsProvider: completions.register,

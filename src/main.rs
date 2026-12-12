@@ -224,6 +224,8 @@ fn main() -> Result<()> {
                     item("Go to Type Definition", "typeDefinition"),
                     item("Go to Implementations", "implementation"),
                     item("Go to References", "references"),
+                    item("Go to Next Symbol Highlight", "navigate.next"),
+                    item("Go to Previous Symbol Highlight", "navigate.prev"),
                     MenuItem::separator(),
                     item("Back", "back"),
                     item("Forward", "forward"),
