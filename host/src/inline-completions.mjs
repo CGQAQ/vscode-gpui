@@ -1,0 +1,227 @@
+import { randomUUID } from 'node:crypto';
+import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { URI } from 'vs/base/common/uri.js';
+import { DEFAULT_WORD_REGEXP, getWordAtText } from 'vs/editor/common/core/wordHelper.js';
+import { InlineCompletionEndOfLifeReasonKind as End, InlineCompletionTriggerKind as Trigger } from 'vs/editor/common/languages.js';
+import { absoluteTabstops, expandSnippet } from './snippets.mjs';
+import { EditPositions } from './text-edits.mjs';
+
+const maxItems = 20;
+const maxDocument = 16 * 1024 * 1024;
+const same = (a, b) => a.line === b.line && a.character === b.character;
+const origin = { line: 0, character: 0 };
+
+// The native preview is an insertion at the caret. A provider may replace
+// the surrounding word, but only if all existing text on both sides survives
+// unchanged. Never accept a deletion the preview couldn't show.
+function candidate(item, state, positions, defaultRange) {
+  if (item.isInlineEdit || item.uri || item.jumpToPosition) return;
+  const { event, doc, caret } = state;
+  const line = event.position.line + 1;
+  const range = item.range ?? defaultRange;
+  if (range.startLineNumber !== line || range.endLineNumber !== line) return;
+  const start = positions.offset(line, range.startColumn);
+  const end = positions.offset(line, range.endColumn);
+  if (start > caret || end < caret) return;
+  const snippet = item.insertText?.snippet;
+  const expanded = typeof snippet === 'string'
+    ? expandSnippet(snippet, positions.snippetContext(doc.path, start))
+    : { text: item.insertText };
+  if (typeof expanded.text !== 'string' || expanded.text.length > 65536 || !expanded.text.isWellFormed()) return;
+  const full = expanded.text.replace(/\r\n|\r/g, '\n');
+  if (full.length <= end - start || !full.startsWith(doc.text.slice(start, caret)) ||
+      !full.endsWith(doc.text.slice(caret, end))) return;
+  const text = full.slice(caret - start, full.length - (end - caret));
+  if (text.length > 8192 || text.split('\n').length > 128 || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) return;
+  return { text, full, start, tabstops: expanded.tabstops, item };
+}
+
+function transaction({ doc, caret }, entry) {
+  const { path, version } = doc;
+  const { insert } = entry;
+  const text = doc.text.slice(0, caret) + insert + doc.text.slice(caret);
+  const { lineNumber, column } = new EditPositions(text).getPosition(caret + insert.length);
+  return {
+    path, version, text, position: { line: lineNumber - 1, character: column - 1 },
+    tabstops: absoluteTabstops(entry.tabstops, doc.text, entry.start),
+  };
+}
+
+export function createInlineCompletions({ ext, docs, active, activate, providers, send, request, configuration, execute }) {
+  const features = ext.ExtHostLanguageFeatures;
+  const registry = new Map(), events = new Set();
+  let current;
+
+  function fresh(state) {
+    const { path, position, version } = state.event;
+    const doc = docs.get(path);
+    return current === state && doc && path === active() && doc.version === version &&
+      doc.text === state.doc.text && doc.languageId === state.doc.languageId &&
+      same(position, doc.anchor ?? origin) && same(position, doc.activePosition ?? doc.anchor ?? origin);
+  }
+
+  function free(handle, pid, kind) {
+    features.$freeInlineCompletionsList(handle, pid, { kind }).catch(console.warn);
+  }
+
+  function release(state, kind, accepted, rejected) {
+    if (current === state) current = undefined;
+    for (const entry of state.items) {
+      const { handle, item: { pid, idx } } = entry;
+      if (!events.has(handle)) continue;
+      const reason = entry === accepted ? { kind: End.Accepted, alternativeAction: false }
+        : entry === rejected ? { kind: End.Rejected } : { kind: End.Ignored, userTypingDisagreed: false };
+      if (entry === rejected) features.$handleInlineCompletionRejection(handle, pid, idx).catch(console.warn);
+      features.$handleInlineCompletionEndOfLifetime(handle, pid, idx, reason).catch(console.warn);
+    }
+    for (const [handle, pid] of state.lists) free(handle, pid, kind);
+    state.source.dispose();
+  }
+
+  function cancel(rejected = false) {
+    if (!current) return;
+    const state = current;
+    current = undefined;
+    state.source.cancel();
+    // The edit ACK and any follow-up command still need the list's cached arguments.
+    if (state.applying) return;
+    release(state, rejected ? 'notTaken' : 'tokenCancellation', undefined, rejected ? state.shown : undefined);
+  }
+
+  function refresh() {
+    cancel();
+    send({ type: 'refreshInlineCompletions', enabled: registry.size > 0 });
+  }
+
+  async function complete(event) {
+    const { path, session, position, version, automatic } = event;
+    const doc = docs.get(path);
+    const reply = { type: 'inlineCompletions', session, items: [] };
+    if (!doc || doc.version !== version || !position || path !== active()) return send(reply);
+    cancel();
+    const state = current = { doc, event, source: new CancellationTokenSource(), items: [], lists: [] };
+    try {
+      if (!fresh(state)) return;
+      const { defaults, userLocal, workspace } = configuration;
+      if (automatic && defaults.merge(userLocal, workspace).override(doc.languageId)
+        .getValue('editor.inlineSuggest.enabled') === false) return;
+      await activate('onLanguage:' + doc.languageId);
+      if (!fresh(state)) return;
+      const handles = providers(registry, doc);
+      if (!handles.length) return;
+      const positions = new EditPositions(doc.text);
+      const lineNumber = position.line + 1, column = position.character + 1;
+      try { state.caret = positions.offset(lineNumber, column); } catch { return; }
+      const first = state.caret - position.character;
+      const line = doc.text.slice(first, first + positions.getLineLength(lineNumber));
+      const word = getWordAtText(column, DEFAULT_WORD_REGEXP, line, 0);
+      const defaultRange = {
+        startLineNumber: lineNumber, startColumn: word?.startColumn ?? column,
+        endLineNumber: lineNumber, endColumn: line.length + 1,
+      };
+      const now = Date.now();
+      const context = {
+        triggerKind: automatic ? Trigger.Automatic : Trigger.Explicit,
+        requestUuid: randomUUID(), requestIssuedDateTime: now, earliestShownDateTime: now,
+        includeInlineEdits: false, includeInlineCompletions: true,
+      };
+      const uri = URI.file(path);
+      const lists = await Promise.all(handles.map(async handle => {
+        try {
+          const list = await features.$provideInlineCompletions(handle, uri, { lineNumber, column }, context, state.source.token);
+          if (!list) return;
+          // Inline provider RPCs can finish after cancellation. Their late
+          // reference ids never enter the replacement session.
+          if (!fresh(state)) return free(handle, list.pid, 'tokenCancellation');
+          state.lists.push([handle, list.pid]);
+          return { handle, items: list.items };
+        } catch (error) {
+          if (fresh(state)) console.warn(error);
+        }
+      }));
+      if (!fresh(state)) return;
+      const seen = new Set();
+      const bytes = Buffer.byteLength(doc.text);
+      const crlf = doc.text.includes('\r\n');
+      for (const list of lists) {
+        if (!list || !registry.has(list.handle)) continue;
+        for (const item of list.items.slice(0, 256)) {
+          let entry;
+          try { entry = candidate(item, state, positions, defaultRange); }
+          catch { continue; } // Invalid range or malformed snippet.
+          if (!entry || seen.has(entry.text)) continue;
+          const insert = crlf ? entry.text.replaceAll('\n', '\r\n') : entry.text;
+          if (bytes + Buffer.byteLength(insert) > maxDocument) continue;
+          seen.add(entry.text);
+          state.items.push({ ...entry, insert, handle: list.handle });
+          reply.items.push({ text: entry.text });
+          if (state.items.length === maxItems) return;
+        }
+      }
+    } finally {
+      if (current === state) {
+        if (!state.items.length) release(state, 'empty');
+        send(reply);
+      }
+    }
+  }
+
+  function selected(session, index) {
+    if (current && current.event.session === session && !current.applying && Number.isInteger(index) && fresh(current)) {
+      return current.items[index];
+    }
+  }
+
+  function shown({ session, index }) {
+    const entry = selected(session, index);
+    if (!entry || entry === current.shown) return;
+    current.shown = entry;
+    const { handle, item: { pid, idx } } = entry;
+    if (events.has(handle)) features.$handleInlineCompletionDidShow(handle, pid, idx, entry.full).catch(console.warn);
+  }
+
+  async function accept({ session, index }) {
+    const entry = selected(session, index);
+    if (!entry) return;
+    const state = current;
+    state.applying = true;
+    let accepted;
+    try {
+      const edit = transaction(state, entry);
+      const reply = await request({ type: 'inlineCompletionEdit', session, ...edit }, state.source.token);
+      if (!reply.ok || current !== state) return;
+      accepted = entry;
+      current = undefined;
+      const { command } = entry.item;
+      if (command?.id) await execute(command.id, command.arguments);
+    } finally {
+      release(state, accepted ? 'other' : 'notTaken', accepted);
+    }
+  }
+
+  return {
+    services: {
+      $registerInlineCompletionsSupport(handle, selector, supportsEvents) {
+        registry.set(handle, selector);
+        if (supportsEvents) events.add(handle);
+        // Registration may be triggered by the activation inside complete().
+        send({ type: 'refreshInlineCompletions', enabled: true });
+      },
+      $emitInlineCompletionsChange(handle) { if (registry.has(handle)) refresh(); },
+      $emitInlineCompletionModelInfoChange(handle) { if (registry.has(handle)) refresh(); },
+      $emitInlineCompletionProviderOptionsChange(handle) { if (registry.has(handle)) refresh(); },
+    },
+    unregister(handle) {
+      if (!registry.delete(handle)) return;
+      events.delete(handle);
+      refresh();
+    },
+    complete, accept, shown, cancel, refresh,
+    dismiss({ session, rejected }) {
+      if (current?.event.session === session) cancel(rejected);
+    },
+    invalidate() {
+      if (current && !current.applying && !fresh(current)) cancel();
+    },
+  };
+}

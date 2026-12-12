@@ -14,6 +14,7 @@ import { createInlayHints } from './inlay-hints.mjs';
 import { createSelectionRanges } from './selection-ranges.mjs';
 import { createDocumentSymbols } from './document-symbols.mjs';
 import { createSignatures } from './signatures.mjs';
+import { createInlineCompletions } from './inline-completions.mjs';
 import { createCompletions } from './completions.mjs';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { targetColumn } from './tabs.mjs';
@@ -115,6 +116,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const inlayHints = createInlayHints({ ...context, configuration });
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);
+  const inline = createInlineCompletions({ ...context, configuration, request, execute });
   const completions = createCompletions({
     ...context, request, execute, snippetFiles,
   });
@@ -124,7 +126,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     documentColors,
     completion: completions, signature: signatures, documentSymbols, selectionRanges, inlayHints, documentHighlights,
   };
-  const queries = Object.values(background);
+  const queries = [...Object.values(background), inline];
   function invalidateQueries() {
     for (const query of queries) query.invalidate();
   }
@@ -354,7 +356,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     activeDocument: () => docs.get(active),
     virtual, text: path => docs.get(path)?.text,
     syncEditors,
-    format: formatting.format, save, open, completions, signatures, documentSymbols, workspaceSymbols,
+    format: formatting.format, save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
     semanticTokens,
     codeLenses,
@@ -447,6 +449,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...documentColors.services,
         ...semanticTokens.services,
         ...codeLenses.services,
+        ...inline.services,
         ...inlayHints.services,
         ...documentHighlights.services,
         ...workspaceSymbols.services,

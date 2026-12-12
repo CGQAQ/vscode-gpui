@@ -31,6 +31,7 @@ impl Workbench {
     ) {
         self.dismiss_symbols(window, cx);
         self.reset_smart_select();
+        self.cancel_inline(false, cx);
         self.cancel_completion(cx);
         self.dismiss_signature(cx);
         self.active = ix.min(self.tabs.len().saturating_sub(1));
@@ -262,6 +263,7 @@ impl Workbench {
                         }
                     }
                     InputEvent::Blur if ix == this.active => {
+                        this.cancel_inline(false, cx);
                         this.cancel_completion(cx);
                         this.dismiss_signature(cx);
                     }
@@ -314,6 +316,7 @@ impl Workbench {
             if ix == this.active {
                 this.check_smart_select(next);
                 this.refresh_highlights(false, cx);
+                this.cancel_inline(false, cx);
                 this.cancel_completion(cx);
                 this.refresh_signature(None, window, cx);
             }
@@ -376,6 +379,7 @@ impl Workbench {
             self.refresh_highlights(true, cx);
             self.reset_smart_select();
             self.dismiss_symbols(window, cx);
+            self.cancel_inline(false, cx);
             self.cancel_completion(cx);
         }
         self.sync_diagnostics(cx);
@@ -421,6 +425,7 @@ impl Workbench {
         );
         let saved = document::save(&path, &doc.text, &doc.saved, renamed)?;
         if renamed {
+            self.cancel_inline(false, cx);
             self.detach_custom(ix, window, cx);
         }
         let Some(doc) = self.tabs[ix].doc_mut() else {

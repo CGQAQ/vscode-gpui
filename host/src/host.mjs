@@ -98,7 +98,11 @@ const debug = createDebug({ ext, init, docs, request, send, report, workspace, a
 const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send });
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
+const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide']
+  .map(action => ['editor.action.inlineSuggest.' + action, action]));
+
 async function execute(id, args = []) {
+  if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
   if (id === 'editor.action.triggerParameterHints') return send({ type: 'triggerSignature' });
   if (id === 'editor.action.wordHighlight.next' || id === 'editor.action.wordHighlight.prev') {
@@ -173,7 +177,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
-    $getCommands: () => [...new Set([...commands, ...declared,
+    $getCommands: () => [...new Set([...commands, ...declared, ...inlineActions.keys(),
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
@@ -241,6 +245,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   docs.documentColors.refresh();
   docs.semanticTokens.refresh();
   docs.codeLenses.refresh();
+  docs.inline.refresh();
   docs.inlayHints.refresh();
   docs.documentHighlights.refresh();
 });
@@ -311,6 +316,10 @@ const events = {
   dismissDocumentSymbols: docs.documentSymbols.dismiss,
   signature(event) { dispatch(docs.signatures.request(event)); },
   dismissSignature: docs.signatures.dismiss,
+  inlineCompletions(event) { dispatch(docs.inline.complete(event)); },
+  acceptInlineCompletion(event) { dispatch(docs.inline.accept(event)); },
+  shownInlineCompletion: docs.inline.shown,
+  dismissInlineCompletions: docs.inline.dismiss,
   complete(event) { dispatch(docs.completions.complete(event)); },
   acceptCompletion(event) { dispatch(docs.completions.accept(event)); },
   dismissCompletion: docs.completions.dismiss,

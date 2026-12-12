@@ -2,19 +2,25 @@
 //! authorize the host to replace text, even if two requests use the same caret.
 use super::*;
 use document::snippets::{Snippet, Tabstop};
-use gpui::App;
+use gpui::{App, EntityId, WeakEntity};
 use gpui_kit::component::input::{CompletionProvider, Rope};
-use lsp_types::{CompletionContext, CompletionResponse};
+use lsp_types::{
+    CompletionContext, CompletionResponse, InlineCompletionContext, InlineCompletionItem,
+    InlineCompletionResponse,
+};
 use std::{cell::Cell, ops::Range, rc::Rc};
 
 // This hook runs only on text input. Silent edits (paste, undo, host updates)
 // bypass it. Keep the trigger until Change has published the new document.
-#[derive(Default)]
-pub(super) struct Typing(Cell<Option<(usize, char)>>);
+pub(super) struct Typing {
+    last: Cell<Option<(usize, char)>>,
+    owner: WeakEntity<Workbench>,
+    editor: EntityId,
+}
 
 impl CompletionProvider for Typing {
     fn is_completion_trigger(&self, start: usize, text: &str, _: &mut App) -> bool {
-        self.0.set(
+        self.last.set(
             text.chars()
                 .next()
                 .filter(|ch| ch.len_utf8() == text.len() && !ch.is_control())
@@ -22,6 +28,40 @@ impl CompletionProvider for Typing {
         );
         // Workbench owns the popup and resolves items through the host.
         false
+    }
+
+    // The workbench has already debounced the request and checked its
+    // version. GPUI asks for the selected suffix again when we cycle items.
+    fn inline_completion_debounce(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    fn inline_completion(
+        &self,
+        _: &Rope,
+        offset: usize,
+        _: InlineCompletionContext,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Task<anyhow::Result<InlineCompletionResponse>> {
+        let text = self
+            .owner
+            .read_with(cx, |wb, _| {
+                wb.inline.preview(self.editor, offset).map(str::to_owned)
+            })
+            .ok()
+            .flatten();
+        let items = text
+            .into_iter()
+            .map(|insert_text| InlineCompletionItem {
+                insert_text,
+                filter_text: None,
+                range: None,
+                command: None,
+                insert_text_format: None,
+            })
+            .collect();
+        Task::ready(Ok(InlineCompletionResponse::Array(items)))
     }
 
     fn completions(
@@ -37,8 +77,12 @@ impl CompletionProvider for Typing {
 }
 
 impl Typing {
-    pub(super) fn attach(editor: &Entity<EditorState>, cx: &mut App) -> Rc<Self> {
-        let typing = Rc::new(Self::default());
+    pub(super) fn attach(editor: &Entity<EditorState>, cx: &mut Context<Workbench>) -> Rc<Self> {
+        let typing = Rc::new(Self {
+            last: Cell::new(None),
+            owner: cx.weak_entity(),
+            editor: editor.entity_id(),
+        });
         editor.update(cx, |state, _| {
             state.lsp_mut().completion_provider = Some(typing.clone())
         });
@@ -46,7 +90,7 @@ impl Typing {
     }
 
     pub(super) fn take(&self) -> Option<(usize, char)> {
-        self.0.take()
+        self.last.take()
     }
 }
 
@@ -102,7 +146,7 @@ impl Request {
 }
 
 impl Workbench {
-    fn completion_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
+    pub(super) fn completion_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
         let Tab::Doc(doc) = self.tabs.get(self.active)? else {
             return None;
         };
@@ -133,6 +177,7 @@ impl Workbench {
             return;
         }
         let version = doc.version;
+        self.schedule_inline(end, version, window, cx);
         self.completion.timer = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(100))
@@ -149,6 +194,7 @@ impl Workbench {
     }
 
     pub(super) fn complete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_inline(false, cx);
         if !self.show_snippet_choices(window, cx) {
             self.request_completion(None, window, cx);
         }
@@ -294,6 +340,7 @@ impl Workbench {
                 self.message("info", "No suggestions.", cx);
             }
         } else {
+            self.cancel_inline(false, cx);
             self.completion.current.as_mut().unwrap().phase = Phase::Choosing(Menu {
                 session,
                 items,
@@ -436,6 +483,7 @@ impl Workbench {
         if text.len() > 16 * 1024 * 1024 || text.contains('\0') {
             return false;
         }
+        self.cancel_inline(false, cx);
         self.cancel_completion(cx);
         let text = text.replace("\r\n", "\n");
         let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {

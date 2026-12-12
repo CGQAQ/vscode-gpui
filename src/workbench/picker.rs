@@ -138,6 +138,7 @@ impl Workbench {
         if self.picker.is_some() {
             self.dismiss(window, cx)
         }
+        self.cancel_inline(false, cx);
         self.cancel_completion(cx);
         self.dismiss_signature(cx);
         self.query.update(cx, |q, cx| {
@@ -528,6 +529,7 @@ impl Workbench {
         }
         let active = self.active == ix && self.tabs.get(ix).and_then(Tab::pane).is_none();
         if active {
+            self.cancel_inline(false, cx);
             self.reset_smart_select();
         }
         if let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::doc_mut) {

@@ -234,6 +234,21 @@ pub struct Completion {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum InlineAction {
+    Trigger,
+    ShowNext,
+    ShowPrevious,
+    Commit,
+    Hide,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InlineCompletion {
+    pub text: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CompletionEdit {
     pub request_id: u64,
     pub session: u64,
@@ -520,6 +535,17 @@ pub enum Event {
         version: u64,
         #[serde(flatten)]
         help: lsp_types::SignatureHelp,
+    },
+    RefreshInlineCompletions {
+        enabled: bool,
+    },
+    InlineCompletions {
+        session: u64,
+        items: Vec<InlineCompletion>,
+    },
+    InlineCompletionEdit(CompletionEdit),
+    InlineAction {
+        action: InlineAction,
     },
     CompletionEdit(CompletionEdit),
     Completions {

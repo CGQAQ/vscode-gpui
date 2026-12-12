@@ -98,7 +98,8 @@ impl Contributions {
                 return;
             }
             let _ = owner.update(cx, |wb, cx| {
-                if wb.completion_key(&event.keystroke, window, cx)
+                if wb.inline_key(&event.keystroke, window, cx)
+                    || wb.completion_key(&event.keystroke, window, cx)
                     || wb.signature_key(&event.keystroke, window, cx)
                     || wb.snippet_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
@@ -512,6 +513,7 @@ impl Workbench {
             "editor.action.wordHighlight.prev" => "navigate.prev",
             "editor.action.wordHighlight.trigger" => "highlight.trigger",
             "editor.action.triggerSuggest" => "complete",
+            "editor.action.inlineSuggest.trigger" => "inline.trigger",
             "editor.action.triggerParameterHints" => "signature",
             "editor.action.insertSnippet" if arg.is_none() => "insertSnippet",
             "editor.action.formatDocument" => "format",

@@ -104,6 +104,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/selection-range-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inlay-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/highlights-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/lens-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/semantic-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/color-fixture"),
@@ -1341,6 +1342,99 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!(
         "Verified clickable CodeLens actions, command arguments, shared rows, refresh and removal."
+    );
+
+    // Use the actual GPUI preview, not just a pending host response.
+    let inline = root.join("inline.js");
+    let source = "he\nmulti\nsnip\nend\n";
+    fs::write(&inline, source).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&inline, Some(column(2)), w, cx));
+        })
+        .unwrap();
+    let ghost = |app: &Workbench, cx: &App| {
+        use gpui_kit::component::input::{EditorMode, InputModeKind};
+        let editor = &app.tabs[app.active].doc().unwrap().editor;
+        let state = editor.read(cx);
+        if EditorMode::has_inline_completion(state) {
+            app.inline
+                .preview(editor.entity_id(), state.cursor())
+                .unwrap()
+                .to_owned()
+        } else {
+            String::new()
+        }
+    };
+    key(cx, "l");
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "loWorld()");
+    draw(cx, "inline-suggestion");
+    key(cx, "alt-]");
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "pMe()");
+    key(cx, "alt-[");
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "loWorld()");
+    key(cx, "escape");
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx).is_empty()
+        && a.tabs[a.active].doc().unwrap().text.starts_with("hel\n"));
+    view.read_with(cx, |a, _| a.execute("test.triggerInline"));
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "loWorld()");
+    key(cx, "tab");
+    wait_for!(
+        |a: &Workbench, cx: &App| selected(a, cx) == (column(12), column(12))
+            && a.tabs[a.active]
+                .doc()
+                .unwrap()
+                .text
+                .starts_with("helloWorld()\n")
+            && a.output.iter().any(|s| s == "Inline accepted helloWorld()")
+    );
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().text.starts_with("hel\n"));
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+
+    let trigger_at = |cx: &mut gpui::AsyncApp, line, character| {
+        view.downgrade()
+            .update_in(cx, |app, _, cx| {
+                let pos = Pos { line, character };
+                app.set_selection(app.active, pos, pos, cx);
+            })
+            .unwrap();
+        draw(cx, "");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("inline.trigger"), w, cx))
+            .unwrap();
+    };
+    let row_y = |cx: &mut gpui::AsyncApp, line| {
+        draw(cx, "");
+        view.read_with(cx, |a, cx| {
+            let editor = a.tabs[a.active].doc().unwrap().editor.read(cx);
+            f32::from(editor.row_bounds(line).unwrap().top())
+        })
+    };
+    let before = row_y(cx, 2);
+    trigger_at(cx, 1, 5);
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "ple {\n  run();\n}");
+    draw(cx, "inline-multiline");
+    assert!((row_y(cx, 2) - before - 40.).abs() < 1.);
+    key(cx, "left");
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx).is_empty());
+    assert!((row_y(cx, 2) - before).abs() < 1.);
+    trigger_at(cx, 2, 4);
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "pet(value)");
+    key(cx, "tab");
+    wait_for!(|a: &Workbench, cx: &App| {
+        let doc = a.tabs[a.active].doc().unwrap();
+        doc.snippet.is_some() && doc.editor.read(cx).selected_text() == "value"
+    });
+    key(cx, "tab");
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+    assert_eq!(fs::read_to_string(&inline).unwrap(), source);
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified automatic and manual inline suggestions, cycling, Escape, Tab, follow-up commands, multiline layout, snippets and undo."
     );
 
     // Split the two existing text editors, then switch groups with the mouse,

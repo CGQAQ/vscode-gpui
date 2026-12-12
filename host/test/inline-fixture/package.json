@@ -1,0 +1,16 @@
+{
+  "publisher": "gpui",
+  "name": "inline-test",
+  "displayName": "Inline Completion Test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "enabledApiProposals": ["inlineCompletionsAdditions"],
+  "activationEvents": ["onLanguage:javascript"],
+  "contributes": {
+    "commands": [
+      { "command": "test.triggerInline", "title": "Request Test Inline Suggestion" },
+      { "command": "test.removeInline", "title": "Remove Test Inline Provider" }
+    ]
+  }
+}

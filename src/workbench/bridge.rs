@@ -97,6 +97,7 @@ impl Workbench {
     fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.host = None;
         self.cancel_completion(cx);
+        self.refresh_inline(false, window, cx);
         self.signatures = Default::default();
         self.reset_smart_select();
         self.refresh_layer(|l| &mut l.inlays, false, cx);
@@ -480,6 +481,16 @@ impl Workbench {
                 }
             }
             Event::TriggerSuggest => self.complete(window, cx),
+            Event::RefreshInlineCompletions { enabled } => self.refresh_inline(enabled, window, cx),
+            Event::InlineAction { action } => self.inline_action(action, window, cx),
+            Event::InlineCompletions { session, items } => {
+                self.inline_results(session, items, window, cx)
+            }
+            Event::InlineCompletionEdit(edit) => {
+                let id = edit.request_id;
+                let ok = self.apply_inline(edit, window, cx);
+                self.reply(id, ok, Value::Null);
+            }
             Event::HighlightProviders { enabled } => {
                 self.highlights.enabled = enabled;
                 self.refresh_highlights(true, cx);

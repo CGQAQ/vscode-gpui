@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.41.0
+
+Extensions can provide inline suggestions. Type or run **Trigger Inline Suggestion**, cycle alternatives with **⌥[** and **⌥]**, then press **Tab** to accept or **Esc** to dismiss. Multiline previews, snippets and follow-up commands are supported.
+
 ## 0.40.0
 
 Click extension CodeLens actions above the line they refer to. Commands keep their original arguments and refresh on provider changes and edits. Added `editor.codeLens` and `vscode.executeCodeLensProvider`.
