@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.18.1
+
+Removed the command links beneath each loaded extension in the Extensions sidebar. Commands remain available through the Command Palette and their assigned shortcuts.
+
 ## 0.18.0
 
 Added a resizable secondary side bar for extension webviews. Open it with **⌥⌘B** or **Open in Side Bar** on a supported extension page. Fixed empty-window activation, multiline prompts, early webview messages and binary data transfer. Verified Claude Code 2.1.346 through its sign-in screen.

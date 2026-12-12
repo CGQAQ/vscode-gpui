@@ -401,11 +401,9 @@ async fn exercise(
         assert_eq!(a.tabs.len(), tab_count + 1);
         assert!(a.gallery.installing.is_none());
     });
-    view.downgrade()
-        .update_in(cx, |app, w, cx| {
-            app.preview_local("test.secondary-fixture", w, cx)
-        })
-        .unwrap();
+    // The tenth loaded extension stays in view even when the preceding
+    // extensions contribute many commands to the Command Palette.
+    click(cx, 120., 667.);
     wait_for!(
         |a: &Workbench, _: &App| a.previewing("test.secondary-fixture", true)
             && matches!(&a.tabs[a.active], Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..}))

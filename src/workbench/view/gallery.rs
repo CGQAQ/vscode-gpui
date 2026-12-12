@@ -355,20 +355,6 @@ impl Workbench {
                             ),
                     ),
             );
-            for cmd in &ext.commands {
-                let id = cmd.id.clone();
-                list = list.child(
-                    div()
-                        .id(SharedString::from(format!("ext-{id}")))
-                        .px(px(13.))
-                        .py(px(1.))
-                        .text_color(rgb(colors.link))
-                        .cursor_pointer()
-                        .hover(|s| s.underline())
-                        .child(cmd.title.clone())
-                        .on_click(cx.listener(move |app, _, _, _| app.execute(&id))),
-                );
-            }
         }
         let mut local = col()
             .mt(px(8.))
