@@ -41,6 +41,11 @@ fn webview_cutout(_cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
                 move |bounds, _, cx| {
                     if let Some(workbench) = workbench.upgrade() {
                         let app = workbench.read(cx);
+                        for tab in &app.tabs {
+                            if let Tab::Notebook(book) = tab {
+                                book.exclude_overlay(bounds);
+                            }
+                        }
                         for pane in app
                             .views
                             .iter()

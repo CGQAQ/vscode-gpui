@@ -20,6 +20,12 @@ Only run code with a kernel and workspace you trust. The app does not execute ce
 
 GPUI owns the tab, cell editors, selection and output previews. Code - OSS supplies notebook documents, cell text documents, change events, serializers, kernel associations and execution events. Native edits go to the host in order. A late save response cannot clear new edits. The host retains metadata and binary output items for serialization and respects transient fields.
 
-This implementation handles local files up to 16 MiB, using the first matching contributed filename selector. Previews show plain text, streams, error and JSON output up to 64 KiB per cell. The first 32 outputs per cell can show a static PNG or JPEG (up to 1 MiB and 2,097,152 pixels per image) or styled Markdown (up to 16 KiB). Preview decoding runs off the UI thread and shares a pixel budget across the notebook. The editor falls back to text or a MIME placeholder when no supported representation fits. It never runs scripts or loads remote images from notebook output. Markdown cells are editable source.
+This implementation handles local files up to 16 MiB, using the first matching contributed filename selector. Previews show plain text, streams, error and JSON output up to 64 KiB per cell. The first 32 outputs per cell can show a static PNG or JPEG (up to 1 MiB and 2,097,152 pixels per image) or styled Markdown (up to 16 KiB). Preview decoding runs off the UI thread and shares a pixel budget across the notebook. The editor falls back to text or a MIME placeholder when no supported representation fits. Native previews do not execute scripts or fetch remote images. Markdown cells are editable source.
 
-Save As, extension-provided renderers, extension-driven notebook workspace edits, and complete Jupyter compatibility are outside this implementation. Close notebook tabs before changing loaded extensions, since that restarts the host.
+## Extension renderers
+
+A loaded extension can contribute a standalone `notebookRenderer` module for a MIME type. Its `activate` and `renderOutputItem` functions run in WKWebView on macOS or WebView2 on Windows. The extension receives output bytes and metadata. The workbench loads the renderer module from the extension directory and routes `createRendererMessaging` messages to live outputs in the requested notebook.
+
+Each notebook can display up to eight webview outputs at once. A custom item and its metadata must fit in 1 MiB. Larger or unsupported outputs fall back to a native preview. Renderer inheritance and kernel preloads are not supported.
+
+Save As, extension-driven notebook workspace edits, and complete Jupyter compatibility are outside this implementation. Close notebook tabs before changing loaded extensions, since that restarts the host.

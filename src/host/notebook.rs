@@ -2,7 +2,19 @@ use serde::Deserialize;
 use std::path::PathBuf;
 
 #[derive(Debug, Deserialize)]
+pub struct Renderer {
+    pub id: String,
+    pub root: PathBuf,
+    pub src: String,
+    pub token: String,
+    pub output: String,
+    pub messaging: bool,
+    pub metadata: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Preview {
+    pub renderer: Option<Box<Renderer>>,
     pub text: String,
     #[serde(default)]
     pub mime: String,
@@ -38,8 +50,15 @@ pub enum Action {
         cells: Vec<Cell>,
     },
     Reveal,
+    RendererMessage {
+        token: String,
+        message: serde_json::Value,
+    },
     Output {
         handle: u64,
+        #[serde(default)]
+        preserve_preview: bool,
+        #[serde(default)]
         output: String,
         #[serde(default)]
         previews: Vec<Preview>,

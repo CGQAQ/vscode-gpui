@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.75.0
+
+Display custom notebook output with standalone extension renderers in the system webview. Renderer messages are scoped to the notebook and live output. Unsupported output keeps its native fallback.
+
 ## 0.74.0
 
 Drag tabs to reorder them or move them between editor groups. Move Editor Left and Move Editor Right are also available from the Command Palette and user keybindings.

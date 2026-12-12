@@ -166,24 +166,35 @@ impl Notebook {
                                     .when(cell.rendered.is_empty(), |column| {
                                         column.child(plain(cell.output.clone().into()))
                                     })
-                                    .children(cell.rendered.iter().map(|part| match part {
-                                        Output::Text(text) => plain(text.clone()),
-                                        Output::Markdown(text) => {
-                                            div().py(px(4.)).child(text.styled())
-                                        }
-                                        Output::Raster(raster) => {
-                                            let scale = (720. / raster.width)
-                                                .min(280. / raster.height)
-                                                .min(1.);
-                                            div().py(px(4.)).child(
-                                                gpui::img(raster.image.clone())
-                                                    .w(px(raster.width * scale))
-                                                    .max_w_full()
-                                                    .h(px(raster.height * scale))
-                                                    .object_fit(gpui::ObjectFit::Contain),
-                                            )
-                                        }
-                                    })),
+                                    .children(cell.rendered.iter().enumerate().map(
+                                        |(index, part)| {
+                                            if let Some(browser) = cell.browsers.get(&index) {
+                                                return div()
+                                                    .w_full()
+                                                    .h(px(browser.height))
+                                                    .overflow_hidden()
+                                                    .child(browser.panel.element());
+                                            }
+                                            match part {
+                                                Output::Text(text) => plain(text.clone()),
+                                                Output::Markdown(text) => {
+                                                    div().py(px(4.)).child(text.styled())
+                                                }
+                                                Output::Raster(raster) => {
+                                                    let scale = (720. / raster.width)
+                                                        .min(280. / raster.height)
+                                                        .min(1.);
+                                                    div().py(px(4.)).child(
+                                                        gpui::img(raster.image.clone())
+                                                            .w(px(raster.width * scale))
+                                                            .max_w_full()
+                                                            .h(px(raster.height * scale))
+                                                            .object_fit(gpui::ObjectFit::Contain),
+                                                    )
+                                                }
+                                            }
+                                        },
+                                    )),
                             )
                         },
                     )

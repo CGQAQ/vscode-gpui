@@ -1,0 +1,17 @@
+{
+  "publisher": "test",
+  "name": "notebook-renderer",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "notebookRenderer": [
+      { "id": "test.chart", "displayName": "Chart", "entrypoint": "./chart.mjs",
+        "requiresMessaging": "always", "mimeTypes": ["application/vnd.test.*"] },
+      { "id": "test.readonly", "displayName": "Static", "entrypoint": "./chart.mjs",
+        "mimeTypes": ["application/static"] },
+      { "id": "test.escape", "displayName": "Invalid", "entrypoint": "../notebook.test.mjs",
+        "mimeTypes": ["application/escape"] }
+    ]
+  }
+}

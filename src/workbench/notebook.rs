@@ -1,6 +1,7 @@
 //! The native tab owns text input and unsaved state. The extension host owns
 //! serializer data, binary outputs, and the association with the controller.
 mod preview;
+mod renderer;
 mod view;
 
 use super::*;
@@ -13,6 +14,7 @@ struct Cell {
     language: String,
     editor: Entity<EditorState>,
     output: String,
+    browsers: BTreeMap<usize, renderer::Browser>,
     rendered: Vec<preview::Output>,
     rendering: Option<Task<()>>,
     running: bool,
@@ -90,6 +92,7 @@ impl Workbench {
                 book.saving = None;
                 for cell in &mut book.cells {
                     cell.running = false;
+                    cell.browsers.clear();
                 }
             }
         }
@@ -186,13 +189,14 @@ impl Workbench {
             language: data.language,
             editor,
             output: data.output,
+            browsers: BTreeMap::new(),
             rendered: Vec::new(),
             rendering: None,
             running: false,
             success: None,
             _subscriptions: [change, focus],
         };
-        cell.update_previews(data.previews, id, budget, cx);
+        cell.update_previews(data.previews, id, budget, window, cx);
         cell
     }
 
@@ -432,7 +436,12 @@ impl Workbench {
         match action {
             Action::Opened { .. } => unreachable!(),
             Action::Reveal => self.activate(ix, false, window, cx),
+            Action::RendererMessage { token, message } => {
+                book.post_renderer_message(&token, &message);
+                return;
+            }
             Action::Output {
+                preserve_preview,
                 handle,
                 output,
                 previews,
@@ -441,8 +450,10 @@ impl Workbench {
                 dirty,
             } => {
                 if let Some(cell) = book.cells.iter_mut().find(|c| c.handle == handle) {
-                    cell.output = output;
-                    cell.update_previews(previews, &id, &book.budget, cx);
+                    if !preserve_preview {
+                        cell.output = output;
+                        cell.update_previews(previews, &id, &book.budget, window, cx);
+                    }
                     cell.running = running;
                     cell.success = success;
                     book.dirty |= dirty;
@@ -466,6 +477,10 @@ impl Workbench {
 
 #[cfg(feature = "smoke")]
 impl Notebook {
+    pub(super) fn has_renderer(&self) -> bool {
+        self.cells.iter().any(|cell| !cell.browsers.is_empty())
+    }
+
     pub(super) fn has_rich_output(&self) -> bool {
         self.cells.iter().any(|cell| {
             matches!(

@@ -174,17 +174,29 @@ fn prepare(item: Preview, budget: &Budget) -> Output {
 impl Cell {
     pub(super) fn update_previews(
         &mut self,
-        items: Vec<Preview>,
+        mut items: Vec<Preview>,
         id: &str,
         budget: &Budget,
+        window: &mut Window,
         cx: &mut Context<Workbench>,
     ) {
         // Dropping the old task prevents stale kernel updates from replacing
         // newer output, including when the newer output is just plain text.
         self.rendering = None;
         self.rendered.clear();
+        self.browsers.clear();
         if items.is_empty() || items.len() > 33 {
             return;
+        }
+        for (index, item) in items.iter_mut().enumerate() {
+            if let Some(info) = item.renderer.take() {
+                match renderer::Browser::new(*info, item, id.to_owned(), window, cx) {
+                    Ok(browser) => {
+                        self.browsers.insert(index, browser);
+                    }
+                    Err(error) => eprintln!("Notebook renderer unavailable: {error}"),
+                }
+            }
         }
         let budget = budget.clone();
         let id = id.to_owned();
@@ -270,6 +282,7 @@ mod tests {
             "application/javascript",
         ] {
             let item = Preview {
+                renderer: None,
                 text: "fallback".into(),
                 mime: mime.into(),
                 data: BASE64_STANDARD.encode("<script>unsafe()</script>"),

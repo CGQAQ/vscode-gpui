@@ -1,5 +1,6 @@
 // The extension host owns serializer and kernel implementations. Keep binary
 // output and metadata on this side of the pipe, including formats GPUI cannot draw.
+import { createRenderers } from './notebook-renderers.mjs';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join, matchesGlob } from 'node:path';
@@ -46,13 +47,14 @@ async function persist(book, data) {
 }
 
 // Keep full items in the serializer model. The UI receives one representation
-// per output plus the existing plain-text fallback, never a URL or HTML view.
-function preview(outputs, budget = { bytes: richBudget }) {
+// per output plus its plain-text fallback. Notebook text is never executable HTML.
+function preview(outputs, select, budget = { bytes: richBudget }) {
   const previews = [];
   let output = '';
   let rich = false;
   let tail = 0;
-  for (const { items } of outputs) {
+  for (const entry of outputs) {
+    const { items } = entry;
     if (!items.length) continue;
     const plain = items.find(i => i.mime === 'text/plain');
     const readable = plain ? [plain] : items.filter(i =>
@@ -75,7 +77,11 @@ function preview(outputs, budget = { bytes: richBudget }) {
           ((mime === 'image/png' || mime === 'image/jpeg') && size <= 1024 * 1024) ||
           (mime === 'text/markdown' && size <= 16 * 1024));
       });
-      if (candidate) {
+      const custom = select(entry, budget);
+      if (custom) {
+        rich = true;
+        previews.push({ text, ...custom });
+      } else if (candidate) {
         rich = true;
         const { mime, valueBytes } = candidate;
         budget.bytes -= valueBytes.byteLength;
@@ -109,6 +115,15 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
   const documents = ext.ExtHostNotebookDocuments;
   const controllers = ext.ExtHostNotebookKernels;
   const notify = (book, op, fields = {}) => send({ type: 'notebook', event: { id: book.id, op, ...fields } });
+  const renderers = createRenderers({ extensions, ext, books, notify, activate });
+  function cellPreview(book, cell, budget, changed = true) {
+    // A kernel start/end signal does not replace live interactive output.
+    if (!changed && [...book.renderers.values()].some(slot => slot.handle === cell.handle)) {
+      return { preservePreview: true };
+    }
+    renderers.clear(book, cell.handle);
+    return preview(cell.outputs, (entry, limit) => renderers.select(book, cell.handle, entry, limit), budget);
+  }
   const delta = data => api.$acceptDocumentAndEditorsDelta(new Envelope(data));
   const byPath = path => [...books.values()].find(book => book.path === path);
   let active;
@@ -144,7 +159,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     const saved = await read(path);
     const { value: data } = await api.$dataToNotebook(serializer.handle, VSBuffer.wrap(saved), token);
     const book = {
-      id: randomUUID(), uri: URI.file(path), path, serializer, viewType, saved,
+      id: randomUUID(), uri: URI.file(path), path, serializer, viewType, saved, renderers: new Map(),
       versionId: 1, revision: 0, dirty: false, metadata: data.metadata,
       cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })),
     };
@@ -160,7 +175,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     const budget = { bytes: richBudget };
     notify(book, 'opened', { path, viewType, language, cells: cells.map(cell => ({
       handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
-      text: cell.source.replace(/\r\n|\r/g, '\n'), ...preview(cell.outputs, budget),
+      text: cell.source.replace(/\r\n|\r/g, '\n'), ...cellPreview(book, cell, budget),
     })) });
     return book;
   }
@@ -210,6 +225,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     }
     if (index === -1) throw new Error('Unknown notebook cell');
     if (op === 'remove') {
+      renderers.clear(book, handle);
       book.cells.splice(index, 1);
       return changeModel(book, [{ kind: Change.ModelChange, changes: [[index, 1, []]] }]);
     }
@@ -272,9 +288,9 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     }
     const dirty = !book.serializer.options.transientOutputs;
     if (rawEvents.length) changeModel(book, rawEvents, dirty).catch(report);
-    changed.add(cell);
-    for (const target of changed) notify(book, 'output', {
-      handle: target.handle, ...preview(target.outputs), running: !!target.running,
+    const updated = new Set([...changed, cell]);
+    for (const target of updated) notify(book, 'output', {
+      handle: target.handle, ...cellPreview(book, target, undefined, changed.has(target)), running: !!target.running,
       success: target.internalMetadata?.lastRunSuccess, dirty,
     });
   }
@@ -295,6 +311,8 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       if (event.op === 'focus') return focus(book);
       if (!book) return;
       switch (event.op) {
+        case 'rendererReady': case 'rendererFailed': case 'rendererMessage':
+          return dispatch(renderers.receive(book, event));
         case 'select':
           return ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, {
             selections: { selections: [{ start: event.index, end: event.index + 1 }] },
@@ -311,6 +329,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       }
     },
     services: {
+      MainThreadNotebookRenderers: renderers.service,
       MainThreadNotebook: {
         $registerNotebookSerializer(handle, _extension, type, options) { serializers.set(type, { handle, options }); },
         $unregisterNotebookSerializer(handle) {
@@ -341,7 +360,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
           if (!cell) return;
           cell.running = true;
           executions.set(handle, { book, cell });
-          notify(book, 'output', { handle: cellHandle, ...preview(cell.outputs), running: true, dirty: false });
+          notify(book, 'output', { handle: cellHandle, ...cellPreview(book, cell, undefined, false), running: true, dirty: false });
         },
         $updateExecution(handle, { value }) {
           const execution = executions.get(handle);

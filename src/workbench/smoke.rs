@@ -143,6 +143,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/color-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/profile-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/testing-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/notebook-renderer-fixture"),
         ],
     };
     if typescript {
@@ -223,6 +224,59 @@ macro_rules! wait_until {
             )
         });
     }};
+}
+
+async fn exercise_renderer(
+    handle: gpui::AnyWindowHandle,
+    view: &Entity<Workbench>,
+    root: &Path,
+    cx: &mut gpui::AsyncApp,
+) {
+    use base64::prelude::*;
+    let notebook = root.join("chart.gpnb");
+    let data = BASE64_STANDARD.encode(r#"{"title":"Completion","value":70}"#);
+    let output = json!([{"mime":"application/vnd.test.chart", "base64":data}]);
+    fs::write(
+        &notebook,
+        json!({"cells":[{"language":"plaintext","text":"progress","outputs":[output]}]})
+            .to_string(),
+    )
+    .unwrap();
+    let count = view.read_with(cx, |app, _| app.tabs.len());
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.open_notebook(&notebook, w, cx))
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| matches!(
+        app.tabs.get(app.active),
+        Some(Tab::Notebook(_))
+    ));
+    handle.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+    // The fixture sends this message only after its DOM progress element
+    // was created and createRendererMessaging round-tripped via the editor.
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .output
+        .iter()
+        .any(|line| line.contains("Chart renderer ready")));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.command(&Cmd("runCell"), w, cx))
+        .unwrap();
+    wait_until!(
+        view,
+        cx,
+        |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),Some(Tab::Notebook(book)) if book.has_output("PROGRESS") && !book.has_renderer())
+    );
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.command(&Cmd("save"), w, cx))
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| !app.tabs[app.active]
+        .dirty());
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.command(&Cmd("close"), w, cx))
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs.len() == count);
+    println!(
+        "Verified a native notebook renderer, editor-scoped extension messages and output replacement."
+    );
 }
 
 async fn exercise(
@@ -336,6 +390,11 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_RENDERER_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        exercise_renderer(handle, &view, &root, cx).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {
         wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
         view.read_with(cx, |app, _| {
@@ -2512,6 +2571,7 @@ async fn exercise(
         .update_in(cx, |app, window, cx| app.close_terminal(window, cx))
         .unwrap();
     println!("Verified tasks, extension PTY input, process terminals and contributed profiles.");
+    exercise_renderer(handle, &view, &root, cx).await;
     let notebook = root.join("notes.gpnb");
     use base64::prelude::*;
     let mut sample: Value =

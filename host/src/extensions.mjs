@@ -65,6 +65,9 @@ function loadExtension(root) {
   for (const notebook of many(contributes.notebooks)) {
     if (notebook.type) events.add('onNotebookSerializer:' + notebook.type);
   }
+  for (const renderer of many(contributes.notebookRenderer)) {
+    if (renderer?.id) events.add('onRenderer:' + renderer.id);
+  }
   for (const profile of many(contributes.terminal?.profiles)) {
     if (typeof profile?.id !== 'string' || !profile.id) continue;
     profile.title = label(profile.title) || profile.id;
