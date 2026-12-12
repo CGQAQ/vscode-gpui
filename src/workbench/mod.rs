@@ -270,6 +270,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("debug.stepIn", "Debug: Step Into", "f11"),
     ("debug.stepOut", "Debug: Step Out", "shift-f11"),
     ("debug.console", "View: Debug Console", "cmd-shift-y"),
+    ("debug.watchAdd", "Debug: Add Watch Expression…", ""),
+    (
+        "debug.watchClear",
+        "Debug: Remove All Watch Expressions",
+        "",
+    ),
+    ("debug.watchRefresh", "Debug: Refresh Watch Expressions", ""),
     ("debug.evaluate", "Debug: Evaluate Expression…", ""),
     ("quit", "File: Close Window", "cmd-q"),
 ];

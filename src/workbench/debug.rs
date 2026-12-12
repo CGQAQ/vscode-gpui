@@ -1,4 +1,5 @@
 mod points;
+mod watch;
 use super::*;
 use gpui::{App, AssetSource, MouseButton, MouseDownEvent, rgb};
 use gpui_kit::component::input::{
@@ -7,6 +8,7 @@ use gpui_kit::component::input::{
 use host::debug::{Breakpoint, Frame, Status, Update, Variable};
 pub(super) use points::{BreakpointEdit, point_menu};
 use std::{borrow::Cow, ops::Range, rc::Rc};
+pub(super) use watch::DebugInput;
 
 // GPUI's editor draws gutter icons by asset path.
 pub(crate) struct EditorAssets;
@@ -28,7 +30,9 @@ impl AssetSource for EditorAssets {
 #[derive(Default)]
 pub(super) struct Debugger {
     pub status: Status,
-    pub collapsed: [bool; 3],
+    pub collapsed: [bool; 4],
+    pub watches: Vec<Variable>,
+    context: Option<String>,
     pub name: String,
     pub reason: Option<String>,
     pub points: Vec<Breakpoint>,
@@ -87,7 +91,7 @@ impl Debugger {
 
     fn clear_stack(&mut self) {
         self.frames.clear();
-        self.variables.clear();
+        self.clear_values();
         self.selected = None;
     }
 
@@ -136,7 +140,11 @@ impl Workbench {
                 self.debug.reason = reason;
                 self.debug.name = name;
             }
-            Update::Stack { frames, selected } => {
+            Update::Stack {
+                frames,
+                selected,
+                context,
+            } => {
                 if let Some(frame) = frames.iter().find(|frame| frame.id == selected)
                     && let Some(path) = &frame.path
                     && path.is_absolute()
@@ -149,7 +157,13 @@ impl Workbench {
                 }
                 self.debug.frames = frames;
                 self.debug.selected = Some(selected);
-                self.debug.variables.clear();
+                self.debug.clear_values();
+                self.debug.context = Some(context);
+                self.refresh_watches();
+            }
+            Update::Watch { context, item } => {
+                self.debug.accept_watch(context, item);
+                return;
             }
             Update::Variables { parent, items } => {
                 self.debug.variables.insert(parent, items);
@@ -224,6 +238,12 @@ impl Workbench {
     ) {
         match action {
             "view" => self.show_side(Sidebar::Debug, window, cx),
+            "watchAdd" => self.edit_watch(None, window, cx),
+            "watchRefresh" => self.refresh_watches(),
+            "watchClear" => {
+                self.debug.watches.clear();
+                cx.notify();
+            }
             "console" => self.show_bottom(Bottom::Debug, window, cx),
             "toggle" | "condition" | "hitCondition" | "logMessage" => {
                 if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)

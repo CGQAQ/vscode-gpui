@@ -390,6 +390,11 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_DEBUG_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        super::debug_smoke::exercise(handle, &view, &root, cx).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_RENDERER_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         exercise_renderer(handle, &view, &root, cx).await;

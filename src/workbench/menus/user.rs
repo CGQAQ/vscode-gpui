@@ -404,6 +404,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.tasks.test" => "testTask",
         "workbench.action.tasks.terminate" => "stopTask",
         "workbench.action.debug.start" | "workbench.action.debug.continue" => "debug.start",
+        "workbench.debug.viewlet.action.addWatchExpression" => "debug.watchAdd",
+        "workbench.debug.viewlet.action.removeAllWatchExpressions" => "debug.watchClear",
         "workbench.action.debug.stop" => "debug.stop",
         "workbench.action.debug.pause" => "debug.pause",
         "workbench.action.debug.stepOver" => "debug.next",

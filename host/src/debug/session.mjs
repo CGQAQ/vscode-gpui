@@ -22,6 +22,15 @@ export class Session {
   #frame;
   #frames = [];
   #capabilities = {};
+  #variables = new Map();
+  #watches = new Map();
+
+  // Adapter references and frame IDs can be reused at the very next stop.
+  // An editor opened before stepping must never write into a later frame.
+  get context() {
+    if (this.#paused && !this.#stopping && this.#frame != null) return this.id + ':' + this.#epoch;
+  }
+
 
   unsupported(point) {
     if (point.condition && !this.#capabilities.supportsConditionalBreakpoints) return 'conditional breakpoints';
@@ -138,6 +147,8 @@ export class Session {
     this.#frames = [];
     this.#frame = undefined;
     this.#thread = undefined;
+    this.#variables.clear();
+    this.#watches.clear();
     this.#state('running');
     await this.api.$acceptStackFrameFocus(undefined);
   }
@@ -145,6 +156,8 @@ export class Session {
   async #stopAt({ reason, threadId }) {
     const epoch = ++this.#epoch;
     this.#paused = true;
+    this.#frames = [];
+    this.#frame = undefined;
     this.#state('paused', reason);
     const thread = threadId ?? (await this.request('threads')).threads?.[0]?.id;
     if (thread == null || epoch !== this.#epoch) return;
@@ -162,7 +175,9 @@ export class Session {
     if (!this.#paused || !this.#frames.some(frame => frame.id === id)) return;
     const epoch = ++this.#epoch;
     this.#frame = id;
-    this.publish({ kind: 'stack', frames: this.#frames, selected: id });
+    this.#variables.clear();
+    this.#watches.clear();
+    this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context });
     await this.api.$acceptStackFrameFocus({
       kind: 'stackFrame', sessionId: this.id, threadId: this.#thread, frameId: id,
     });
@@ -181,10 +196,56 @@ export class Session {
     const epoch = this.#epoch;
     const { variables = [] } = await this.request('variables', { variablesReference: reference });
     if (epoch !== this.#epoch) return;
-    const items = variables.slice(0, 500).map(v => ({
+    const visible = variables.slice(0, 500);
+    this.#variables.set(reference, visible);
+    const items = visible.map(v => ({
       name: v.name, value: String(v.value), reference: v.variablesReference || 0,
+      editable: !!this.#variableRequest(reference, v),
     }));
     this.publish({ kind: 'variables', parent: reference, items });
+  }
+
+  #variableRequest(parent, variable) {
+    if (!variable || variable.presentationHint?.attributes?.includes('readOnly')) return;
+    if (this.#capabilities.supportsSetVariable) {
+      return ['setVariable', { variablesReference: parent, name: variable.name }];
+    }
+    if (this.#capabilities.supportsSetExpression && variable.evaluateName) {
+      return ['setExpression', { frameId: this.#frame, expression: variable.evaluateName }];
+    }
+  }
+
+  async watch({ context, expression }) {
+    if (!context || context !== this.context || typeof expression !== 'string' || !expression.trim()) return;
+    const token = {};
+    this.#watches.set(expression, token);
+    let item;
+    try {
+      const response = await this.request('evaluate', { expression, frameId: this.#frame, context: 'watch' });
+      item = {
+        name: expression, value: String(response.result), reference: response.variablesReference || 0,
+        editable: !!this.#capabilities.supportsSetExpression &&
+          !response.presentationHint?.attributes?.includes('readOnly'),
+      };
+    } catch (error) {
+      item = { name: expression, value: error.message, reference: 0, failed: true };
+    }
+    if (context !== this.context || this.#watches.get(expression) !== token) return;
+    token.editable = item.editable;
+    this.publish({ kind: 'watch', context, item });
+  }
+
+  async setValue({ context, parent, name, value }) {
+    if (!context || context !== this.context || typeof value !== 'string') return;
+    const request = parent == null
+      ? this.#watches.get(name)?.editable && ['setExpression', { frameId: this.#frame, expression: name }]
+      : this.#variableRequest(parent, this.#variables.get(parent)?.find(v => v.name === name));
+    if (!request) throw new Error('This debug value cannot be edited.');
+    const [command, args] = request;
+    await this.request(command, { ...args, value });
+    // Assignment may invalidate every variablesReference, including those
+    // attached to watch results. Rebuild the scoped tree and evaluate again.
+    if (context === this.context) await this.selectFrame(this.#frame);
   }
 
   async evaluate(expression) {

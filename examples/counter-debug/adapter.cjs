@@ -54,6 +54,7 @@ function handle({ seq: request_seq, command, arguments: args }) {
       case 'initialize': return respond({
         supportsConfigurationDoneRequest: true, supportsConditionalBreakpoints: true,
         supportsHitConditionalBreakpoints: true, supportsLogPoints: true,
+        supportsSetVariable: true, supportsSetExpression: true,
       });
       case 'launch':
         config = args;
@@ -86,6 +87,17 @@ function handle({ seq: request_seq, command, arguments: args }) {
       case 'variables': return respond({ variables: [
         { name: 'count', value: String(count), type: 'number', variablesReference: 0 },
       ] });
+      case 'setVariable':
+      case 'setExpression': {
+        const target = command === 'setVariable'
+          ? args.variablesReference === 1 && args.name === 'count'
+          : args.frameId === 7 && args.expression === 'count';
+        if (!target || !/^-?\d+$/.test(args.value) || !Number.isSafeInteger(Number(args.value))) {
+          return respond({}, 'Set count to a safe integer');
+        }
+        count = Number(args.value);
+        return respond({ value: String(count), type: 'number', variablesReference: 0 });
+      }
       case 'counter': return respond({ count });
       case 'evaluate': return args.expression === 'count'
         ? respond({ result: String(count), variablesReference: 0 }) : respond({}, 'Only count is available');

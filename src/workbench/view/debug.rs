@@ -12,6 +12,8 @@ const OVER: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 
 const INTO: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1v8M4 5l4 4 4-4" fill="none" stroke="black" stroke-width="1.5"/><circle cx="8" cy="13" r="2"/></svg>"#;
 const OUT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 10V2M4 6l4-4 4 4" fill="none" stroke="black" stroke-width="1.5"/><circle cx="8" cy="13" r="2"/></svg>"#;
 
+const EDIT:&[u8]=br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-linejoin="round" d="M2 11L11.5 1.5 14.5 4.5 5 14H2Z M10 3L13 6"/></svg>"#;
+
 fn section(
     index: usize,
     title: &'static str,
@@ -126,7 +128,12 @@ impl Workbench {
                     ),
                 ));
         }
-        let [variables_closed, stack_closed, points_closed] = self.debug.collapsed;
+        let [
+            variables_closed,
+            stack_closed,
+            points_closed,
+            watches_closed,
+        ] = self.debug.collapsed;
         let mut body = col()
             .id("debug-body")
             .flex_1()
@@ -135,10 +142,38 @@ impl Workbench {
             .child(section(0, "VARIABLES", variables_closed, cx));
         let mut variables = Vec::new();
         if !variables_closed {
-            self.variable_rows(0, 0, &mut variables, cx);
+            self.variable_rows(Some(0), 0, 0, &mut variables, cx);
+        }
+        let mut header = section(3, "WATCH", watches_closed, cx)
+            .child(spacer())
+            .pr(px(5.));
+        for (action, glyph, title) in [
+            ("debug.watchAdd", icons::ADD, "Add Expression"),
+            (
+                "debug.watchRefresh",
+                icons::REFRESH,
+                "Refresh Watch Expressions",
+            ),
+            ("debug.watchClear", icons::TRASH, "Remove All Expressions"),
+        ] {
+            header = header.child(
+                tool_button(action, title, cx)
+                    .size(px(19.))
+                    .child(icon(glyph, 14., colors.sidebar_text))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.command(&Cmd(action), w, cx);
+                    })),
+            );
+        }
+        let mut watches = Vec::new();
+        if !watches_closed {
+            self.variable_rows(None, 0, 500, &mut watches, cx);
         }
         body = body
             .children(variables)
+            .child(header)
+            .children(watches)
             .child(section(1, "CALL STACK", stack_closed, cx));
         let frames: &[_] = if stack_closed {
             &[]
@@ -271,8 +306,9 @@ impl Workbench {
 
     fn variable_rows(
         &self,
-        parent: i64,
+        parent: Option<i64>,
         depth: usize,
+        offset: usize,
         rows: &mut Vec<Stateful<Div>>,
         cx: &mut Context<Self>,
     ) {
@@ -280,8 +316,14 @@ impl Workbench {
         if depth >= 8 {
             return;
         }
-        let Some(items) = self.debug.variables.get(&parent) else {
-            return;
+        let items = match parent {
+            Some(id) => {
+                let Some(items) = self.debug.variables.get(&id) else {
+                    return;
+                };
+                items
+            }
+            None => &self.debug.watches,
         };
         for item in items {
             if rows.len() >= 500 {
@@ -290,9 +332,17 @@ impl Workbench {
             let id = item.reference;
             let expandable = id > 0;
             let expanded = expandable && self.debug.variables.contains_key(&id);
+            let index = rows.len() + offset;
+            let tip = if item.value.is_empty() {
+                item.name.clone()
+            } else {
+                format!("{}: {}", item.name, item.value)
+            };
             rows.push(
                 row()
-                    .id(("variable", rows.len()))
+                    .id(("variable", index))
+                    .group("debug-value")
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                     .pl(px(11. + 12. * depth as f32))
                     .pr(px(5.))
                     .gap(px(4.))
@@ -317,17 +367,67 @@ impl Workbench {
                                 cx.notify()
                             }))
                     })
-                    .child(div().text_color(rgb(colors.link)).child(item.name.clone()))
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgb(colors.link))
+                            .child(item.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
                             .font_family("Menlo")
                             .text_size(px(12.))
+                            .when(item.failed, |s| s.text_color(rgb(0xef7777)))
                             .truncate()
                             .child(item.value.clone()),
-                    ),
+                    )
+                    .child(spacer())
+                    .when(item.editable, |s| {
+                        let name = item.name.clone();
+                        s.child(
+                            tool_button(("set-value", index), "Set Value…", cx)
+                                .size(px(17.))
+                                .invisible()
+                                .group_hover("debug-value", |s| s.visible())
+                                .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
+                                .on_click(cx.listener(move |app, _, w, cx| {
+                                    cx.stop_propagation();
+                                    app.edit_debug_value(parent, &name, w, cx);
+                                })),
+                        )
+                    })
+                    .when(parent.is_none(), |s| {
+                        let expression = item.name.clone();
+                        let remove = expression.clone();
+                        s.child(
+                            tool_button(("edit-watch", index), "Edit Watch Expression…", cx)
+                                .size(px(17.))
+                                .invisible()
+                                .group_hover("debug-value", |s| s.visible())
+                                .child(icon(EDIT, 14., colors.sidebar_text))
+                                .on_click(cx.listener(move |app, _, w, cx| {
+                                    cx.stop_propagation();
+                                    app.edit_watch(Some(&expression), w, cx);
+                                })),
+                        )
+                        .child(
+                            tool_button(("remove-watch", index), "Remove Expression", cx)
+                                .size(px(17.))
+                                .invisible()
+                                .group_hover("debug-value", |s| s.visible())
+                                .child(icon(icons::CLOSE, 14., colors.sidebar_text))
+                                .on_click(cx.listener(move |app, _, _, cx| {
+                                    cx.stop_propagation();
+                                    app.debug.watches.retain(|watch| watch.name != remove);
+                                    cx.notify();
+                                })),
+                        )
+                    }),
             );
             if expanded {
-                self.variable_rows(id, depth + 1, rows, cx);
+                self.variable_rows(Some(id), depth + 1, offset, rows, cx);
             }
         }
     }

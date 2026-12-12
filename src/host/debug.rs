@@ -28,11 +28,15 @@ pub struct Frame {
     pub column: usize,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct Variable {
     pub name: String,
     pub value: String,
     pub reference: i64,
+    #[serde(default)]
+    pub editable: bool,
+    #[serde(default)]
+    pub failed: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Deserialize)]
@@ -59,6 +63,11 @@ pub enum Update {
     Stack {
         frames: Vec<Frame>,
         selected: i64,
+        context: String,
+    },
+    Watch {
+        context: String,
+        item: Variable,
     },
     Variables {
         parent: i64,

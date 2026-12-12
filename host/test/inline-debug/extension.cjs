@@ -4,7 +4,7 @@ const { debug, commands, window } = vscode;
 // Emits initialized early, then defers the launch response until configurationDone.
 function adapter() {
   const emitter = new vscode.EventEmitter();
-  let seq = 0, launch;
+  let seq = 0, launch, delayedWatch, value = 'original';
   const send = message => emitter.fire({ seq: ++seq, ...message });
   const respond = (request, body) => send({
     type: 'response', request_seq: request.seq, command: request.command, success: true, body,
@@ -15,7 +15,7 @@ function adapter() {
       switch (message.command) {
         case 'initialize':
           send({ type: 'event', event: 'initialized' });
-          return respond(message, { supportsConfigurationDoneRequest: true });
+          return respond(message, { supportsConfigurationDoneRequest: true, supportsSetExpression: true });
         case 'launch':
           launch = message;
           return;
@@ -24,8 +24,29 @@ function adapter() {
         case 'configurationDone':
           respond(message, {});
           respond(launch, {});
+          if (launch.arguments.watchFrames) return send({ type: 'event', event: 'stopped', body: { reason: 'step', threadId: 1 } });
           if (launch.arguments.terminateImmediately) return send({ type: 'event', event: 'terminated' });
           return send({ type: 'event', event: 'output', body: { output: launch.arguments.program } });
+        case 'stackTrace':
+          return respond(message, { stackFrames: [0, 1].map(id => ({ id, name: 'Frame ' + id, line: 1, column: 1 })) });
+        case 'scopes':
+          return respond(message, { scopes: [{ name: 'Locals', variablesReference: 1 }] });
+        case 'variables':
+          return respond(message, { variables: [
+            { name: 'x', evaluateName: 'obj.x', value, variablesReference: 0 },
+            { name: 'constant', evaluateName: 'obj.constant', value: '1', presentationHint: { attributes: ['readOnly'] } },
+            { name: 'metadata', value: 'other' },
+          ] });
+        case 'evaluate':
+          if (message.arguments.frameId === 0) { delayedWatch = message; return; }
+          if (delayedWatch) {
+            respond(delayedWatch, { result: 'stale', variablesReference: 0 });
+            delayedWatch = undefined;
+          }
+          return respond(message, { result: message.arguments.context + ':' + value, variablesReference: 2 });
+        case 'setExpression':
+          value = [message.arguments.frameId, message.arguments.expression, message.arguments.value].join(':');
+          return respond(message, { value });
         default: respond(message, {});
       }
     },

@@ -146,6 +146,8 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
       case 'stop': return stop();
       case 'frame': return active?.selectFrame(event.id);
       case 'variables': return active?.variables(event.id);
+      case 'watch': return active?.watch(event);
+      case 'setValue': return active?.setValue(event);
       case 'evaluate': {
         const session = active;
         if (!session) return;

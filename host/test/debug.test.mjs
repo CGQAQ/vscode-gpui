@@ -201,3 +201,98 @@ test('editing an extension point preserves identity and never downgrades unsuppo
   assert.deepEqual(await h.message(), { changed: true, logMessage: 'message' });
   await h.stop();
 });
+
+test('watch and set values are scoped to one stop, selected frame and debug session', async t => {
+  const { h, action, until } = await setup(t);
+  action('start');
+  h.result(await h.next('pick'), 0);
+  const frame = async count => {
+    const frame = await until('stack');
+    const locals = await until('variables', update => update.parent === 1);
+    assert.equal(locals.items[0].value, String(count));
+    assert.equal(locals.items[0].editable, true);
+    return frame.context;
+  };
+  const watch = async (context, expression = 'count') => {
+    action('watch', { context, expression });
+    const update = await until('watch');
+    assert.equal(update.context, context);
+    assert.equal(update.item.name, expression);
+    return update.item;
+  };
+  const initial = await frame(0);
+  assert.equal((await watch(initial)).value, '0');
+  const invalid = await watch(initial, 'missing');
+  assert.equal(invalid.failed, true);
+  assert.match(invalid.value, /Only count/);
+  action('setValue', { context: initial, parent: 1, name: 'count', value: '40' });
+  const edited = await frame(40);
+  assert.notEqual(initial, edited);
+  assert.equal((await watch(edited)).editable, true);
+  action('setValue', { context: edited, name: 'count', value: '50' });
+  const updated = await frame(50);
+  action('next');
+  const stepped = await frame(52);
+  assert.notEqual(updated, stepped);
+  action('setValue', { context: updated, parent: 1, name: 'count', value: '999' });
+  action('watch', { context: updated, expression: 'count' });
+  assert.equal((await watch(stepped)).value, '52');
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await h.stop();
+});
+
+test('adapter assignment errors leave the paused frame and its variables intact', async t => {
+  const { h, action, until } = await setup(t);
+  action('start');
+  h.result(await h.next('pick'), 0);
+  const { context } = await until('stack');
+  await until('variables', u => u.parent === 1);
+  action('setValue', { context, parent: 1, name: 'count', value: 'bad' });
+  assert.match((await h.next('error')).text, /Set count to a safe integer/);
+  action('watch', { context, expression: 'count' });
+  assert.equal((await until('watch')).item.value, '0');
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await h.stop('Error: Set count to a safe integer');
+});
+
+test('frame changes discard stale evaluations and use evaluateName with setExpression-only adapters', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode/launch.json'), JSON.stringify({ configurations: [
+    { name: 'Frames', request: 'launch', type: 'inline', program: p.path, watchFrames: true },
+  ] }));
+  const h = await launch(t, p, resolve('test/inline-debug'));
+  const action = (action, fields) => h.send({ type: 'debug', action, file: p.path, ...fields });
+  async function until(kind, matches = () => true) {
+    for (;;) {
+      const { update } = await h.next('debug');
+      if (update.kind === kind && matches(update)) return update;
+    }
+  }
+  action('start');
+  h.result(await h.next('pick'), 0);
+  const first = await until('stack');
+  assert.equal(first.selected, 0);
+  action('watch', { context: first.context, expression: 'obj' });
+  action('frame', { id: 1 });
+  const second = await until('stack');
+  assert.equal(second.selected, 1);
+  const { items } = await until('variables', u => u.parent === 1);
+  assert.deepEqual(items.map(item => item.editable), [true, false, false]);
+  action('watch', { context: second.context, expression: 'obj' });
+  const row = await until('watch');
+  assert.equal(row.context, second.context);
+  assert.equal(row.item.value, 'watch:original');
+  assert.equal(row.item.reference, 2);
+  action('variables', { id: row.item.reference });
+  await until('variables', u => u.parent === 2);
+  action('setValue', { context: second.context, parent: 2, name: 'x', value: '42' });
+  const updated = await until('stack');
+  assert.equal(updated.selected, 1);
+  assert.equal((await until('variables', u => u.parent === 1)).items[0].value, '1:obj.x:42');
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await h.stop();
+});

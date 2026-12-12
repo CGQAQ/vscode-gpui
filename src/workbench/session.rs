@@ -37,6 +37,8 @@ struct Snapshot {
     split: f32,
     #[serde(default)]
     stacked: bool,
+    #[serde(default)]
+    watches: Vec<String>,
     sidebar: bool,
     primary_width: f32,
     secondary_width: f32,
@@ -162,6 +164,12 @@ impl Workbench {
             focused: self.groups.focused(),
             split,
             stacked,
+            watches: self
+                .debug
+                .watches
+                .iter()
+                .map(|watch| watch.name.clone())
+                .collect(),
             sidebar: self.sidebar_visible,
             primary_width: self.sidebar_width,
             secondary_width: self.secondary.width,
@@ -172,6 +180,7 @@ impl Workbench {
 
     fn restore_session(&mut self, state: Snapshot, w: &mut Window, cx: &mut Context<Self>) {
         self.wrap = state.wrap;
+        self.debug.restore_watches(state.watches);
         self.sidebar_visible = state.sidebar;
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
@@ -411,6 +420,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         app.groups.layout.resize(2, 0.42);
         app.sidebar_width = 290.;
         app.groups.layout.resize(1, 0.6);
+        app.debug.restore_watches(vec!["count".into()]);
         for (ix, text) in ["changed\n", "draft 😀", "third draft"]
             .into_iter()
             .enumerate()
@@ -434,6 +444,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         assert_eq!(children[1].root(), (false, 0.42));
         assert_eq!(app.sidebar_width, 290.);
         assert_eq!(app.groups.layout.root(), (true, 0.6));
+        assert_eq!(app.debug.watches[0].name, "count");
         assert!(app.tabs.iter().all(Tab::dirty));
         assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "changed\n");
         assert_eq!(app.tabs[1].doc().unwrap().text.as_ref(), "draft 😀");
@@ -518,6 +529,7 @@ mod tests {
             focused: 0,
             split: 0.6,
             stacked: false,
+            watches: vec![],
             sidebar: true,
             primary_width: 280.,
             secondary_width: 390.,

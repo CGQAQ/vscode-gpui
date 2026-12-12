@@ -10,6 +10,7 @@ pub(super) enum Picker {
     },
     NewBranch(source_control::Branches),
     Breakpoint(debug::BreakpointEdit),
+    Debug(debug::DebugInput),
     Modes(Vec<String>),
     TerminalFolder,
     Themes,
@@ -69,6 +70,7 @@ impl Picker {
     pub(super) fn prompt(&self) -> &str {
         match self {
             Self::Breakpoint(edit) => edit.prompt(),
+            Self::Debug(input) => input.prompt(),
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalFolder => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
@@ -473,6 +475,7 @@ impl Workbench {
                 }
             }
             Picker::Breakpoint(edit) => self.submit_point(edit, &query, cx),
+            Picker::Debug(input) => self.submit_debug_input(input, &query, cx),
             Picker::Modes(modes) => {
                 if let Some(id) = item.and_then(|i| modes.get(i)) {
                     self.set_mode(self.active, id.clone(), true, cx);

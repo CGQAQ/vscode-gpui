@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.77.0
+
+Add, edit and refresh Watch expressions in Run and Debug. Expressions follow the selected stack frame and persist across restarts. Use Set Value on supported variables and watches while paused. The adapter controls which entries are editable.
+
 ## 0.76.0
 
 Background tasks can signal readiness to dependent tasks and the debugger. The task runner recognizes `$tsc-watch` and custom or extension-provided watch patterns, keeps pre-launch watchers alive while debugging and stops them when the session ends.

@@ -20,6 +20,10 @@ cargo run --locked -- examples/counter-debug examples/counter-debug/demo.counter
 
 **Counter: Debug Active File** exercises `vscode.debug.startDebugging`. A native picker appears even when an extension proposes a single launch. Press **Escape** to cancel. Opening a folder alone never starts a debug configuration.
 
+## Watch and change a value
+
+Use **+** beside **Watch** to add `count`. It follows the selected frame while you step through the program. While paused, hover over `count` in **Watch** or **Variables**, click **…** and enter another integer. Both rows update and the program resumes with the new value. The workspace remembers the expression across runs and clears the value when execution resumes.
+
 ## Conditional breakpoints and logpoints
 
 Right-click the gutter beside line 3 or use **…** on its entry in **Breakpoints**. Choose **Breakpoint Condition** and enter `count == 7`. **Hit Count** accepts a positive integer in this adapter. The counter advances when the condition matches. Use **Log Message** with `Count is {count}` to print the value and continue without pausing. To clear a field, open it again and submit an empty value. **F9** removes the entire breakpoint.

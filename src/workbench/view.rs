@@ -1654,6 +1654,9 @@ impl Workbench {
             .occlude()
             .children(webview_cutout(cx))
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.dismiss(w, cx)));
+        if let Picker::Debug(input) = picker {
+            picker_view = picker_view.child(div().pb(px(6.)).truncate().child(input.title()));
+        }
         if let Picker::Breakpoint(edit) = picker {
             picker_view = picker_view.child(div().pb(px(6.)).child(edit.title()));
         }
@@ -1781,6 +1784,7 @@ impl Workbench {
             Picker::Line
                 | Picker::NewBranch(_)
                 | Picker::Breakpoint(_)
+                | Picker::Debug(_)
                 | Picker::Extension { items: None, .. }
         ) {
             let message = match picker {

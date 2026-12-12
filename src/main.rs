@@ -252,6 +252,7 @@ fn main() -> Result<()> {
                     item("Toggle Breakpoint", "debug.toggle"),
                     item("Run and Debug", "debug.view"),
                     item("Debug Console", "debug.console"),
+                    item("Add Watch Expression…", "debug.watchAdd"),
                     item("Evaluate Expression…", "debug.evaluate"),
                 ]),
                 Menu::new("Go").items([

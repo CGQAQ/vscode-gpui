@@ -102,6 +102,22 @@ pub(super) async fn exercise(
                 })
         );
     }
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd("debug.watchAdd"), w, cx);
+            assert!(matches!(&app.picker, Some(Picker::Debug(_))));
+        })
+        .unwrap();
+    for ch in ["c", "o", "u", "n", "t", "enter"] {
+        key(cx, ch);
+    }
+    let watching = |app: &Workbench, expected: &str| {
+        app.debug
+            .watches
+            .first()
+            .is_some_and(|watch| watch.name == "count" && watch.value == expected)
+    };
+    wait!(|app: &Workbench| watching(app, "Not available"));
     key(cx, "f5");
     wait!(|app: &Workbench| app.picker.is_some()
         && app.choices.iter().any(|item| item.title == "Debug Counter"));
@@ -119,11 +135,11 @@ pub(super) async fn exercise(
             .and_then(|items| items.first())
             .map(|item| item.value.clone())
     };
-    wait!(|app: &Workbench| count(app).as_deref() == Some("0"));
+    wait!(|app: &Workbench| count(app).as_deref() == Some("0") && watching(app, "0"));
     key(cx, "f10");
-    wait!(|app: &Workbench| count(app).as_deref() == Some("2"));
+    wait!(|app: &Workbench| count(app).as_deref() == Some("2") && watching(app, "2"));
     key(cx, "f5");
-    wait!(|app: &Workbench| count(app).as_deref() == Some("7"));
+    wait!(|app: &Workbench| count(app).as_deref() == Some("7") && watching(app, "7"));
     view.read_with(cx, |app, _| {
         assert_eq!(app.debug.reason.as_deref(), Some("breakpoint"));
         assert_eq!(app.debug.frames[0].line, 3);
@@ -148,8 +164,28 @@ pub(super) async fn exercise(
                 .unwrap();
         })
         .unwrap();
+    for (parent, value) in [(Some(1), "23"), (None, "7")] {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.edit_debug_value(parent, "count", w, cx);
+                assert!(matches!(&app.picker, Some(Picker::Debug(_))));
+                app.query.update(cx, |q, cx| q.set_value(value, w, cx));
+            })
+            .unwrap();
+        key(cx, "enter");
+        wait!(|app: &Workbench| count(app).as_deref() == Some(value) && watching(app, value));
+    }
     key(cx, "shift-f5");
-    wait!(|app: &Workbench| app.debug.status == host::debug::Status::Idle);
+    wait!(
+        |app: &Workbench| app.debug.status == host::debug::Status::Idle
+            && watching(app, "Not available")
+    );
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd("debug.watchClear"), w, cx);
+            assert!(app.debug.watches.is_empty());
+        })
+        .unwrap();
     wait!(|app: &Workbench| app.tasks.reviewing().is_some());
     view.update(cx, |app, cx| {
         app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
@@ -197,6 +233,6 @@ pub(super) async fn exercise(
     wait!(|app: &Workbench| app.debug.points.is_empty());
     key(cx, "cmd-w");
     println!(
-        "Verified DAP configuration, task approvals, gutter breakpoints, stepping, locals and evaluation."
+        "Verified DAP configuration, task approvals, breakpoints, stepping, Watch, Set Value and evaluation."
     );
 }
