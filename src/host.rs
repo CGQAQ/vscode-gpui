@@ -71,6 +71,18 @@ pub struct WorkspaceSymbol {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Hierarchy {
+    pub session: u64,
+    pub revision: u64,
+    pub calls: bool,
+    pub reverse: bool,
+    pub loading: bool,
+    pub back: bool,
+    pub root: Option<WorkspaceSymbol>,
+    pub items: Vec<WorkspaceSymbol>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct EditSelection {
     pub before: (Pos, Pos),
     pub after: (Pos, Pos),
@@ -556,6 +568,13 @@ pub enum Event {
     },
     TriggerSuggest,
     ShowAllSymbols,
+    Hierarchy(Box<Hierarchy>),
+    HierarchyClosed {
+        session: u64,
+    },
+    HierarchyCommand {
+        id: String,
+    },
     WorkspaceSymbols {
         session: u64,
         items: Vec<WorkspaceSymbol>,

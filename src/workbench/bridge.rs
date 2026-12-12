@@ -161,6 +161,7 @@ impl Workbench {
         self.highlights.enabled = false;
         self.refresh_highlights(true, cx);
         self.dismiss_symbols(window, cx);
+        self.reset_hierarchy(window, cx);
         self.last_tabs = None;
         self.progress.clear();
         self.decorations.clear(cx);
@@ -657,6 +658,17 @@ impl Workbench {
             } => {
                 self.selection_ranges(session, &path, version, items, cx);
             }
+            Event::Hierarchy(page) => self.update_hierarchy(*page, window, cx),
+            Event::HierarchyClosed { session } => {
+                if self
+                    .hierarchy
+                    .as_ref()
+                    .is_some_and(|view| view.page.session == session)
+                {
+                    self.reset_hierarchy(window, cx);
+                }
+            }
+            Event::HierarchyCommand { id } => self.hierarchy_command(&id, window, cx),
             Event::ShowAllSymbols => self.workspace_symbols("#", window, cx),
             Event::WorkspaceSymbols { session, items } => {
                 if matches!(self.picker, Some(Picker::WorkspaceSymbols {

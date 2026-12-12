@@ -9,7 +9,7 @@ const limit = 500;
 const label = value => typeof value === 'string' ? value.slice(0, 512).replace(/[\u0000-\u001f]/g, ' ').trim().toWellFormed() : '';
 const position = (line, column) => ({ line: line - 1, character: column - 1 });
 
-function display(symbol, lazy = false) {
+export function displaySymbol(symbol, lazy = false) {
   const { uri, range } = symbol.location;
   if (uri?.scheme !== 'file' || typeof uri.path !== 'string' || (!range && !lazy)) return;
   // Resolution may change a path while retaining the original URI's cached fsPath.
@@ -111,7 +111,7 @@ export function createWorkspaceSymbols({ ext, activate, send }) {
       if (active !== state) return;
       for (const { symbol, provider } of results) {
         if (!registrations.has(provider.handle)) continue;
-        const item = display(symbol, !!provider.resolveWorkspaceSymbol);
+        const item = displaySymbol(symbol, !!provider.resolveWorkspaceSymbol);
         if (!item) continue;
         const score = terms.score(item);
         if (score != null) state.entries.push({ symbol, provider, item, score });
@@ -143,7 +143,7 @@ export function createWorkspaceSymbols({ ext, activate, send }) {
         const { symbol, provider } = entry;
         state.resolving = provider.handle;
         const resolved = await provider.resolveWorkspaceSymbol?.(symbol, state.source.token);
-        if (registrations.has(provider.handle)) reply.item = display(resolved ?? symbol) ?? null;
+        if (registrations.has(provider.handle)) reply.item = displaySymbol(resolved ?? symbol) ?? null;
       }
     } catch (error) {
       if (active === state) console.warn(error);

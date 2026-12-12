@@ -14,6 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isWithin } from './workspace.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createAccounts } from './accounts.mjs';
+import { hierarchyCommands } from './hierarchies.mjs';
 import { createMenus } from './menus.mjs';
 import { createThemes } from './themes.mjs';
 import { createTabs } from './tabs.mjs';
@@ -218,7 +219,7 @@ const services = {
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile',
       'editor.action.formatDocument', 'editor.action.formatSelection',
-      'editor.showCallHierarchy', 'editor.showTypeHierarchy', 'editor.action.linkedEditing',
+      ...hierarchyCommands, 'editor.action.linkedEditing',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],
@@ -336,6 +337,7 @@ const events = {
   format({ path, selectionOnly }) { dispatch(docs.format(path, selectionOnly)); },
   prepareSave(event) { dispatch(docs.saves.prepare(event)); },
   cancelSave: docs.saves.cancel,
+  hierarchy(event) { dispatch(docs.hierarchies.browse(event)); },
   language(event) { dispatch(docs.language(event)); },
   debug(event) { dispatch(debug.action(event)); },
   workspaceSymbols(event) { dispatch(docs.workspaceSymbols.request(event)); },

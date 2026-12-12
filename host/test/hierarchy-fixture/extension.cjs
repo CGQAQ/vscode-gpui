@@ -26,7 +26,14 @@ exports.activate = context => {
         if (!position.isEqual(insert.start)) return;
         return remember(doc.getText(insert), doc.uri);
       },
-      provideCallHierarchyIncomingCalls(item) {
+      provideCallHierarchyIncomingCalls(item, token) {
+        if (item.name === 'wait') {
+          report('waiting for calls');
+          return new Promise(resolve => token.onCancellationRequested(() => {
+            report('cancelled calls');
+            resolve([]);
+          }));
+        }
         if (!known.has(item)) throw new Error('Lost provider identity');
         return [new CallHierarchyIncomingCall(remember(language + ' caller', other), [callSite])];
       },

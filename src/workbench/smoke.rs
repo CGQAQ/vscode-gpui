@@ -2953,6 +2953,127 @@ async fn exercise_custom_editors(
     );
 }
 
+async fn exercise_hierarchies(
+    handle: gpui::AnyWindowHandle,
+    view: &Entity<Workbench>,
+    root: &Path,
+    cx: &mut gpui::AsyncApp,
+) {
+    let source = root.join("caller.js");
+    let other = root.join("other file.txt");
+    for file in [&source, &other] {
+        fs::write(file, "😀 demo() {\n  demo();\n}").unwrap();
+    }
+    let start = Pos {
+        line: 0,
+        character: 3,
+    };
+    let end = Pos {
+        line: 0,
+        character: 7,
+    };
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&source, Some(start), w, cx));
+        })
+        .unwrap();
+    // Flush deferred selection changes in the hidden test window.
+    let draw = |cx: &mut gpui::AsyncApp| {
+        handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+            })
+            .unwrap();
+    };
+    draw(cx);
+    let key = |cx: &mut gpui::AsyncApp, key| {
+        handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                w.dispatch_keystroke(keystroke(key), cx);
+            })
+            .unwrap();
+    };
+    let command = |cx: &mut gpui::AsyncApp, id| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+            .unwrap();
+    };
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs[app.active]
+        .doc()
+        .unwrap()
+        .selection
+        .1
+        == start);
+    command(cx, "editor.showCallHierarchy");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.sidebar
+        == Sidebar::Hierarchy
+        && app.hierarchy.as_ref().is_some_and(|v| !v.page.loading
+            && v.page.calls
+            && !v.page.reverse));
+    command(cx, "editor.showOutgoingCalls");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .hierarchy
+        .as_ref()
+        .is_some_and(|v| !v.page.loading && v.page.reverse));
+    key(cx, "right");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .hierarchy
+        .as_ref()
+        .is_some_and(|v| v
+            .page
+            .items
+            .first()
+            .is_some_and(|item| item.symbol.name == "demo child child")));
+    key(cx, "left");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .hierarchy
+        .as_ref()
+        .is_some_and(|v| !v.page.loading && !v.page.back));
+    key(cx, "enter");
+    draw(cx);
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.active_path()
+        == Some(other.as_path())
+        && app.tabs[app.active].doc().unwrap().selection == (start, end));
+    command(cx, "editor.closeCallHierarchy");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.hierarchy.is_none());
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&source, Some(start), w, cx));
+        })
+        .unwrap();
+    draw(cx);
+    command(cx, "editor.showTypeHierarchy");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .hierarchy
+        .as_ref()
+        .is_some_and(|v| v.page.items.len() == 2 && v.page.root.is_none()));
+    key(cx, "down");
+    key(cx, "enter");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .hierarchy
+        .as_ref()
+        .is_some_and(|v| v
+            .page
+            .items
+            .first()
+            .is_some_and(|item| item.symbol.name == "Second parent")));
+    command(cx, "editor.showSubtypes");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .hierarchy
+        .as_ref()
+        .is_some_and(|v| v
+            .page
+            .items
+            .first()
+            .is_some_and(|item| item.symbol.name == "Second child")));
+    key(cx, "escape");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.hierarchy.is_none());
+    println!(
+        "Verified native call and type hierarchies, drill, back, direction switching and source navigation."
+    );
+}
+
 async fn exercise_saving(
     handle: gpui::AnyWindowHandle,
     view: Entity<Workbench>,
@@ -3088,6 +3209,7 @@ async fn exercise_saving(
         .unwrap()
         .text
         .ends_with("    };"));
+    exercise_hierarchies(handle, &view, &root, cx).await;
     handle
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);

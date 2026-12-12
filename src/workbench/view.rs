@@ -1,6 +1,7 @@
 mod debug;
 mod extension;
 mod gallery;
+mod hierarchy_view;
 mod hints;
 mod inline_toolbar;
 mod preferences;
@@ -384,7 +385,16 @@ impl Workbench {
                 None,
             )
         });
-        for (ix, (side, title, glyph, badge)) in webviews.chain(trees).enumerate() {
+        let hierarchy = self.hierarchy.as_ref().map(|view| {
+            (
+                Sidebar::Hierarchy,
+                view.page.title().to_owned(),
+                hierarchy_view::glyph(),
+                None,
+            )
+        });
+        for (ix, (side, title, glyph, badge)) in webviews.chain(trees).chain(hierarchy).enumerate()
+        {
             let active = self.sidebar_visible && self.sidebar == side;
             rail = rail.child(
                 row()
@@ -449,6 +459,7 @@ impl Workbench {
         };
         let (title, body) = match self.sidebar {
             Sidebar::Explorer => ("EXPLORER", self.tree(cx)),
+            Sidebar::Hierarchy => self.hierarchy_view(cx),
             Sidebar::Search => ("SEARCH", self.search_results(cx)),
             Sidebar::Git => ("SOURCE CONTROL", self.changes(cx)),
             Sidebar::Debug => ("RUN AND DEBUG", self.debug_view(cx)),
@@ -492,6 +503,23 @@ impl Workbench {
                         )
                     })
                     .child(spacer())
+                    .when(self.sidebar == Sidebar::Hierarchy, |s| {
+                        let page = &self.hierarchy.as_ref().unwrap().page;
+                        let close = if page.calls {
+                            "editor.closeCallHierarchy"
+                        } else {
+                            "editor.closeTypeHierarchy"
+                        };
+                        s.when(page.back, |s| {
+                            s.child(tool("hierarchy.back", icons::ARROW_LEFT, "Go Back", cx))
+                        })
+                        .child(tool(
+                            close,
+                            icons::CLOSE,
+                            "Close Hierarchy",
+                            cx,
+                        ))
+                    })
                     .when(self.sidebar == Sidebar::Testing, |s| {
                         if self.testing.running {
                             s.child(tool(

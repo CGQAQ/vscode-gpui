@@ -14,6 +14,7 @@ mod file_icons;
 mod files;
 mod gallery;
 mod groups;
+mod hierarchy;
 mod highlights;
 mod icons;
 mod inline;
@@ -228,6 +229,15 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         },
     ),
     ("editor.showTypeHierarchy", "Show Type Hierarchy", ""),
+    ("editor.showIncomingCalls", "Show Incoming Calls", ""),
+    ("editor.showOutgoingCalls", "Show Outgoing Calls", ""),
+    ("editor.showSupertypes", "Show Supertypes", ""),
+    ("editor.showSubtypes", "Show Subtypes", ""),
+    ("editor.refocusCallHierarchy", "Refocus Call Hierarchy", ""),
+    ("editor.refocusTypeHierarchy", "Refocus Type Hierarchy", ""),
+    ("editor.closeCallHierarchy", "Close Call Hierarchy", ""),
+    ("editor.closeTypeHierarchy", "Close Type Hierarchy", ""),
+    ("hierarchy.back", "Hierarchy: Go Back", ""),
     ("editor.action.linkedEditing", "Start Linked Editing", ""),
     ("definition", "Go to Definition", "f12"),
     ("declaration", "Go to Declaration", ""),
@@ -284,6 +294,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
 #[derive(PartialEq, Clone, Copy)]
 enum Sidebar {
     Explorer,
+    Hierarchy,
     Search,
     Git,
     Debug,
@@ -427,6 +438,7 @@ pub struct Workbench {
     highlights: highlights::Highlights,
     picker: Option<Picker>,
     symbol_session: u64,
+    hierarchy: Option<hierarchy::View>,
     choices: Vec<Choice>,
     selected: usize,
     quick_files: Vec<PathBuf>,
@@ -530,6 +542,7 @@ impl Workbench {
             highlights: Default::default(),
             picker: None,
             symbol_session: 0,
+            hierarchy: None,
             choices: vec![],
             selected: 0,
             quick_files: vec![],
@@ -640,6 +653,11 @@ impl Workbench {
         if let Sidebar::Contributed(ix) = side {
             window.focus(&self.views[ix].panel.focus_handle(cx), cx);
         }
+        if side == Sidebar::Hierarchy
+            && let Some(view) = &self.hierarchy
+        {
+            window.focus(&view.focus, cx);
+        }
         if side == Sidebar::Search {
             window.focus(&self.search.query.focus_handle(cx), cx);
         }
@@ -680,6 +698,7 @@ impl Workbench {
             self.dismiss(window, cx);
         }
         match cmd.0 {
+            id if hierarchy::command(id).is_some() => self.hierarchy_command(id, window, cx),
             id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
             "quit" => self.request_close(window, cx),
             "more" => self

@@ -313,6 +313,14 @@ impl Workbench {
             Picker::Commands => {
                 let diff = matches!(self.tabs.get(self.active), Some(Tab::Diff(..)));
                 for (i, (id, title, key)) in COMMANDS.iter().enumerate() {
+                    if let Some(action) = hierarchy::command(id)
+                        && !self
+                            .hierarchy
+                            .as_ref()
+                            .is_some_and(|view| view.page.allows(action))
+                    {
+                        continue;
+                    }
                     let title = match *id {
                         "navigate.next" if diff => "Go to Next Change",
                         "navigate.prev" if diff => "Go to Previous Change",
@@ -572,8 +580,8 @@ impl Workbench {
     ) {
         let key = event.keystroke.key.as_str();
         let count = self.choices.len();
-        if self.explorer_key(event, window, cx) {
-            // The Explorer owns tree navigation and its inline name field.
+        if self.hierarchy_key(event, window, cx) || self.explorer_key(event, window, cx) {
+            // Focused sidebar controls own tree navigation and inline editing.
         } else if self.picker.is_some() {
             match key {
                 "escape" => self.dismiss(window, cx),

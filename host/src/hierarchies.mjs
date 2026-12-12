@@ -1,11 +1,16 @@
-import { basename } from 'node:path';
-import { CancellationToken } from 'vs/base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
-import { EditPositions } from './text-edits.mjs';
+import { displaySymbol } from './workspace-symbols.mjs';
 
 const none = CancellationToken.None;
 const showCalls = 'editor.showCallHierarchy';
 const showTypes = 'editor.showTypeHierarchy';
+
+export const hierarchyCommands = [
+  showCalls, showTypes, 'editor.showIncomingCalls', 'editor.showOutgoingCalls',
+  'editor.showSupertypes', 'editor.showSubtypes', 'editor.refocusCallHierarchy',
+  'editor.refocusTypeHierarchy', 'editor.closeCallHierarchy', 'editor.closeTypeHierarchy',
+];
 
 // The extension host keeps the original provider items, including any private
 // fields. Its session IDs are local to each provider, so qualify them before
@@ -29,30 +34,36 @@ function hierarchy(features, name, directions) {
     }
   }
 
-  async function start(handle, doc, pos) {
-    const roots = await features['$prepare' + name + 'Hierarchy'](handle, URI.file(doc.path), pos, none);
+  async function start(handle, doc, pos, token = none) {
+    const roots = await features['$prepare' + name + 'Hierarchy'](handle, URI.file(doc.path), pos, token);
     if (!roots?.length || !registry.has(handle)) return [];
     const raw = roots[0]._sessionId;
     const id = handle + ':' + raw;
-    sessions.set(id, { id, raw, handle, busy: 0 });
-    if (sessions.size > 10) release(sessions.values().next().value);
+    // The visible hierarchy owns one pinned session in addition to the
+    // bounded public API cache, even when extensions run their own queries.
+    const pinned = token !== none;
+    sessions.set(id, { id, raw, handle, busy: 0, pinned });
+    if (sessions.size > 10) {
+      const api = [...sessions.values()].filter(entry => !entry.pinned);
+      if (api.length > 10) release(api[0]);
+    }
     return roots.map(item => ({ ...item, _sessionId: id }));
   }
 
-  async function children(step, item) {
+  async function children(step, item, token = none) {
     const session = sessions.get(item?._sessionId);
     if (!session) return [];
     const { id, raw, handle } = session;
     session.busy++;
     try {
-      const result = await features[step.rpc](handle, raw, item._itemId, none);
+      const result = await features[step.rpc](handle, raw, item._itemId, token);
       if (!result || !sessions.has(id)) return [];
       const qualify = child => ({ ...child, _sessionId: id });
       return result.map(edge => step.field
         ? { ...edge, [step.field]: qualify(edge[step.field]) }
         : qualify(edge));
     } catch (error) {
-      console.warn(error);
+      if (!token.isCancellationRequested) console.warn(error);
       return [];
     } finally {
       session.busy--;
@@ -62,6 +73,9 @@ function hierarchy(features, name, directions) {
 
   return {
     prepare, steps, start, children, registry,
+    owns(handle, item) {
+      return sessions.get(item._sessionId)?.handle === handle;
+    },
     finish(item) {
       const session = sessions.get(item._sessionId);
       if (session) release(session);
@@ -73,18 +87,25 @@ function hierarchy(features, name, directions) {
   };
 }
 
-function label(text, limit = 512) {
-  return text.slice(0, limit).toWellFormed().replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ');
-}
-
-function describe(item) {
-  const path = URI.revive(item.uri).path;
-  const location = label(basename(path), 256) + ':' + item.selectionRange.startLineNumber;
-  return { label: label(item.name), description: [label(item.detail ?? '', 256), location].filter(Boolean).join(' · ') };
+// Keep opaque, provider-owned identity here. Only validated local symbol
+// locations and row numbers cross the native workbench boundary.
+function rows(items) {
+  const result = [];
+  for (const item of items) {
+    if (!item) continue;
+    const display = displaySymbol({
+      name: item.name, kind: item.kind, containerName: item.detail,
+      location: { uri: item.uri, range: item.selectionRange },
+    });
+    if (display) result.push({ item, display });
+    if (result.length === 2000) break;
+  }
+  return result;
 }
 
 export function createHierarchies(context) {
-  const { ext, docs, activate, providers, active, open, send, request } = context;
+  const { ext, docs, activate, providers, active, open, send } = context;
+  let view, pending;
   let latest = 0;
   const calls = hierarchy(ext.ExtHostLanguageFeatures, 'Call', [
     ['Incoming Calls', 'IncomingCalls', 'from'], ['Outgoing Calls', 'OutgoingCalls', 'to'],
@@ -97,83 +118,125 @@ export function createHierarchies(context) {
     return next?.version === doc.version && next.languageId === doc.languageId && next.text === doc.text;
   };
 
-  async function prepare(kind, doc, pos) {
+  async function prepare(kind, doc, pos, token) {
     const [handle] = providers(kind.registry, doc);
     if (handle === undefined) return [];
-    const roots = await kind.start(handle, doc, pos);
+    const roots = await kind.start(handle, doc, pos, token);
     if (!roots.length || fresh(doc)) return roots;
     kind.finish(roots[0]);
     return [];
   }
 
-  async function pick(title, placeholder, items) {
-    const response = await request({
-      type: 'pick', title, placeholder, items: items.map((item, handle) => ({ ...item, handle })),
+  function dismiss() {
+    pending?.dispose(true);
+    pending = undefined;
+    const state = view;
+    if (!state) return;
+    view = undefined;
+    state.source.dispose(true);
+    state.kind.finish(state.first);
+    send({ type: 'hierarchyClosed', session: state.session });
+  }
+
+  function publish(state, loading) {
+    const { session, root, items, reverse, history, kind } = state;
+    send({
+      type: 'hierarchy', session, revision: ++state.revision,
+      calls: kind === calls, loading, reverse, back: !!history.length,
+      root: root?.display, items: items.map(row => row.display),
     });
-    if (response.ok && Number.isInteger(response.value)) return response.value;
+  }
+
+  async function load(state) {
+    if (!state.root) {
+      state.items = state.roots;
+      return publish(state, false);
+    }
+    state.items = [];
+    publish(state, true);
+    const step = [...state.kind.steps.values()][Number(state.reverse)];
+    const { token } = state.source;
+    const result = await state.kind.children(step, state.root.item, token);
+    if (token.isCancellationRequested || state !== view) return;
+    state.items = rows(result.map(edge => step.field ? edge[step.field] : edge));
+    publish(state, false);
+  }
+
+  async function browse({ session, revision, op, reverse, index }) {
+    const state = view;
+    if (!state || state.session !== session) return;
+    if (op === 'close') return dismiss();
+    // A double click may be delivered after the first drill has populated an
+    // entirely different page. Row numbers only belong to a single revision.
+    if (state.revision !== revision) return;
+    if (op === 'drill' && Number.isInteger(index) && state.items[index]) {
+      state.history.push({ root: state.root, reverse: state.reverse });
+      if (state.history.length > 64) state.history.shift();
+      state.root = state.items[index];
+    } else if (op === 'back' && state.history.length) {
+      Object.assign(state, state.history.pop());
+    } else if (op === 'direction' && typeof reverse === 'boolean' && state.reverse !== reverse) {
+      state.reverse = reverse;
+    } else return;
+    state.source.dispose(true);
+    state.source = new CancellationTokenSource();
+    await load(state);
   }
 
   async function show(kind, doc, invocation) {
-    const title = kind === calls ? 'Call Hierarchy' : 'Type Hierarchy';
     const { line = 0, character = 0 } = doc.activePosition ?? {};
-    const current = () => {
-      const caret = docs.get(doc.path)?.activePosition;
-      return latest === invocation && active() === doc.path && fresh(doc)
-        && (caret?.line ?? 0) === line && (caret?.character ?? 0) === character;
-    };
-    const roots = await prepare(kind, doc, { lineNumber: line + 1, column: character + 1 });
-    if (!roots.length) {
-      if (current()) send({ type: 'message', level: 'info', text: 'No hierarchy available at this position.' });
+    if (latest !== invocation) return;
+    const source = pending = new CancellationTokenSource();
+    const { token } = source;
+    let roots;
+    try {
+      roots = await prepare(kind, doc, { lineNumber: line + 1, column: character + 1 }, token);
+    } catch (error) {
+      if (token.isCancellationRequested) return;
+      source.dispose();
+      throw error;
+    } finally {
+      if (pending === source) pending = undefined;
+    }
+    const caret = docs.get(doc.path)?.activePosition;
+    const current = !token.isCancellationRequested && latest === invocation && active() === doc.path && fresh(doc)
+      && (caret?.line ?? 0) === line && (caret?.character ?? 0) === character;
+    const entries = rows(roots);
+    if (!current || !entries.length) {
+      source.dispose(true);
+      if (roots.length) kind.finish(roots[0]);
+      if (current) send({ type: 'message', level: 'info', text: 'No local hierarchy available at this position.' });
       return;
     }
-    try {
-      if (!current()) return;
-      const root = roots.length === 1 ? roots[0] : roots[await pick(title, 'Choose a symbol', roots.slice(0, 2000).map(describe))];
-      if (!root || !current()) return;
-      const steps = [...kind.steps.values()];
-      const name = label(root.name);
-      const step = steps[await pick(title, name, steps.map(({ label }) => ({ label })))];
-      if (!step || !current()) return;
-      const result = await kind.children(step, root);
-      if (!current()) return;
-      const targets = result.map(edge => step.field ? edge[step.field] : edge)
-        .filter(item => item.uri.scheme === 'file').slice(0, 2000);
-      if (!targets.length) {
-        return send({ type: 'message', level: 'info', text: 'No local ' + step.label.toLowerCase() + ' found.' });
-      }
-      const target = targets[await pick(step.label, name, targets.map(describe))];
-      if (!target || !current()) return;
-      const path = await open(target.uri, true);
-      const positions = new EditPositions(docs.get(path).text);
-      const { startLineNumber, startColumn, endLineNumber, endColumn } = target.selectionRange;
-      if (positions.offset(startLineNumber, startColumn) > positions.offset(endLineNumber, endColumn)) return;
-      send({
-        type: 'selection', path,
-        anchor: { line: startLineNumber - 1, character: startColumn - 1 },
-        activePosition: { line: endLineNumber - 1, character: endColumn - 1 },
-      });
-    } finally {
-      kind.finish(roots[0]);
-    }
+    const state = view = {
+      kind, source, first: roots[0], roots: entries, session: invocation, revision: 0,
+      root: entries.length === 1 ? entries[0] : undefined, history: [], reverse: false,
+    };
+    await load(state);
   }
 
   return {
+    browse, dismiss,
     services: {
       $registerCallHierarchyProvider(handle, selector) { calls.registry.set(handle, selector); },
       $registerTypeHierarchyProvider(handle, selector) { types.registry.set(handle, selector); },
     },
     unregister(handle) {
+      const current = view?.kind.owns(handle, view.first);
       calls.unregister(handle);
       types.unregister(handle);
+      if (current) dismiss();
     },
-    api: new Set([showCalls, showTypes,
+    api: new Set([...hierarchyCommands,
       calls.prepare, ...calls.steps.keys(), types.prepare, ...types.steps.keys()]),
     async execute(id, resource, pos) {
       for (const kind of [calls, types]) {
         if (kind.steps.has(id)) return kind.children(kind.steps.get(id), resource);
       }
       const native = id === showCalls || id === showTypes;
+      if (!native && hierarchyCommands.includes(id)) return send({ type: 'hierarchyCommand', id });
       const invocation = native ? ++latest : undefined;
+      if (native) dismiss();
       const path = native ? active() : await open(resource, false, { background: !!active() });
       const doc = docs.get(path);
       if (!doc) {

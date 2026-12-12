@@ -44,38 +44,95 @@ test('sessions from distinct providers stay independent, expire and are dropped 
   await h.stop();
 });
 
-test('native call hierarchy follows an outgoing call across files', async t => {
-  const { h, other } = await setup(t);
+function browse(h, { session, revision }, op, extra) {
+  h.send({ type: 'hierarchy', session, revision, op, ...extra });
+}
+
+async function page(h) {
+  const loading = await h.next('hierarchy');
+  assert.equal(loading.loading, true);
+  const ready = await h.next('hierarchy');
+  assert.equal(ready.loading, false);
+  assert.equal(ready.session, loading.session);
+  assert.equal(ready.revision, loading.revision + 1);
+  return ready;
+}
+
+test('call hierarchy persists across editors, switches direction, drills down and restores the previous page', async t => {
+  const { h, doc, other } = await setup(t);
   h.command('editor.showCallHierarchy');
-  const choose = await h.next('pick');
-  assert.deepEqual(choose.items.map(item => item.label), ['Incoming Calls', 'Outgoing Calls']);
-  h.result(choose, 1);
-  const results = await h.next('pick');
-  assert.equal(results.items[0].label, 'demo child');
-  h.result(results, 0);
-  const open = await h.next('open');
-  assert.equal(open.path, other.path);
+  const incoming = await page(h);
+  assert.equal(incoming.calls, true);
+  assert.equal(incoming.root.name, 'demo');
+  assert.equal(incoming.root.path, doc.path);
+  assert.equal(incoming.back, false);
+  assert.equal(incoming.items[0].name, 'javascript caller');
+  assert.equal(incoming.items[0].path, other.path);
+  assert.deepEqual(incoming.items[0].start, { line: 0, character: 3 });
+  assert.deepEqual(incoming.items[0].end, { line: 0, character: 7 });
+  assert.equal(incoming.items[0]._sessionId, undefined);
   h.send(other);
-  h.result(open);
-  assert.deepEqual(await h.next('selection'), {
-    type: 'selection', path: other.path, anchor: { line: 0, character: 3 }, activePosition: { line: 0, character: 7 },
-  });
+  browse(h, incoming, 'direction', { reverse: true });
+  const outgoing = await page(h);
+  assert.equal(outgoing.reverse, true);
+  assert.equal(outgoing.items[0].name, 'demo child');
+  browse(h, incoming, 'drill', { index: 0 }); // stale
+  browse(h, outgoing, 'drill', { index: 0 });
+  const child = await page(h);
+  assert.equal(child.root.name, 'demo child');
+  assert.equal(child.items[0].name, 'demo child child');
+  assert.equal(child.back, true);
+  browse(h, child, 'back');
+  const restored = await page(h);
+  assert.equal(restored.root.name, 'demo');
+  assert.equal(restored.reverse, true);
+  browse(h, restored, 'close');
+  assert.equal((await h.next('hierarchyClosed')).session, incoming.session);
   await h.stop();
 });
 
-test('native type hierarchy chooses one of several roots before navigating', async t => {
+test('direction changes cancel pending provider work without publishing a stale empty page', async t => {
   const { h, doc } = await setup(t);
+  h.send({ ...doc, text: doc.text.replace('demo', 'wait'), version: 2 });
+  h.command('editor.showCallHierarchy');
+  const loading = await h.next('hierarchy');
+  assert.equal(loading.loading, true);
+  assert.equal(await h.message(), 'waiting for calls');
+  browse(h, loading, 'direction', { reverse: true });
+  assert.equal(await h.message(), 'cancelled calls');
+  const result = await page(h);
+  assert.equal(result.items[0].name, 'wait child');
+  assert.equal(result.revision, loading.revision + 2);
+  await h.stop();
+});
+
+test('no local root leaves no hierarchy pinned and a later valid query still succeeds', async t => {
+  const { h, doc } = await setup(t);
+  h.send({ type: 'selection', path: doc.path, activePosition: { line: 1, character: 0 } });
+  h.command('editor.showCallHierarchy');
+  assert.match((await h.next('message')).text, /No local hierarchy/);
+  h.send({ type: 'selection', path: doc.path, activePosition: doc.activePosition });
+  h.command('editor.showCallHierarchy');
+  assert.equal((await page(h)).root.name, 'demo');
+  await h.stop();
+});
+
+test('type hierarchy preserves multiple roots and navigable subtype and supertype locations', async t => {
+  const { h, doc, other } = await setup(t);
   h.command('editor.showTypeHierarchy');
-  const roots = await h.next('pick');
-  assert.deepEqual(roots.items.map(item => item.label), ['First', 'Second']);
-  h.result(roots, 1);
-  const choose = await h.next('pick');
-  assert.deepEqual(choose.items.map(item => item.label), ['Supertypes', 'Subtypes']);
-  h.result(choose, 0);
-  const results = await h.next('pick');
-  assert.equal(results.items[0].label, 'Second parent');
-  h.result(results, 0);
-  assert.equal((await h.next('selection')).path, doc.path);
+  const roots = await h.next('hierarchy');
+  assert.equal(roots.calls, false);
+  assert.deepEqual(roots.items.map(item => item.name), ['First', 'Second']);
+  browse(h, roots, 'drill', { index: 1 });
+  const supers = await page(h);
+  assert.equal(supers.items[0].name, 'Second parent');
+  assert.equal(supers.items[0].path, doc.path);
+  browse(h, supers, 'direction', { reverse: true });
+  const subs = await page(h);
+  assert.equal(subs.items[0].name, 'Second child');
+  assert.equal(subs.items[0].path, other.path);
+  browse(h, subs, 'back');
+  assert.deepEqual((await h.next('hierarchy')).items, roots.items);
   await h.stop();
 });
 
@@ -128,16 +185,20 @@ test('format on type requires the current single caret and remaps it through tri
   await h.stop();
 });
 
-test('a moved caret cancels native hierarchy navigation between picker steps', async t => {
-  const { h, doc } = await setup(t);
+test('a new hierarchy retires the old session and extension commands route to the native view', async t => {
+  const { h } = await setup(t);
   h.command('editor.showCallHierarchy');
-  const direction = await h.next('pick');
-  h.send({ type: 'selection', path: doc.path, activePosition: { line: 1, character: 0 } });
-  h.result(direction, 0);
+  const calls = await page(h);
   h.command('editor.showTypeHierarchy');
-  const roots = await h.next('pick');
-  assert.equal(roots.title, 'Type Hierarchy');
-  h.result(roots, undefined, false);
+  assert.equal((await h.next('hierarchyClosed')).session, calls.session);
+  const types = await h.next('hierarchy');
+  browse(h, calls, 'close');
+  browse(h, types, 'drill', { index: 0 });
+  assert.equal((await page(h)).root.name, 'First');
+  for (const id of ['editor.showSubtypes', 'editor.refocusTypeHierarchy', 'editor.closeTypeHierarchy']) {
+    h.command(id);
+    assert.equal((await h.next('hierarchyCommand')).id, id);
+  }
   await h.stop();
 });
 

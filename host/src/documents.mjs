@@ -368,7 +368,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     return (await request({ type: 'workspaceEdit', changes })).ok;
   }
 
-  const { language, services, unregister, api, runApi, actionProviders } = createLanguage({
+  const { language, services, unregister, hierarchies, api, runApi, actionProviders } = createLanguage({
     ...context, request, execute, open, applyEdits, background, workspaceSymbols, formatting, edit,
   });
   const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting });
@@ -381,11 +381,12 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     documentColors,
     semanticTokens,
     codeLenses,
-    selectionRanges, inlayHints, documentHighlights, insertSnippet, language, api, runApi,
+    selectionRanges, inlayHints, documentHighlights, insertSnippet, language, hierarchies, api, runApi,
     cancelQueries() {
       saves.shutdown();
       for (const query of queries) query.cancel();
       workspaceSymbols.cancel();
+      hierarchies.dismiss();
     },
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,

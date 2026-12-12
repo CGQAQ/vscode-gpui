@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.80.0
+
+Browse call and type hierarchies in a persistent sidebar. Switch directions, drill into related symbols and retrace your steps without closing the results. Source links work across files and workspace folders.
+
 ## 0.79.0
 
 Source Control now lists extension-provided repositories alongside Git. Browse collapsible groups, open resources and diffs, and submit an extension’s input command. Each provider retains its own draft and can supply a commit template.

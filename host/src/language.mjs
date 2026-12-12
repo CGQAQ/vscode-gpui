@@ -33,7 +33,7 @@ export function createLanguage({
 }) {
   const api = new Map(providerCommands);
   // Some providers implement a family of commands that share registration.
-  const hierarchies = createHierarchies({ ext, docs, activate, providers, active, open, send, request });
+  const hierarchies = createHierarchies({ ext, docs, activate, providers, active, open, send });
   const editorProviders = createEditorProviders({ ext, docs, activate, providers, active, configuration, edit, request, send });
   const families = { formatting, hierarchies, editorProviders, ...background };
   for (const [name, provider] of Object.entries(families)) {
@@ -264,5 +264,5 @@ export function createLanguage({
     }
   }
   const actionProviders = { selectors: registries.codeAction, kinds: actionKinds, resolve: resolveAction };
-  return { services, unregister, language, api, runApi, actionProviders };
+  return { services, unregister, hierarchies, language, api, runApi, actionProviders };
 }
