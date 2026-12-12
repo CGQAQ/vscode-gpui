@@ -90,6 +90,13 @@ pub fn palette(cx: &App) -> Palette {
     cx.global::<Active>().palette
 }
 
+pub fn named_color(cx: &App, name: &str, background: u32) -> Option<u32> {
+    parse(
+        cx.global::<WebTheme>().0["colors"].get(name)?.as_str()?,
+        background,
+    )
+}
+
 // Keep alpha until the destination surface is known.
 fn rgba(value: &str) -> Option<u32> {
     let hex = value.strip_prefix('#')?;
@@ -325,6 +332,22 @@ impl ColorTheme {
             ),
             ("foreground", p.text),
             ("descriptionForeground", p.dim),
+            (
+                "editorError.foreground",
+                if light { 0xe51400 } else { 0xf14c4c },
+            ),
+            (
+                "editorInfo.foreground",
+                if light { 0x1a85ff } else { 0x3794ff },
+            ),
+            ("gitDecoration.addedResourceForeground", p.added),
+            ("gitDecoration.untrackedResourceForeground", p.added),
+            ("gitDecoration.modifiedResourceForeground", p.modified),
+            (
+                "gitDecoration.deletedResourceForeground",
+                if light { 0xad0707 } else { 0xc74e39 },
+            ),
+            ("gitDecoration.ignoredResourceForeground", p.dim),
             ("focusBorder", p.accent),
             ("editor.background", p.editor),
             ("editor.foreground", p.editor_text),

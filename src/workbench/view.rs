@@ -764,6 +764,57 @@ impl Workbench {
             ).track_scroll(scroll).flex_1().min_h_0())
     }
 
+    fn decorate_file_row(
+        &self,
+        mut row: Stateful<Div>,
+        path: &Path,
+        tab: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let Some(item) = self.file_decorations.entries.get(path) else {
+            return row;
+        };
+        let palette = theme::palette(cx);
+        let (badges, colors, surface) = if tab {
+            (
+                "workbench.editor.decorations.badges",
+                "workbench.editor.decorations.colors",
+                palette.tab,
+            )
+        } else {
+            (
+                "explorer.decorations.badges",
+                "explorer.decorations.colors",
+                palette.sidebar,
+            )
+        };
+        if self.settings.at(Some(path), colors, "") != false
+            && let Some(color) = item
+                .color
+                .as_deref()
+                .and_then(|id| theme::named_color(cx, id, surface))
+        {
+            row = row.text_color(rgb(color));
+        }
+        if self.settings.at(Some(path), badges, "") != false
+            && let Some(badge) = &item.badge
+        {
+            row = row.child(
+                div()
+                    .flex_shrink_0()
+                    .max_w(px(58.))
+                    .truncate()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(badge.clone()),
+            );
+        }
+        if let Some(text) = item.tooltip.clone() {
+            row = row.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx));
+        }
+        row
+    }
+
     fn tree(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let edit = self.explorer.edit.as_ref().and_then(|edit| {
@@ -799,6 +850,9 @@ impl Workbench {
                             .folder(&self.workspace.root, true, self.expanded, cx),
                     )
                     .child(label(self.workspace.project.name().to_uppercase()))
+                    .when(!self.workspace.project.multi(), |s| {
+                        self.decorate_file_row(s, &self.workspace.root, false, cx)
+                    })
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|this, e: &gpui::MouseDownEvent, w, cx| {
@@ -929,8 +983,9 @@ impl Workbench {
                                                 name(&path)
                                             },
                                         ))
+                                        .map(|s| this.decorate_file_row(s, &path, false, cx))
                                         .when_some(status, |s, text| {
-                                            s.child(label(text.to_string()))
+                                            s.child(label(text.to_string()).text_color(rgb(color)))
                                         })
                                         .on_mouse_down(
                                             MouseButton::Right,
@@ -1104,6 +1159,9 @@ impl Workbench {
                             .truncate()
                             .child(tab.title().to_owned()),
                     )
+                    .when_some(tab.decoration_path(), |s, path| {
+                        self.decorate_file_row(s, path, true, cx)
+                    })
                     .when_some(subtitle, |s, path| {
                         s.child(
                             div()
@@ -2523,6 +2581,7 @@ impl Render for Workbench {
         self.sync_lenses(cx);
         self.sync_document_links(cx);
         let size = window.viewport_size();
+        self.sync_file_decorations(f32::from(size.height));
         let minimum = (57. + self.groups.layout.minimum()[1]).max(215.);
         self.bottom_height = self
             .bottom_height

@@ -12,6 +12,7 @@ mod diff;
 mod document_links;
 mod editor_switch;
 mod explorer;
+mod file_decorations;
 mod file_icons;
 mod files;
 mod folding;
@@ -755,6 +756,7 @@ pub struct Workbench {
     trust: trust::State,
     gutters: scm_gutter::Gutters,
     decorations: decorations::Decorations,
+    file_decorations: file_decorations::Files,
     contributions: menus::Contributions,
     contributed_themes: Vec<theme::ColorTheme>,
     themes: Vec<theme::ColorTheme>,
@@ -876,6 +878,7 @@ impl Workbench {
             trust: Default::default(),
             gutters: Default::default(),
             decorations: Default::default(),
+            file_decorations: Default::default(),
             contributions: menus::Contributions::new(window, cx),
             contributed_themes: Vec::new(),
             themes: theme::builtins(),

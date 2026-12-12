@@ -23,6 +23,14 @@ use std::{
 };
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct FileDecoration {
+    pub path: PathBuf,
+    pub badge: Option<String>,
+    pub tooltip: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct Lookup {
     pub id: Option<u64>,
     pub feature: String,
@@ -534,6 +542,13 @@ pub struct StatusEntry {
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    FileDecorationProviders {
+        enabled: bool,
+    },
+    FileDecorations {
+        version: u64,
+        entries: Vec<FileDecoration>,
+    },
     Menus(Menus),
     Diff(Box<Diff>),
     VirtualDocument(Box<VirtualDocument>),

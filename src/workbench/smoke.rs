@@ -269,6 +269,11 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_FILE_DECORATIONS_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/file-decoration-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_QUICK_INPUT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LIVE_INPUT_PROBE").is_some()
     {
@@ -727,6 +732,46 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_FILE_DECORATIONS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.file-decoration-test"));
+        view.read_with(cx, |app, _| app.execute("decoration.start"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .file_decorations
+            .entries
+            .get(&file)
+            .is_some_and(|d| d.badge.as_deref() == Some("D")));
+        view.read_with(cx, |app, cx| {
+            assert_eq!(
+                app.file_decorations.entries[&root].badge.as_deref(),
+                Some("●")
+            );
+            let d = &app.file_decorations.entries[&file];
+            assert_eq!(d.tooltip.as_deref(), Some("Review notes.txt"));
+            assert!(
+                theme::named_color(cx, d.color.as_deref().unwrap(), theme::palette(cx).sidebar)
+                    .is_some()
+            );
+            assert!(
+                app.tabs
+                    .iter()
+                    .any(|tab| tab.decoration_path() == Some(file.as_path()))
+            );
+        });
+        draw(cx, "file-decorations");
+        view.read_with(cx, |app, _| app.execute("decoration.change"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .file_decorations
+            .entries
+            .get(&file)
+            .is_some_and(|d| d.badge.as_deref() == Some("A")));
+        view.read_with(cx, |app, _| app.execute("decoration.stop"));
+        wait_for!(|app: &Workbench, _: &App| app.file_decorations.entries.is_empty());
+        draw(cx, "file-decorations-cleared");
+        println!(
+            "Verified Explorer, parent folder and editor tab decoration requests, refresh and disposal."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_LIVE_INPUT_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.quick-input-test"));
         view.read_with(cx, |app, _| app.execute("quick.testLivePick"));

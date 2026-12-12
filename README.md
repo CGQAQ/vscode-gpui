@@ -148,6 +148,8 @@ The profile stores up to 100 entries in `recent.json`. A temporary text preview 
 
 ## Manage files in Explorer
 
+Extensions can show badges, colors and tooltips on files in Explorer and on editor tabs. A dot on a folder can indicate a decorated child. Set `explorer.decorations.badges`, `explorer.decorations.colors`, `workbench.editor.decorations.badges` or `workbench.editor.decorations.colors` to `false` to hide a particular indicator.
+
 Click a file once in Explorer or Search to preview it in an italic tab. Double-click the file or its tab, edit it, or press **⌘K Enter** to keep it open. Each editor group has one preview. Use **Workbench · Enable Preview** in Settings to turn previews off. **Workbench · Preview From Quick Open** opts Quick Open into the same behavior.
 
 Press **Ctrl+Shift+E** on Windows or **⇧⌘E** on macOS to focus the tree. Use the arrow keys to navigate and **Enter** to open a file or expand a folder. The toolbar creates files and folders in the selected directory, or beside the selected file. Enter a single name and press **Enter** to finish or **Escape** to cancel. **Ctrl+N** or **⌘N** opens an untitled editor.

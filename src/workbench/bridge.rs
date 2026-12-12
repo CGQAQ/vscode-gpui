@@ -234,6 +234,7 @@ impl Workbench {
         self.progress.clear();
         self.gutters.clear(cx);
         self.decorations.clear(cx);
+        self.file_decorations = Default::default();
         self.language = Default::default();
         self.disconnect_notebooks();
         self.tasks.disconnected();
@@ -326,6 +327,11 @@ impl Workbench {
             Event::ScmGutter { session, ranges } => self.receive_scm_gutter(session, ranges, cx),
             Event::NavigateScmChange { previous } => self.navigate_scm_change(previous, cx),
             Event::Decorations { update } => self.decorate(update, cx),
+            Event::FileDecorationProviders { enabled } => {
+                self.file_decorations.enable(enabled);
+                self.sync_file_decorations(f32::from(window.viewport_size().height));
+            }
+            Event::FileDecorations { version, entries } => self.file_decorations.receive(version, entries),
             Event::RevealRange {
                 path,
                 start,

@@ -13,6 +13,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isWithin } from './workspace.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
+import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createAccounts } from './accounts.mjs';
 import { foldingCommands } from './folding.mjs';
@@ -90,6 +91,7 @@ const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
 const docs = createDocuments({ applyNotebookEdits: edits => notebooks.applyEdits(edits), folders: init.workspace.folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
+const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });
 
@@ -252,6 +254,7 @@ const services = {
   ...docs.services, ...ui.services,
   MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
   MainThreadEditorTabs: tabs.service,
+  MainThreadDecorations: fileDecorations.service,
   ...createAccounts({ ext, activate, request }),
   MainThreadTreeViews: trees.service,
   MainThreadConfiguration: settings.service,
@@ -364,6 +367,7 @@ function dispatch(task) {
 
 const events = {
   ...docs.events, ...ui.events,
+  fileDecorations: fileDecorations.observe,
   async tabs(event) {
     await tabs.sync(event);
     await diff.sync(event);

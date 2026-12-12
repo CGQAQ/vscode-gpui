@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.145.0
+
+Extensions can decorate local files in Explorer and editor tabs with badges, theme colors and tooltips. Propagated changes mark containing folders, and disposed providers and late responses are cleared.
+
 ## 0.144.0
 
 Extension trees that enable multiple selection now support Shift ranges and Command-click or Ctrl-click toggles. Menus adapt to the selected rows and multi-row drags pass original items to the provider.

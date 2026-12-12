@@ -1,0 +1,15 @@
+{
+  "publisher": "gpui",
+  "name": "file-decoration-test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "decoration.start", "title": "Start Decorations" },
+      { "command": "decoration.change", "title": "Change Decoration" },
+      { "command": "decoration.extra", "title": "Add Decoration Provider" },
+      { "command": "decoration.stop", "title": "Dispose Decorations" }
+    ]
+  }
+}
