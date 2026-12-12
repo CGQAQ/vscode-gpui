@@ -1,10 +1,16 @@
 use super::*;
 use crate::workbench::source_control::Change;
+use gpui_kit::component::input::Textarea;
 
 impl Workbench {
     pub(super) fn changes(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let empty = col().flex_1().min_h_0();
+        let empty = col()
+            .flex_1()
+            .min_h_0()
+            .when(!self.git.branch.is_empty(), |s| {
+                s.child(self.commit_controls(cx))
+            });
         if self.git.changes.is_empty() {
             let message = self.git.error.clone().unwrap_or_else(|| {
                 if self.git.branch.is_empty() {
@@ -75,6 +81,60 @@ impl Workbench {
             .flex_1()
             .min_h_0(),
         )
+    }
+
+    fn commit_controls(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let running = self.git_commit.running;
+        let enabled = !running
+            && self.git_update.is_none()
+            && self.git.changes.first().is_some_and(|c| c.staged)
+            && !self.git.changes.iter().any(|c| c.conflict)
+            && !self.git_commit.input.read(cx).value().trim().is_empty();
+        col()
+            .h(px(90.))
+            .flex_shrink_0()
+            .px(px(12.))
+            .gap(px(6.))
+            .child(
+                div()
+                    .h(px(48.))
+                    .flex_shrink_0()
+                    .capture_key_down(cx.listener(|app, e: &KeyDownEvent, w, cx| {
+                        if e.keystroke.key == "enter"
+                            && e.keystroke.modifiers == gpui::Modifiers::secondary_key(cx)
+                            && !app.git_commit.input.read(cx).is_composing()
+                        {
+                            w.prevent_default();
+                            cx.stop_propagation();
+                            app.commit_staged(w, cx);
+                        }
+                    }))
+                    .child(
+                        Textarea::new(&self.git_commit.input)
+                            .h(px(48.))
+                            .readonly(running),
+                    ),
+            )
+            .child(
+                row()
+                    .id("git.commitStaged")
+                    .h(px(26.))
+                    .justify_center()
+                    .gap(px(5.))
+                    .rounded(px(2.))
+                    .text_size(px(12.))
+                    .bg(rgb(colors.button))
+                    .text_color(rgb(colors.button_text))
+                    .child("✓")
+                    .child(if running { "Committing…" } else { "Commit" })
+                    .when(!enabled, |s| s.opacity(0.5))
+                    .when(enabled, |s| {
+                        s.cursor_pointer()
+                            .hover(|s| s.bg(rgb(colors.button_hover)))
+                            .on_click(cx.listener(|app, _, w, cx| app.commit_staged(w, cx)))
+                    }),
+            )
     }
 
     fn change_row(&self, ix: usize, change: &Change, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -151,7 +211,7 @@ impl Workbench {
                     .child(icon(
                         if busy { icons::ELLIPSIS } else { glyph },
                         16.,
-                        if self.git_update.is_some() {
+                        if self.git_update.is_some() || self.git_commit.running {
                             colors.dim
                         } else {
                             colors.text

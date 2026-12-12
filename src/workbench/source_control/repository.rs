@@ -1,4 +1,5 @@
 //! Read snapshots from Git porcelain v2. Index operations always name one literal path.
+mod commit;
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     collections::BTreeSet,
@@ -15,6 +16,7 @@ const LIMIT: usize = 16 * 1024 * 1024;
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Repository {
     pub branch: String,
+    head: String,
     pub changes: Vec<Change>,
     pub error: Option<String>,
 }
@@ -36,7 +38,7 @@ struct Blob {
     oid: String,
 }
 
-fn git(root: &Path) -> Command {
+fn git_process(root: &Path) -> Command {
     let mut git = Command::new("git");
     // An inherited GIT_DIR, GIT_INDEX_FILE or pathspec setting could redirect
     // a mutation into a different checkout than the one the user selected.
@@ -59,8 +61,6 @@ fn git(root: &Path) -> Command {
             "-c",
             "core.fsmonitor=false",
             "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
             "submodule.recurse=false",
         ]);
     if cfg!(test)
@@ -72,6 +72,13 @@ fn git(root: &Path) -> Command {
             .env("XDG_CONFIG_HOME", "/dev/null");
     }
     git
+}
+
+// Reading status and updating the index must never run repository hooks.
+fn git(root: &Path) -> Command {
+    let mut cmd = git_process(root);
+    cmd.args(["-c", "core.hooksPath=/dev/null"]);
+    cmd
 }
 
 // Bound output while the child is running, including for compressed blobs.
@@ -285,6 +292,7 @@ impl Repository {
         if result.branch == "(detached)" {
             result.branch = head_oid.chars().take(8).collect();
         }
+        result.head = head_oid;
         result
             .changes
             .sort_by(|a, b| b.staged.cmp(&a.staged).then_with(|| a.path.cmp(&b.path)));
@@ -479,6 +487,90 @@ mod tests {
             self.run(&["add", "-A"]);
             self.run(&["commit", "-qm", message]);
         }
+    }
+
+    #[test]
+    fn commit_creates_initial_commit_using_only_the_index() -> Result<()> {
+        let f = Fixture::new();
+        f.run(&["config", "user.name", "Fixture"]);
+        f.run(&["config", "user.email", "fixture@example.invalid"]);
+        f.write("partial", "staged");
+        f.run(&["add", "partial"]);
+        f.write("partial", "working");
+        f.write("untracked", "extra");
+        assert!(f.load().prepare_commit(" \n".into()).is_err());
+        let message = "-F multiline subject\n\nBody 🌱";
+        let plan = f.load().prepare_commit(message.into())?;
+        assert_eq!(plan.count(), 1);
+        plan.run()?;
+        let log = output(git(&f.root).args(["log", "-1", "--format=%B"]), 1024)?;
+        assert_eq!(String::from_utf8(log)?.trim_end(), message);
+        let committed = output(git(&f.root).args(["show", "HEAD:partial"]), 1024)?;
+        assert_eq!(committed, b"staged");
+        assert_eq!(fs::read_to_string(f.root.join("partial"))?, "working");
+        let repo = f.load();
+        assert_eq!(repo.changes.len(), 2);
+        assert!(repo.changes.iter().all(|c| !c.staged));
+        assert!(repo.prepare_commit("empty".into()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn commit_rejects_hidden_or_changed_staging_and_switched_branches() -> Result<()> {
+        let f = Fixture::new();
+        fs::create_dir(f.root.join("inner"))?;
+        f.write("a", "outside");
+        f.commit("base");
+        f.write("inner/a", "one");
+        f.run(&["add", "inner/a"]);
+        let old = f.load().prepare_commit("first".into())?;
+        f.write("inner/a", "two");
+        f.run(&["add", "inner/a"]);
+        assert!(old.run().unwrap_err().to_string().contains("preview"));
+        let ready = f.load().prepare_commit("second".into())?;
+        f.run(&["checkout", "-b", "other"]);
+        assert!(ready.run().unwrap_err().to_string().contains("preview"));
+        f.write("a", "changed");
+        f.run(&["add", "a"]);
+        let inner = Repository::load(&f.root.join("inner"));
+        assert!(
+            inner
+                .prepare_commit("partial".into())?
+                .run()
+                .unwrap_err()
+                .to_string()
+                .contains("preview")
+        );
+        assert_eq!(f.load().changes.iter().filter(|c| c.staged).count(), 2);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn commit_respects_custom_hooks_and_preserves_rejected_index() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let f = Fixture::new();
+        f.run(&["config", "user.name", "Fixture"]);
+        f.run(&["config", "user.email", "fixture@example.invalid"]);
+        f.run(&["config", "core.hooksPath", "checks"]);
+        fs::create_dir(f.root.join("checks"))?;
+        f.write(
+            "checks/pre-commit",
+            "#!/bin/sh\necho 'run tests first' >&2\nexit 1\n",
+        );
+        fs::set_permissions(
+            f.root.join("checks/pre-commit"),
+            fs::Permissions::from_mode(0o755),
+        )?;
+        f.write("selected", "new");
+        f.run(&["add", "selected"]);
+        let pending = f.load();
+        let plan = pending.prepare_commit("test".into())?;
+        let error = plan.run().unwrap_err().to_string();
+        assert!(error.contains("run tests first"), "{error}");
+        assert_eq!(plan.message, "test");
+        assert_eq!(f.load(), pending);
+        Ok(())
     }
 
     #[test]

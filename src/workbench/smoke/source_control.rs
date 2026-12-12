@@ -188,9 +188,9 @@ pub(super) async fn exercise(
     };
     key(cx, "ctrl-shift-g");
     wait!(|a: &Workbench| rows(a, &[true, false]));
-    click(cx, 120., 104.);
+    click(cx, 120., 194.);
     wait!(|a: &Workbench| comparison(a, "Index"));
-    click(cx, 120., 148.);
+    click(cx, 120., 238.);
     wait!(|a: &Workbench| a.tabs.len() == 4 && comparison(a, "Working Tree"));
     handle
         .update(cx, |_, w, cx| {
@@ -203,10 +203,10 @@ pub(super) async fn exercise(
         .unwrap();
     verify(&indexed);
 
-    click(cx, 261., 104.); // Unstage from the first staged row.
+    click(cx, 261., 194.); // Unstage from the first staged row.
     wait!(|a: &Workbench| rows(a, &[false]));
     verify(HEAD);
-    click(cx, 261., 104.); // The first working row now occupies the same position.
+    click(cx, 261., 194.); // The first working row now occupies the same position.
     wait!(|a: &Workbench| rows(a, &[true]));
     verify(&working);
     assert_eq!(

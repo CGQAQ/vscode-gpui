@@ -1,6 +1,8 @@
-//! Git status, immutable comparisons and explicit, single-path index operations.
+//! Git status, immutable comparisons, single-path index operations and staged commits.
+mod commit;
 mod repository;
 use super::*;
+pub(super) use commit::CommitBox;
 pub(super) use repository::{Change, Repository};
 
 impl Workbench {
@@ -12,6 +14,7 @@ impl Workbench {
                     if app.sidebar_visible
                         && app.sidebar == Sidebar::Git
                         && app.git_update.is_none()
+                        && !app.git_commit.running
                         && app.git_task.is_none()
                     {
                         app.refresh_git(cx);
@@ -41,6 +44,9 @@ impl Workbench {
     }
 
     pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if command == "git.commitStaged" {
+            return self.commit_staged(w, cx);
+        }
         let path = match self.tabs.get(self.active) {
             Some(Tab::Diff(editor, _)) => editor.git.as_ref().map(|(path, _)| path.as_path()),
             _ => self.active_path(),
@@ -134,7 +140,7 @@ impl Workbench {
     }
 
     pub(super) fn update_index(&mut self, change: Change, w: &mut Window, cx: &mut Context<Self>) {
-        if self.git_update.is_some() {
+        if self.git_update.is_some() || self.git_commit.running {
             return;
         }
         if change.conflict {
@@ -157,7 +163,7 @@ impl Workbench {
     }
 
     fn stage_change(&mut self, change: Change, cx: &mut Context<Self>) {
-        if self.git_update.is_some() {
+        if self.git_update.is_some() || self.git_commit.running {
             return;
         }
         if !change.staged

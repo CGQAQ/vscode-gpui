@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.47.0
+
+Commit staged changes from Source Control with **⌘Enter** or the Commit button. The app confirms the repository and checks that the branch and staged changes still match the preview.
+
 ## 0.46.0
 
 Search all matches, including unsaved text, with regex, case, word and path filters. **⇧⌘H** previews replacements. Confirmed edits open for review with per-file undo and stale-result checks.

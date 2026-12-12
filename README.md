@@ -102,7 +102,7 @@ Press **⌘1** or **⌘2** to focus a group. Drag the divider to resize it and d
 
 Press **⌃⇧G** to open Source Control. Click an entry under **Staged Changes** to compare HEAD with the Git index. Under **Changes**, the comparison shows the index against the working file, including unsaved text when the file is open. A partially staged file appears in both sections. Use the open-file icon on a row to edit the file. Click a row again to refresh its comparison.
 
-Use **+** to stage the saved file and **−** to unstage it without changing its contents on disk. For conflicts, review your resolution before confirming the staging request. Code GPUI skips submodules, treats renames as an addition and a deletion, and rejects staging through symlinks or with Git filters. Commit, push and discard remain available through your shell.
+Use **+** to stage the saved file and **−** to unstage it without changing its contents on disk. For conflicts, review your resolution before confirming the staging request. Code GPUI skips submodules, treats renames as an addition and a deletion, and rejects staging through symlinks or with Git filters. Enter a message above the staged changes and press **⌘Enter** or click **Commit**. Confirm the repository and branch before proceeding. Git can run configured hooks and signing tools. Only staged content is committed. A failed commit leaves the message available to correct and retry. Push and discard remain available through your shell.
 
 ## Review changes
 
