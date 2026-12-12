@@ -135,6 +135,10 @@ export function launchPicker({ workspace, contributions, request, activate, api,
       }
     }
     config = substitute(config, workspace, folder, file);
+    // A launch such as ${workspaceFolder}/app.js must match native breakpoint paths.
+    if (process.platform === 'win32' && typeof config.program === 'string' && /^[a-z]:[\\/]/i.test(config.program)) {
+      config.program = config.program.replaceAll('/', '\\');
+    }
     // Resolve local working directories without changing the host process cwd.
     const base = folder?.uri.fsPath ?? dirname(workspace.configuration.fsPath);
     if (config.request === 'launch' && config.cwd === undefined) config.cwd = base;

@@ -274,7 +274,7 @@ impl Workbench {
                     .is_some_and(|arg| arg == "--smoke-test")
                     && std::env::var_os("CODE_GPUI_CLAUDE_VSIX").is_some()
                 {
-                    // Third-party UI smoke tests never read or update the login keychain.
+                    // Third-party UI smoke tests never read or update stored secrets.
                     self.reply(request_id, true, Value::Null);
                     return Ok(());
                 }
@@ -770,7 +770,7 @@ impl Workbench {
                 } else {
                     None
                 };
-                // A change in script permission or resource roots needs a fresh WKWebView.
+                // A change in script permission or resource roots needs a fresh webview.
                 if let Some(view) = existing
                     && view.scripts == enable_scripts
                     && view.roots == roots
@@ -800,34 +800,35 @@ impl Workbench {
                     if secondary {
                         panel.native().reserve_action::<Cmd>();
                     }
-                    // A click in WKWebView can bypass GPUI's mouse listeners.
-                    #[cfg(target_os = "macos")]
-                    let focus_subscription = view_id.is_none().then(|| {
+                    // A click in the browser can bypass GPUI's mouse listeners.
+                    #[cfg(any(target_os = "macos", windows))]
+                    let focus_subscription = (cfg!(windows) || view_id.is_none()).then(|| {
                         let panel_id = id.clone();
-                        cx.on_focus(
-                            &panel.native().focus_handle(cx),
-                            window,
-                            move |app, w, cx| {
-                                if let Some(ix) = app.panel_index(&panel_id)
-                                    && app.active != ix
-                                    && app
-                                        .groups
-                                        .group_of(ix)
-                                        .is_some_and(|g| app.groups.selected(g) == Some(ix))
-                                {
-                                    app.activate(ix, false, w, cx);
-                                }
-                            },
-                        )
+                        let focus = panel.focus_handle(cx);
+                        cx.on_focus(&panel.focus_handle(cx), window, move |app, w, cx| {
+                            if app.picker.is_some() {
+                                app.dismiss(w, cx);
+                                w.focus(&focus, cx);
+                            }
+                            if let Some(ix) = app.panel_index(&panel_id)
+                                && app.active != ix
+                                && app
+                                    .groups
+                                    .group_of(ix)
+                                    .is_some_and(|g| app.groups.selected(g) == Some(ix))
+                            {
+                                app.activate(ix, false, w, cx);
+                            }
+                        })
                     });
                     let pane = WebPane {
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         _focus_subscription: focus_subscription,
                         secondary: view_id.clone().filter(|_| secondary),
                         view_type,
                         id,
                         title,
-                        // The view survives a change of WebKit resource roots or permissions.
+                        // The view survives a change of resource roots or permissions.
                         description: side.and_then(|ix| self.views[ix].description.take()),
                         badge: side.and_then(|ix| self.views[ix].badge.take()),
                         panel,

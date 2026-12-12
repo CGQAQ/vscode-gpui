@@ -15,10 +15,12 @@ exports.activate = context => {
       });
     },
   });
-  const process = vscode.window.registerTerminalProfileProvider('fixture.process', {
+  const processProfile = vscode.window.registerTerminalProfileProvider('fixture.process', {
     provideTerminalProfile() {
+      const windows = process.platform === 'win32';
       return new vscode.TerminalProfile({
-        name: 'Profile process', shellPath: '/bin/cat', shellArgs: ['-u'],
+        name: 'Profile process', shellPath: windows ? vscode.env.shell : '/bin/cat',
+        shellArgs: windows ? ['/d'] : ['-u'],
         env: { TEST_PROFILE: 'active' }, message: 'Profile process ready',
       });
     },
@@ -41,5 +43,5 @@ exports.activate = context => {
     context.subscriptions.push(provider);
   });
   const unregister = vscode.commands.registerCommand('fixture.removeProfileLinks', () => provider.dispose());
-  context.subscriptions.push(virtual, process, register, unregister);
+  context.subscriptions.push(virtual, processProfile, register, unregister);
 };

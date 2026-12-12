@@ -5,10 +5,11 @@ use anyhow::{Context as _, Result, ensure};
 use workspace::Project;
 
 fn workspace_text(project: &Project, destination: &Path) -> Result<String> {
-    let parent = destination
-        .parent()
-        .context("Missing workspace directory")?
-        .canonicalize()?;
+    let parent = workspace::canonicalize(
+        destination
+            .parent()
+            .context("Missing workspace directory")?,
+    )?;
     let mut folders = Vec::new();
     for folder in &project.folders {
         let path = folder.path.strip_prefix(&parent).unwrap_or(&folder.path);
@@ -135,7 +136,7 @@ mod tests {
     #[test]
     fn save_workspace_round_trips_paths_preserving_the_original() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        let root = tmp.path().canonicalize()?;
+        let root = workspace::canonicalize(tmp.path())?;
         fs::create_dir(root.join("web"))?;
         fs::create_dir(root.join("api"))?;
         let project = Project::open(vec![root.join("api"), root.join("web")])?;

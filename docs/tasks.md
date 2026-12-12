@@ -6,6 +6,8 @@ The **Tasks** panel previews the executable and arguments, working directory and
 
 Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, and click **Stop** or run **Tasks: Terminate Task** to cancel. The same panel is available from **Tasks: Show Task Output**.
 
+On Windows, shell tasks default to Windows PowerShell without a startup profile. Use a process task to pass arguments directly to an executable. **Stop** uses Windows taskkill to end the running task and its child processes. If taskkill is unavailable, only the launched process is stopped.
+
 ## Debug tasks
 
 In `.vscode/launch.json`, set `preLaunchTask` to a task label such as `Build`, a task definition, or `${defaultBuildTask}`. Use `postDebugTask` for a task to offer when the session finishes. Both go through command review, including their dependencies. A declined or cancelled prerequisite, nonzero exit, or error from a problem matcher stops the launch. Background watchers require readiness detection and cannot be used for these hooks yet.
@@ -25,8 +27,8 @@ Create a file named `.vscode/tasks.json` in a scratch project.
     {
       "label": "Print workspace name",
       "type": "process",
-      "command": "/usr/bin/printf",
-      "args": ["Project %s\\n", "${workspaceFolderBasename}"],
+      "command": "node",
+      "args": ["-e", "console.log('Project', process.argv[1])", "--", "${workspaceFolderBasename}"],
       "group": "build"
     },
     {

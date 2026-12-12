@@ -281,7 +281,7 @@ mod tests {
     fn shell_picker_prefers_innermost_root_without_changing_original_indices() -> anyhow::Result<()>
     {
         let temp = tempfile::tempdir()?;
-        let top = temp.path().canonicalize()?;
+        let top = workspace::canonicalize(temp.path())?;
         let child = top.join("child");
         let other = top.join("other");
         std::fs::create_dir(&child)?;

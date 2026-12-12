@@ -1,5 +1,7 @@
-// Installed by WebKit at document start, before the extension's own scripts.
+// Installed at document start, before the extension's own scripts.
 (() => {
+    // WebView2 injects initialization scripts into subframes too.
+    if (window !== window.top) return;
     const documentURL = window.location.href;
     window.addEventListener("load", () => window.ipc.postMessage(documentURL), { once: true });
     const key = "vscode.webview.state";
@@ -50,7 +52,7 @@
     // WKNavigationDelegate and even an entry module's load event may finish
     // before a deferred import installs the page's message listener. Observe
     // only the first registration, then restore the native method. Use real
-    // postMessage so WebKit supplies the actual origin and source window.
+    // postMessage so the browser supplies the actual origin and source window.
     const deliver = window.postMessage.bind(window);
     const original = window.addEventListener;
     const own = Object.getOwnPropertyDescriptor(window, "addEventListener");

@@ -1,7 +1,7 @@
 // Load declarative extension snippets without activating any extension code.
 import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join, relative } from 'node:path';
 import { match } from 'vs/base/common/glob.js';
 import { parse } from 'vs/base/common/json.js';
 
@@ -57,7 +57,8 @@ async function read(file, budget) {
   const handle = await open(file.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const { dev, ino, size } = await handle.stat();
-    if (meta.dev !== dev || meta.ino !== ino || meta.size !== size || await realpath(file.path) !== file.path) return;
+    // Windows realpath can return an uppercase drive even for a lowercase URI.fsPath.
+    if (meta.dev !== dev || meta.ino !== ino || meta.size !== size || relative(file.path, await realpath(file.path))) return;
     if (size > budget.input) return;
     budget.input -= size;
     const buffer = Buffer.alloc(size);

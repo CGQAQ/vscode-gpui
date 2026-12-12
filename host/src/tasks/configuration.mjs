@@ -118,13 +118,30 @@ function substitutions(layout, workspace, file) {
 
 // ShellExecution(command, args) keeps argument boundaries. A commandLine is
 // deliberately shell syntax and goes through exactly as displayed for review.
-function quoted(input, substitute) {
-  const value = substitute(typeof input === 'string' ? input : input?.value);
-  if (input.quoting === 3 || input.quoting === 'weak') {
+function quoted(value, quoting) {
+  if (quoting === 3 || quoting === 'weak') {
     return '"' + value.replace(/(["\\])/g, '\\$1') + '"';
   }
   if (/^[\w@%+=:,./-]+$/.test(value)) return value;
   return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+function shellCommand(execution, substitute, shell) {
+  if (execution.commandLine != null) return substitute(execution.commandLine);
+  const inputs = [execution.command, ...(execution.args ?? [])];
+  const values = inputs.map(input => substitute(typeof input === 'string' ? input : input?.value));
+  if (!shell) return values.map((value, i) => quoted(value, inputs[i].quoting)).join(' ');
+  // Windows PowerShell rebuilds the command line for native executables.
+  // Escape embedded double quotes and protect a quoted trailing backslash.
+  const legacy = shell === 'powershell' && /\.(exe|com)$/i.test(values[0]);
+  return '& ' + values.map((value, i) => {
+    if (legacy && i > 0) {
+      value = value.replace(/(\\*)"/g, '$1$1\\"') || '""';
+      if (/\s/.test(value)) value = value.replace(/\\+$/, '$&$&');
+    }
+    // PowerShell treats typographic apostrophes as string delimiters too.
+    return "'" + value.replace(/['\u2018-\u201b]/g, '$&$&') + "'";
+  }).join(' ');
 }
 
 export function plan(task, layout, file) {
@@ -151,11 +168,12 @@ export function plan(task, layout, file) {
     executable = sub(execution.process);
     args = (execution.args ?? []).map(sub);
   } else {
-    executable = sub(options.executable || process.env.SHELL || '/bin/sh');
-    const line = execution.commandLine != null ? sub(execution.commandLine) :
-      [execution.command, ...(execution.args ?? [])].map(arg => quoted(arg, sub)).join(' ');
+    executable = sub(options.executable || (platform === 'windows' ? 'powershell.exe' : process.env.SHELL || '/bin/sh'));
+    const powershell = /^(powershell|pwsh)(?:\.exe)?$/.exec(basename(executable).toLowerCase())?.[1];
+    const defaults = powershell ? ['-NoProfile', '-NonInteractive', '-Command'] : ['-c'];
+    const line = shellCommand(execution, sub, powershell);
     if (!line.trim()) throw new Error('The task command is empty');
-    args = [...(options.shellArgs ?? ['-c']).map(sub), line];
+    args = [...(options.shellArgs ?? defaults).map(sub), line];
   }
   if (!executable) throw new Error('The task executable is empty');
   return { executable, args, cwd, env, keys };

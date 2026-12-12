@@ -66,6 +66,7 @@ fn default_matches(shortcut: &Shortcut, os: OperatingSystem) -> bool {
             .any(|(command, _, keys)| *command == id && matches(keys))
         || matches(match id {
             "undo" => "cmd-z",
+            "redo" if os == OperatingSystem::Windows => "ctrl-y",
             "redo" => "cmd-shift-z",
             "editor.action.selectAll" => "cmd-a",
             "editor.action.clipboardCutAction" => "cmd-x",

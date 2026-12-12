@@ -221,7 +221,7 @@ pub fn find_all(
         .build()?;
     let mut budget = MAX_EDIT_BYTES;
     for folder in &project.folders {
-        let root = folder.path.canonicalize()?;
+        let root = super::canonicalize(&folder.path)?;
         let include = globs(&root, &query.include)?;
         let exclude = globs(&root, &query.exclude)?;
         for path in files(project, &root, Some(MAX_BYTES)) {
@@ -330,7 +330,7 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
             (Some(*version), std::borrow::Cow::Borrowed(text.as_ref()))
         } else {
             ensure!(
-                path.canonicalize()? == *path,
+                super::canonicalize(path)? == *path,
                 "File path changed. Refresh Search."
             );
             let (raw, order) = read(path)?;
@@ -499,7 +499,9 @@ mod tests {
     #[test]
     fn stale_disk_and_dirty_documents_abort_the_transaction() {
         let root = tempfile::tempdir().unwrap();
-        let a = root.path().canonicalize().unwrap().join("a");
+        let a = crate::workspace::canonicalize(root.path())
+            .unwrap()
+            .join("a");
         let b = a.with_file_name("b");
         fs::write(&a, "saved").unwrap();
         fs::write(&b, "abc").unwrap();

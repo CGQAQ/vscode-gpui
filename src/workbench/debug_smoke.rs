@@ -1,6 +1,6 @@
 //! Drives the actual Run and Debug controls through GPUI's keyboard dispatch.
 use super::*;
-use gpui::{App, Keystroke, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point, px};
+use gpui::{App, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point, px};
 use gpui_kit::component::input::{GutterColumn, InputHitArea};
 
 pub(super) async fn exercise(
@@ -19,8 +19,8 @@ pub(super) async fn exercise(
     std::fs::write(root.join(".vscode/tasks.json"), json!({
         "version": "2.0.0",
         "tasks": [
-            {"label":"Prepare debugger","type":"process","command":"/usr/bin/printf","args":["Before launch"]},
-            {"label":"Finish debugger","type":"process","command":"/usr/bin/printf","args":["After stop"]}
+            {"label":"Prepare debugger","type":"process","command":"node","args":["-e","console.log('Before launch')"]},
+            {"label":"Finish debugger","type":"process","command":"node","args":["-e","console.log('After stop')"]}
         ]
     }).to_string()).unwrap();
     std::fs::copy(sample.join("demo.counter"), &program).unwrap();
@@ -42,7 +42,7 @@ pub(super) async fn exercise(
         handle
             .update(cx, |_, w, cx| {
                 w.draw(cx).clear(cx);
-                w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+                w.dispatch_keystroke(smoke::keystroke(key), cx)
             })
             .unwrap();
     };

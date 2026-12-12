@@ -49,15 +49,13 @@ impl Launch {
                 continue;
             }
             if arg == "--extension" {
-                extensions.push(
-                    PathBuf::from(args.next().context("Missing --extension path")?)
-                        .canonicalize()?,
-                );
+                extensions.push(workspace::canonicalize(
+                    args.next().context("Missing --extension path")?,
+                )?);
                 continue;
             }
             let path = PathBuf::from(arg);
-            let path = path
-                .canonicalize()
+            let path = workspace::canonicalize(&path)
                 .with_context(|| format!("Cannot open {}", path.display()))?;
             if path.is_dir() || path.extension().is_some_and(|ext| ext == "code-workspace") {
                 roots.push(path);
@@ -139,10 +137,32 @@ fn main() -> Result<()> {
             cx.bind_keys([KeyBinding::new("f1", Cmd("commands"), None)]);
             cx.bind_keys([
                 KeyBinding::new("f2", Cmd("explorer.rename"), Some("Explorer")),
-                KeyBinding::new("cmd-backspace", Cmd("explorer.trash"), Some("Explorer")),
-                KeyBinding::new("cmd-z", input::Undo, Some("CustomEditor")),
-                KeyBinding::new("cmd-shift-z", input::Redo, Some("CustomEditor")),
+                KeyBinding::new(
+                    if cfg!(windows) {
+                        "delete"
+                    } else {
+                        "cmd-backspace"
+                    },
+                    Cmd("explorer.trash"),
+                    Some("Explorer"),
+                ),
+                KeyBinding::new(
+                    if cfg!(windows) { "ctrl-z" } else { "cmd-z" },
+                    input::Undo,
+                    Some("CustomEditor"),
+                ),
+                KeyBinding::new(
+                    if cfg!(windows) {
+                        "ctrl-shift-z"
+                    } else {
+                        "cmd-shift-z"
+                    },
+                    input::Redo,
+                    Some("CustomEditor"),
+                ),
             ]);
+            #[cfg(windows)]
+            cx.bind_keys([KeyBinding::new("ctrl-y", input::Redo, Some("CustomEditor"))]);
             let item = |title: &'static str, id| MenuItem::action(title, Cmd(id));
             cx.set_menus([
                 Menu::new("Code GPUI").items([
@@ -295,5 +315,11 @@ fn main() -> Result<()> {
                 open(launch, cx);
             }
         });
+    #[cfg(windows)]
+    webview::cleanup_profiles();
+    #[cfg(feature = "smoke")]
+    if workbench::smoke::FAILED.load(std::sync::atomic::Ordering::Relaxed) {
+        anyhow::bail!("Workbench smoke test failed");
+    }
     Ok(())
 }

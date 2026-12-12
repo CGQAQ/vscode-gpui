@@ -4,6 +4,7 @@ import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { SerializableObjectWithBuffers } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
 import { filePath } from './documents.mjs';
+import { isLocalResource } from './webview-uri.mjs';
 
 // Code - OSS replaces typed arrays with references to a shared buffer list.
 // Keep the references intact and encode only the binary sections for JSON.
@@ -49,7 +50,7 @@ export function createPanels({ ext, send, workspace }) {
       type: 'panel', id, title, viewId, viewType: panel.viewType, secondary: panel.secondary, custom: panel.custom,
       ...panel.placement,
       html, enableScripts: options.enableScripts === true,
-      roots: (options.localResourceRoots || []).filter(uri => uri.scheme === 'file' && !uri.authority).map(filePath),
+      roots: (options.localResourceRoots || []).filter(isLocalResource).map(filePath),
     });
     panel.placement = undefined;
     panel.published = true;

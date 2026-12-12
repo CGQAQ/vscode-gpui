@@ -13,6 +13,7 @@ test('single-file browser entry with vscode, fetch, classic worker and desktop c
     browser: './extension', contributes: { commands: [{ command: 'browser.test', title: 'Run' }] },
   }));
   writeFileSync(join(root, 'data.txt'), 'world');
+  writeFileSync(join(p.dir, 'outside.txt'), 'outside');
   writeFileSync(join(root, 'worker.js'), "self.onmessage = event => self.postMessage(event.data.toUpperCase())");
   writeFileSync(join(root, 'extension.js'), `
     const v = require('vscode');
@@ -28,8 +29,10 @@ test('single-file browser entry with vscode, fetch, classic worker and desktop c
         worker.postMessage(data);
         let denied = false;
         try { require('node:fs'); } catch { denied = true; }
+        let outside = 'read';
+        try { await fetch('../outside.txt'); } catch (error) { outside = error.message; }
         const message = [context.extension.id, self === globalThis, typeof process, denied,
-          await (await fetch('data.txt')).text(), await result];
+          await (await fetch('data.txt')).text(), await result, outside];
         worker.terminate();
         await v.window.showInformationMessage(JSON.stringify(message));
       }));
@@ -37,7 +40,7 @@ test('single-file browser entry with vscode, fetch, classic worker and desktop c
   `);
   const h = await launch(t, p, root, 'test/fixture');
   h.command('browser.test');
-  assert.deepEqual(await h.message(), ['local.browser', true, 'undefined', true, 'world', 'SOURCE']);
+  assert.deepEqual(await h.message(), ['local.browser', true, 'undefined', true, 'world', 'SOURCE', 'Resource outside extension']);
   h.command('test.panel');
   assert.equal((await h.next('panel')).type, 'panel');
   await h.stop();

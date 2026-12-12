@@ -362,7 +362,9 @@ impl Workbench {
 #[cfg(feature = "smoke")]
 pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     let project = tempfile::tempdir().unwrap();
-    let root = project.path().canonicalize().unwrap().join("session-test");
+    let root = workspace::canonicalize(project.path())
+        .unwrap()
+        .join("session-test");
     fs::create_dir(&root).unwrap();
     let file = root.join("session.txt");
     fs::write(&file, "before\r\n").unwrap();

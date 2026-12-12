@@ -38,7 +38,9 @@ async function result(h, confirm) {
 test('JSONC workspace tasks stay inert until explicit review, with variables, environment and literal arguments', async t => {
   const p = project(t);
   const marker = join(p.root, 'marker');
-  const text = "a 'quoted' value $(touch unexpected)";
+  const windows = process.platform === 'win32';
+  const text = windows ? "a 'quoted' value $(New-Item unexpected) & echo other" : "a 'quoted' value $(touch unexpected)";
+  const shellArgs = [text, 'a "double quote"', '', 'a path ending in \\'];
   configure(p, [
     {
       type: 'process', label: 'Process', group: { kind: 'build', isDefault: true },
@@ -46,7 +48,10 @@ test('JSONC workspace tasks stay inert until explicit review, with variables, en
       args: ['-e', "require('node:fs').writeFileSync('marker','ok'); console.log(process.env.GREETING, process.argv[1]); console.error('finished'); process.exitCode=7", '${workspaceFolderBasename}'],
       options: { cwd: '${workspaceFolder}', env: { GREETING: 'hello' } },
     },
-    {
+    windows ? {
+      type: 'shell', label: 'Shell', command: process.execPath,
+      args: ['-e', 'console.log(JSON.stringify(process.argv.slice(1)))', '--', ...shellArgs],
+    } : {
       type: 'shell', label: 'Shell', command: '/usr/bin/printf', args: ['%s\\n', text],
       options: { shell: { executable: '/bin/sh', args: ['-c'] } },
     },
@@ -67,7 +72,9 @@ test('JSONC workspace tasks stay inert until explicit review, with variables, en
   assert.match(run.output, /finished/);
   assert.ok(existsSync(marker));
   const shell = await result(h, await review(h, 'Shell'));
-  assert.equal(shell.output, text + '\n');
+  assert.equal(shell.code, 0);
+  if (windows) assert.deepEqual(JSON.parse(shell.output), shellArgs);
+  else assert.equal(shell.output, text + '\n');
   assert.ok(!existsSync(join(p.root, 'unexpected')));
   await h.stop();
 });
@@ -138,12 +145,40 @@ for (const via of ['extension', 'workbench']) {
     const ended = (await h.next('task')).event;
     assert.equal(ended.op, 'ended');
     assert.equal(ended.cancelled, true);
+    // Windows reports TerminateProcess's status. Unix reports the signal separately.
+    assert.equal(ended.code, process.platform === 'win32' ? 1 : undefined);
     assert.deepEqual(await h.message(), [
-      ['start', true, 1], ['pid', true], ['exit', null], ['end', true, 0],
+      ['start', true, 1], ['pid', true], ['exit', ended.code ?? null], ['end', true, 0],
     ]);
     await h.stop();
   });
 }
+
+test('Stop terminates a Windows task and its running child process', { skip: process.platform !== 'win32' }, async t => {
+  const p = project(t);
+  // Use a private pipe to relay readiness. An orphan would otherwise inherit
+  // the task output pipe and delay the end event until it exits on its own.
+  const fixture = [
+    "const { spawn } = require('node:child_process');",
+    "const child = spawn(process.execPath, ['-e',",
+    "  'console.log(JSON.stringify([process.ppid, process.pid])); setTimeout(() => {}, 15000)'",
+    "], { windowsHide: true });",
+    "child.stdout.pipe(process.stdout);",
+  ].join('\n');
+  configure(p, [{ label: 'Tree', type: 'process', command: process.execPath, args: ['-e', fixture] }]);
+  const h = await launch(t, p);
+  h.result(await review(h, 'Tree'), true);
+  assert.equal((await h.next('task')).event.op, 'started');
+  const [parent, child] = JSON.parse((await h.next('task')).event.text);
+  assert.notEqual(parent, child);
+  for (const pid of [parent, child]) assert.ok(process.kill(pid, 0));
+  h.send({ type: 'task', op: 'stop' });
+  const ended = (await h.next('task')).event;
+  assert.equal(ended.op, 'ended');
+  assert.equal(ended.cancelled, true);
+  for (const pid of [parent, child]) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  await h.stop();
+});
 
 test('Unsupported task variables do not enter the execution path', async t => {
   const p = project(t);

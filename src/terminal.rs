@@ -53,8 +53,48 @@ impl vt100::Callbacks for Replies {
     }
 }
 
+#[cfg(not(windows))]
+type Master = Box<dyn MasterPty + Send>;
+
+// ConPTY keeps the output pipe open even after the shell has exited. Let a
+// waiter own the console so it closes on exit, while the reader continues
+// draining the last bytes and the UI can still resize a live terminal.
+#[cfg(windows)]
+struct Master(std::sync::Weak<Mutex<Box<dyn MasterPty + Send>>>);
+
+#[cfg(windows)]
+impl Master {
+    fn watch(master: Box<dyn MasterPty + Send>, child: &dyn Child) -> anyhow::Result<Self> {
+        use std::os::windows::io::{AsRawHandle, BorrowedHandle};
+        use windows::Win32::{
+            Foundation::HANDLE,
+            System::Threading::{INFINITE, WaitForSingleObject},
+        };
+        let handle = child
+            .as_raw_handle()
+            .ok_or_else(|| anyhow::anyhow!("Missing terminal process handle"))?;
+        // SAFETY: child owns the handle while we duplicate it for the waiter.
+        let process = unsafe { BorrowedHandle::borrow_raw(handle) }.try_clone_to_owned()?;
+        let master = Arc::new(Mutex::new(master));
+        let weak = Arc::downgrade(&master);
+        thread::spawn(move || {
+            // SAFETY: the process handle remains owned until the wait completes.
+            unsafe { WaitForSingleObject(HANDLE(process.as_raw_handle()), INFINITE) };
+            drop(master);
+        });
+        Ok(Self(weak))
+    }
+
+    fn resize(&self, size: PtySize) -> anyhow::Result<()> {
+        if let Some(master) = self.0.upgrade() {
+            master.lock().unwrap().resize(size)?;
+        }
+        Ok(())
+    }
+}
+
 struct Session {
-    master: Option<Box<dyn MasterPty + Send>>,
+    master: Option<Master>,
     child: Option<Box<dyn Child + Send + Sync>>,
     input: mpsc::Sender<String>,
     parser: Arc<Mutex<Parser<Replies>>>,
@@ -80,6 +120,9 @@ impl Session {
         command.env("TERM_PROGRAM", "code-gpui");
         let child = pair.slave.spawn_command(command)?;
         drop(pair.slave);
+        let master = pair.master;
+        #[cfg(windows)]
+        let master = Master::watch(master, child.as_ref())?;
 
         let (input, keys) = mpsc::channel::<String>();
         thread::spawn(move || {
@@ -121,7 +164,7 @@ impl Session {
         });
         Ok((
             Self {
-                master: Some(pair.master),
+                master: Some(master),
                 child: Some(child),
                 input,
                 parser,
@@ -618,28 +661,43 @@ fn color(value: Color, default: u32) -> u32 {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn reads_a_real_pty_in_the_requested_directory() {
         use std::time::{Duration, Instant};
 
-        // Invoke pwd directly to avoid loading the user's shell configuration.
         let root = tempfile::tempdir().unwrap();
-        let path = root.path().canonicalize().unwrap();
+        let path = crate::workspace::canonicalize(root.path()).unwrap();
         let size = PtySize {
             cols: 256,
             ..Default::default()
         };
-        let (session, changed) =
-            Session::spawn(&path, size, CommandBuilder::new("/bin/pwd")).unwrap();
+        // Avoid shell startup scripts. Exercise early sendText on ConPTY.
+        #[cfg(unix)]
+        let command = CommandBuilder::new("/bin/pwd");
+        #[cfg(windows)]
+        let command = {
+            let mut command = CommandBuilder::new("cmd.exe");
+            command.args(["/d", "/q"]);
+            command
+        };
+        let (session, changed) = Session::spawn(&path, size, command).unwrap();
+        #[cfg(windows)]
+        session.input.send("cd\rexit\r".to_string()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while !changed.is_closed() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(
-            session.parser.lock().unwrap().screen().contents(),
-            path.to_string_lossy()
+        let contents = session.parser.lock().unwrap().screen().contents();
+        assert!(changed.is_closed(), "Terminal did not close: {contents:?}");
+        #[cfg(windows)]
+        assert!(
+            contents
+                .lines()
+                .any(|line| line.eq_ignore_ascii_case(&path.to_string_lossy())),
+            "{contents:?}"
         );
+        #[cfg(unix)]
+        assert_eq!(contents, path.to_string_lossy());
     }
 
     #[test]

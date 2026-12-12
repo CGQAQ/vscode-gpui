@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn nested_folder_overrides_are_local_and_require_trust() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        let base = tmp.path().canonicalize()?;
+        let base = workspace::canonicalize(tmp.path())?;
         let file = base.join("Sample.code-workspace");
         fs::write(
             &file,
@@ -373,7 +373,7 @@ impl Workbench {
             } else {
                 "settings.user"
             })?;
-            if let Some(ix) = self.index(&path.canonicalize().unwrap_or(path.clone())) {
+            if let Some(ix) = self.index(&workspace::canonicalize(&path).unwrap_or(path.clone())) {
                 ensure!(
                     !self.tabs[ix].dirty(),
                     "Save or revert your settings.json edits first."

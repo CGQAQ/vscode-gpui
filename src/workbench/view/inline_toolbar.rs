@@ -189,9 +189,15 @@ impl Workbench {
                 .child("Accept"),
             )
             .child(
-                control("inline-word", "Accept Next Word (⌘→)", || {
-                    InlineAction::AcceptNextWord
-                })
+                control(
+                    "inline-word",
+                    if cfg!(windows) {
+                        "Accept Next Word (Ctrl+→)"
+                    } else {
+                        "Accept Next Word (⌘→)"
+                    },
+                    || InlineAction::AcceptNextWord,
+                )
                 .w(px(46.))
                 .flex_shrink_1()
                 .child("Word"),

@@ -103,9 +103,9 @@ impl Workbench {
     }
 
     fn focus_secondary(&self, _w: &mut Window, _cx: &mut Context<Self>) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(pane) = self.secondary_pane() {
-            _w.focus(&pane.panel.native().focus_handle(_cx), _cx);
+            _w.focus(&pane.panel.focus_handle(_cx), _cx);
         }
     }
 

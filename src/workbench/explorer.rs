@@ -4,6 +4,17 @@ use super::*;
 use anyhow::{Result, ensure};
 use workspace::operations;
 
+const BIN: &str = if cfg!(windows) {
+    "Recycle Bin"
+} else {
+    "Trash"
+};
+pub(super) const MOVE_TO_TRASH: &str = if cfg!(windows) {
+    "Move to Recycle Bin"
+} else {
+    "Move to Trash"
+};
+
 pub(super) struct Explorer {
     pub focus: FocusHandle,
     pub input: Entity<InputState>,
@@ -114,7 +125,11 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.explorer.trashing.is_some() {
-            return self.message("info", "Wait for the move to Trash to finish.", cx);
+            return self.message(
+                "info",
+                format!("Wait for the move to the {BIN} to finish."),
+                cx,
+            );
         }
         self.expanded = true;
         if rename {
@@ -313,13 +328,18 @@ impl Workbench {
         );
         ensure!(
             !trash || !path.is_symlink(),
-            "Move symbolic links to the Trash using Finder."
+            "Use {} to move symbolic links to the {BIN}.",
+            if cfg!(windows) {
+                "File Explorer"
+            } else {
+                "Finder"
+            }
         );
         for tab in &self.tabs {
             if entry_path(tab).is_some_and(|p| p.starts_with(path)) {
                 ensure!(
                     !trash || !tab.dirty(),
-                    "Save or close {} before moving it to Trash.",
+                    "Save or close {} before moving it to the {BIN}.",
                     tab.title()
                 );
                 ensure!(
@@ -343,15 +363,16 @@ impl Workbench {
             return self.message("error", "The selected item is no longer available.", cx);
         };
         let folder = path.is_dir();
+        let detail = if folder {
+            "This includes all files and folders inside it.".to_owned()
+        } else {
+            format!("You can restore this file from the {BIN}.")
+        };
         let prompt = w.prompt(
             PromptLevel::Warning,
-            &format!("Move “{}” to the Trash?", name(&path)),
-            Some(if folder {
-                "This includes all files and folders inside it."
-            } else {
-                "You can restore this file from the Trash."
-            }),
-            &["Move to Trash", "Cancel"],
+            &format!("Move “{}” to the {BIN}?", name(&path)),
+            Some(&detail),
+            &[MOVE_TO_TRASH, "Cancel"],
             cx,
         );
         cx.spawn_in(w, async move |this, cx| {

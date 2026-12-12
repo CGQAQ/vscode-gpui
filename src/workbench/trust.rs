@@ -203,7 +203,9 @@ impl Workbench {
 #[cfg(feature = "smoke")]
 pub(super) fn exercise(w: &mut Window, cx: &mut gpui::App) {
     let project = tempfile::tempdir().unwrap();
-    let root = project.path().canonicalize().unwrap().join("trust-test");
+    let root = workspace::canonicalize(project.path())
+        .unwrap()
+        .join("trust-test");
     fs::create_dir_all(root.join(".vscode")).unwrap();
     fs::write(
         root.join(".vscode/settings.json"),
@@ -305,6 +307,20 @@ mod tests {
         assert_eq!(decision(&file)?, Some(false));
         fs::write(&file, b"trusted-v1\nextra")?;
         assert_eq!(decision(&file)?, Some(false));
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_trust_does_not_follow_a_replacement_folder() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("project");
+        fs::create_dir(&root)?;
+        let key = marker(&root)?;
+        assert_eq!(key, marker(&workspace::canonicalize(&root)?)?);
+        fs::rename(&root, dir.path().join("old"))?;
+        fs::create_dir(&root)?;
+        assert_ne!(key, marker(&root)?);
         Ok(())
     }
 

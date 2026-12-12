@@ -39,11 +39,13 @@ exports.activate = context => {
       terminal.sendText('echo', false);
     }),
     command('fixture.shell', () => {
+      const windows = process.platform === 'win32';
       terminal = vscode.window.createTerminal({
-        name: 'Shell', shellPath: '/bin/cat', shellArgs: [], env: { TEST_GPUI: 'yes' },
+        name: 'Shell', shellPath: windows ? vscode.env.shell : '/bin/cat',
+        shellArgs: windows ? ['/d', '/q'] : [], env: { TEST_GPUI: 'yes' },
       });
       terminal.show();
-      terminal.sendText('hello');
+      terminal.sendText(windows ? 'echo hello' : 'hello');
       terminal.processId.then(pid => message({ pid }));
     }),
     command('fixture.env', (strictEnv, cwd) => {

@@ -14,6 +14,26 @@ use std::{
     path::{Component, Path, PathBuf, absolute},
 };
 
+// Use the same file names in the workbench and Code - OSS. On Windows a
+// verbatim drive prefix looks like a UNC authority to URI.file(), and the
+// host keys open documents by URI.fsPath with a lowercase drive letter.
+pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    fs::canonicalize(path).map(normalize)
+}
+
+// Save As and native dialogs can also return paths that do not exist yet.
+pub fn normalize(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(name) = dunce::simplified(&path).to_str()
+        && name.as_bytes().get(1) == Some(&b':')
+    {
+        let mut name = name.to_owned();
+        name[..1].make_ascii_lowercase();
+        return name.into();
+    }
+    path
+}
+
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub path: PathBuf,
@@ -398,7 +418,7 @@ mod tests {
         assert_eq!(files, [root.join(".config/file"), root.join(".gitignore")]);
         let hits = search(root, "hello");
         assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].path, files[0].canonicalize().unwrap());
+        assert_eq!(hits[0].path, canonicalize(&files[0]).unwrap());
     }
 
     #[test]

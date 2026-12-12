@@ -1,6 +1,7 @@
 (() => {
+    if (window !== window.top) return;
     const defaults = {
-        "font-family": "-apple-system, sans-serif",
+        "font-family": "-apple-system, Segoe UI, sans-serif",
         "font-size": "13px",
         "font-weight": "400",
         "foreground": "#cccccc",
@@ -8,7 +9,7 @@
         "focusBorder": "#0078d4",
         "editor-background": "#1f1f1f",
         "editor-foreground": "#cccccc",
-        "editor-font-family": "Menlo, monospace",
+        "editor-font-family": "Menlo, Consolas, monospace",
         "editor-font-size": "13px",
         "editor-font-weight": "400",
         "editor-selectionBackground": "#264f78",

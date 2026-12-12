@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
 const extension = resolve('../examples/custom-editors');
@@ -21,7 +21,8 @@ async function panelFor(h, path, binary) {
   const panel = await h.next('panel');
   assert.equal(panel.custom.path, path);
   assert.equal(panel.custom.binary, binary);
-  assert.deepEqual(panel.roots, [extension]);
+  assert.equal(panel.roots.length, 1);
+  assert.equal(relative(panel.roots[0], extension), '');
   assert.equal(panel.enableScripts, true);
   assert.match(panel.html, /editor\.js/);
   h.send({ type: 'panelFocus', id: panel.id });

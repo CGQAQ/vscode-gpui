@@ -85,9 +85,9 @@ impl Workbench {
         let focus = w.focused(cx).filter(|_| {
             placement.preserve_focus
                 && !self.tabs.get(previous).is_some_and(|tab| {
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(target_os = "macos", windows))]
                     if let Some(pane) = tab.pane() {
-                        return pane.panel.native().focus_handle(cx).is_focused(w);
+                        return pane.panel.focus_handle(cx).is_focused(w);
                     }
                     tab.doc()
                         .is_some_and(|doc| doc.editor.focus_handle(cx).is_focused(w))

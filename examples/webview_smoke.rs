@@ -1,14 +1,31 @@
-//! Run `cargo run --example webview_smoke` in a macOS desktop session.
-//! Exercise the production WKWebView in a hidden window, without an extension host.
+//! Run `cargo run --example webview_smoke` in a macOS or Windows desktop session.
+//! Exercise WKWebView or WebView2 in a hidden window, without an extension host.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[path = "../src/webview.rs"]
 mod webview;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn main() {
     use gpui::{AppContext, Context, IntoElement, Render, TaskExt, Window, WindowOptions};
     use serde_json::json;
+
+    const ORIGIN: &str = if cfg!(windows) {
+        "https://vscode-resource.local"
+    } else {
+        "vscode-resource://local"
+    };
+    const CSP: &str = if cfg!(windows) {
+        ORIGIN
+    } else {
+        "vscode-resource:"
+    };
+
+    fn resource(path: &std::path::Path) -> String {
+        let url = url::Url::from_file_path(path).unwrap();
+        // Code - OSS encodes the drive separator in asWebviewUri().toString().
+        format!("{ORIGIN}{}", url.path().replace(':', "%3A"))
+    }
 
     struct TestWindow(webview::Panel);
 
@@ -20,7 +37,7 @@ fn main() {
 
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(15));
-        eprintln!("Timed out waiting for WKWebView");
+        eprintln!("Timed out waiting for the native webview");
         std::process::exit(1);
     });
     gpui_kit::application().run(|cx| {
@@ -32,11 +49,16 @@ fn main() {
         cx.open_window(options, |window, cx| {
             cx.new(|cx: &mut Context<TestWindow>| {
                 let (tx, rx) = async_channel::unbounded();
-                let root = tempfile::tempdir().unwrap();
-                let script = root.path().join("echo script.js");
+                let temp = tempfile::tempdir().unwrap();
+                let root = temp.path().join("assets");
+                std::fs::create_dir(&root).unwrap();
+                let outside = temp.path().join("private.js");
+                std::fs::write(&outside, "window.outsideRoot = true;").unwrap();
+                let script = root.join("echo script.js");
                 std::fs::write(
                     &script,
                     r#"const api = acquireVsCodeApi();
+                       if (window.outsideRoot) api.postMessage("Executed a script outside localResourceRoots");
                        api.setState(1234);
                        window.addEventListener("message", event => {
                            if (event.data === "theme") api.postMessage([
@@ -48,15 +70,15 @@ fn main() {
                            else api.postMessage(event.data);
                        });"#,
                 ).unwrap();
-                let path = url::Url::from_file_path(&script).unwrap();
                 let html = format!(
                     r#"<!doctype html><meta http-equiv="Content-Security-Policy"
-                        content="default-src 'none'; script-src vscode-resource:">
-                       <script src="vscode-resource://local{}"></script>"#,
-                    path.path()
+                        content="default-src 'none'; script-src {CSP}">
+                       <script src="{}"></script>
+                       <script src="{}"></script>"#,
+                    resource(&outside), resource(&script)
                 );
                 let panel = webview::Panel::new_with_buffers(
-                    window, cx, &html, true, vec![root.path().to_owned()],
+                    window, cx, &html, true, vec![root.clone()],
                     move |msg, buffers| tx.try_send((msg, buffers)).unwrap(),
                 ).unwrap();
                 // Deliberately post before the webview finishes loading.
@@ -77,9 +99,10 @@ fn main() {
                     assert_eq!(rx.recv().await.unwrap().0, 1234);
                     // Some extension sidebars insert an ES module only from
                     // the window load callback, after their CSS is available.
-                    let entry = root.path().join("panel module.js");
-                    std::fs::write(root.path().join("panel.css"), ":root { --panel-loaded: yes }").unwrap();
-                    std::fs::write(root.path().join("other.mjs"), "export const answer = 42;").unwrap();
+                    let entry = root.join("panel module.js");
+                    let css = root.join("panel.css");
+                    std::fs::write(&css, ":root { --panel-loaded: yes }").unwrap();
+                    std::fs::write(root.join("other.mjs"), "export const answer = 42;").unwrap();
                     std::fs::write(&entry, r#"
                         const api = acquireVsCodeApi();
                         const original = window.acquireVsCodeApi;
@@ -107,17 +130,17 @@ fn main() {
                             }
                         });
                     "#).unwrap();
-                    let path = url::Url::from_file_path(&entry).unwrap();
-                    let css = path.join("panel.css").unwrap();
+                    let entry = resource(&entry);
+                    let css = resource(&css);
                     let html = format!(r#"<!doctype html><html><head>
-                        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-TESTabc123'; style-src vscode-resource: 'unsafe-inline'; font-src vscode-resource:; img-src vscode-resource: data:; worker-src vscode-resource:;">
+                        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-TESTabc123'; style-src {CSP} 'unsafe-inline'; font-src {CSP}; img-src {CSP} data:; worker-src {CSP};">
                         <script nonce="TESTabc123">
                             const report = message => window.ipc.postMessage(JSON.stringify({{message}}));
                             window.addEventListener('error', e => report(['error',e.message,e.target.id]), true);
                             document.addEventListener('securitypolicyviolation', e => report(['csp',e.violatedDirective]));
                         </script>
-                        <link href="vscode-resource://local{}" rel="stylesheet">
-                        <link href="vscode-resource://local{}" rel="modulepreload" nonce="TESTabc123">
+                        <link href="{css}" rel="stylesheet">
+                        <link href="{entry}" rel="modulepreload" nonce="TESTabc123">
                         </head><body>
                         <script nonce="TESTabc123">
                             window.addEventListener('load', () => document.body.append(
@@ -125,8 +148,8 @@ fn main() {
                             ));
                         </script>
                         <template id="held"><script id="entry" type="module" nonce="TESTabc123"
-                            src="vscode-resource://local{}"></script></template>
-                        </body></html>"#, css.path(), path.path(), path.path());
+                            src="{entry}"></script></template>
+                        </body></html>"#);
                     this.update(cx, |this, _| {
                         this.0.set_html(&html).unwrap();
                         this.0.post_message(&json!("before-module")).unwrap();
@@ -134,7 +157,7 @@ fn main() {
                     let info = rx.recv().await.unwrap().0;
                     assert_eq!(info, json!({
                         "module":true, "refused":true, "wrapped":true, "style":"yes",
-                        "answer":42, "uuid":"function", "secure":true, "origin":"vscode-resource://local"
+                        "answer":42, "uuid":"function", "secure":true, "origin":ORIGIN
                     }));
                     this.update(cx, |this, _| this.0.post_message(&json!("after-module")).unwrap()).unwrap();
                     for data in ["before-module", "after-module"] {
@@ -157,17 +180,19 @@ fn main() {
                     data["shared"] = json!(true);
                     assert_eq!(received, data);
                     assert!(attachments == buffers, "binary payload changed");
-                    drop(root);
-                    println!("WKWebView verified CSP, deferred modules, ordered messages, typed arrays, theme and state");
+                    drop(temp);
+                    println!("Native webview verified resource roots, CSP, deferred modules, ordered messages, typed arrays, theme and state");
                     cx.update(|cx| cx.quit());
                 }).detach();
                 TestWindow(panel)
             })
         }).detach_and_log_err(cx);
     });
+    #[cfg(windows)]
+    webview::cleanup_profiles();
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn main() {
-    eprintln!("The WKWebView smoke test requires macOS.");
+    eprintln!("The native webview smoke test requires macOS or Windows.");
 }

@@ -250,7 +250,7 @@ impl Workbench {
                     None
                 }
                 (None, None, Some(raw)) => {
-                    if change.path.canonicalize().as_ref().ok() != Some(&change.path) {
+                    if workspace::canonicalize(&change.path).as_ref().ok() != Some(&change.path) {
                         return false;
                     }
                     let Ok(file) = document::read(&change.path) else {
@@ -304,10 +304,12 @@ mod tests {
     #[test]
     fn lookup_uses_target_selection_and_decodes_local_file_urls() {
         let full = json!({"start":{"line":0,"character":0},"end":{"line":0,"character":7}});
+        let path = std::env::temp_dir().join("target #1.txt");
+        let uri = url::Url::from_file_path(&path).unwrap();
         let selection = json!({"start":{"line":0,"character":3},"end":{"line":0,"character":6}});
         let event: host::Event = serde_json::from_value(json!({
             "type":"lookup","feature":"definition","version":1,"path":"/tmp/a",
-            "links":[{"targetUri":"file:///tmp/target%20%231.txt","targetRange":full,
+            "links":[{"targetUri":uri.as_str(),"targetRange":full,
                       "targetSelectionRange":selection},
                      {"targetUri":"https://example.com/a","targetRange":full,
                       "targetSelectionRange":selection}]
@@ -318,7 +320,7 @@ mod tests {
         };
         let targets: Vec<_> = result.links.into_iter().filter_map(target).collect();
         assert_eq!(targets.len(), 1);
-        assert_eq!(targets[0].path, Path::new("/tmp/target #1.txt"));
+        assert_eq!(targets[0].path, path);
         assert_eq!(targets[0].start.character, 3);
         assert_eq!(targets[0].end.character, 6);
     }

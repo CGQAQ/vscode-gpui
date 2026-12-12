@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
 const fixture = resolve('test/terminal-fixture');
+const windows = process.platform === 'win32';
+const shell = windows ? process.env.ComSpec || 'cmd.exe' : '/bin/cat';
 async function next(h, op) {
   const { event } = await h.next('terminal');
   assert.equal(event.op, op);
@@ -59,11 +61,12 @@ test('Process terminal delegates its PTY to the workbench and forwards PID, inpu
   h.command('fixture.shell');
   const opened = await next(h, 'open');
   assert.equal(opened.custom, false);
-  assert.equal(opened.shell, '/bin/cat');
+  assert.equal(opened.shell, shell);
+  assert.deepEqual(opened.args, windows ? ['/d', '/q'] : []);
   assert.equal(opened.cwd, p.root);
   assert.equal(opened.env.TEST_GPUI, 'yes');
   assert.equal((await next(h, 'show')).preserveFocus, false);
-  assert.equal((await next(h, 'input')).text, 'hello\r');
+  assert.equal((await next(h, 'input')).text, windows ? 'echo hello\r' : 'hello\r');
   assert.deepEqual(await h.message(), { opened: 'Shell' });
   h.send({ type: 'terminal', op: 'pid', id: opened.id, pid: 12345 });
   assert.deepEqual(await h.message(), { pid: 12345 });
@@ -130,8 +133,8 @@ test('Process profile supplies launch options and reveals its own terminal', asy
   h.result(await h.next('pick'), 1);
   const opened = await next(h, 'open');
   assert.equal(opened.custom, false);
-  assert.equal(opened.shell, '/bin/cat');
-  assert.deepEqual(opened.args, ['-u']);
+  assert.equal(opened.shell, shell);
+  assert.deepEqual(opened.args, windows ? ['/d'] : ['-u']);
   assert.deepEqual(opened.env, { TEST_PROFILE: 'active' });
   assert.equal(opened.message, 'Profile process ready');
   assert.equal((await next(h, 'show')).id, opened.id);

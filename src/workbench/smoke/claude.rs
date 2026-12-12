@@ -2,7 +2,7 @@
 //! rendered UI only. No sign-in, workspace trust action or chat submission.
 use super::*;
 
-// WKWebView serializes the probe result as a JSON object.
+// The native browser serializes the probe result as a JSON object.
 const CHECK: &str = r#"(() => {
     const login = /sign in|log in|connect your account/i.test(document.body.innerText)
         && document.querySelectorAll('button').length > 1;

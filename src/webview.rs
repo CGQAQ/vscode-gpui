@@ -1,5 +1,5 @@
-//! A panel is a GPUI element. GPUI handles clipping, keyboard routing, overlays,
-//! and hiding the underlying NSView when a different tab is selected.
+//! Extension panels share the same resource policy and message bridge on
+//! WKWebView and WebView2. Each platform hosts the browser in a GPUI element.
 use anyhow::Result;
 use gpui::{AnyElement, App, Window};
 use serde_json::Value;
@@ -8,17 +8,22 @@ use std::path::PathBuf;
 pub struct WebTheme(pub Value);
 impl gpui::Global for WebTheme {}
 
-#[cfg(target_os = "macos")]
-#[path = "webview/macos.rs"]
-mod macos;
+#[cfg(any(target_os = "macos", windows))]
+#[path = "webview/panel.rs"]
+mod panel;
+#[cfg(windows)]
+#[path = "webview/windows.rs"]
+mod windows;
+#[cfg(windows)]
+pub use windows::cleanup_profiles;
 
-#[cfg(target_os = "macos")]
-pub use macos::Panel;
+#[cfg(any(target_os = "macos", windows))]
+pub use panel::Panel;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub enum Panel {}
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 #[allow(dead_code)]
 impl Panel {
     pub fn new(
@@ -29,7 +34,7 @@ impl Panel {
         _: Vec<PathBuf>,
         _: impl Fn(Value) + 'static,
     ) -> Result<Self> {
-        anyhow::bail!("Native webview panels currently require macOS")
+        anyhow::bail!("Native webview panels require macOS or Windows")
     }
 
     pub fn new_with_buffers(
@@ -40,7 +45,7 @@ impl Panel {
         _: Vec<PathBuf>,
         _: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {
-        anyhow::bail!("Native webview panels currently require macOS")
+        anyhow::bail!("Native webview panels require macOS or Windows")
     }
 
     pub fn set_html(&mut self, _: &str) -> Result<()> {

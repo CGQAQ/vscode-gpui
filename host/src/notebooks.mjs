@@ -120,7 +120,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
   }
 
   async function open(path) {
-    path = await fs.realpath(path);
+    path = URI.file(await fs.realpath(path)).fsPath;
     const existing = byPath(path);
     if (existing) {
       notify(existing, 'reveal');

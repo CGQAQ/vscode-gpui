@@ -4,15 +4,15 @@
 import { ExtHostExtensionService as NodeService } from 'vs/workbench/api/node/extHostExtensionService.js';
 import { createRequire } from 'node:module';
 import { readFile, realpath } from 'node:fs/promises';
-import { resolve, relative, isAbsolute } from 'node:path';
+import { resolve } from 'node:path';
+import { isWithin } from './workspace.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createContext, compileFunction } from 'node:vm';
 import { Worker as NodeWorker } from 'node:worker_threads';
 
 function local(root, url) {
   const path = fileURLToPath(url);
-  const rel = relative(root, path);
-  if (isAbsolute(rel) || rel === '..' || rel.startsWith('../')) throw new Error('Resource outside extension');
+  if (!isWithin(root, path)) throw new Error('Resource outside extension');
   return path;
 }
 

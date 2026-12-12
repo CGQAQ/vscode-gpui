@@ -30,7 +30,8 @@ fn identity(id: &str) -> Result<String> {
 pub fn lock(dir: &Path) -> Result<File> {
     let file = File::options()
         .create(true)
-        .append(true)
+        .truncate(false)
+        .write(true)
         .open(dir.join(".install-lock"))?;
     file.try_lock()
         .context("Another window is changing installed extensions")?;

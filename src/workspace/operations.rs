@@ -1,5 +1,10 @@
 //! Explorer mutations use one leaf name relative to an open parent directory.
 //! Never replace a destination or fall back to permanent deletion.
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::{create, rename, trash};
+
 #[cfg(unix)]
 use anyhow::Context;
 use anyhow::{Result, ensure};
@@ -35,6 +40,8 @@ pub fn validate_name(name: &str) -> Result<()> {
         !protected(name.as_ref()),
         "This name is reserved by the Explorer"
     );
+    #[cfg(windows)]
+    windows::validate(name)?;
     Ok(())
 }
 
@@ -113,7 +120,7 @@ pub fn create(root: &Path, parent: &Path, name: &str, folder: bool) -> Result<Pa
     Ok(parent.join(name))
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub fn create(_: &Path, _: &Path, _: &str, _: bool) -> Result<PathBuf> {
     anyhow::bail!("Explorer creation is unavailable on this platform")
 }
@@ -145,7 +152,7 @@ pub fn rename(root: &Path, path: &Path, name: &str) -> Result<PathBuf> {
     Ok(path.with_file_name(name))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub fn rename(_: &Path, _: &Path, _: &str) -> Result<PathBuf> {
     anyhow::bail!("Exclusive rename is unavailable on this platform")
 }
@@ -192,15 +199,17 @@ pub fn trash(root: &Path, path: &Path) -> Result<()> {
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn trash(_: &Path, _: &Path) -> Result<()> {
-    anyhow::bail!("Move to Trash is only available on macOS")
+    anyhow::bail!("Move to Trash requires macOS or Windows")
 }
 
-#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(test, any(target_os = "macos", target_os = "linux", windows)))]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::symlink};
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
 
     #[test]
     fn names_must_be_visible_single_leaf_names() {
@@ -239,7 +248,7 @@ mod tests {
     #[test]
     fn create_and_rename_preserve_contents_and_reject_collisions() -> Result<()> {
         let project = tempfile::tempdir()?;
-        let root = project.path();
+        let root = &crate::workspace::canonicalize(project.path())?;
         let dir = create(root, root, "src", true)?;
         let file = create(root, &dir, "file.txt", false)?;
         fs::write(&file, "keep")?;
@@ -287,6 +296,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
     #[test]
     fn symlinks_neither_redirect_operations_nor_allow_overwrite() -> Result<()> {
         let project = tempfile::tempdir()?;

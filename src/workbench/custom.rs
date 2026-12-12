@@ -1,4 +1,4 @@
-//! A CustomTextEditorProvider renders the same GPUI document through WebKit.
+//! A CustomTextEditorProvider renders the same GPUI document through a webview.
 //! A CustomEditorProvider owns its separate model and receives save/history RPCs.
 use super::*;
 use gpui::{Div, div, px};
@@ -18,7 +18,9 @@ pub(super) fn configure(pane: &WebPane) {
         pane.panel.native().reserve_action::<Undo>();
         pane.panel.native().reserve_action::<Redo>();
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    pane.panel.reserve_history();
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = pane;
 }
 

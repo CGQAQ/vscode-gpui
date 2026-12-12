@@ -645,8 +645,9 @@ impl Host {
             host.is_file(),
             "Build the extension host with npm ci --prefix host && npm run build --prefix host"
         );
-        let node = if dir.join("node").is_file() {
-            dir.join("node")
+        let bundled_node = dir.join(format!("node{}", env::consts::EXE_SUFFIX));
+        let node = if bundled_node.is_file() {
+            bundled_node
         } else {
             env::var_os("CODE_GPUI_NODE")
                 .map(PathBuf::from)

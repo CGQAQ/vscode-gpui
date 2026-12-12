@@ -486,7 +486,10 @@ impl Workbench {
                     "Rename…",
                     Box::new(ExplorerAction::Rename(path.clone(), request.folder)),
                 )
-                .menu("Move to Trash", Box::new(ExplorerAction::Trash(path)));
+                .menu(
+                    explorer::MOVE_TO_TRASH,
+                    Box::new(ExplorerAction::Trash(path)),
+                );
         }
         menu.separator()
             .menu("Refresh Explorer", Box::new(Cmd("refresh")))

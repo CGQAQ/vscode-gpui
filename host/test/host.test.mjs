@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { launch, project } from './helpers.mjs';
 
 const fixture = resolve('test/fixture');
@@ -21,8 +22,14 @@ test('Command activation, picker, input box, panel URLs, messaging and disposal'
   assert.deepEqual(await h.message(), ['b', 'input']);
   h.command('test.panel');
   const panel = await h.next('panel');
-  assert.ok(panel.enableScripts && panel.roots.includes(fixture));
-  assert.equal(panel.html, 'vscode-resource: vscode-resource://local' + encodeURI(fixture) + '/a%20b.js');
+  assert.ok(panel.enableScripts && panel.roots.some(root => !relative(root, fixture)));
+  const [csp, resource] = panel.html.split(' ');
+  const windows = process.platform === 'win32';
+  assert.equal(csp, windows ? 'https://vscode-resource.local' : 'vscode-resource:');
+  const url = new URL(resource);
+  assert.equal(url.protocol + '//' + url.host, windows ? 'https://vscode-resource.local' : 'vscode-resource://local');
+  assert.match(url.pathname, /\/a%20b\.js$/);
+  assert.equal(decodeURIComponent(url.pathname), decodeURIComponent(pathToFileURL(join(fixture, 'a b.js')).pathname));
   h.send({ type: 'webviewMessage', id: panel.id, message: { ok: true } });
   assert.deepEqual((await h.next('postMessage')).message, { echoed: { ok: true } });
   h.send({ type: 'panelFocus', id: null });

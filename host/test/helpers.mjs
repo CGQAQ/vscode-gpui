@@ -5,9 +5,17 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
+
+// Code - OSS encodes a Windows drive's colon in URI.toString().
+export function fileUri(path) {
+  return pathToFileURL(path).href.replace(/^(file:\/\/\/[a-z]):/i, '$1%3A');
+}
 
 export function project(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'code-gpui-test-')));
+  // Match URI.fsPath and the workbench's document keys on Windows.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'code-gpui-test-')))
+    .replace(/^[A-Z]:/, drive => drive.toLowerCase());
   const hosts = [];
   t.after(async () => {
     await Promise.all(hosts.map(stop => stop()));

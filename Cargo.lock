@@ -1120,6 +1120,8 @@ dependencies = [
  "anyhow",
  "async-channel",
  "base64 0.23.1",
+ "dunce",
+ "futures-util",
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",
@@ -1146,6 +1148,9 @@ dependencies = [
  "ureq",
  "url",
  "vt100",
+ "webview2-com",
+ "winapi-util",
+ "windows 0.61.3",
  "wry",
  "zip",
 ]

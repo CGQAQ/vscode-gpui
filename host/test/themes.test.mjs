@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
@@ -41,8 +41,10 @@ test('reads JSONC, short colors and tmTheme tokens, rejects escaping and cyclic 
     contributes: { themes: ['ok', 'cycle', 'outside'].map(id => ({ id, uiTheme: 'hc-black', path: id + '.json' })) },
   }));
   writeFileSync(join(p.root, 'cycle.json'), '{"include":"cycle.json"}');
-  writeFileSync(join(p.dir, 'external.json'), '{"colors":{"foreground":"#eee"}}');
-  symlinkSync(join(p.dir, 'external.json'), join(p.root, 'outside.json'));
+  mkdirSync(join(p.dir, 'external'));
+  writeFileSync(join(p.dir, 'external/theme.json'), '{"colors":{"foreground":"#eee"}}');
+  symlinkSync(join(p.dir, 'external'), join(p.root, 'linked'), 'junction');
+  writeFileSync(join(p.root, 'outside.json'), '{"include":"linked/theme.json"}');
   writeFileSync(join(p.root, 'ok.json'), '{/* JSONC */ "colors":{"editor.background":"#123",}, "tokenColors":"tokens.tmTheme"}');
   writeFileSync(join(p.root, 'tokens.tmTheme'), '<plist><dict><key>settings</key><array><dict><key>scope</key><string>keyword</string><key>settings</key><dict><key>foreground</key><string>#f00</string></dict></dict></array></dict></plist>');
   const host = await launch(t, p, p.root);

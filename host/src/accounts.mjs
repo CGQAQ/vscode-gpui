@@ -8,7 +8,7 @@ export function createAccounts({ ext, activate, request }) {
   function secret(extension, operation) {
     const run = pending.then(async () => {
       const { ok, value } = await request({ type: 'secret', extension, operation });
-      if (!ok) throw new Error('Keychain operation failed or was cancelled');
+      if (!ok) throw new Error('Secret storage operation failed or was cancelled');
       if (operation.action === 'store' || operation.action === 'delete') {
         await ext.ExtHostSecretState.$onDidChangePassword({ extensionId: extension, key: operation.key });
       } else return value ?? undefined;

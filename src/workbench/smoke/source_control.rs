@@ -23,9 +23,9 @@ pub(super) async fn exercise(
     cx: &mut gpui::AsyncApp,
 ) {
     // Refuse to initialize an existing repository, a link or a real workspace.
-    let temp = std::env::temp_dir().canonicalize().unwrap();
+    let temp = workspace::canonicalize(std::env::temp_dir()).unwrap();
     let sandbox = root.parent().unwrap();
-    assert_eq!(root.canonicalize().unwrap(), root);
+    assert_eq!(workspace::canonicalize(root).unwrap(), root);
     assert_eq!(sandbox.parent(), Some(temp.as_path()));
     assert!(
         sandbox
@@ -45,11 +45,23 @@ pub(super) async fn exercise(
         assert_eq!(app.active_path(), Some(root.join("src/main.rs").as_path()));
     });
     let git = |args: &[&str]| {
-        let output = Command::new("/usr/bin/git")
+        let mut command = Command::new(if cfg!(windows) {
+            "git.exe"
+        } else {
+            "/usr/bin/git"
+        });
+        command.env_clear();
+        #[cfg(windows)]
+        for name in ["PATH", "SystemRoot", "ComSpec"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        #[cfg(not(windows))]
+        command.env("PATH", "/usr/bin:/bin");
+        let output = command
             .current_dir(root)
             .stdin(Stdio::null())
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
             .env("HOME", sandbox)
             .env("TMPDIR", sandbox)
             .env("GIT_CEILING_DIRECTORIES", sandbox)
@@ -121,7 +133,7 @@ pub(super) async fn exercise(
         handle
             .update(cx, |_, w, cx| {
                 w.draw(cx).clear(cx);
-                w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+                w.dispatch_keystroke(keystroke(key), cx)
             })
             .unwrap();
     };

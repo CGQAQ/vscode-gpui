@@ -33,7 +33,7 @@ The workbench enables [JavaScript and TypeScript](builtin/typescript) on the Nod
 
 ## Compatibility
 
-The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extensionHostMain.ts) with a second upstream RPC endpoint in the same process. Both sides share one version of the [private protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Build adapters select the browser entry loader, route output to the workbench and generate `vscode-resource://local/…` URLs for native webviews. The upstream API surface is broader than the services implemented by this workbench.
+The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extensionHostMain.ts) with a second upstream RPC endpoint in the same process. Both sides share one version of the [private protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Build adapters select the browser entry loader and route output to the workbench. Webview resources use `vscode-resource://local/…` on macOS and `https://vscode-resource.local/…` on Windows. Wry intercepts the Windows origin locally. Use `webview.asWebviewUri` and `webview.cspSource` so that URLs and content security policies match on both platforms. Windows webviews accept local drive paths and exclude UNC shares. The upstream API surface is broader than the services implemented by this workbench.
 
 | Area | Implemented scope |
 | --- | --- |
@@ -51,7 +51,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Testing | Test controllers, lazy discovery, profile selection by kind, run, debug, coverage counts, cancellation, output and failure messages. No continuous runs or history. |
 | Terminals | Working directory picker, scoped environment updates, contributed profile picker, link providers in extension-owned terminals, processes and pseudoterminals, session-scoped environment variable collections for new processes, input, output, resize and lifecycle events |
 | Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
-| Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain |
+| Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain or Windows DPAPI |
 | [Notebooks](../docs/notebooks.md) | Serializers, documents, editable cells, controllers, execution, cancellation, text, Markdown, PNG and JPEG output |
 | Custom editors | Local text and binary models, selectors, Reopen Editor With, save, undo and redo |
 | [Debugging](../examples/counter-debug) | Folder and workspace launch configurations, reviewed pre-launch and post-debug tasks, one local DAP session, executable and inline adapters, initial configuration and resolution providers, descriptor and tracker factories, session events, custom requests, source breakpoints with conditions, hit counts and log messages, stack frames, variables, stepping and evaluation |
@@ -154,7 +154,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | From the host | Fields and behavior |
 | --- | --- |
 | `consent` | `requestId, extension, provider, account?, scopes` requests permission to share a session |
-| `secret` | `requestId, extension, operation` reads or writes an extension-specific Keychain dictionary. Never log the payload or result |
+| `secret` | `requestId, extension, operation` reads or writes an extension-specific dictionary. Windows encrypts files in the profile’s `secrets` directory for the current Windows user. Never log the payload or result |
 | `ready` | `extensions` lists `id, name, version, commands`. Each command has `id, title` |
 | `menus` | `path?, palette, editor, title, explorer, bindings` replaces the active document’s command visibility, native menu entries and shortcut rules |
 | `explorerMenu` | `id, items` returns the Explorer context menu for that request |

@@ -231,7 +231,7 @@ impl Repository {
     }
 
     fn discover(root: &Path) -> Result<Self> {
-        let root = root.canonicalize()?;
+        let root = crate::workspace::canonicalize(root)?;
         let Some(repo) = Self::worktree(&root) else {
             return Ok(Self::default());
         };
@@ -252,10 +252,13 @@ impl Repository {
         // A nested workspace limits status, but porcelain paths and the index
         // are always relative to the checkout root, including linked worktrees.
         let top = output(git(repo).args(["rev-parse", "--show-toplevel"]), 64 * 1024)?;
-        ensure!(
-            top.strip_suffix(b"\n") == Some(repo.as_os_str().as_encoded_bytes()),
-            "Git worktree changed"
-        );
+        let top = top.strip_suffix(b"\n").context("Missing Git worktree")?;
+        // Git for Windows prints forward slashes even for native paths.
+        #[cfg(windows)]
+        let same = Path::new(std::str::from_utf8(top)?) == repo;
+        #[cfg(not(windows))]
+        let same = top == repo.as_os_str().as_encoded_bytes();
+        ensure!(same, "Git worktree changed");
         let data = output(
             local_git(repo)?
                 .args([
@@ -370,7 +373,7 @@ impl Change {
         let relative = self.path.strip_prefix(self.repo.as_ref())?;
         let path = file_path(relative.as_os_str().as_encoded_bytes())?;
         ensure!(
-            self.repo.canonicalize()? == self.repo.as_ref()
+            crate::workspace::canonicalize(&self.repo)? == self.repo.as_ref()
                 && !fs::symlink_metadata(self.repo.join(".git"))?.is_symlink(),
             "Git worktree moved"
         );
@@ -432,7 +435,8 @@ impl Change {
             let mut file = File::open(self.open_path()?)?;
             let meta = file.metadata()?;
             ensure!(
-                meta.is_file() && self.path.canonicalize()?.starts_with(&self.repo),
+                meta.is_file()
+                    && crate::workspace::canonicalize(&self.path)?.starts_with(&self.repo),
                 "File moved outside the Git worktree"
             );
             #[cfg(unix)]
@@ -502,7 +506,9 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
-            let root = dir.path().canonicalize().unwrap().join("fixture");
+            let root = crate::workspace::canonicalize(dir.path())
+                .unwrap()
+                .join("fixture");
             fs::create_dir(&root).unwrap();
             let fixture = Self { _dir: dir, root };
             assert_eq!(fixture.load().branch, "");
@@ -776,7 +782,10 @@ mod tests {
     #[test]
     fn unborn_branch_and_literal_pathspec_never_change_another_file() -> Result<()> {
         let f = Fixture::new();
+        #[cfg(not(windows))]
         let names = ["*.txt", "-n", ":(glob)*", "a, b\n🪴.txt"];
+        #[cfg(windows)]
+        let names = ["[ab].txt", "-n", "a.txt", "a, b 🪴.txt"];
         for name in names {
             f.write(name, name);
         }

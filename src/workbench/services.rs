@@ -81,7 +81,17 @@ impl Workbench {
                     prompt: dialog.label.or(dialog.title).map(Into::into),
                 });
                 cx.spawn_in(window, async move |_, _| {
-                    let paths = picker.await.ok().and_then(Result::ok).flatten();
+                    let paths = picker
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .flatten()
+                        .map(|paths| {
+                            paths
+                                .into_iter()
+                                .map(workspace::normalize)
+                                .collect::<Vec<_>>()
+                        });
                     let _ = sender.send(
                         json!({"type":"result","requestId":id,"ok":paths.is_some(),"value":paths}),
                     );
@@ -100,7 +110,12 @@ impl Workbench {
                 };
                 let picker = cx.prompt_for_new_path(directory, name);
                 cx.spawn_in(window, async move |_, _| {
-                    let path = picker.await.ok().and_then(Result::ok).flatten();
+                    let path = picker
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .flatten()
+                        .map(workspace::normalize);
                     let _ = sender.send(
                         json!({"type":"result","requestId":id,"ok":path.is_some(),"value":path}),
                     );

@@ -53,6 +53,13 @@ fn directory(root: &Path, profile: &Path) -> Result<PathBuf> {
         key.update(meta.dev().to_le_bytes());
         key.update(meta.ino().to_le_bytes());
     }
+    #[cfg(windows)]
+    {
+        // A different directory at the same path must not inherit trust.
+        let info = winapi_util::file::information(winapi_util::Handle::from_path_any(root)?)?;
+        key.update(info.volume_serial_number().to_le_bytes());
+        key.update(info.file_index().to_le_bytes());
+    }
     Ok(profile
         .join("installed")
         .join(format!("{:x}", key.finalize())))

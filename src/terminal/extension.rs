@@ -40,11 +40,13 @@ impl Terminal {
                 None,
             )
         } else {
-            let shell = config
-                .shell
-                .clone()
-                .or_else(|| std::env::var_os("SHELL").map(PathBuf::from))
-                .unwrap_or_else(|| "/bin/sh".into());
+            let shell = config.shell.clone().unwrap_or_else(|| {
+                #[cfg(windows)]
+                let default = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
+                #[cfg(not(windows))]
+                let default = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
+                default.into()
+            });
             let mut command = CommandBuilder::new(shell);
             command.args(&config.args);
             if config.strict {

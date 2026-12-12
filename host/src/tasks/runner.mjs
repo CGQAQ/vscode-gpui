@@ -1,5 +1,8 @@
-import { spawn } from 'node:child_process';
-import { stripVTControlCharacters } from 'node:util';
+import { execFile, spawn } from 'node:child_process';
+import { join } from 'node:path';
+import { promisify, stripVTControlCharacters } from 'node:util';
+
+const executeFile = promisify(execFile);
 
 // Bound traffic into the workbench even if a task produces output much faster
 // than the UI can draw it. Keep the tail and mark omitted text explicitly.
@@ -31,19 +34,34 @@ function outputBuffer(send) {
   };
 }
 
-// Each execution has its own process group so Stop reaches both
-// the shell and its child processes. Never signal the workbench's own group.
 export function stop(job, force = false) {
   if (!job) return;
   job.cancelled = true;
   if (job.terminal) return job.terminal.stop();
-  killProcess(job, force);
+  return killProcess(job, force);
+}
+
+async function stopWindowsTree(child) {
+  // Inherited output pipes can remain open after the task exits. Never submit
+  // an exited process's PID to taskkill, since it could have been reused.
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    const taskkill = join(process.env.SystemRoot, 'System32', 'taskkill.exe');
+    await executeFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], {
+      windowsHide: true, timeout: 1500,
+    });
+  } catch {
+    // Fall back to the original process handle if taskkill is unavailable.
+    child.kill('SIGKILL');
+  }
 }
 
 function killProcess(job, force) {
   if (!job.pid || job.closed) return;
+  if (process.platform === 'win32') return job.stopping ??= stopWindowsTree(job.child);
+  // Unix jobs run in their own process group.
   try {
-    process.kill(process.platform === 'win32' ? job.pid : -job.pid, force ? 'SIGKILL' : 'SIGTERM');
+    process.kill(-job.pid, force ? 'SIGKILL' : 'SIGTERM');
   } catch (error) {
     if (error.code !== 'ESRCH') throw error;
   }
@@ -73,7 +91,7 @@ export async function run(job, api, send, terminals) {
     }
     const child = spawn(plan.executable, plan.args, {
       cwd: plan.cwd, env: plan.env, stdio: ['ignore', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32',
+      detached: process.platform !== 'win32', windowsHide: true,
     });
     child.stdout.setEncoding('utf8').on('data', output);
     child.stderr.setEncoding('utf8').on('data', chunk => output(chunk, 1));
@@ -87,6 +105,7 @@ export async function run(job, api, send, terminals) {
         resolve();
       });
     });
+    job.child = child;
     job.pid = child.pid;
     if (job.pid) await api.$onDidStartTaskProcess({ id, processId: job.pid });
     await closed;
@@ -94,7 +113,7 @@ export async function run(job, api, send, terminals) {
     if (job.pid) await api.$onDidEndTaskProcess({ id, exitCode: code });
   } catch (err) {
     error = err.message;
-    if (!job.terminal) killProcess(job, true);
+    if (!job.terminal) await killProcess(job, true);
   } finally {
     if (job.terminal) await job.terminal.stop().catch(err => { error ??= err.message; });
     buffer.flush();

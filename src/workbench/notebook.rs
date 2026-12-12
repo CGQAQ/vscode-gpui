@@ -111,7 +111,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let path = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         if let Some(ix) = self.notebook_index(&path) {
             self.activate(ix, false, window, cx);
         } else if self.host.is_none() {

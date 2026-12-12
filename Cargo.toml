@@ -9,6 +9,7 @@ anyhow = "1"
 base64 = "0.23"
 image = { version = "0.25", default-features = false, features = ["png","jpeg"] }
 async-channel = "2"
+futures-util = { version = "0.3", optional = true, default-features = false, features = ["std"] }
 gpui = { package = "gpui-pre", version = "=0.3.16" }
 gpui-kit = { version = "0.13.0", features = ["tree-sitter-rust", "tree-sitter-typescript", "tree-sitter-tsx", "tree-sitter-javascript", "tree-sitter-python", "tree-sitter-html", "tree-sitter-css", "tree-sitter-toml", "tree-sitter-markdown", "tree-sitter-bash", "tree-sitter-c", "tree-sitter-cpp", "tree-sitter-go", "tree-sitter-yaml"] }
 libc = "0.2"
@@ -35,12 +36,28 @@ ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSString", "NSError"] }
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 wry = { version = "0.55", default-features = false, features = ["protocol"] }
 mime_guess = "2"
 percent-encoding = "2"
+
+[target.'cfg(windows)'.dependencies]
+dunce = "1"
+webview2-com = "0.38"
+winapi-util = "0.1"
+windows = { version = "0.61", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+] }
 
 [profile.dev]
 debug = 0
 
 [features]
-smoke = ["gpui-kit/test-support"]
+smoke = ["gpui-kit/test-support", "dep:futures-util"]

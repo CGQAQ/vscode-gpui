@@ -161,7 +161,15 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("explorer.file", "Explorer: New File…", ""),
     ("explorer.folder", "Explorer: New Folder…", ""),
     ("explorer.rename", "Explorer: Rename…", ""),
-    ("explorer.trash", "Explorer: Move to Trash", ""),
+    (
+        "explorer.trash",
+        if cfg!(windows) {
+            "Explorer: Move to Recycle Bin"
+        } else {
+            "Explorer: Move to Trash"
+        },
+        "",
+    ),
     ("explorer.collapse", "Explorer: Collapse Folders", ""),
     ("refresh", "File: Refresh Explorer", ""),
     ("problems", "View: Show Problems", "cmd-shift-m"),
@@ -207,7 +215,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "editor.showCallHierarchy",
         "Show Call Hierarchy",
-        "ctrl-shift-h",
+        if cfg!(windows) {
+            "alt-shift-h"
+        } else {
+            "ctrl-shift-h"
+        },
     ),
     ("editor.showTypeHierarchy", "Show Type Hierarchy", ""),
     ("editor.action.linkedEditing", "Start Linked Editing", ""),
@@ -285,7 +297,7 @@ enum Resize {
 }
 
 struct WebPane {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     _focus_subscription: Option<gpui::Subscription>,
     secondary: Option<String>,
     view_type: Option<String>,
@@ -610,6 +622,10 @@ impl Workbench {
         self.sidebar = side;
         self.sidebar_visible = true;
         self.sync_panels();
+        #[cfg(any(target_os = "macos", windows))]
+        if let Sidebar::Contributed(ix) = side {
+            window.focus(&self.views[ix].panel.focus_handle(cx), cx);
+        }
         if side == Sidebar::Search {
             window.focus(&self.search.query.focus_handle(cx), cx);
         }

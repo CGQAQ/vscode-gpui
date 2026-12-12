@@ -286,7 +286,8 @@ settings.start(ext.ExtHostConfiguration, () => {
   docs.documentHighlights.refresh();
 });
 await themes.initialize();
-const profile = { profileName: 'Default', path: process.env.SHELL || '/bin/sh', isDefault: true };
+const shell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
+const profile = { profileName: 'Default', path: shell, isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace(init.workspace, 1, true);

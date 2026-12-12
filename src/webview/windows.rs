@@ -1,0 +1,423 @@
+//! WebView2 is a child HWND. GPUI lays out its placeholder and owns focus,
+//! while Wry positions the browser in the parent's client coordinates.
+use super::*;
+use ::windows::{
+    Win32::{
+        Graphics::Gdi::{CombineRgn, CreateRectRgn, RGN_DIFF, RGN_ERROR, SetWindowRgn},
+        UI::Input::KeyboardAndMouse::*,
+    },
+    core::Owned,
+};
+use gpui::{Bounds, FocusHandle, Keystroke, Modifiers, Pixels, canvas, div, prelude::*};
+use std::{
+    cell::{Cell, RefCell},
+    rc::{Rc, Weak},
+};
+use webview2_com::{
+    AcceleratorKeyPressedEventHandler, FocusChangedEventHandler,
+    Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
+    },
+};
+use wry::{
+    Rect, WebView, WebViewExtWindows,
+    dpi::{PhysicalPosition, PhysicalSize},
+};
+
+// InPrivate views can share storage when backed by the same data folder.
+// Keep one temporary directory per panel, under a single application directory.
+thread_local! {
+    static PROFILES: RefCell<Option<tempfile::TempDir>> = const { RefCell::new(None) };
+}
+
+pub(super) fn profile(cx: &App) -> Result<(wry::WebContext, async_channel::Sender<()>)> {
+    let directory = PROFILES.with_borrow_mut(|root| -> std::io::Result<_> {
+        if root.is_none() {
+            *root = Some(tempfile::TempDir::with_prefix("code-gpui-webview-")?);
+        }
+        tempfile::tempdir_in(root.as_ref().unwrap())
+    })?;
+    let context = wry::WebContext::new(Some(directory.path().to_owned()));
+    let (open, closed) = async_channel::bounded(1);
+    let executor = cx.background_executor().clone();
+    cx.background_spawn(async move {
+        let _ = closed.recv().await;
+        // Give WebView2 time to release file handles after controller.Close().
+        executor.timer(std::time::Duration::from_millis(500)).await;
+        drop(directory);
+    })
+    .detach();
+    Ok((context, open))
+}
+
+// GPUI's executor can stop before the last browser exits. Only wait after
+// the event loop has returned, and only for this launch's temporary files.
+pub fn cleanup_profiles() {
+    if let Some(root) = PROFILES.take() {
+        for millis in [0, 25, 50, 100, 200, 400] {
+            std::thread::sleep(std::time::Duration::from_millis(millis));
+            if std::fs::remove_dir_all(root.path()).is_ok() {
+                let _ = root.keep();
+                return;
+            }
+        }
+    }
+}
+
+pub(super) struct Child {
+    surface: Rc<Surface>,
+    _blur: gpui::Subscription,
+}
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        self.surface.blur();
+    }
+}
+
+struct Surface {
+    browser: Weak<WebView>,
+    focus: FocusHandle,
+    focused: Cell<bool>,
+    history: Cell<bool>,
+    overlays: RefCell<Option<Vec<Bounds<Pixels>>>>,
+    mounted: RefCell<Weak<Mounted>>,
+}
+
+// The element state disappears when its tab or sidebar is no longer rendered.
+// Sharing the mount across a move between groups avoids hiding the new view
+// when GPUI releases the previous frame's state.
+struct Mounted {
+    surface: Rc<Surface>,
+    bounds: Cell<Option<Rect>>,
+    holes: RefCell<Vec<[i32; 4]>>,
+}
+
+impl Drop for Mounted {
+    fn drop(&mut self) {
+        if let Some(browser) = self.surface.browser.upgrade() {
+            self.surface.blur();
+            let _ = browser.set_visible(false);
+        }
+    }
+}
+
+impl Surface {
+    fn blur(&self) {
+        if self.focused.replace(false)
+            && let Some(browser) = self.browser.upgrade()
+        {
+            let _ = browser.focus_parent();
+        }
+    }
+
+    fn paint(self: &Rc<Self>, bounds: Bounds<Pixels>, window: &mut Window) -> Result<()> {
+        let Some(browser) = self.browser.upgrade() else {
+            return Ok(());
+        };
+        let bounds = bounds.intersect(&window.content_mask().bounds);
+        if bounds.is_empty() {
+            return Ok(());
+        }
+        let scale = window.scale_factor();
+        let physical = |px: Pixels| (f32::from(px) * scale).round() as i32;
+        let x = physical(bounds.left());
+        let y = physical(bounds.top());
+        let width = physical(bounds.right()) - x;
+        let height = physical(bounds.bottom()) - y;
+        let rect = Rect {
+            position: PhysicalPosition::new(x, y).into(),
+            size: PhysicalSize::new(width, height).into(),
+        };
+        let id = gpui::SharedString::from(format!("webview-{}", browser.id()));
+        let mounted = window.with_global_id(id.into(), |id, window| {
+            window.with_element_state(id, |previous: Option<Rc<Mounted>>, _| {
+                let mount = previous
+                    .or_else(|| self.mounted.borrow().upgrade())
+                    .unwrap_or_else(|| {
+                        let mount = Rc::new(Mounted {
+                            surface: self.clone(),
+                            bounds: Cell::new(None),
+                            holes: RefCell::default(),
+                        });
+                        *self.mounted.borrow_mut() = Rc::downgrade(&mount);
+                        mount
+                    });
+                (mount.clone(), mount)
+            })
+        });
+        let moved = mounted.bounds.get() != Some(rect);
+        if moved {
+            browser.set_bounds(rect)?;
+        }
+        let holes = self
+            .overlays
+            .take()
+            .unwrap_or_default()
+            .iter()
+            .filter(|overlay| bounds.intersects(overlay))
+            .map(|overlay| {
+                [
+                    physical(overlay.left()) - x,
+                    physical(overlay.top()) - y,
+                    physical(overlay.right()) - x,
+                    physical(overlay.bottom()) - y,
+                ]
+            })
+            .collect::<Vec<_>>();
+        if mounted.bounds.get().is_none()
+            || *mounted.holes.borrow() != holes
+            || (moved && !holes.is_empty())
+        {
+            clip_overlays(&browser, width, height, &holes)?;
+            mounted.holes.replace(holes);
+        }
+        if moved {
+            if mounted.bounds.get().is_none() {
+                browser.set_visible(true)?;
+            }
+            mounted.bounds.set(Some(rect));
+        }
+        if self.focus.is_focused(window) && !self.focused.get() && window.is_window_active() {
+            browser.focus()?;
+        }
+        Ok(())
+    }
+}
+
+// Child windows are always above the GPUI swap chain. Cut out the portions
+// occupied by workbench overlays so they receive both paint and mouse input.
+fn clip_overlays(browser: &WebView, width: i32, height: i32, holes: &[[i32; 4]]) -> Result<()> {
+    let mut hwnd = Default::default();
+    // SAFETY: Wry owns the container HWND on this thread. Each region is
+    // released here unless a successful SetWindowRgn transfers it to Windows.
+    unsafe {
+        browser.controller().ParentWindow(&mut hwnd)?;
+        if holes.is_empty() {
+            anyhow::ensure!(
+                SetWindowRgn(hwnd, None, true) != 0,
+                "Cannot clear webview clipping"
+            );
+            return Ok(());
+        }
+        let region = Owned::new(CreateRectRgn(0, 0, width, height));
+        for &[left, top, right, bottom] in holes {
+            let cut = Owned::new(CreateRectRgn(left, top, right, bottom));
+            anyhow::ensure!(
+                CombineRgn(Some(*region), Some(*region), Some(*cut), RGN_DIFF) != RGN_ERROR,
+                "Cannot compute webview clipping"
+            );
+        }
+        anyhow::ensure!(
+            SetWindowRgn(hwnd, Some(*region), true) != 0,
+            "Cannot clip webview"
+        );
+        std::mem::forget(region);
+    }
+    Ok(())
+}
+
+impl Child {
+    pub fn new(browser: &Rc<WebView>, window: &mut Window, cx: &mut App) -> Result<Self> {
+        let surface = Rc::new(Surface {
+            browser: Rc::downgrade(browser),
+            focus: cx.focus_handle(),
+            focused: Cell::new(false),
+            history: Cell::new(false),
+            overlays: RefCell::default(),
+            mounted: RefCell::default(),
+        });
+        let blur = window.on_focus_out(&surface.focus, cx, {
+            let surface = surface.clone();
+            move |_, _, _| surface.blur()
+        });
+
+        // COM callbacks can run while GPUI is already updating the window.
+        // Queue focus and key events for the next turn of the UI executor.
+        let (tx, rx) = async_channel::unbounded::<Option<Keystroke>>();
+        let controller = browser.controller();
+        let mut token = 0;
+        // SAFETY: the controller and all handlers live on the window thread.
+        // No handler retains the controller or the WebView.
+        unsafe {
+            controller.add_GotFocus(
+                &FocusChangedEventHandler::create(Box::new({
+                    let tx = tx.clone();
+                    let surface = surface.clone();
+                    move |_, _| {
+                        surface.focused.set(true);
+                        let _ = tx.try_send(None);
+                        Ok(())
+                    }
+                })),
+                &mut token,
+            )?;
+            controller.add_LostFocus(
+                &FocusChangedEventHandler::create(Box::new({
+                    let surface = surface.clone();
+                    move |_, _| {
+                        surface.focused.set(false);
+                        Ok(())
+                    }
+                })),
+                &mut token,
+            )?;
+            let target = surface.clone();
+            controller.add_AcceleratorKeyPressed(
+                &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let mut kind = Default::default();
+                    args.KeyEventKind(&mut kind)?;
+                    if matches!(
+                        kind,
+                        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                            | COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+                    ) {
+                        let mut key = 0;
+                        args.VirtualKey(&mut key)?;
+                        let down = |key: VIRTUAL_KEY| GetKeyState(key.0 as i32) < 0;
+                        let modifiers = Modifiers {
+                            control: down(VK_CONTROL),
+                            alt: down(VK_MENU),
+                            shift: down(VK_SHIFT),
+                            ..Default::default()
+                        };
+                        if let Some(key) =
+                            shortcut(VIRTUAL_KEY(key as u16), modifiers, target.history.get())
+                            && tx.try_send(Some(key)).is_ok()
+                        {
+                            args.SetHandled(true)?;
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        }
+        let target = Rc::downgrade(&surface);
+        window
+            .spawn(cx, async move |cx| {
+                while let Ok(event) = rx.recv().await {
+                    let Some(surface) = target.upgrade() else {
+                        break;
+                    };
+                    if cx
+                        .update(|window, cx| {
+                            if surface.focused.get() && surface.mounted.borrow().strong_count() > 0
+                            {
+                                window.focus(&surface.focus, cx);
+                                if let Some(key) = event {
+                                    window.dispatch_keystroke(key, cx);
+                                }
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        Ok(Self {
+            surface,
+            _blur: blur,
+        })
+    }
+
+    pub fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.surface.focus.clone()
+    }
+
+    pub fn reserve_history(&self) {
+        self.surface.history.set(true);
+    }
+
+    pub fn exclude_overlay(&self, bounds: Bounds<Pixels>) {
+        if let Some(overlays) = self.surface.overlays.borrow_mut().as_mut() {
+            overlays.push(bounds);
+        }
+    }
+
+    pub fn element(&self) -> AnyElement {
+        let surface = self.surface.clone();
+        surface.overlays.replace(Some(Vec::new()));
+        div()
+            .size_full()
+            .track_focus(&surface.focus)
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        if let Err(error) = surface.paint(bounds, window) {
+                            eprintln!("WebView2 layout failed: {error}");
+                        }
+                    },
+                )
+                .size_full(),
+            )
+            .into_any_element()
+    }
+}
+
+// Leave text editing, clipboard shortcuts and page input with the browser.
+fn shortcut(key: VIRTUAL_KEY, modifiers: Modifiers, history: bool) -> Option<Keystroke> {
+    let key = match (modifiers.control, modifiers.alt, modifiers.shift, key) {
+        (false, false, false, VK_F1) => "f1",
+        (true, false, _, VK_TAB) => "tab",
+        (true, false, _, VK_P) => "p",
+        (true, false, _, VK_S) => "s",
+        (true, false, _, VK_Z) if history => "z",
+        (true, false, false, VK_Y) if history => "y",
+        (true, false, false, VK_W) => "w",
+        (true, _, false, VK_B) => "b",
+        (true, false, false, VK_J) => "j",
+        (true, false, false, VK_1) => "1",
+        (true, false, false, VK_2) => "2",
+        (true, false, true, VK_X) => "x",
+        (true, false, true, VK_E) => "e",
+        (true, false, true, VK_F) => "f",
+        (true, false, _, VK_OEM_3) => "`",
+        _ => return None,
+    };
+    Some(Keystroke {
+        key: key.into(),
+        modifiers,
+        key_char: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_keeps_input_while_workbench_receives_navigation() {
+        for (key, chord) in [
+            (VK_F1, "f1"),
+            (VK_P, "ctrl-shift-p"),
+            (VK_W, "ctrl-w"),
+            (VK_B, "ctrl-alt-b"),
+            (VK_TAB, "ctrl-shift-tab"),
+            (VK_2, "ctrl-2"),
+        ] {
+            let expected = Keystroke::parse(chord).unwrap();
+            assert_eq!(shortcut(key, expected.modifiers, false), Some(expected));
+        }
+        for key in [VK_C, VK_V, VK_X, VK_A, VK_Z, VK_Y] {
+            assert!(shortcut(key, Modifiers::control(), false).is_none());
+        }
+        for key in [VK_P, VK_S, VK_TAB, VK_W, VK_DELETE] {
+            assert!(shortcut(key, Modifiers::default(), true).is_none());
+        }
+    }
+
+    #[test]
+    fn custom_editor_reserves_undo_and_redo_only() {
+        for (key, chord) in [(VK_Z, "ctrl-z"), (VK_Z, "ctrl-shift-z"), (VK_Y, "ctrl-y")] {
+            let expected = Keystroke::parse(chord).unwrap();
+            assert!(shortcut(key, expected.modifiers, false).is_none());
+            assert_eq!(shortcut(key, expected.modifiers, true), Some(expected));
+        }
+        assert!(shortcut(VK_V, Modifiers::control(), true).is_none());
+    }
+}

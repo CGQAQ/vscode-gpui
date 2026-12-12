@@ -1,22 +1,34 @@
 use super::*;
-use gpui::{IntoElement, NativeView, rgb};
+#[cfg(target_os = "macos")]
+use gpui::{Focusable, IntoElement, NativeView, rgb};
 use percent_encoding::percent_decode_str;
 use std::{
     cell::{OnceCell, RefCell},
     fs,
     path::Path,
-    ptr::NonNull,
     rc::{Rc, Weak},
     sync::Arc,
 };
+#[cfg(windows)]
+use wry::WebViewBuilderExtWindows;
 use wry::{
-    NewWindowResponse, WebView, WebViewBuilder, WebViewExtMacOS,
+    NewWindowResponse, WebView, WebViewBuilder,
     http::{Method, Response, Uri},
 };
+#[cfg(target_os = "macos")]
+use {std::ptr::NonNull, wry::WebViewExtMacOS};
 
 const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_BUFFER_BYTES: usize = 32 * 1024 * 1024;
 const MAX_BUFFERS: usize = 1024;
+// WebView2 navigates and reports IPC from the HTTPS URL. Wry translates
+// intercepted requests back to the custom scheme before calling our handler.
+const RESOURCE_ORIGIN: &str = "vscode-resource://local";
+const PAGE_ORIGIN: &str = if cfg!(windows) {
+    "https://vscode-resource.local"
+} else {
+    RESOURCE_ORIGIN
+};
 
 #[derive(serde::Deserialize)]
 struct Envelope {
@@ -41,8 +53,13 @@ fn valid_buffers(buffers: &[String]) -> bool {
 }
 
 pub struct Panel {
+    #[cfg(target_os = "macos")]
     native: NativeView,
+    #[cfg(windows)]
+    native: windows::Child,
     browser: Rc<WebView>,
+    #[cfg(windows)]
+    _profile: async_channel::Sender<()>,
     page: Rc<RefCell<Page>>,
     scripts: bool,
     _theme: gpui::Subscription,
@@ -52,6 +69,7 @@ pub struct Panel {
 struct Page {
     revision: u64,
     url: String,
+    resource_url: String,
     html: String,
     ready: bool,
     pending: Vec<String>,
@@ -62,7 +80,7 @@ struct Page {
 fn theme_script(cx: &App) -> Option<String> {
     let data = &cx.try_global::<WebTheme>()?.0;
     let payload = serde_json::to_string(&data.to_string()).ok()?;
-    Some(format!("window.__gpuiColorTheme(JSON.parse({payload}))"))
+    Some(format!("window.__gpuiColorTheme?.(JSON.parse({payload}))"))
 }
 
 impl Panel {
@@ -100,7 +118,17 @@ impl Panel {
         let page = Rc::new(RefCell::new(Page::default()));
         let weak_browser = Rc::new(OnceCell::<Weak<WebView>>::new());
         let executor = cx.background_executor().clone();
-        let mut builder = WebViewBuilder::new()
+        #[cfg(windows)]
+        let (mut context, profile) = windows::profile(cx)?;
+        #[cfg(windows)]
+        let builder = WebViewBuilder::new_with_web_context(&mut context)
+            .with_https_scheme(true)
+            .with_browser_accelerator_keys(false)
+            .with_focused(false)
+            .with_visible(false);
+        #[cfg(target_os = "macos")]
+        let builder = WebViewBuilder::new();
+        let mut builder = builder
             .with_incognito(true)
             .with_background_color((31, 31, 31, 255))
             .with_initialization_script(format!(
@@ -118,7 +146,7 @@ impl Panel {
                 move |_, request, responder| {
                     if request.method() != Method::GET {
                         responder.respond(missing());
-                    } else if request.uri() == page.borrow().url.as_str() {
+                    } else if request.uri() == page.borrow().resource_url.as_str() {
                         let html = page.borrow().html.as_bytes().to_vec();
                         responder.respond(content("text/html; charset=utf-8", html));
                     } else {
@@ -179,14 +207,25 @@ impl Panel {
         } else {
             builder = builder.with_javascript_disabled();
         }
-        let browser = Rc::new(builder.build_as_child(window)?);
+        let browser = builder.build_as_child(window);
+        #[cfg(windows)]
+        let browser = browser.map_err(|error| anyhow::anyhow!(
+            "Cannot start WebView2. Check that the Microsoft Edge WebView2 Runtime is installed. {error}"
+        ));
+        let browser = Rc::new(browser?);
         weak_browser.set(Rc::downgrade(&browser)).unwrap();
-        let view = browser.webview();
-        view.removeFromSuperview();
-        // SAFETY: Wry retains this WKWebView. It has just been detached from
-        // the initial parent on the UI thread. GPUI now owns its placement.
-        let native = unsafe { NativeView::new(NonNull::from(&*view).cast(), window, cx)? };
-        native.set_background(rgb(0x1f1f1f), cx);
+        #[cfg(target_os = "macos")]
+        let native = {
+            let view = browser.webview();
+            view.removeFromSuperview();
+            // SAFETY: Wry retains this WKWebView. It has just been detached from
+            // the initial parent on the UI thread. GPUI now owns its placement.
+            let native = unsafe { NativeView::new(NonNull::from(&*view).cast(), window, cx)? };
+            native.set_background(rgb(0x1f1f1f), cx);
+            native
+        };
+        #[cfg(windows)]
+        let native = windows::Child::new(&browser, window, cx)?;
         // Update already open pages without navigation, including their JS
         // state. Reapply the newest colors after a subsequent HTML replacement.
         let theme_subscription = cx.observe_global::<WebTheme>({
@@ -208,6 +247,8 @@ impl Panel {
         let mut panel = Self {
             _theme: theme_subscription,
             native,
+            #[cfg(windows)]
+            _profile: profile,
             browser,
             page,
             scripts: enable_scripts,
@@ -216,12 +257,45 @@ impl Panel {
         Ok(panel)
     }
 
+    #[cfg(target_os = "macos")]
     pub fn native(&self) -> &NativeView {
         &self.native
     }
 
+    #[allow(dead_code)] // The standalone example does not request focus.
+    pub fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
+        self.native.focus_handle(cx)
+    }
+
     pub fn element(&self) -> AnyElement {
-        self.native().clone().into_any_element()
+        #[cfg(target_os = "macos")]
+        {
+            self.native().clone().into_any_element()
+        }
+        #[cfg(windows)]
+        self.native.element()
+    }
+
+    #[cfg(windows)]
+    #[allow(dead_code)] // Used by the workbench, not the standalone example.
+    pub fn reserve_history(&self) {
+        self.native.reserve_history();
+    }
+
+    #[cfg(windows)]
+    #[allow(dead_code)]
+    pub fn exclude_overlay(&self, bounds: gpui::Bounds<gpui::Pixels>) {
+        self.native.exclude_overlay(bounds);
+    }
+
+    #[cfg(all(windows, feature = "smoke"))]
+    #[allow(dead_code)]
+    pub fn visible(&self) -> bool {
+        use wry::WebViewExtWindows;
+        let mut visible = Default::default();
+        // SAFETY: Called on the UI thread with a live browser and out-parameter.
+        unsafe { self.browser.controller().IsVisible(&mut visible).unwrap() };
+        visible.as_bool()
     }
 
     /// Read a JSON-serializable result in a smoke test. Wry drops callbacks
@@ -241,7 +315,8 @@ impl Panel {
         let url = {
             let mut page = self.page.borrow_mut();
             page.revision += 1;
-            page.url = format!("vscode-resource://local/.gpui-webview/{}", page.revision);
+            page.url = format!("{PAGE_ORIGIN}/.gpui-webview/{}", page.revision);
+            page.resource_url = format!("{RESOURCE_ORIGIN}/.gpui-webview/{}", page.revision);
             page.ready = false;
             page.pending.clear();
             page.pending_bytes = 0;
@@ -292,7 +367,7 @@ fn resource(uri: &Uri, roots: &[PathBuf]) -> Option<Response<Vec<u8>>> {
         return None;
     }
     let path = percent_decode_str(uri.path()).decode_utf8().ok()?;
-    let path = Path::new(path.as_ref()).canonicalize().ok()?;
+    let path = local_path(&path)?.canonicalize().ok()?;
     // Both sides must be canonical before the component-wise comparison so
     // neither encoded traversal nor links to files outside a root are served.
     if !roots.iter().any(|root| path.starts_with(root)) || !path.is_file() {
@@ -300,6 +375,24 @@ fn resource(uri: &Uri, roots: &[PathBuf]) -> Option<Response<Vec<u8>>> {
     }
     let mime = mime_guess::from_path(&path).first_or_octet_stream();
     Some(content(mime.as_ref(), fs::read(path).ok()?))
+}
+
+fn local_path(path: &str) -> Option<&Path> {
+    // The URI path includes a leading slash before the Windows drive. Reject
+    // UNC/device paths and alternate streams before touching the filesystem.
+    #[cfg(windows)]
+    let path = {
+        let path = path.strip_prefix('/')?;
+        let [drive, b':', b'/', ..] = path.as_bytes() else {
+            return None;
+        };
+        if !drive.is_ascii_alphabetic() || path[3..].contains([':', '\\']) {
+            return None;
+        }
+        path
+    };
+    let path = Path::new(path);
+    path.is_absolute().then_some(path)
 }
 
 fn content(mime: &str, bytes: Vec<u8>) -> Response<Vec<u8>> {
@@ -318,7 +411,6 @@ fn missing() -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
 
     #[test]
     fn validates_encoded_buffers_before_crossing_the_webview_bridge() {
@@ -344,7 +436,8 @@ mod tests {
         let file = root.join("img 你好.svg");
         fs::write(&file, "<svg/>").unwrap();
         fs::write(other.join("secret"), "private").unwrap();
-        symlink(&other, root.join("linked")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&other, root.join("linked")).unwrap();
 
         let roots = [root.canonicalize().unwrap()];
         let uri = |path: &Path| -> Uri {
@@ -359,14 +452,31 @@ mod tests {
         assert!(resource(&uri(&file), &[]).is_none());
         assert!(resource(&uri(&root), &roots).is_none());
         assert!(resource(&uri(&other.join("secret")), &roots).is_none());
+        #[cfg(unix)]
         assert!(resource(&uri(&root.join("linked/secret")), &roots).is_none());
 
         let traversal = format!(
             "vscode-resource://local{}/%2e%2e/assets-other/secret",
-            root.display()
+            url::Url::from_file_path(&root).unwrap().path()
         );
         assert!(resource(&traversal.parse().unwrap(), &roots).is_none());
         let remote = uri(&file).to_string().replace("://local/", "://remote/");
         assert!(resource(&remote.parse().unwrap(), &roots).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_absolute_windows_drive_paths_are_local() {
+        assert_eq!(local_path("/c:/dir/a"), Some(Path::new("c:/dir/a")));
+        for bad in [
+            "/dir/a",
+            "/c:a",
+            "/c:/a:stream",
+            "//server/share",
+            "/\\\\?\\C:\\file",
+            "/1:/file",
+        ] {
+            assert!(local_path(bad).is_none(), "{bad}");
+        }
     }
 }

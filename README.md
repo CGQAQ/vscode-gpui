@@ -1,6 +1,6 @@
 # Code GPUI
 
-A native macOS editor for exploring VS Code compatibility. Rust and GPUI own the workbench, buffers, keyboard handling and terminal. A bundled Node.js 24 process runs the Code - OSS 1.150.0 extension host on demand. Scripted extension panels and sidebar views use macOS WKWebView.
+A native editor for exploring VS Code compatibility on macOS and Windows. Rust and GPUI own the workbench, buffers, keyboard handling and terminal. Node.js runs the Code - OSS 1.150.0 extension host on demand. Extension panels, sidebar views and custom editors use WKWebView on macOS and Microsoft Edge WebView2 on Windows.
 
 **Status** This is a working prototype with partial API coverage. Read the [extension compatibility matrix](host/README.md#compatibility) before depending on a particular extension.
 
@@ -8,7 +8,9 @@ A native macOS editor for exploring VS Code compatibility. Rust and GPUI own the
 
 ## Try the local build
 
-From this directory, launch the bundled app with a saved Rust file and the [example extension](examples/workbench-extension).
+On Windows, follow the [source build instructions](#build-from-source) to launch the [example extension](examples/workbench-extension). In a trusted checkout, press **Ctrl+Alt+I** in a saved file to open the Document Inspector beside it. Use **Ctrl+Shift+P** for the Command Palette, **Ctrl+Alt+B** for the secondary sidebar and **Ctrl+W** to close the active editor.
+
+On macOS, launch the bundled app with the same example from this directory.
 
 ```sh
 "dist/Code GPUI.app/Contents/MacOS/code-gpui" . src/main.rs --extension examples/workbench-extension
@@ -17,7 +19,7 @@ From this directory, launch the bundled app with a saved Rust file and the [exam
 When the trust prompt appears, choose **Trust Workspace** if you trust this checkout. The example extension starts after that approval.
 
 1. Select a word, press **⇧⌘P**, and run **GPUI: Uppercase Selection**. You can also right-click the selection to run the command. Undo with **⌘Z**.
-2. Press **⌥⌘I** or choose **GPUI: Inspect Active Document** from the editor’s **…** menu. The inspector opens a native WebKit panel. Select different text in the file, return to the inspector and press **Refresh**.
+2. Press **⌥⌘I** or choose **GPUI: Inspect Active Document** from the editor’s **…** menu. Select different text in the file, return to the inspector and press **Refresh**.
 3. Run **Show Open Documents** to try a native tree view. Click a row to switch to its document.
 4. Open a saved `.txt` file. Type `TO` and run **Trigger Suggest** to complete `TODO: `. **Format Document** trims trailing whitespace in plain text files.
 
@@ -32,7 +34,7 @@ Required extension dependencies are resolved in batches. Approve the IDs before 
 
 The catalog is [Open VSX](https://open-vsx.org/). [Microsoft limits Marketplace access to its own products](https://code.visualstudio.com/docs/supporting/faq), so some extensions will be missing. Search terms go to Open VSX as you type. For a Marketplace listing link, Code GPUI extracts the extension ID locally and sends only that ID to Open VSX. Check the publisher on Open VSX even when the ID matches.
 
-The installer selects a package for this Mac or a universal package at the listed version. It checks the archive's SHA-256 digest and manifest, verifies the registry signature when provided and identifies unsigned or pre-release packages in the prompt. A valid signature does not establish that the extension is safe.
+The installer selects a package for your platform or a universal package at the listed version. It checks the archive's SHA-256 digest and manifest, verifies the registry signature when provided and identifies unsigned or pre-release packages in the prompt. A valid signature does not establish that the extension is safe.
 
 ![Native clangd extension preview with Open VSX search results](docs/extension-details.png)
 
@@ -110,9 +112,9 @@ One window per workspace can back up edits. Code GPUI checks for changes every 7
 
 ## Manage files in Explorer
 
-Press **⇧⌘E** to focus the tree. Use the arrow keys to navigate and **Enter** to open a file or expand a folder. The toolbar creates files and folders in the selected directory, or beside the selected file. Enter a single name and press **Enter** to finish or **Escape** to cancel. **⌘N** still opens an untitled editor.
+Press **Ctrl+Shift+E** on Windows or **⇧⌘E** on macOS to focus the tree. Use the arrow keys to navigate and **Enter** to open a file or expand a folder. The toolbar creates files and folders in the selected directory, or beside the selected file. Enter a single name and press **Enter** to finish or **Escape** to cancel. **Ctrl+N** or **⌘N** opens an untitled editor.
 
-Use **F2** to rename the selected file or folder. Open text buffers, including unsaved edits, follow the new path. **⌘Backspace** asks before moving the selection to the macOS Trash. Save or close unsaved files before trashing them. Close any affected custom editors or notebooks before changing their paths. The Explorer rejects overwrites and operations through symlinked directories.
+Use **F2** to rename the selected file or folder. Open text buffers, including unsaved edits, follow the new path. Press **Delete** on Windows or **⌘Backspace** on macOS to confirm a move to the Recycle Bin or Trash. Save or close unsaved files first. Close any affected custom editors or notebooks before changing their paths. Explorer rejects overwrites and operations through linked directories. Windows requires a local drive with a working Recycle Bin.
 
 ## Search and replace across files
 
@@ -170,7 +172,10 @@ These comparisons are read-only text snapshots up to 16 MiB and 100,000 lines pe
 
 ## Build from source
 
-Use macOS with Xcode and the Metal toolchain, Rust via rustup, and Node.js 24 with npm. The project pins Rust 1.100.0. The first host build uses curl and tar to fetch and verify the pinned upstream sources.
+Install Rust via rustup and Node.js 24 or later with npm. The project pins Rust 1.100.0. The first host build uses curl and tar to fetch and verify the pinned upstream sources.
+
+- **Windows** requires the MSVC Rust toolchain, Visual Studio C++ Build Tools, the Windows SDK and the Microsoft Edge WebView2 Runtime. Use the extension development commands below in PowerShell.
+- **macOS** requires Xcode and the Metal toolchain. The packaging scripts build a local macOS bundle.
 
 ```sh
 # Native editor only
@@ -208,6 +213,8 @@ Install or load an extension with a file icon theme. Open **Preferences: File Ic
 Explorer, editor tabs, breadcrumbs, Search and Source Control support local PNG and simple SVG assets. Icon fonts and complex SVGs fall back to the built-in icons.
 
 ## Keyboard shortcuts
+
+On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥** and **Ctrl** for **⌃** in the table. Use **Alt+Shift+→** and **Alt+Shift+←** to expand and shrink selections, **Ctrl+Y** for redo, **Ctrl+Shift+H** to replace in files and **Alt+Shift+H** to show the call hierarchy.
 
 | Action | macOS |
 | --- | --- |
@@ -277,7 +284,7 @@ Language commands require a loaded extension that provides the feature for the c
 - [Tasks and extension terminals](docs/tasks.md) support JSONC workspace tasks, sequential and parallel dependencies, problem matchers, extension task providers, shell and process tasks, custom executions and extension-created terminals. **Tasks: Run Task** opens a review panel before execution. **⇧⌘B** filters build tasks.
 - [Native notebooks](docs/notebooks.md) use extension serializers and controllers. Output previews support text, Markdown, PNG and JPEG. Use **Notebook: Open Notebook…** or **Notebook: Reopen Active File as Notebook**, then **Shift+Enter** to run the selected cell. Close notebooks before changing extensions.
 - [Custom editors](examples/custom-editors) support file selectors, Reopen Editor With, shared text documents and extension-owned binary models.
-- [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON and binary messages, session state and theme variables. Native webviews currently require macOS.
+- [Webviews](src/webview/panel.rs) share script permissions, local resource roots, JSON and binary messages, session state and theme variables. The [Windows integration](src/webview/windows.rs) positions WebView2 inside the GPUI window and routes workbench shortcuts. Each panel gets its own temporary browser profile.
 - [Run and Debug](examples/counter-debug) works with a trusted local debugger extension. Select a configuration with **F5** to start a session with source breakpoints, conditions, hit counts, logpoints, stepping, stack frames, variables and expression evaluation. Right-click the gutter or use **…** under **Breakpoints** to change a condition, hit count or log message. Clear a field by submitting it empty. Debug configurations can refer to `preLaunchTask` and `postDebugTask`. Review each task in the Tasks panel. Failed or declined prerequisites prevent launch.
 - Full parity still requires more workbench services, including advanced debugging, advanced task features, custom notebook renderers, remote workspaces, full browser worker compatibility, additional menu locations, icon fonts and broader language features. Large extensions may fail to activate or call unsupported services.
 
@@ -298,11 +305,29 @@ npm run test:upstream --prefix host
 # Optional live registry check in a temporary profile
 cargo test --locked live_open_vsx -- --ignored --nocapture
 
-# Requires a macOS desktop session
+# Requires a Windows or macOS desktop session
 cargo run --locked --example webview_smoke
+
+# Full macOS workbench suite
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
 ```
 
-The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions, split editor groups, diff review commands and native text decorations. It also tests theme selection and restoration, editing, formatting, saving, completion imports and follow-up commands, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_TYPESCRIPT_PROBE=1` to check automatic startup and accepting completions with no user extensions. The main suite uses fixture providers for predictable results. Set `CODE_GPUI_SPLIT_PROBE=1` to run a short visible-window test that measures the embedded WebKit viewport before and after resizing the editor groups. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search and an interactive preview of clangd. On macOS, setting `CODE_GPUI_CLAUDE_VSIX` to a trusted local Claude Code VSIX opens a temporary window to check the sidebar for a sign-in screen or composer. Use a disposable profile for this check. The extension can run its bundled executable.
+On Windows, build the extension host and run the full desktop suite from PowerShell with Git on PATH. Keep the window visible so Windows can render the test frames.
+
+```powershell
+$env:CODE_GPUI_DATA_DIR = Join-Path $PWD 'target/smoke/windows-data'
+cargo run --locked --features smoke -- --smoke-test
+Remove-Item Env:CODE_GPUI_DATA_DIR
+```
+
+For a shorter Windows check, run the following in PowerShell. The test opens a disposable workspace, resizes a split editor, activates and closes its webview, and checks that hiding and reopening a sidebar retains the page. It also checks messages from the Document Inspector and exercises undo, redo and save in the [checklist and hex editors](examples/custom-editors).
+
+```powershell
+$env:CODE_GPUI_SPLIT_PROBE = '1'
+cargo run --locked --features smoke -- --smoke-test
+Remove-Item Env:CODE_GPUI_SPLIT_PROBE
+```
+
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The full desktop smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions, split editor groups, diff review commands and native text decorations. It also tests theme selection and restoration, editing, formatting, saving, completion imports and follow-up commands, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_TYPESCRIPT_PROBE=1` to check automatic startup and accepting completions with no user extensions. The main suite uses fixture providers for predictable results. Set `CODE_GPUI_SPLIT_PROBE=1` to run a short visible-window test that measures the embedded webview viewport before and after resizing the editor groups. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search and an interactive preview of clangd. On macOS or Windows, setting `CODE_GPUI_CLAUDE_VSIX` to a trusted local Claude Code VSIX opens a temporary window to check the sidebar for a sign-in screen or composer. Use a disposable profile for this check. The extension can run its bundled executable.
 
 The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

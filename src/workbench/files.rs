@@ -9,9 +9,9 @@ impl Workbench {
         self.tabs.iter().position(|tab| tab.path() == Some(path))
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(pane) = self.tabs.get(self.active).and_then(Tab::pane) {
-            window.focus(&pane.panel.native().focus_handle(cx), cx);
+            window.focus(&pane.panel.focus_handle(cx), cx);
             return;
         }
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
@@ -162,7 +162,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let path = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let existing = self.notebook_index(&path).or_else(|| self.index(&path));
         let try_custom = auto && existing.is_none() && self.host.is_some();
         let ix = if let Some(ix) = existing {
@@ -419,7 +419,8 @@ impl Workbench {
             .as_deref()
             .or(doc.path.as_deref())
             .context("Use Save As for untitled files")?;
-        let path = target.canonicalize().unwrap_or_else(|_| target.into());
+        let path =
+            workspace::canonicalize(target).unwrap_or_else(|_| workspace::normalize(target.into()));
         let renamed = Some(&path) != doc.path.as_ref();
         ensure!(
             !renamed || (self.index(&path).is_none() && self.notebook_index(&path).is_none()),
@@ -592,7 +593,7 @@ impl Workbench {
                     "openNotebook"=>this.open_notebook(&path,window,cx),
                     "install"=>this.install_vsix(path,window,cx),
                     _=>{
-                        let path=path.canonicalize().unwrap_or(path);
+                        let path=workspace::canonicalize(&path).unwrap_or(path);
                         let count = this.extension_paths.len();
                         if !this.extension_paths.contains(&path) { this.extension_paths.push(path); }
                         if !this.start_host(window,cx) { this.extension_paths.truncate(count); }

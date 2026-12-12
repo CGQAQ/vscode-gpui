@@ -29,6 +29,7 @@ fn basename(path: &Path) -> String {
 
 impl Project {
     pub fn single(path: PathBuf) -> Self {
+        let path = super::normalize(path);
         Self {
             folders: vec![Folder {
                 name: basename(&path),
@@ -42,8 +43,7 @@ impl Project {
         let mut folders = Vec::new();
         let mut seen = HashSet::new();
         let mut add = |path: PathBuf, alias: Option<&str>| -> Result<()> {
-            let path = path
-                .canonicalize()
+            let path = super::canonicalize(&path)
                 .with_context(|| format!("Cannot open folder {}", path.display()))?;
             ensure!(path.is_dir(), "Expected a folder at {}", path.display());
             if seen.insert(path.clone()) {
@@ -60,7 +60,7 @@ impl Project {
             Ok(())
         };
         let file = if paths.len() == 1 && paths[0].is_file() {
-            let file = paths[0].canonicalize()?;
+            let file = super::canonicalize(&paths[0])?;
             ensure!(
                 file.extension().is_some_and(|ext| ext == "code-workspace"),
                 "Choose a .code-workspace file"
@@ -180,10 +180,32 @@ mod tests {
     };
     use std::fs;
 
+    #[cfg(windows)]
+    #[test]
+    fn project_and_documents_share_the_host_file_uri_spelling() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let folder = tmp.path().join("My Project #1");
+        fs::create_dir(&folder)?;
+        fs::write(folder.join("File.ts"), "hello")?;
+        let project = Project::open(vec![folder.canonicalize()?])?;
+        let root = &project.folders[0].path;
+        let expected = root.join("File.ts");
+        let file = crate::workspace::canonicalize(folder.join("File.ts"))?;
+        assert_eq!(file.as_os_str(), expected.as_os_str());
+        let save_as = crate::workspace::normalize(folder.canonicalize()?.join("New.ts"));
+        assert_eq!(save_as.as_os_str(), root.join("New.ts").as_os_str());
+        let name = file.to_str().unwrap();
+        assert!(name.as_bytes()[0].is_ascii_lowercase());
+        let url = url::Url::from_file_path(&file).unwrap();
+        assert_eq!(url.host(), None);
+        assert_eq!(url.to_file_path().unwrap(), file);
+        Ok(())
+    }
+
     #[test]
     fn named_nested_folders_have_distinct_rows_and_one_search_hit_per_file() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        let base = tmp.path().canonicalize()?;
+        let base = crate::workspace::canonicalize(tmp.path())?;
         let inner = base.join("api/lib");
         let other = base.join("web");
         fs::create_dir_all(&inner)?;

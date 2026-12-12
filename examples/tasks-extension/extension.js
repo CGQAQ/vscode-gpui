@@ -3,7 +3,9 @@ const type = 'gpui-greeting';
 
 function greeting(definition, name, scope) {
   // Treat the greeting as data, including any shell metacharacters.
-  const execution = new vscode.ProcessExecution('/usr/bin/printf', ['%s\\n', definition.text]);
+  const execution = new vscode.ProcessExecution(process.execPath, [
+    '-e', 'console.log(process.argv[1])', '--', definition.text,
+  ]);
   const task = new vscode.Task(definition, scope, name, 'Greeting', execution);
   task.detail = 'Print a greeting in the task output';
   return task;

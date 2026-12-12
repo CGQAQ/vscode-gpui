@@ -27,7 +27,10 @@ if (digest.digest('hex') !== sha256) {
 if (input !== archive) renameSync(input, archive);
 const marker = source + '/.extracted-' + sha256;
 if (!existsSync(marker)) {
-  execFileSync('tar', ['xzf', archive, '-C', '.cache', root + '/src'], { stdio: 'inherit' });
+  // Windows bsdtar otherwise decodes UTF-8 archive names with the system code page.
+  const utf8 = process.platform === 'win32' && execFileSync('tar', ['--version'], { encoding: 'utf8' }).startsWith('bsdtar')
+    ? ['--options', 'hdrcharset=UTF-8'] : [];
+  execFileSync('tar', ['xzf', archive, ...utf8, '-C', '.cache', root + '/src'], { stdio: 'inherit' });
   writeFileSync(marker, '');
 }
 
@@ -60,7 +63,7 @@ await build({
           return { path: resolve(source, 'src/vs/workbench/api/common/extHostLoggerService.ts') };
         }
       });
-      // WKWebView handles local files through its own URL scheme, without a service worker.
+      // Route local files through the native webview's protocol handler.
       context.onResolve({ filter: /\/contrib\/webview\/common\/webview\.js$/ },
         () => ({ path: resolve('src/webview-uri.mjs') }));
     },

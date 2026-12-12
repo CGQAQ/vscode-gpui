@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, project } from './helpers.mjs';
+import { fileUri, launch, project } from './helpers.mjs';
 
 const fixture = resolve('test/tabs-fixture');
+const uriPath = path => decodeURIComponent(pathToFileURL(path).pathname);
 const scratch = { kind: 'text', title: 'Untitled-1', id: 'scratch', dirty: false };
 const sync = (h, active, ...tabs) => h.send({ type: 'tabs', active, tabs });
 const inspect = h => {
@@ -22,7 +23,7 @@ test('Tab events preserve API object identity across activation, edits, moves, s
     active: file.title,
     tabs: [
       [1, scratch.title, false, false, ['text', 'untitled', scratch.title]],
-      [2, file.title, true, false, ['text', 'file', p.path]],
+      [2, file.title, true, false, ['text', 'file', uriPath(p.path)]],
     ],
     events: [['opened', 1, scratch.title], ['opened', 2, file.title]],
   });
@@ -39,7 +40,7 @@ test('Tab events preserve API object identity across activation, edits, moves, s
   const saved = { ...scratch, title: 'saved.ts', path: resolve(p.root, 'saved.ts') };
   sync(h, 1, dirty, saved);
   const moved = await inspect(h);
-  assert.deepEqual(moved.tabs[1], [1, saved.title, true, false, ['text', 'file', saved.path]]);
+  assert.deepEqual(moved.tabs[1], [1, saved.title, true, false, ['text', 'file', uriPath(saved.path)]]);
   assert.deepEqual(moved.events, [['changed', 2, file.title], ['changed', 1, saved.title]]);
   sync(h, -1, saved);
   const blurred = await inspect(h);
@@ -60,7 +61,7 @@ test('Editor kinds map to upstream webview, custom, notebook, diff and unknown t
     { kind: 'extension', title: 'Extension', id: '5' });
   assert.deepEqual((await inspect(h)).tabs.map(t => t[4]), [
     ['webview', 'mainThreadWebview-myPanel'], ['custom', 'custom.display', p.path],
-    ['notebook', 'sample.book', p.path], ['diff', original, pathToFileURL(p.path).href], null,
+    ['notebook', 'sample.book', p.path], ['diff', original, fileUri(p.path)], null,
   ]);
   await h.stop();
 });

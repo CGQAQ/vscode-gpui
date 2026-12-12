@@ -11,7 +11,7 @@ pub(in crate::workbench) struct Branches {
 
 impl Branches {
     pub(in crate::workbench) fn load(workspace: &Path) -> Result<Self> {
-        let root = workspace.canonicalize()?;
+        let root = crate::workspace::canonicalize(workspace)?;
         let root = Repository::worktree(&root)
             .context("Open a Git repository first.")?
             .to_owned();

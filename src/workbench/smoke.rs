@@ -1,14 +1,33 @@
-//! A real hidden macOS window, real extension host, and a disposable project.
+//! A native window, real extension host, and a disposable project.
 //! Run via cargo run --features smoke -- --smoke-test from the project root.
 use super::*;
-#[cfg(target_os = "macos")]
+use futures_util::FutureExt as _;
+#[cfg(any(target_os = "macos", windows))]
 #[path = "smoke/claude.rs"]
 mod claude;
 #[path = "smoke/source_control.rs"]
 mod scm_test;
 use gpui::{App, Bounds, Keystroke, TaskExt, WindowBounds, WindowOptions, px, size};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io::Write};
 use zip::{ZipWriter, write::SimpleFileOptions};
+
+pub(crate) static FAILED: AtomicBool = AtomicBool::new(false);
+
+// Drive the same commands on both platforms, including GPUI's editor defaults.
+pub(super) fn keystroke(key: &'static str) -> Keystroke {
+    if cfg!(windows) {
+        let key = match key {
+            "cmd-shift-z" => "ctrl-y",
+            "ctrl-cmd-shift-right" => "alt-shift-right",
+            "ctrl-cmd-shift-left" => "alt-shift-left",
+            _ => &key.replace("cmd-", "ctrl-"),
+        };
+        Keystroke::parse_with_os(key, gpui::OperatingSystem::Windows).unwrap()
+    } else {
+        Keystroke::parse(key).unwrap()
+    }
+}
 
 pub(super) fn sample_archive(path: &Path) {
     let mut zip = ZipWriter::new(fs::File::create(path).unwrap());
@@ -64,14 +83,16 @@ pub(crate) fn run(cx: &mut App) {
         std::process::exit(1);
     });
     let project = tempfile::tempdir().unwrap();
-    let root = project.path().canonicalize().unwrap().join("hello-world");
+    let root = workspace::canonicalize(project.path())
+        .unwrap()
+        .join("hello-world");
     fs::create_dir_all(root.join("src")).unwrap();
     fs::create_dir_all("target/smoke").unwrap();
     let file = root.join("notes.txt");
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if let Some(path) = std::env::var_os("CODE_GPUI_CLAUDE_VSIX") {
         claude::run(project, root, path.into(), cx);
         return;
@@ -150,8 +171,9 @@ pub(crate) fn run(cx: &mut App) {
             size(px(1180.), px(760.)),
             cx,
         ))),
-        // WebKit keeps its bootstrap size until macOS presents a real frame.
-        show: std::env::var_os("CODE_GPUI_SPLIT_PROBE").is_some(),
+        // Windows needs a visible HWND for its swap chain to acquire the
+        // requested size. WebKit also needs a real frame for viewport checks.
+        show: cfg!(windows) || std::env::var_os("CODE_GPUI_SPLIT_PROBE").is_some(),
         focus: false,
         ..Default::default()
     };
@@ -163,7 +185,17 @@ pub(crate) fn run(cx: &mut App) {
     });
     cx.spawn(async move |cx| {
         let (handle, view) = opened.await?;
-        exercise(handle, view.clone(), root, file, cx).await;
+        // An assertion must not unwind across the Windows event callback.
+        // Leave the loop normally to release the host and browser profiles,
+        // then report failure to the calling shell.
+        let run = exercise(handle, view.clone(), root, file, cx);
+        if std::panic::AssertUnwindSafe(run)
+            .catch_unwind()
+            .await
+            .is_err()
+        {
+            FAILED.store(true, Ordering::Relaxed);
+        }
         view.read_with(cx, |app, _| app.finish_session(true))?;
         cx.update(|cx| cx.quit());
         drop(project);
@@ -290,7 +322,7 @@ async fn exercise(
         draw(cx, "");
         handle
             .update(cx, |_, window, cx| {
-                window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+                window.dispatch_keystroke(keystroke(key), cx)
             })
             .unwrap();
     };
@@ -414,6 +446,50 @@ async fn exercise(
                     .is_ok_and(|w| w.abs_diff(width) <= 3)
                     && y.parse::<i32>().is_ok_and(|h| h.abs_diff(height) <= 3))));
             println!("Verified native split webview at {width} × {height} (±3 px).");
+        }
+        #[cfg(windows)]
+        {
+            key(cx, "ctrl-2");
+            wait_for!(|a: &Workbench, _: &App| a.active == 1
+                && a.output
+                    .iter()
+                    .any(|s| s.contains("Beside panel [2,true,true]")));
+            key(cx, "ctrl-shift-p");
+            wait_for!(|a: &Workbench, _: &App| a.picker.is_some());
+            key(cx, "escape");
+            key(cx, "ctrl-w");
+            wait_for!(|a: &Workbench, _: &App| !a.groups.split() && a.tabs.len() == 1);
+            view.read_with(cx, |a, _| a.execute("test.openSidebar"));
+            wait_for!(|a: &Workbench, _: &App| a
+                .secondary_pane()
+                .is_some_and(|p| p.panel.visible())
+                && a.output
+                    .iter()
+                    .any(|s| s.contains("Secondary view connected")));
+            let id = view.read_with(cx, |a, _| a.secondary_pane().unwrap().id.clone());
+            key(cx, "ctrl-alt-b");
+            wait_for!(|a: &Workbench, _: &App| !a.secondary.visible
+                && a.secondary_pane().is_some_and(|p| !p.panel.visible()));
+            key(cx, "ctrl-alt-b");
+            wait_for!(|a: &Workbench, _: &App| a
+                .secondary_pane()
+                .is_some_and(|p| p.id == id && p.panel.visible()));
+            println!("Verified WebView2 panel activation, close and retained sidebar visibility.");
+            key(cx, "ctrl-alt-b");
+            key(cx, "ctrl-alt-i");
+            wait_for!(|a: &Workbench, _: &App| a
+                .status
+                .values()
+                .any(|item| item.text == "Document Inspector updated")
+                && a.tabs
+                    .get(a.active)
+                    .and_then(Tab::pane)
+                    .is_some_and(|p| p.panel.visible()));
+            println!("Verified the installed Document Inspector and its message round trip.");
+            key(cx, "ctrl-w");
+            key(cx, "ctrl-w");
+            wait_for!(|a: &Workbench, _: &App| a.tabs.is_empty());
+            exercise_custom_editors(handle, &view, &root, cx).await;
         }
         return;
     }
@@ -673,8 +749,22 @@ async fn exercise(
     );
     assert!(!root.join("draft").exists());
     assert_eq!(fs::read_to_string(root.join("work/brief")).unwrap(), "");
+    #[cfg(windows)]
+    {
+        key(cx, "delete");
+        wait_for!(|a: &Workbench, _: &App| a
+            .output
+            .iter()
+            .any(|s| s.contains("Save or close brief before moving it to the Recycle Bin")));
+        assert!(root.join("work/brief").is_file());
+    }
     action(cx, menus::ExplorerAction::Trash(root.join("work")));
-    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains("Save or close brief")));
+    wait_for!(|a: &Workbench, _: &App| a
+        .output
+        .iter()
+        .filter(|s| s.contains("Save or close brief"))
+        .count()
+        == 1 + usize::from(cfg!(windows)));
     key(cx, "escape");
     key(cx, "cmd-1");
     key(cx, "cmd-z");
@@ -1450,10 +1540,18 @@ async fn exercise(
                     for y in pixel(b.top())..pixel(b.bottom()) {
                         for x in pixel(b.left())..pixel(b.right()) {
                             let [r, g, b, _] = image.get_pixel(x, y).0;
-                            if r > 170 && r.saturating_sub(g) > 35 && b < 140 {
+                            // ClearType produces red and green edge pixels
+                            // even on plain gray text. Match the actual Dark
+                            // Modern string and comment colors in the glyphs.
+                            let matches = |[red, green, blue]: [u8; 3]| {
+                                r.abs_diff(red) < 14
+                                    && g.abs_diff(green) < 14
+                                    && b.abs_diff(blue) < 14
+                            };
+                            if matches([0xce, 0x91, 0x78]) {
                                 return 1;
                             }
-                            if g > 125 && g.saturating_sub(r) > 29 && g.saturating_sub(b) > 40 {
+                            if matches([0x6a, 0x99, 0x55]) {
                                 return 2;
                             }
                         }
@@ -2289,11 +2387,11 @@ async fn exercise(
         root.join(".vscode/tasks.json"),
         json!({"version":"2.0.0", "tasks":[{
             "label":"Prepare sample","type":"process","hide":true,
-            "command":"/usr/bin/printf","args":["%s\\n", "Preparation complete"]
+            "command":"node","args":["-e", "console.log('Preparation complete')"]
         },{
             "label":"Build sample","type":"process","group":"build",
             "dependsOn":"Prepare sample", "problemMatcher":"$gcc",
-            "command":"/usr/bin/printf","args":["%s\\n", "Build complete", "src/main.rs:2:3: warning: sample compiler warning"]
+            "command":"node","args":["-e", "console.log('Build complete'); console.log('src/main.rs:2:3: warning: sample compiler warning')"]
         }]})
         .to_string(),
     )
@@ -2435,59 +2533,7 @@ async fn exercise(
     println!(
         "Verified notebook reopen, cell insertion, removal, keyboard input, controller output, save and close."
     );
-    let list = root.join("notes.checklist");
-    let bytes = root.join("sample.bytegrid");
-    fs::write(&list, "- [ ] Start\r\n").unwrap();
-    fs::write(&bytes, [0, 255]).unwrap();
-    view.downgrade()
-        .update_in(cx, |app, w, cx| {
-            app.open_file(&list, None, w, cx);
-        })
-        .unwrap();
-    wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.first(), Some(Tab::Custom(_))));
-    draw(cx, "");
-    view.read_with(cx, |app, _| app.execute("sample.editFirst"));
-    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
-    key(cx, "cmd-z");
-    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
-    key(cx, "cmd-shift-z");
-    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
-    key(cx, "cmd-s");
-    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
-    assert_eq!(fs::read_to_string(&list).unwrap(), "- [x] Start\r\n");
-    view.downgrade()
-        .update_in(cx, |app, _, cx| app.choose_editor(cx))
-        .unwrap();
-    wait_for!(|a: &Workbench, _: &App| a.choices.iter().any(|item| item.title == "Text Editor"));
-    key(cx, "down");
-    key(cx, "enter");
-    wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.first(), Some(Tab::Doc(_))));
-    key(cx, "cmd-z");
-    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
-    key(cx, "cmd-shift-z");
-    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
-    key(cx, "cmd-w");
-    view.downgrade()
-        .update_in(cx, |app, w, cx| {
-            app.open_file(&bytes, None, w, cx);
-        })
-        .unwrap();
-    wait_for!(|a: &Workbench, _: &App| a.tabs.first().and_then(Tab::binary).is_some());
-    draw(cx, "");
-    view.read_with(cx, |app, _| app.execute("sample.editFirst"));
-    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
-    key(cx, "cmd-z");
-    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
-    key(cx, "cmd-shift-z");
-    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
-    key(cx, "cmd-s");
-    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
-    assert_eq!(fs::read(&bytes).unwrap(), [1, 255]);
-    key(cx, "cmd-w");
-    wait_for!(|a: &Workbench, _: &App| a.tabs.is_empty());
-    println!(
-        "Verified native checklist and hex custom editors, shared undo, redo, save, reopen and close."
-    );
+    exercise_custom_editors(handle, &view, &root, cx).await;
 
     let target = root.join("target #1.txt");
     let original = "\u{feff}😀 abc\r\n";
@@ -2683,7 +2729,82 @@ async fn exercise(
     println!("Verified extension test discovery, run profiles, test results and cancellation.");
     exercise_saving(handle, view, root, cx).await;
     println!(
-        "Verified VSIX activation, GPUI commands, document edits, save, completions, WKWebView, diagnostics and file search."
+        "Verified VSIX activation, GPUI commands, document edits, save, completions, webviews, diagnostics and file search."
+    );
+}
+
+async fn exercise_custom_editors(
+    handle: gpui::AnyWindowHandle,
+    view: &Entity<Workbench>,
+    root: &Path,
+    cx: &mut gpui::AsyncApp,
+) {
+    macro_rules! wait_for {
+        ($predicate:expr) => {
+            wait_until!(view, cx, $predicate)
+        };
+    }
+    let (undo, redo, save, close) = ("cmd-z", "cmd-shift-z", "cmd-s", "cmd-w");
+    let key = |cx: &mut gpui::AsyncApp, shortcut: &'static str| {
+        handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                w.dispatch_keystroke(keystroke(shortcut), cx);
+            })
+            .unwrap();
+    };
+    let list = root.join("notes.checklist");
+    let bytes = root.join("sample.bytegrid");
+    fs::write(&list, "- [ ] Start\r\n").unwrap();
+    fs::write(&bytes, [0, 255]).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.open_file(&list, None, w, cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.first(), Some(Tab::Custom(_))));
+    handle.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+    view.read_with(cx, |app, _| app.execute("sample.editFirst"));
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    key(cx, undo);
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
+    key(cx, redo);
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    key(cx, save);
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+    assert_eq!(fs::read_to_string(&list).unwrap(), "- [x] Start\r\n");
+    view.downgrade()
+        .update_in(cx, |app, _, cx| app.choose_editor(cx))
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.choices.iter().any(|item| item.title == "Text Editor"));
+    key(cx, "down");
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.first(), Some(Tab::Doc(_))));
+    key(cx, undo);
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    key(cx, redo);
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
+    key(cx, close);
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.open_file(&bytes, None, w, cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.tabs.first().and_then(Tab::binary).is_some());
+    handle.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+    view.read_with(cx, |app, _| app.execute("sample.editFirst"));
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    key(cx, undo);
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
+    key(cx, redo);
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    key(cx, save);
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
+    assert_eq!(fs::read(&bytes).unwrap(), [1, 255]);
+    key(cx, close);
+    wait_for!(|a: &Workbench, _: &App| a.tabs.is_empty());
+    println!(
+        "Verified native checklist and hex custom editors, shared undo, redo, save, reopen and close."
     );
 }
 
@@ -2825,7 +2946,7 @@ async fn exercise_saving(
     handle
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);
-            w.dispatch_keystroke(Keystroke::parse("cmd-,").unwrap(), cx);
+            w.dispatch_keystroke(keystroke("cmd-,"), cx);
         })
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| matches!(
@@ -2855,9 +2976,11 @@ async fn exercise_saving(
         let keys = settings::profile().unwrap().join("keybindings.json");
         fs::File::create_new(&keys)
             .unwrap()
-            .write_all(
-                br#"[{"key":"cmd+k cmd+u","command":"workbench.action.files.newUntitledFile"}]"#,
-            )
+            .write_all(if cfg!(windows) {
+                br#"[{"key":"ctrl+k ctrl+u","command":"workbench.action.files.newUntitledFile"}]"#
+            } else {
+                br#"[{"key":"cmd+k cmd+u","command":"workbench.action.files.newUntitledFile"}]"#
+            })
             .unwrap();
         wait_for!(|app: &Workbench, cx: &App| app
             .palette_shortcut("new", "cmd-n", cx)
@@ -2866,7 +2989,7 @@ async fn exercise_saving(
             handle
                 .update(cx, |_, w, cx| {
                     w.draw(cx).clear(cx);
-                    w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                    w.dispatch_keystroke(keystroke(key), cx);
                 })
                 .unwrap();
         }

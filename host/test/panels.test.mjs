@@ -11,10 +11,10 @@ async function fixture(t) {
   writeFileSync(join(root, 'package.json'), JSON.stringify({
     name: 'panels', publisher: 'test', main: './extension.cjs', version: '1.0.0',
     engines: { vscode: '^1.100.0' },
-    contributes: { commands: ['panels.open', 'panels.place'].map(command => ({ command, title: command })) },
+    contributes: { commands: ['panels.open', 'panels.place', 'panels.resources'].map(command => ({ command, title: command })) },
   }));
   writeFileSync(join(root, 'extension.cjs'), `
-    const { window, commands, ViewColumn } = require('vscode');
+    const { window, commands, ViewColumn, Uri } = require('vscode');
     let current;
     exports.activate = context => context.subscriptions.push(commands.registerCommand('panels.open', () => {
       for (const title of ['A', 'B']) {
@@ -25,6 +25,11 @@ async function fixture(t) {
         panel.webview.html = '<main>' + title + '</main>';
         context.subscriptions.push(panel);
       }
+    }), commands.registerCommand('panels.resources', paths => {
+      const localResourceRoots = paths.map(path => Uri.file(path));
+      const panel = window.createWebviewPanel('test', 'Resources', ViewColumn.One, { localResourceRoots });
+      panel.webview.html = JSON.stringify(localResourceRoots.map(uri => panel.webview.asWebviewUri(uri).toString()));
+      context.subscriptions.push(panel);
     }), commands.registerCommand('panels.place', (action, column, preserveFocus) => {
       const viewColumn = ViewColumn[column];
       if (action === 'reveal') return current.reveal(viewColumn, preserveFocus);
@@ -38,6 +43,23 @@ async function fixture(t) {
   `);
   return launch(t, info, root);
 }
+
+test('WebView2 maps local drives, including extended paths, and excludes network shares', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  const h = await fixture(t);
+  const local = 'c:\\assets\\你好 #1';
+  const extended = '\\\\?\\' + local;
+  h.send({ type: 'command', id: 'panels.resources', args: [[local, extended, '\\\\server\\share', '\\\\?\\UNC\\server\\share']] });
+  const panel = await h.next('panel');
+  assert.deepEqual(panel.roots, [local, extended]);
+  const [drive, longDrive, network, longNetwork] = JSON.parse(panel.html);
+  assert.equal(drive, 'https://vscode-resource.local/c%3A/assets/%E4%BD%A0%E5%A5%BD%20%231');
+  assert.equal(longDrive, drive);
+  assert.match(network, /^file:/);
+  assert.match(longNetwork, /^file:/);
+  await h.stop();
+});
 
 test('webview panels distinguish visibility, focus and view columns across two editor groups', async t => {
   const h = await fixture(t);

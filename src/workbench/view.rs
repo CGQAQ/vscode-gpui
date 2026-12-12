@@ -28,6 +28,39 @@ fn col() -> Div {
 fn spacer() -> Div {
     div().flex_1()
 }
+
+// A WebView2 child window needs to yield the pixels under a GPUI overlay.
+// Measure the actual overlay after layout, before any browser is painted.
+fn webview_cutout(_cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
+    #[cfg(windows)]
+    {
+        let workbench = _cx.weak_entity();
+        Some(
+            gpui::canvas(
+                move |bounds, _, cx| {
+                    if let Some(workbench) = workbench.upgrade() {
+                        let app = workbench.read(cx);
+                        for pane in app
+                            .views
+                            .iter()
+                            .chain(app.tabs.iter().filter_map(Tab::pane))
+                        {
+                            pane.panel.exclude_overlay(bounds);
+                        }
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .left_0()
+            .top_0()
+            .size_full()
+            .into_any_element(),
+        )
+    }
+    #[cfg(not(windows))]
+    None
+}
 fn badge_label(value: u64) -> String {
     match value {
         0..=999 => value.to_string(),
@@ -515,6 +548,7 @@ impl Workbench {
                     .w(px(4.))
                     .id("sidebar-edge")
                     .cursor_col_resize()
+                    .children(webview_cutout(cx))
                     .hover(|s| s.bg(rgb(colors.accent)))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -1016,6 +1050,7 @@ impl Workbench {
                     }
                 })
                 .occlude()
+                .children(webview_cutout(cx))
                 .hover(|s| s.bg(rgb(colors.accent)))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -1142,12 +1177,17 @@ impl Workbench {
             .gap(px(13.))
             .flex_1()
             .child(div().text_size(px(18.)).child("Keyboard Shortcuts"));
-        for (id, text, key) in [
-            ("commands", "Show All Commands", "⇧⌘P"),
-            ("quick", "Go to File", "⌘P"),
-            ("search", "Find in Files", "⇧⌘F"),
-            ("terminal", "Toggle Terminal", "⌃\u{60}"),
+        for (id, text, mac, windows) in [
+            ("commands", "Show All Commands", "⇧ ⌘ P", "Ctrl Shift P"),
+            ("quick", "Go to File", "⌘ P", "Ctrl P"),
+            ("search", "Find in Files", "⇧ ⌘ F", "Ctrl Shift F"),
+            ("terminal", "Toggle Terminal", "⌃ \u{60}", "Ctrl \u{60}"),
         ] {
+            let keys = if cfg!(target_os = "macos") {
+                mac
+            } else {
+                windows
+            };
             shortcuts = shortcuts.child(
                 row()
                     .id(SharedString::from(format!("welcome-{id}")))
@@ -1156,17 +1196,22 @@ impl Workbench {
                     .hover(|s| s.text_color(rgb(colors.bright)))
                     .child(div().truncate().child(text))
                     .child(spacer())
-                    .child(row().gap(px(3.)).children(key.chars().map(|key| {
+                    .child(
                         row()
-                            .h(px(21.))
-                            .min_w(px(21.))
-                            .justify_center()
-                            .rounded(px(3.))
-                            .bg(rgb(colors.input))
-                            .border_b_1()
-                            .border_color(rgb(colors.input_border))
-                            .child(key.to_string())
-                    })))
+                            .gap(px(3.))
+                            .children(keys.split_whitespace().map(|key| {
+                                row()
+                                    .h(px(21.))
+                                    .min_w(px(21.))
+                                    .px(px(3.))
+                                    .justify_center()
+                                    .rounded(px(3.))
+                                    .bg(rgb(colors.input))
+                                    .border_b_1()
+                                    .border_color(rgb(colors.input_border))
+                                    .child(key)
+                            })),
+                    )
                     .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
             );
         }
@@ -1568,6 +1613,7 @@ impl Workbench {
             .border_color(rgb(colors.input_border))
             .shadow_xl()
             .occlude()
+            .children(webview_cutout(cx))
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.dismiss(w, cx)));
         if let Picker::Breakpoint(edit) = picker {
             picker_view = picker_view.child(div().pb(px(6.)).child(edit.title()));
@@ -1870,6 +1916,7 @@ impl Render for Workbench {
                         .bg(rgb(colors.picker))
                         .shadow_lg()
                         .occlude()
+                        .children(webview_cutout(cx))
                         .border_1()
                         .border_color(rgb(colors.input_border))
                         .child(severity(level))

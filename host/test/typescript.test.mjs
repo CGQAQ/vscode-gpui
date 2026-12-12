@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { project, launch } from './helpers.mjs';
+import { fileUri, project, launch } from './helpers.mjs';
 
 const builtin = resolve('builtin/typescript');
 const pos = (line, character) => ({ line, character });
@@ -55,7 +54,7 @@ test('built-in TypeScript sees disk imports, unsaved changes, CRLF and UTF-16 po
   assert.match(hover.markdown, /add\(a: number, b: number\): number/);
   assert.match(hover.markdown, /Sum two numbers/);
   const def = (await ask('definition', cursor)).links[0];
-  assert.equal(def.targetUri, pathToFileURL(join(root, 'math.ts')).href);
+  assert.equal(def.targetUri, fileUri(join(root, 'math.ts')));
   assert.deepEqual(def.targetSelectionRange, { start: pos(1, 16), end: pos(1, 19) });
   const refs = (await ask('references', cursor)).links;
   assert.ok(refs.some(r => r.targetUri === def.targetUri));
@@ -140,7 +139,7 @@ test('TSX project discovers unopened importers with root tsconfig paths and excl
   });
   edit('title.tsx', 'export function Title() { return <h1>Title</h1>; }');
   const refs = (await ask('references', pos(0, 17))).links;
-  assert.ok(refs.some(r => r.targetUri === pathToFileURL(join(root, 'consumer.tsx')).href));
+  assert.ok(refs.some(r => r.targetUri === fileUri(join(root, 'consumer.tsx'))));
   assert.ok(!refs.some(r => r.targetUri.endsWith('ignored.tsx')));
   await h.stop();
 });
@@ -226,11 +225,11 @@ test('TypeScript uses each folder’s paths, unsaved buffers and own rename targ
     const target = (await ask('definition', cursor)).links[0];
     return { doc, path: target?.targetUri };
   };
-  assert.equal((await def('main.ts')).path, pathToFileURL(join(root, 'app.ts')).href);
-  assert.equal((await def('../library/main.ts')).path, pathToFileURL(join(root, '../library/lib.ts')).href);
+  assert.equal((await def('main.ts')).path, fileUri(join(root, 'app.ts')));
+  assert.equal((await def('../library/main.ts')).path, fileUri(join(root, '../library/lib.ts')));
   edit('nested/sub.ts', 'export const value = "unsaved";', undefined, false);
   const nested = await def('nested/main.ts');
-  assert.equal(nested.path, pathToFileURL(join(root, 'nested/sub.ts')).href);
+  assert.equal(nested.path, fileUri(join(root, 'nested/sub.ts')));
   assert.match((await ask('hover', cursor)).markdown, /unsaved/);
   h.send({ type: 'language', feature: 'renameSymbol', path: nested.doc.path, position: cursor, version: nested.doc.version });
   h.result(await h.next('pick'), 'renamed');
@@ -263,11 +262,11 @@ test('outer TypeScript project cannot read a nested project through imports, sym
   const { h, edit } = await multiRoot(t, (write, root) => {
     write('tsconfig.json', '{"include":["**/*.ts"]}');
     write('nested/lib.ts', 'export const secret = 123;');
-    symlinkSync(join(root, 'nested/lib.ts'), join(root, 'linked.ts'));
+    symlinkSync(join(root, 'nested'), join(root, 'linked'), 'junction');
   });
   edit('nested/lib.ts', 'export const secret = 42;');
   assert.deepEqual((await h.next('diagnostics')).items, []);
-  const parent = edit('outer.ts', "import { secret } from './nested/lib';\nimport { secret as link } from './linked';");
+  const parent = edit('outer.ts', "import { secret } from './nested/lib';\nimport { secret as link } from './linked/lib';");
   const issues = (await h.next('diagnostics')).items;
   assert.equal(issues.length, 2);
   assert.ok(issues.every(item => item.path === parent.path && /Cannot find module/.test(item.message)));

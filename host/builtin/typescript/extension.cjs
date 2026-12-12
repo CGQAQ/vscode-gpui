@@ -24,6 +24,8 @@ function inside(root, file) {
 }
 
 const folderOf = uri => v.workspace.getWorkspaceFolder(uri)?.uri.fsPath;
+// TypeScript also asks for open buffers using forward slashes on Windows.
+const fileKey = file => process.platform === 'win32' ? v.Uri.file(file).fsPath : file;
 
 function project(root, diagnostics) {
   const lib = path.dirname(ts.getDefaultLibFilePath({}));
@@ -44,7 +46,7 @@ function project(root, diagnostics) {
     } catch { /* Unresolved imports have many speculative lookup paths. */ }
   }
   function readFile(file) {
-    const doc = open.get(file);
+    const doc = open.get(fileKey(file));
     if (doc) return doc.getText();
     if (disk(file)) return ts.sys.readFile(file);
   }
@@ -56,9 +58,9 @@ function project(root, diagnostics) {
     useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
     getProjectVersion: () => String(revision),
     getScriptFileNames: () => [...new Set([...open.keys(), ...roots])],
-    getScriptKind: file => kinds.get(open.get(file)?.languageId) ?? ts.getScriptKindFromFileName(file),
+    getScriptKind: file => kinds.get(open.get(fileKey(file))?.languageId) ?? ts.getScriptKindFromFileName(file),
     getScriptVersion(file) {
-      const doc = open.get(file);
+      const doc = open.get(fileKey(file));
       if (doc) return doc.languageId + ':' + doc.version;
       const stat = disk(file);
       return stat ? stat.mtimeMs + ':' + stat.size : '';
@@ -67,7 +69,7 @@ function project(root, diagnostics) {
       const text = readFile(file);
       if (text !== undefined) return ts.ScriptSnapshot.fromString(text);
     },
-    fileExists: file => open.has(file) || !!disk(file),
+    fileExists: file => open.has(fileKey(file)) || !!disk(file),
     directoryExists: dir => !!disk(dir, true),
     getDirectories: dir => disk(dir, true)
       ? ts.sys.getDirectories(dir).filter(name => disk(path.join(dir, name), true)) : [],
@@ -249,7 +251,7 @@ const completionKind = new Map(Object.entries({
 // Compiler actions may carry package installation commands or create other
 // files. Only expose plain, current-document edits for these automatic paths.
 function textEdits(doc, changes) {
-  if (changes.some(change => change.fileName !== doc.uri.fsPath || change.isNewFile)) return [];
+  if (changes.some(change => fileKey(change.fileName) !== doc.uri.fsPath || change.isNewFile)) return [];
   return changes.flatMap(change => change.textChanges.map(({ span, newText }) =>
     v.TextEdit.replace(spanRange(doc, span), newText)));
 }
