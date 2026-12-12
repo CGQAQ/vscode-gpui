@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.111.0
+
+File icon themes can draw TrueType, OpenType and WOFF 1 glyphs in Explorer, tabs and search results. The picker resolves localized theme labels. Each icon can choose its own font, size and color.
+
 ## 0.110.0
 
 Start several local debuggers from a compound launch configuration. Switch between their stacks and variables, step each program independently and stop one or all sessions. A failed launch cleans up its peers so the group can restart.

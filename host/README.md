@@ -44,7 +44,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Languages | Contributed extensions, filenames, filename patterns and first-line rules, startup `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses the shipped grammars |
 | Language providers | Automatic and manual completions with lazy resolution, auto-imports and commands, signature help with overloads and parameter documentation, document and selection formatting, Markdown hovers, document and workspace symbols, smart selection, inlay hints, inline suggestions, CodeLens, semantic tokens, document colors, document highlights, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
 | Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor, editor tab and Explorer context menus, editor title menu, ordered groups and nested submenus |
-| File icon themes | Native picker for `contributes.iconThemes`, file and folder rules, language IDs, light and high contrast overrides, bounded PNG and simple SVG icons |
+| File icon themes | Native picker for `contributes.iconThemes`, file and folder rules, language IDs, light and high contrast overrides, bounded PNG and simple SVG icons, local TrueType, OpenType and WOFF 1 glyphs with font IDs, sizes and colors |
 | Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, the native picker, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
 | UI | Notifications, action prompts, single and multi-select quick picks, plain text input, status items with leading Codicons, cancellable progress, clipboard consent, native file/folder dialogs and output |
 | Source Control | `createSourceControl`, provider selection, group and resource updates, counts, resource commands, `scm/title`, `scm/resourceGroup/context`, `scm/resourceState/context`, quick diff providers, status bar commands, input text, templates, visibility, enablement and accept commands |
@@ -70,7 +70,11 @@ For local `WorkspaceEdit` operations, the host follows regular files through ord
 
 For [web extensions](https://code.visualstudio.com/api/extension-guides/web-extensions), the loader selects `main` when both entry points are present. Browser-only extensions can use `require('vscode')` in CommonJS bundles or import `vscode` in ES modules. The workbench launches Node with `--experimental-vm-modules` for static and dynamic imports. Local ES modules must use explicit file names. Bare packages still need bundling. File-backed classic and module workers run in Node threads and support local asset fetch, message ports and transferable data. Classic scripts can use `importScripts`. Extension files and worker scripts run in trusted Node VM contexts with the same privileges as other extensions. The VM provides no security isolation. Browser storage, DOM APIs, remote and blob workers, and a separate web host remain unavailable.
 
-Other gaps include remote hosts, additional menu locations and context keys, language service features beyond the table, Windows shell integration, independent concurrent launch groups, icon fonts and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+Other gaps include remote hosts, additional menu locations and context keys, language service features beyond the table, Windows shell integration, independent concurrent launch groups, product icon themes and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+
+### File icon fonts
+
+The loader looks up localized labels in `package.nls.json`. It reads font sources relative to the theme file and keeps them inside the extension directory. The first font is the default. A definition can set `fontId`, `fontSize`, `fontColor` and a single Unicode character or CSS hexadecimal escape in `fontCharacter`. An `iconPath` takes precedence. The loader limits each font to 4 MiB and each theme to 12 MiB of asset data, counting both compressed and expanded WOFF tables. A local Seti installation can exercise the native picker and pixel checks with `CODE_GPUI_SETI_PROBE=/path/to/theme-seti cargo run --features smoke -- --smoke-test`.
 
 ### Hierarchies and editor providers
 
@@ -132,7 +136,7 @@ Supported contexts cover platform constants, trusted local folders, file and lan
 
 The [theme loader](src/themes.mjs) accepts theme-only packages without a JavaScript entry point. A theme can use `vs`, `vs-dark`, `hc-light` or `hc-black`. Paths, including referenced JSONC and tmTheme files, must resolve inside the extension. An invalid theme is skipped and logged to Output.
 
-The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. Complex TextMate selectors, font decorations, per-language token rules, terminal ANSI palettes and icon themes are outside this implementation. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
+The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. Complex TextMate selectors, font decorations, per-language token rules, terminal ANSI palettes and product icon themes are outside this implementation. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
 
 ## GPUI protocol
 

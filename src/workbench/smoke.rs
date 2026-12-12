@@ -168,6 +168,19 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/virtual-fixture")];
     }
+    if let Some(seti) = std::env::var_os("CODE_GPUI_SETI_PROBE") {
+        launch.extensions = vec![seti.into()];
+        for file in [
+            "app.js",
+            "example.rs",
+            "hello.py",
+            "README.md",
+            "index.html",
+            "data.json",
+        ] {
+            fs::write(root.join(file), "").unwrap();
+        }
+    }
     if std::env::var_os("CODE_GPUI_RESOURCE_EDIT_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/resource-fixture")];
@@ -1464,6 +1477,42 @@ async fn exercise(
             "Verified read-only snapshots and writable providers, editor and workspace edits, native typing, save, UTF-16, reload and local file isolation."
         );
         return;
+    }
+    if std::env::var_os("CODE_GPUI_SETI_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("workbench.action.selectIconTheme"), w, cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .choices
+            .iter()
+            .any(|item| item.title == "Seti (Visual Studio Code)"));
+        for ch in ["s", "e", "t", "i", "enter"] {
+            key(cx, ch);
+        }
+        wait_for!(|app: &Workbench, _: &App| app.file_icons.has_file(&root.join("app.js")));
+        for _ in 0..30 {
+            draw(cx, "");
+            let frame = handle
+                .update(cx, |_, w, _| w.render_to_image().unwrap())
+                .unwrap();
+            let painted =
+                |rgb: [u8; 3]| frame.pixels().filter(|p| p.0[..3] == rgb).take(4).count() == 4;
+            if painted([203, 203, 65]) && painted([109, 128, 134]) {
+                draw(cx, "seti-icons");
+                println!(
+                    "Verified the localized Seti theme picker and rendered JavaScript and Rust WOFF glyph colors."
+                );
+                return;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+        }
+        draw(cx, "seti-icons");
+        panic!("Seti font glyph colors missing from Explorer");
     }
     if std::env::var_os("CODE_GPUI_RESOURCE_EDIT_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());

@@ -5,6 +5,9 @@ use gpui::{AnyElement, App, Image, Img, img, px};
 use resvg::{tiny_skia, usvg};
 use std::{fs, io::Read, sync::Arc};
 
+mod font;
+mod woff;
+
 const SETTING: &str = "workbench.iconTheme";
 pub(super) struct Entry {
     pub id: Option<String>,
@@ -21,6 +24,9 @@ fn contributions(root: &Path) -> Vec<(Entry, PathBuf)> {
     let Some(entries) = package["contributes"]["iconThemes"].as_array() else {
         return vec![];
     };
+    let messages = local(root, root, "package.nls.json")
+        .and_then(|file| settings::read(&file, Value::Null).ok())
+        .unwrap_or_default();
     entries
         .iter()
         .take(128)
@@ -34,6 +40,15 @@ fn contributions(root: &Path) -> Vec<(Entry, PathBuf)> {
                 .as_str()
                 .filter(|label| !label.is_empty())
                 .unwrap_or(id);
+            let label = label
+                .strip_prefix('%')
+                .and_then(|key| key.strip_suffix('%'))
+                .and_then(|key| {
+                    messages[key]
+                        .as_str()
+                        .or_else(|| messages[key]["message"].as_str())
+                })
+                .unwrap_or(label);
             let detail = match package["name"].as_str() {
                 Some(name) => format!("{name} · {id}"),
                 None => id.to_owned(),
@@ -186,6 +201,7 @@ fn element(image: &Arc<Image>) -> Img {
 struct Theme {
     rules: Value,
     icons: BTreeMap<String, Arc<Image>>,
+    light_glyphs: BTreeMap<String, Arc<Image>>,
 }
 
 fn local(root: &Path, dir: &Path, relative: &str) -> Option<PathBuf> {
@@ -224,7 +240,10 @@ impl Theme {
                 icons.insert(key.clone(), image.clone());
             }
         }
-        Some(Self::new(rules, icons))
+        let light = font::load(&root, path.parent()?, &rules, &mut budget, &mut icons);
+        let mut theme = Self::new(rules, icons);
+        theme.light_glyphs = light;
+        Some(theme)
     }
 
     fn new(mut rules: Value, icons: BTreeMap<String, Arc<Image>>) -> Self {
@@ -253,7 +272,11 @@ impl Theme {
                 }
             }
         }
-        Self { rules, icons }
+        Self {
+            rules,
+            icons,
+            light_glyphs: BTreeMap::new(),
+        }
     }
 
     fn lookup(&self, kind: &str, field: &str, key: Option<&str>) -> Option<&Arc<Image>> {
@@ -263,7 +286,13 @@ impl Theme {
                 Some(key) => rule.get(key)?,
                 None => rule,
             };
-            self.icons.get(id.as_str()?)
+            let id = id.as_str()?;
+            if matches!(kind, "light" | "hcLight")
+                && let Some(image) = self.light_glyphs.get(id)
+            {
+                return Some(image);
+            }
+            self.icons.get(id)
         };
         let variant = match kind {
             "light" => Some("light"),
@@ -324,8 +353,8 @@ impl Theme {
     }
 }
 
-fn read_icon(path: &Path, budget: &mut usize) -> Option<Arc<Image>> {
-    let limit = (*budget).min(64 * 1024);
+fn read_asset(path: &Path, max: usize, budget: &mut usize) -> Option<Vec<u8>> {
+    let limit = (*budget).min(max);
     let meta = fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > limit as u64 {
         return None;
@@ -340,6 +369,11 @@ fn read_icon(path: &Path, budget: &mut usize) -> Option<Arc<Image>> {
     if bytes.len() > limit {
         return None;
     }
+    Some(bytes)
+}
+
+fn read_icon(path: &Path, budget: &mut usize) -> Option<Arc<Image>> {
+    let bytes = read_asset(path, 64 * 1024, budget)?;
     let pixmap = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "svg" => raster_svg(&bytes)?,
         "png" => {
@@ -357,6 +391,10 @@ fn read_icon(path: &Path, budget: &mut usize) -> Option<Arc<Image>> {
         }
         _ => return None,
     };
+    png(pixmap)
+}
+
+fn png(pixmap: tiny_skia::Pixmap) -> Option<Arc<Image>> {
     let png = pixmap.encode_png().ok()?;
     Some(Arc::new(Image::from_bytes(gpui::ImageFormat::Png, png)))
 }
