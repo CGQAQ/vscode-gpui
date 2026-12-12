@@ -99,6 +99,7 @@ impl Contributions {
             }
             let _ = owner.update(cx, |wb, cx| {
                 if wb.completion_key(&event.keystroke, window, cx)
+                    || wb.snippet_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
                 {
                     window.prevent_default();

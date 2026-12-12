@@ -95,6 +95,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/diff-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/decorations-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/completion-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -617,6 +618,102 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!(
         "Verified automatic suggestions, editor typing, Tab, dot trigger and pointer acceptance."
+    );
+
+    let snippets = root.join("snippets.js");
+    fs::write(&snippets, "").unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&snippets, Some(Pos::default()), w, cx));
+        })
+        .unwrap();
+    draw(cx, "");
+    let snippet_state = |cx: &gpui::AsyncApp| {
+        view.read_with(cx, |a, cx| {
+            let doc = a.tabs[a.active].doc().unwrap();
+            (
+                doc.text.to_string(),
+                doc.editor.read(cx).selections(),
+                doc.snippet.is_some(),
+            )
+        })
+    };
+    view.read_with(cx, |a, _| a.execute("test.insertPair"));
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().snippet.is_some());
+    assert_eq!(
+        snippet_state(cx),
+        (
+            "const key = { key: value };".to_string(),
+            vec![(6..9, false), (14..17, false)],
+            true
+        )
+    );
+    draw(cx, "snippet");
+    for ch in ["n", "a", "m", "e"] {
+        key(cx, ch);
+    }
+    assert_eq!(
+        snippet_state(cx),
+        (
+            "const name = { name: value };".to_string(),
+            vec![(10..10, false), (19..19, false)],
+            true
+        )
+    );
+    key(cx, "tab");
+    assert_eq!(snippet_state(cx).1, [(21..26, false)]);
+    key(cx, "shift-tab");
+    assert_eq!(snippet_state(cx).1, [(6..10, false), (15..19, false)]);
+    key(cx, "tab");
+    key(cx, "x");
+    key(cx, "tab");
+    assert_eq!(
+        snippet_state(cx),
+        (
+            "const name = { name: x };".to_string(),
+            vec![(25..25, false)],
+            false
+        )
+    );
+    key(cx, "cmd-a");
+    for ch in ["p", "a", "i", "r"] {
+        key(cx, ch);
+    }
+    wait_for!(|a: &Workbench, _: &App| a
+        .completion
+        .menu()
+        .is_some_and(|menu| menu.items[0].label == "pair"));
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().snippet.is_some());
+    assert_eq!(
+        snippet_state(cx),
+        ("pair(left, right)".to_string(), vec![(5..9, false)], true)
+    );
+    key(cx, "tab");
+    assert_eq!(snippet_state(cx).1, [(11..16, false)]);
+    key(cx, "tab");
+    assert_eq!(
+        snippet_state(cx),
+        (
+            "pair(left, right)".to_string(),
+            vec![(16..16, false)],
+            false
+        )
+    );
+    key(cx, "cmd-z");
+    assert_eq!(snippet_state(cx).0, "pair");
+    key(cx, "cmd-a");
+    view.read_with(cx, |a, _| a.execute("test.insertPair"));
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().snippet.is_some());
+    key(cx, "escape");
+    let (_, selections, active) = snippet_state(cx);
+    assert!(!active && selections.len() == 1);
+    assert_eq!(fs::read_to_string(&snippets).unwrap(), "");
+    key(cx, "cmd-s");
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified linked and completion snippets, Tab, Shift+Tab, explicit final caret, Escape and undo."
     );
 
     // Split the two existing text editors, then switch groups with the mouse,

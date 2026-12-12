@@ -270,7 +270,8 @@ impl Workbench {
                 Some(file) => self.add_doc(Some(path), file, window, cx),
                 None => self.index(&path).unwrap(),
             };
-            let doc = self.tabs[ix].doc().unwrap();
+            let doc = self.tabs[ix].doc_mut().unwrap();
+            doc.snippet = None;
             let (a, b) = doc.selection;
             doc.editor.update(cx, |state, cx| {
                 state.replace_all(text.replace("\r\n", "\n"), window, cx)

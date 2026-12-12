@@ -1,3 +1,5 @@
+pub(crate) mod snippets;
+
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, Entity, SharedString, Subscription};
 use gpui_kit::component::input::{EditorState, Rope, RopeExt};
@@ -19,6 +21,7 @@ pub struct Document {
     pub mode: Option<String>,
     pub text: SharedString,
     pub selection: (Pos, Pos),
+    pub snippet: Option<snippets::Snippet>,
     pub _subscriptions: Vec<Subscription>,
 }
 

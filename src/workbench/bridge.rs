@@ -421,16 +421,26 @@ impl Workbench {
                 path,
                 version,
                 text,
+                tabstops,
                 request_id,
             } => {
-                // Acknowledge only after sending the new document version to Code - OSS.
-                let change = host::Change {
-                    path,
-                    version: Some(version),
-                    original: None,
-                    text,
+                // Keep background edits in their own buffers without moving
+                // focus. Only the active text editor can start navigation.
+                let ok = if !tabstops.is_empty()
+                    && self.active_path() == Some(&path)
+                    && matches!(self.tabs.get(self.active), Some(Tab::Doc(_)))
+                {
+                    self.tabs[self.active].doc().unwrap().version == version
+                        && self.insert_suggestion(text, None, tabstops, window, cx)
+                } else {
+                    let change = host::Change {
+                        path,
+                        version: Some(version),
+                        original: None,
+                        text,
+                    };
+                    self.workspace_edit(vec![change], window, cx)
                 };
-                let ok = self.workspace_edit(vec![change], window, cx);
                 self.reply(request_id, ok, Value::Null);
             }
             Event::Pick {

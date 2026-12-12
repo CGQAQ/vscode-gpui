@@ -1,0 +1,15 @@
+{
+  "publisher": "gpui",
+  "name": "snippet-test",
+  "displayName": "Snippet provider test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"],
+  "contributes": {
+    "commands": [
+      { "command": "test.insertPair", "title": "Insert Linked Key and Value" },
+      { "command": "test.insertTemplate", "title": "Insert Test Snippet" }
+    ]
+  }
+}

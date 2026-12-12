@@ -6,7 +6,7 @@ pub mod secrets;
 pub mod tasks;
 pub mod terminals;
 
-use crate::document::Pos;
+use crate::document::{Pos, snippets::Tabstop};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
@@ -193,6 +193,8 @@ pub struct Completion {
 pub struct CompletionEdit {
     pub request_id: u64,
     pub session: u64,
+    #[serde(default)]
+    pub tabstops: Vec<Tabstop>,
     pub path: PathBuf,
     pub version: u64,
     pub text: String,
@@ -285,6 +287,8 @@ pub enum Event {
     },
     Edit {
         request_id: u64,
+        #[serde(default)]
+        tabstops: Vec<Tabstop>,
         path: PathBuf,
         version: u64,
         text: String,

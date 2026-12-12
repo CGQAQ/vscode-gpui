@@ -1,6 +1,7 @@
 //! A suggestion belongs to one editor snapshot. Only an explicit choice can
 //! authorize the host to replace text, even if two requests use the same caret.
 use super::*;
+use document::snippets::{Snippet, Tabstop};
 use gpui::App;
 use gpui_kit::component::input::{CompletionProvider, Rope};
 use lsp_types::{CompletionContext, CompletionResponse};
@@ -119,6 +120,7 @@ impl Workbench {
             return;
         };
         if self.host.is_none()
+            || doc.snippet.is_some()
             || doc.path.is_none()
             || doc.editor.read(cx).selected_range() != (end..end)
         {
@@ -315,19 +317,49 @@ impl Workbench {
         let Some(doc) = self.completion_editor(window, cx) else {
             return false;
         };
-        if request.path != edit.path
-            || request.version != edit.version
-            || !request.matches(doc, cx)
-            || edit.text.len() > 16 * 1024 * 1024
-            || edit.text.contains('\0')
+        if request.path != edit.path || request.version != edit.version || !request.matches(doc, cx)
         {
             return false;
         }
-        let text = edit.text.replace("\r\n", "\n");
-        let Some(caret) = caret_offset(&text, edit.position) else {
+        self.insert_suggestion(edit.text, Some(edit.position), edit.tabstops, window, cx)
+    }
+
+    pub(super) fn insert_suggestion(
+        &mut self,
+        text: String,
+        position: Option<Pos>,
+        stops: Vec<Tabstop>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if text.len() > 16 * 1024 * 1024 || text.contains('\0') {
+            return false;
+        }
+        self.cancel_completion(cx);
+        let text = text.replace("\r\n", "\n");
+        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
             return false;
         };
+        let snippet = Snippet::new(&text, stops);
         let changed = doc.text.as_ref() != text;
+        let selections = if let Some(snippet) = &snippet {
+            snippet.selections()
+        } else if let Some(position) = position {
+            let Some(caret) = caret_offset(&text, position) else {
+                return false;
+            };
+            vec![(caret..caret, false)]
+        } else {
+            // Keep ordinary text insertion available for unsupported layouts.
+            let (range, insert) = replacement(&doc.text, &text);
+            let caret = if changed {
+                range.start + insert.len()
+            } else {
+                doc.editor.read(cx).cursor()
+            };
+            vec![(caret..caret, false)]
+        };
+        doc.snippet = None;
         doc.editor.update(cx, |state, cx| {
             if changed {
                 // One atomic replacement keeps additional edits and insertion
@@ -336,15 +368,76 @@ impl Workbench {
                 state.set_selected_range(range, cx);
                 state.replace(insert.to_owned(), window, cx);
             }
-            state.set_selected_range(caret..caret, cx);
+            state.set_selections(selections, cx);
         });
-        // Publish both text and selection before the response. The completion
-        // command may immediately read the editor or request another list.
+        // Track only subsequent edits, after GPUI has delivered the insertion.
+        if let Some(snippet) = snippet.filter(|s| !s.is_final()) {
+            let editor = doc.editor.clone();
+            cx.defer_in(window, move |app, _, cx| {
+                if let Some(doc) = app
+                    .editor_index(&editor)
+                    .and_then(|ix| app.tabs[ix].doc_mut())
+                    && snippet.contains(&editor.read(cx).selections())
+                {
+                    doc.snippet = Some(snippet);
+                }
+            });
+        }
+        // Publish both text and selection before acknowledging the edit.
         if changed {
             self.changed(self.active, window, cx);
         } else {
-            self.send(json!({"type":"selection","path":edit.path,
-                "anchor":edit.position,"activePosition":edit.position}));
+            doc.selection = doc.current_selection(cx);
+            let (anchor, position) = doc.selection;
+            let path = doc.path.clone();
+            self.send(json!({"type":"selection","path":path,
+                "anchor":anchor,"activePosition":position}));
+        }
+        true
+    }
+
+    pub(super) fn snippet_key(
+        &mut self,
+        key: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mods = key.modifiers;
+        if !matches!(key.key.as_str(), "tab" | "escape")
+            || mods.control
+            || mods.alt
+            || mods.platform
+            || mods.function
+            || self.picker.is_some()
+        {
+            return false;
+        }
+        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
+            return false;
+        };
+        let Some(snippet) = &mut doc.snippet else {
+            return false;
+        };
+        let state = doc.editor.read(cx);
+        if !doc.editor.focus_handle(cx).is_focused(window) || state.is_composing() {
+            return false;
+        }
+        if !snippet.contains(&state.selections()) {
+            doc.snippet = None;
+            return false;
+        }
+        if key.key == "escape" {
+            let range = state.selected_range();
+            doc.snippet = None;
+            doc.editor
+                .update(cx, |state, cx| state.set_selected_range(range, cx));
+        } else if snippet.advance(mods.shift) {
+            let selections = snippet.selections();
+            if snippet.is_final() {
+                doc.snippet = None;
+            }
+            doc.editor
+                .update(cx, |state, cx| state.set_selections(selections, cx));
         }
         true
     }

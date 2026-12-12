@@ -60,7 +60,9 @@ Use **F2** to rename the selected file or folder. Open text buffers, including u
 
 Open a saved file with a matching extension provider. Pause while typing a word or a trigger character such as `.` to see suggestions beside the caret. Press **Control+Space** or run **Trigger Suggest** to request a list manually. Keep typing in the editor to narrow suggestions. Use **↑** and **↓** to select a row, then **Tab** or **Enter** to accept it. Clicking a row also accepts it. **Escape** cancels the request.
 
-A suggestion can add an import elsewhere in the file. **⌘Z** undoes the insertion and its additional edits together. The extension can run a command after acceptance, including requesting more suggestions. Snippets insert their default text. Interactive tab stops are still unavailable.
+A suggestion can add an import elsewhere in the file. **⌘Z** undoes the insertion and its additional edits together. The extension can run a command after acceptance, including requesting more suggestions.
+
+Use **Tab** and **Shift+Tab** to move between snippet fields. Typing in one field updates linked copies. **Escape** ends snippet editing and keeps your text. Choice lists use their first option. Nested placeholders and transforms fall back to the default text.
 
 ## Work in two editor groups
 

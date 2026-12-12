@@ -222,6 +222,21 @@ impl Workbench {
         let debug_lines = editor.update(cx, |state, cx| {
             state.create_line_decorations_collection(self.debug.markers(path.as_deref()), cx)
         });
+        // InputEditsEvent contains an ordered edit batch, including every
+        // mirrored occurrence, before the ordinary Change event.
+        let edits = cx.subscribe(
+            &editor,
+            |this, editor, event: &gpui_kit::component::input::InputEditsEvent, _| {
+                if let Some(doc) = this
+                    .editor_index(&editor)
+                    .and_then(|ix| this.tabs[ix].doc_mut())
+                    && let Some(snippet) = &mut doc.snippet
+                    && !snippet.update(event)
+                {
+                    doc.snippet = None;
+                }
+            },
+        );
         let typing = completions::Typing::attach(&editor, cx);
         let changes = cx.subscribe_in(
             &editor,
@@ -246,7 +261,7 @@ impl Workbench {
                 }
             },
         );
-        let selection = cx.observe(&editor, |this, editor, cx| {
+        let selection = cx.observe_in(&editor, window, |this, editor, window, cx| {
             let Some(ix) = (0..2)
                 .filter_map(|group| this.groups.selected(group))
                 .find(|&ix| {
@@ -261,6 +276,21 @@ impl Workbench {
             let Some(doc) = this.tabs.get_mut(ix).and_then(Tab::doc_mut) else {
                 return;
             };
+            if doc.snippet.is_some() {
+                // The selection observer may run before that edit's range
+                // updates. Compare only after the current batch has landed.
+                cx.defer_in(window, move |app, _, cx| {
+                    if let Some(doc) = app
+                        .editor_index(&editor)
+                        .and_then(|ix| app.tabs[ix].doc_mut())
+                        && let Some(snippet) = &doc.snippet
+                        && !editor.read(cx).is_composing()
+                        && !snippet.contains(&editor.read(cx).selections())
+                    {
+                        doc.snippet = None;
+                    }
+                });
+            }
             let next = doc.current_selection(cx);
             if next == doc.selection {
                 return;
@@ -291,7 +321,8 @@ impl Workbench {
             mode: None,
             text,
             selection: Default::default(),
-            _subscriptions: vec![changes, selection],
+            snippet: None,
+            _subscriptions: vec![edits, changes, selection],
         })));
         self.sync_diagnostics(cx);
         self.tabs.len() - 1
@@ -334,7 +365,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn editor_index(&self, editor: &Entity<EditorState>) -> Option<usize> {
+    pub(super) fn editor_index(&self, editor: &Entity<EditorState>) -> Option<usize> {
         self.tabs
             .iter()
             .position(|tab| tab.doc().is_some_and(|d| d.editor == *editor))

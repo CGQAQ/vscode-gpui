@@ -161,6 +161,7 @@ impl Workbench {
         doc.disk_warning = false;
         let text = doc.saved.text.clone();
         if doc.text != text {
+            doc.snippet = None;
             doc.editor
                 .update(cx, |state, cx| state.replace_all(text, window, cx));
             self.set_selection(ix, anchor, position, cx);

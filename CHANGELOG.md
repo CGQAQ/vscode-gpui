@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.27.0
+
+Added interactive snippet fields for suggestions and extension commands. Tab and Shift+Tab navigate numbered fields, repeated placeholders update together, and the final cursor follows the snippet’s $0 marker. Escape leaves the text in place.
+
 ## 0.26.0
 
 Suggestions now appear next to the caret while you type. Extension trigger characters request matching providers, and word suggestions use the provider’s filter and sort text. Use the arrow keys, Enter, Tab or a click to accept a suggestion. Escape cancels pending results.

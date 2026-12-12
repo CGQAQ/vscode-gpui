@@ -3,14 +3,14 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { fuzzyScore } from 'vs/base/common/filters.js';
 import { compareIgnoreCase } from 'vs/base/common/strings.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
-import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
+import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { CompletionItemInsertTextRule, CompletionTriggerKind } from 'vs/editor/common/languages.js';
 import { ISuggestDataDtoField as field, ISuggestResultDtoField as list } from 'vs/workbench/api/common/extHost.protocol.js';
 
 const limit = 2000;
 const start = { line: 0, character: 0 };
 const equal = (a, b) => a.line === b.line && a.character === b.character;
-const position = (line, column) => ({ line: line - 1, character: column - 1 });
+const wirePosition = (line, column) => ({ line: line - 1, character: column - 1 });
 
 // Scan only up to the current line. Offsets in the document and the
 // provider's insertion ranges both count UTF-16 code units.
@@ -59,15 +59,9 @@ function rank(items) {
   if (items.length > limit) items.length = limit;
 }
 
-function insertion({ dto, range, label }) {
-  let insertText = dto[field.insertText] ?? label;
-  if (dto[field.insertTextRules] & CompletionItemInsertTextRule.InsertAsSnippet) {
-    insertText = SnippetParser.asInsertText(insertText);
-  }
-  return {
-    insertText, start: position(range.startLineNumber, range.startColumn),
-    end: position(range.endLineNumber, range.endColumn),
-  };
+function insertion({ dto, label }) {
+  const text = dto[field.insertText] ?? label;
+  return dto[field.insertTextRules] & CompletionItemInsertTextRule.InsertAsSnippet ? expandSnippet(text) : { text };
 }
 
 // Validate the whole transaction before handing it to the native editor.
@@ -89,7 +83,7 @@ function transaction(source, caret, item, additional = []) {
     throw new Error('Completion range does not contain the cursor');
   }
   if (additional.length > limit) throw new Error('Too many completion edits');
-  const primary = { range, text: insertion(item).insertText };
+  const primary = { range, ...insertion(item) };
   let size = 0;
   const edits = [primary, ...additional].map(edit => {
     const { range, text } = edit;
@@ -103,12 +97,14 @@ function transaction(source, caret, item, additional = []) {
       text: text.replace(/\r\n|\r|\n/g, newline), primary: edit === primary,
     };
   }).sort((a, b) => a.start - b.start || a.end - b.end);
-  let text = '', cursor = 0, final, lastInsertion;
+  let text = '', cursor = 0, final, lastInsertion, tabstops;
   for (const edit of edits) {
     if (edit.start < cursor || edit.end < edit.start || edit.end === lastInsertion) {
       throw new Error('Overlapping or invalid completion edits');
     }
-    text += source.slice(cursor, edit.start) + edit.text;
+    text += source.slice(cursor, edit.start);
+    if (edit.primary) tabstops = absoluteTabstops(primary.tabstops, text);
+    text += edit.text;
     if (edit.primary) final = text.length;
     if (edit.start === edit.end) lastInsertion = edit.start;
     cursor = edit.end;
@@ -116,7 +112,7 @@ function transaction(source, caret, item, additional = []) {
   text += source.slice(cursor);
   if (Buffer.byteLength(text) > 16 * 1024 * 1024) throw new Error('Completion result is too large');
   const { lineNumber, column } = new PositionOffsetTransformer(text).getPosition(final);
-  return { text, position: position(lineNumber, column) };
+  return { text, position: wirePosition(lineNumber, column), tabstops };
 }
 
 export function createCompletions({ ext, docs, active, activate, providers, request, send, execute }) {
@@ -193,8 +189,14 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
             // Keep strong matches from later providers even on large lists.
             if (state.items.length === 2 * limit) rank(state.items);
           }
-          if (session == null) items.push({ label, detail, ...insertion(item) });
-          else state.items.push(item);
+          if (session == null) {
+            const { range } = item;
+            items.push({
+              label, detail, insertText: insertion(item).text,
+              start: wirePosition(range.startLineNumber, range.startColumn),
+              end: wirePosition(range.endLineNumber, range.endColumn),
+            });
+          } else state.items.push(item);
           if (!event.automatic && state.items.length === limit) break;
         }
         if (!event.automatic && state.items.length === limit) break;

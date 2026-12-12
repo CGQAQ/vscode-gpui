@@ -4,13 +4,13 @@ import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { createCompletions } from './completions.mjs';
+import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { targetColumn } from './tabs.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { score } from 'vs/editor/common/languageSelector.js';
-import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 
 const start = { line: 0, character: 0 };
 const options = {
@@ -49,7 +49,7 @@ export function change(before, after) {
   };
 }
 
-function editedText(source, edits, endOfLine) {
+function editTransaction(source, edits, endOfLine) {
   const positions = new PositionOffsetTransformer(source);
   const replacements = edits.map(({ range, text, eol }) => {
     if (eol !== undefined) endOfLine = eol;
@@ -66,7 +66,11 @@ function editedText(source, edits, endOfLine) {
   }
   chunks.push(source.slice(cursor));
   const newline = endOfLine === undefined ? eol(source) : endOfLine === 1 ? '\r\n' : '\n';
-  return chunks.join('').replace(/\r\n|\r|\n/g, newline);
+  const text = chunks.join('').replace(/\r\n|\r|\n/g, newline);
+  // A multi-selection snippet still edits every range, without attempting
+  // to drive independent tabstop sessions from the single native caret.
+  const tabstops = edits.length === 1 ? absoluteTabstops(edits[0].tabstops, source, replacements[0].start) : undefined;
+  return { text, tabstops };
 }
 
 export function createDocuments({ ext, request, send, languages, activate, report, execute }) {
@@ -207,9 +211,9 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   async function edit(path, version, edits, opts = {}) {
     const doc = docs.get(path);
     if (!doc || doc.version !== version) return false;
-    const text = editedText(doc.text, edits, opts.setEndOfLine);
-    if (text === doc.text) return true;
-    return (await request({ type: 'edit', path, version, text })).ok;
+    const { text, tabstops } = editTransaction(doc.text, edits, opts.setEndOfLine);
+    if (text === doc.text && !tabstops) return true;
+    return (await request({ type: 'edit', path, version, text, tabstops })).ok;
   }
 
   function providers(registry, doc) {
@@ -262,7 +266,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         } catch { return false; }
       }
       const source = doc?.text ?? original.replace(/^\uFEFF/, '');
-      const text = editedText(source, group);
+      const { text } = editTransaction(source, group);
       if (text !== source) changes.push({ path, version, original, text });
     }
     if (!changes.length) return true;
@@ -327,8 +331,8 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...decorations.services,
         $tryApplyEdits: edit,
         $tryInsertSnippet(path, version, template, ranges) {
-          const text = SnippetParser.asInsertText(template);
-          return edit(path, version, ranges.map(range => ({ range, text })));
+          const snippet = expandSnippet(template);
+          return edit(path, version, ranges.map(range => ({ range, ...snippet })));
         },
         async $tryShowTextDocument(resource, opts) {
           const path = await open(resource, true, opts);
