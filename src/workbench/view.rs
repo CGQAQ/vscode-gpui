@@ -1318,8 +1318,9 @@ impl Workbench {
                         .gap(px(4.))
                         .child(icon(icons::GIT_BRANCH, 14., colors.status_text))
                         .child(self.git.branch.clone())
+                        .tooltip(|w, cx| Tooltip::new("Switch Branch").build(w, cx))
                         .on_click(
-                            cx.listener(|this, _, w, cx| this.show_side(Sidebar::Git, w, cx)),
+                            cx.listener(|this, _, w, cx| this.git_command("git.checkout", w, cx)),
                         ),
                 )
             })
@@ -1538,8 +1539,12 @@ impl Workbench {
                 .h(px(height))
                 .track_scroll(&self.choice_scroll),
             );
-        } else if !matches!(picker, Picker::Line | Picker::Extension { items: None, .. }) {
+        } else if !matches!(
+            picker,
+            Picker::Line | Picker::NewBranch(_) | Picker::Extension { items: None, .. }
+        ) {
             let message = match picker {
+                Picker::Branches { list: None, .. } => "Reading local branches…",
                 Picker::WorkspaceSymbols {
                     state: symbols::Search::Loading { .. },
                     ..

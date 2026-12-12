@@ -139,6 +139,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("search", "Search: Find in Files", "cmd-shift-f"),
     ("search.replace", "Search: Replace in Files", "cmd-shift-h"),
     ("scm", "View: Show Source Control", "ctrl-shift-g"),
+    ("git.checkout", "Git: Checkout to…", ""),
+    ("git.branch", "Git: Create Branch…", ""),
     ("git.open", "Git: Open Changes", ""),
     ("git.openStaged", "Git: Open Staged Changes", ""),
     ("git.commitStaged", "Git: Commit Staged…", ""),

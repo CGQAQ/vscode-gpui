@@ -1,6 +1,8 @@
 //! Read snapshots from Git porcelain v2. Index operations always name one literal path.
+mod branches;
 mod commit;
 use anyhow::{Context, Result, bail, ensure};
+pub(in crate::workbench) use branches::Branches;
 use std::{
     collections::BTreeSet,
     ffi::OsString,
@@ -79,6 +81,42 @@ fn git(root: &Path) -> Command {
     let mut cmd = git_process(root);
     cmd.args(["-c", "core.hooksPath=/dev/null"]);
     cmd
+}
+
+// Drain potentially verbose hooks to completion but keep only the last 8 KiB.
+fn run_mutation(command: &mut Command, operation: &str) -> Result<()> {
+    let mut child = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("Could not start git {operation}"))?;
+    let mut errors = child.stderr.take().unwrap();
+    let mut tail = Vec::new();
+    let mut chunk = [0; 8192];
+    let read = loop {
+        match errors.read(&mut chunk) {
+            Ok(0) => break Ok(()),
+            Ok(n) => {
+                tail.extend_from_slice(&chunk[..n]);
+                let excess = tail.len().saturating_sub(8192);
+                tail.drain(..excess);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => break Err(e),
+        }
+    };
+    drop(errors);
+    let status = child.wait()?;
+    if !status.success() {
+        read?;
+        let detail = String::from_utf8_lossy(&tail);
+        ensure!(
+            !detail.trim().is_empty(),
+            "Git {operation} failed ({status})."
+        );
+        bail!("Git {operation} failed. {}", detail.trim());
+    }
+    Ok(())
 }
 
 // Bound output while the child is running, including for compressed blobs.
@@ -486,6 +524,55 @@ mod tests {
             self.run(&["add", "-A"]);
             self.run(&["commit", "-qm", message]);
         }
+    }
+
+    #[test]
+    fn switches_local_branches_and_respects_stale_refs() -> Result<()> {
+        let f = Fixture::new();
+        f.write("a", "one");
+        f.commit("one");
+        let list = Branches::load(&f.root)?;
+        list.switch("feature/one", true)?;
+        assert_eq!(f.load().branch, "feature/one");
+        assert!(list.switch("other", true).is_err());
+        f.write("a", "two");
+        f.commit("two");
+        let current = Branches::load(&f.root)?;
+        assert!(current.switch("--force", true).is_err());
+        assert!(current.switch("@{-1}", true).is_err());
+        assert!(current.switch("trunk", true).is_err());
+        assert!(current.switch("does-not-exist", false).is_err());
+        current.switch("trunk", false)?;
+        assert_eq!(fs::read_to_string(f.root.join("a"))?, "one");
+        let list = Branches::load(&f.root)?;
+        f.run(&["branch", "-f", "feature/one", "HEAD"]);
+        assert!(list.switch("feature/one", false).is_err());
+        assert_eq!(f.load().branch, "trunk");
+        Ok(())
+    }
+
+    #[test]
+    fn switching_never_forces_tracked_or_ignored_overwrites() -> Result<()> {
+        let f = Fixture::new();
+        f.write("a", "initial");
+        f.write(".gitignore", "private.txt\n");
+        f.commit("base");
+        f.run(&["switch", "-c", "topic"]);
+        f.write("a", "topic");
+        f.write("private.txt", "topic");
+        f.run(&["add", "-f", "private.txt"]);
+        f.commit("change");
+        f.run(&["switch", "trunk"]);
+        let list = Branches::load(&f.root)?;
+        f.write("a", "work");
+        assert!(list.switch("topic", false).is_err());
+        assert_eq!(fs::read_to_string(f.root.join("a"))?, "work");
+        f.write("a", "initial");
+        f.write("private.txt", "private");
+        assert!(list.switch("topic", false).is_err());
+        assert_eq!(fs::read_to_string(f.root.join("private.txt"))?, "private");
+        assert_eq!(f.load().branch, "trunk");
+        Ok(())
     }
 
     #[test]

@@ -1,9 +1,10 @@
 //! Git status, immutable comparisons, single-path index operations and staged commits.
+mod branches;
 mod commit;
 mod repository;
 use super::*;
 pub(super) use commit::CommitBox;
-pub(super) use repository::{Change, Repository};
+pub(super) use repository::{Branches, Change, Repository};
 
 impl Workbench {
     pub(super) fn watch_git(&self, cx: &mut Context<Self>) {
@@ -49,6 +50,9 @@ impl Workbench {
     pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
         if !self.require_trust(cx) {
             return;
+        }
+        if matches!(command, "git.checkout" | "git.branch") {
+            return self.pick_branch(command == "git.branch", w, cx);
         }
         if command == "git.commitStaged" {
             return self.commit_staged(w, cx);

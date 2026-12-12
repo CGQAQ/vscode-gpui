@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.57.0
+
+Create or switch local Git branches from the status bar or Command Palette. The editor verifies that the source and destination commits still match the reviewed branches and asks Git to protect ignored files.
+
 ## 0.56.0
 
 Choose an extension’s file icon theme, restore the built-in icons or hide them with **Preferences: File Icon Theme**. The choice persists and updates Explorer, tabs, breadcrumbs, Search and Source Control.

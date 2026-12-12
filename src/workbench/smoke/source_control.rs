@@ -103,6 +103,7 @@ pub(super) async fn exercise(
         .unwrap();
     git(&["add", "--", "server.toml"]);
     git(&["commit", "-m", "Initial server settings"]);
+    git(&["branch", "feature/sample"]);
     fs::write(&file, &indexed).unwrap();
     git(&["add", "--", "server.toml"]);
     fs::write(&file, &working).unwrap();
@@ -234,5 +235,28 @@ pub(super) async fn exercise(
             );
         })
         .unwrap();
-    println!("Verified Git comparisons, unstage and stage without changing the working file.");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.command(&Cmd("git.checkout"), w, cx))
+        .unwrap();
+    wait!(
+        |a: &Workbench| a.choices.iter().any(|c| c.title == "feature/sample")
+            && a.choices
+                .iter()
+                .any(|c| c.title == "main" && c.detail.starts_with('✓'))
+    );
+    handle
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            w.render_to_image()
+                .unwrap()
+                .save("target/smoke/git-branches.png")
+                .unwrap();
+        })
+        .unwrap();
+    key(cx, "escape");
+    wait!(|a: &Workbench| a.picker.is_none());
+    verify(&working);
+    println!(
+        "Verified Git comparisons, stage, unstage and local branch selection without changing the working file."
+    );
 }

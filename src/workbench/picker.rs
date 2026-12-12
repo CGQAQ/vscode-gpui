@@ -2,6 +2,11 @@ use super::*;
 
 pub(super) enum Picker {
     Commands,
+    Branches {
+        list: Option<source_control::Branches>,
+        _load: Task<()>,
+    },
+    NewBranch(source_control::Branches),
     Modes(Vec<String>),
     Themes,
     IconThemes {
@@ -38,6 +43,8 @@ impl Picker {
             Self::Modes(_) => "Select Language Mode",
             Self::Themes => "Select Color Theme",
             Self::IconThemes { .. } => "Select File Icon Theme",
+            Self::Branches { .. } => "Select a local branch to switch to",
+            Self::NewBranch(_) => "Enter a new branch name",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
             Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
@@ -174,6 +181,15 @@ impl Workbench {
             }
         };
         match picker {
+            Picker::Branches {
+                list: Some(list), ..
+            } => {
+                add(0, "Create new branch…", &format!("From {}", list.current));
+                for (i, (name, oid)) in list.items.iter().enumerate() {
+                    let mark = if name == &list.current { "✓ " } else { "" };
+                    add(i + 1, name, &format!("{mark}{}", &oid[..8]));
+                }
+            }
             Picker::WorkspaceSymbols {
                 state: symbols::Search::Ready(items),
                 ..
@@ -404,6 +420,21 @@ impl Workbench {
                 if let Some(path) = item.and_then(|ix| self.quick_files.get(ix)).cloned() {
                     self.open_file(&path, None, window, cx);
                 }
+            }
+            Picker::Branches {
+                list: Some(list), ..
+            } => {
+                if let Some(i) = item {
+                    if i == 0 {
+                        self.pick(Picker::NewBranch(list), window, cx);
+                    } else if let Some((name, _)) = list.items.get(i - 1).cloned() {
+                        self.confirm_branch(list, name, false, window, cx);
+                    }
+                }
+            }
+            Picker::Branches { list: None, .. } => {}
+            Picker::NewBranch(list) => {
+                self.confirm_branch(list, query.trim().to_owned(), true, window, cx)
             }
             Picker::Line => {
                 let mut nums = query

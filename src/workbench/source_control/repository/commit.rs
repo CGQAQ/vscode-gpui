@@ -90,38 +90,11 @@ impl Commit {
         message.write_all(self.message.as_bytes())?;
         message.rewind()?;
         self.validate()?;
-        let mut child = git_process(&self.root)
-            .args(["commit", "--quiet", "--file=-"])
-            .stdin(message)
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .context("Could not start git commit")?;
-        // A hook can write arbitrary amounts. Drain the pipe while retaining
-        // a bounded tail, without interrupting a commit that may be in flight.
-        let mut errors = child.stderr.take().unwrap();
-        let mut tail = Vec::new();
-        let mut chunk = [0; 8192];
-        let read = loop {
-            match errors.read(&mut chunk) {
-                Ok(0) => break Ok(()),
-                Ok(n) => {
-                    tail.extend_from_slice(&chunk[..n]);
-                    let excess = tail.len().saturating_sub(8192);
-                    tail.drain(..excess);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(e) => break Err(e),
-            }
-        };
-        drop(errors);
-        let status = child.wait()?;
-        if !status.success() {
-            read?;
-            let detail = String::from_utf8_lossy(&tail);
-            ensure!(!detail.trim().is_empty(), "Git commit failed ({status}).");
-            bail!("Git commit failed. {}", detail.trim());
-        }
-        Ok(())
+        run_mutation(
+            git_process(&self.root)
+                .args(["commit", "--quiet", "--file=-"])
+                .stdin(message),
+            "commit",
+        )
     }
 }
