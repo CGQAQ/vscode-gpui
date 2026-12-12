@@ -358,6 +358,9 @@ impl Workbench {
                 .menu("Split Editor Right", Box::new(Cmd("split")))
                 .menu("Split Editor Down", Box::new(Cmd("split.down")));
             if !self.tabs.is_empty() {
+                if self.groups.is_preview(self.active) {
+                    menu = menu.menu("Keep Open", Box::new(Cmd("group.keep")));
+                }
                 menu = if self.groups.is_pinned(self.active) {
                     menu.menu("Unpin Editor", Box::new(Cmd("group.unpin")))
                 } else {

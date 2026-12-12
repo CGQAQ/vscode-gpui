@@ -811,16 +811,21 @@ impl Workbench {
                                                 },
                                             ),
                                         )
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            if dir {
-                                                this.explorer.selected = Some(path.clone());
-                                                window.focus(&this.explorer.focus, cx);
-                                                this.workspace.toggle(&path);
-                                                cx.notify()
-                                            } else {
-                                                this.open_file(&path, None, window, cx);
-                                            }
-                                        }))
+                                        .on_click(cx.listener(
+                                            move |this, event: &gpui::ClickEvent, window, cx| {
+                                                if dir {
+                                                    this.explorer.selected = Some(path.clone());
+                                                    window.focus(&this.explorer.focus, cx);
+                                                    this.workspace.toggle(&path);
+                                                    cx.notify()
+                                                } else if event.click_count() == 1 {
+                                                    window.focus(&this.explorer.focus, cx);
+                                                    this.preview_file(&path, None, window, cx);
+                                                } else {
+                                                    this.open_file(&path, None, window, cx);
+                                                }
+                                            },
+                                        ))
                                 })
                                 .collect()
                         }),
@@ -919,6 +924,7 @@ impl Workbench {
                     .child(
                         div()
                             .max_w(px(240.))
+                            .when(self.groups.preview(group) == Some(ix), |s| s.italic())
                             .truncate()
                             .child(tab.title().to_owned()),
                     )
@@ -971,7 +977,12 @@ impl Workbench {
                             app.tab_menu(ix).show(e.position, w, cx);
                         }),
                     )
-                    .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, true, w, cx)))
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {
+                        if event.click_count() > 1 {
+                            this.groups.keep(ix);
+                        }
+                        this.activate(ix, true, w, cx)
+                    }))
                     .map(|s| self.draggable_tab(s, ix, group, slot, cx)),
             );
         }

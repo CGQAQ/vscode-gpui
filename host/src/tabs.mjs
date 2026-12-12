@@ -46,7 +46,7 @@ function model({ tabs, active, groups }) {
         const tab = tabs[index];
         return {
           id: tab.id, label: tab.title, input: input(tab), isActive: index === group.active,
-          isDirty: !!tab.dirty, isPinned: slot < (group.pinned ?? 0), isPreview: false,
+          isDirty: !!tab.dirty, isPinned: slot < (group.pinned ?? 0), isPreview: group.preview === index,
         };
       }),
     };

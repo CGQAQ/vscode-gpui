@@ -14,6 +14,8 @@ use std::{
 
 pub struct Document {
     pub path: Option<PathBuf>,
+    // A model loaded by openTextDocument has no show options until first reveal.
+    pub preloaded: bool,
     pub title: String,
     pub editor: Entity<EditorState>,
     pub occurrences: Option<gpui_kit::component::input::TextDecorationCollection>,

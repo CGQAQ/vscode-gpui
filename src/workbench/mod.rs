@@ -206,6 +206,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("group.previous", "View: Focus Previous Editor Group", ""),
     ("group.shiftLeft", "View: Move Editor Left", ""),
     ("group.pin", "View: Pin Editor", ""),
+    ("group.keep", "View: Keep Open", "cmd-k enter"),
     ("group.unpin", "View: Unpin Editor", ""),
     ("group.closeSaved", "View: Close Saved Editors in Group", ""),
     ("group.shiftRight", "View: Move Editor Right", ""),

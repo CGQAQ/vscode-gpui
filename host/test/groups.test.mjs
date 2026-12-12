@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
@@ -98,6 +99,28 @@ test('Decorations stay scoped to the visible editor across group focus changes',
   assert.deepEqual(await next(), { kind: 'clear', path: left.path });
   tabs(-1, [], [-1]);
   assert.deepEqual(await next(), { kind: 'clear', path: right.path });
+  await h.stop();
+});
+
+test('Preview requests reach the active editor and the resulting preview state is visible to extensions', async t => {
+  const { h, left, tabs, document } = await setup(t);
+  writeFileSync(left.path, 'text');
+  tabs(0, [left], [0, 0]);
+  document(left, true);
+  for (const [preview, command] of [[true], [false], [true, 'vscode.open'], [false, 'vscode.openWith']]) {
+    h.send({ type: 'command', id: 'tabs.show', args: [left.title, null, true, preview, command] });
+    const request = await h.next('open');
+    assert.equal(request.path, left.path);
+    assert.equal(request.preview, preview);
+    assert.equal(request.preserveFocus, true);
+    h.send({ type: 'tabs', active: 0, tabs: [left], groups: [
+      { id: 1, indices: [0], active: 0, preview: preview ? 0 : undefined },
+    ] });
+    h.result(request);
+    assert.deepEqual(await h.message(), command ?? [1, 1]);
+    h.command('tabs.pins');
+    assert.deepEqual(await h.message(), [[[1, false, preview]]]);
+  }
   await h.stop();
 });
 

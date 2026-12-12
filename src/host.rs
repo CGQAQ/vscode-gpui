@@ -111,6 +111,7 @@ pub struct Binding {
 #[serde(rename_all = "camelCase")]
 pub struct Placement {
     pub column: Option<i32>,
+    pub preview: Option<bool>,
     #[serde(default)]
     pub preserve_focus: bool,
     #[serde(default)]

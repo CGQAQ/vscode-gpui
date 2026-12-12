@@ -7,6 +7,8 @@ struct Pane {
     indices: Vec<usize>,
     // Pinned tabs occupy the first N slots of each strip.
     pinned: usize,
+    // Global index. Explicit moves and pinning keep a preview open.
+    preview: Option<usize>,
     scroll: gpui::ScrollHandle,
     // Position within this strip. Removing from the other strip cannot move it.
     selected: usize,
@@ -26,7 +28,9 @@ impl Pane {
 
     fn remove(&mut self, position: usize) {
         self.pinned -= usize::from(position < self.pinned);
-        self.indices.remove(position);
+        if self.preview == Some(self.indices.remove(position)) {
+            self.preview = None;
+        }
         // Prefer the next tab when closing the selection, then the previous one.
         if position < self.selected || self.selected == self.indices.len() {
             self.selected = self.selected.saturating_sub(1);
@@ -188,6 +192,35 @@ impl Groups {
         self.panes[group].pinned
     }
 
+    pub(super) fn preview(&self, group: usize) -> Option<usize> {
+        self.panes.get(group)?.preview
+    }
+
+    pub(super) fn is_preview(&self, ix: usize) -> bool {
+        self.panes.iter().any(|pane| pane.preview == Some(ix))
+    }
+
+    pub(super) fn keep(&mut self, ix: usize) {
+        if let Some(pane) = self.panes.iter_mut().find(|pane| pane.preview == Some(ix)) {
+            pane.preview = None;
+        }
+    }
+
+    // Put the new preview in the previous one's slot. The workbench decides
+    // whether the old document is still safe to discard.
+    pub(super) fn preview_tab(&mut self, ix: usize) -> Option<usize> {
+        let (group, pos) = self.locate(ix)?;
+        if pos < self.panes[group].pinned {
+            return None;
+        }
+        let old = self.preview(group).filter(|&old| old != ix);
+        if let Some((_, slot)) = old.and_then(|old| self.locate(old)) {
+            self.insert_at(ix, group, slot);
+        }
+        self.panes[group].preview = Some(ix);
+        old
+    }
+
     pub(super) fn split(&self) -> bool {
         self.len() > 1
     }
@@ -277,6 +310,11 @@ impl Groups {
         if let Some((group, pos)) = self.locate(ix) {
             self.panes[group].remove(pos);
             for pane in &mut self.panes {
+                if let Some(preview) = &mut pane.preview
+                    && *preview > ix
+                {
+                    *preview -= 1;
+                }
                 for i in &mut pane.indices {
                     if *i > ix {
                         *i -= 1;
@@ -296,12 +334,12 @@ impl Groups {
             self.layout.divide(group - 1, false);
             self.panes.push(Pane::default());
         }
-        let slot = if from == group {
-            pos
-        } else {
-            self.indices(group).len()
-        };
-        self.insert_at(ix, group, slot)
+        if from == group {
+            self.focused = group;
+            self.panes[group].selected = pos;
+            return true;
+        }
+        self.insert_at(ix, group, self.indices(group).len())
     }
 
     // Slots are gaps in the strip before the source tab is removed.
@@ -354,12 +392,16 @@ impl Groups {
         Value::Array(
             (0..self.len())
                 .map(|group| {
-                    json!({
+                    let mut entry = json!({
                         "id": group + 1,
                         "active": self.selected(group).map_or(-1, |ix| ix as i64),
                         "indices": self.indices(group),
                         "pinned": self.panes[group].pinned,
-                    })
+                    });
+                    if let Some(ix) = self.preview(group) {
+                        entry["preview"] = ix.into();
+                    }
+                    entry
                 })
                 .collect(),
         )
@@ -369,6 +411,29 @@ impl Groups {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn previews_keep_their_slot_and_stay_local_to_each_group() {
+        let mut groups = Groups::default();
+        groups.sync(5, 0);
+        groups.split_tab(4, false);
+        assert_eq!(groups.preview_tab(4), None);
+        assert_eq!(groups.preview_tab(1), None);
+        assert_eq!(groups.preview_tab(3), Some(1));
+        groups.removed(1);
+        assert_eq!(groups.indices(0), [0, 2, 1]);
+        assert_eq!(groups.snapshot()[0]["preview"], 2);
+        assert_eq!(groups.preview(1), Some(3));
+        groups.set_pinned(2, true);
+        assert!(!groups.is_preview(2));
+        assert_eq!(groups.preview_tab(2), None);
+        assert!(!groups.is_preview(2));
+        groups.move_to(3, 0);
+        assert!(!groups.is_preview(3));
+        groups.preview_tab(1);
+        groups.keep(1);
+        assert_eq!(groups.preview(0), None);
+    }
 
     #[test]
     fn pins_follow_tab_identity_across_drag_split_merge_and_close() {

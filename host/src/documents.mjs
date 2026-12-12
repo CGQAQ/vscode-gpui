@@ -247,8 +247,10 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   async function open(resource, show = false, options) {
     const path = filePath(resource);
     const column = targetColumn(options?.position);
-    if (!docs.has(path) || (show && active !== path) || column !== undefined) {
+    const preview = typeof options?.pinned === 'boolean' ? !options.pinned : undefined;
+    if (!docs.has(path) || (show && (active !== path || preview !== undefined)) || column !== undefined) {
       const event = { type: 'open', path };
+      if (preview !== undefined) event.preview = preview;
       if (options?.background) {
         event.background = true;
       } else if (column !== undefined || options?.preserveFocus) {

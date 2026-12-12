@@ -7,6 +7,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 #[action(no_json)]
 pub(super) enum TabAction {
     Pin(String, bool),
+    Keep(String),
     Close(String),
     CloseSaved(String),
 }
@@ -53,17 +54,20 @@ impl Workbench {
     pub(super) fn tab_menu(&self, ix: usize) -> NativeMenu {
         let pinned = self.groups.is_pinned(ix);
         let id = self.tabs[ix].tab_id();
-        NativeMenu::new()
+        let mut menu = NativeMenu::new()
             .menu("Close", Box::new(TabAction::Close(id.clone())))
             .menu(
                 "Close Saved Editors in Group",
                 Box::new(TabAction::CloseSaved(id.clone())),
             )
-            .separator()
-            .menu(
-                if pinned { "Unpin" } else { "Pin" },
-                Box::new(TabAction::Pin(id, !pinned)),
-            )
+            .separator();
+        if self.groups.is_preview(ix) {
+            menu = menu.menu("Keep Open", Box::new(TabAction::Keep(id.clone())));
+        }
+        menu.menu(
+            if pinned { "Unpin" } else { "Pin" },
+            Box::new(TabAction::Pin(id, !pinned)),
+        )
     }
 
     pub(super) fn tab_action(
@@ -74,16 +78,26 @@ impl Workbench {
     ) {
         // The tab order can change while a native context menu is open.
         let id = match action {
-            TabAction::Pin(id, _) | TabAction::Close(id) | TabAction::CloseSaved(id) => id,
+            TabAction::Pin(id, _)
+            | TabAction::Keep(id)
+            | TabAction::Close(id)
+            | TabAction::CloseSaved(id) => id,
         };
         let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == *id) else {
             return;
         };
         match action {
             TabAction::Close(_) => self.close(ix, w, cx),
+            TabAction::Keep(_) => self.keep_open(ix, cx),
             TabAction::Pin(_, pinned) => self.pin_tab(ix, *pinned, cx),
             TabAction::CloseSaved(_) => self.close_saved(ix, w, cx),
         }
+    }
+
+    fn keep_open(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.groups.keep(ix);
+        self.sync_tabs();
+        cx.notify();
     }
 
     pub(super) fn pin_tab(&mut self, ix: usize, pinned: bool, cx: &mut Context<Self>) {
@@ -116,16 +130,16 @@ impl Workbench {
 
     pub(super) fn place_tab(
         &mut self,
-        ix: usize,
+        mut ix: usize,
         placement: host::Placement,
         remember: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> usize {
         // Code - OSS sends zero-based columns. Beside targets the next
         // pane. Keep a single editor and undo history for every open file.
-        let previous = self.active;
-        let had_editor = self.groups.selected(self.groups.focused()).is_some();
+        let mut previous = self.active;
+        let mut had_editor = self.groups.selected(self.groups.focused()).is_some();
         let target = match placement.column {
             Some(-2) => Some(self.groups.focused() + 1),
             Some(n @ 0..) => Some((n as usize).min(self.groups.len())),
@@ -134,6 +148,28 @@ impl Workbench {
         self.groups.sync(self.tabs.len(), previous);
         if let Some(group) = target {
             self.groups.move_to(ix, group);
+        }
+        if placement.preview == Some(false) {
+            self.groups.keep(ix);
+        } else if placement.preview == Some(true)
+            && matches!(self.tabs[ix], Tab::Doc(_))
+            && let Some(old) = self.groups.preview_tab(ix)
+            && let Tab::Doc(doc) = &self.tabs[old]
+            && !doc.dirty()
+            && !doc.disk_warning
+            && doc.editor.read(cx).value() == doc.text
+        {
+            // Retire the old model without publishing an intermediate focus
+            // change or adding a replaced preview to the closed-editor list.
+            self.discard_tab(old, w, cx);
+            had_editor &= previous != old;
+            ix -= usize::from(old < ix);
+            previous = if previous == old {
+                ix
+            } else {
+                previous - usize::from(old < previous)
+            };
+            self.active = previous;
         }
         let still_visible = self.groups.visible(previous);
         if had_editor
@@ -152,7 +188,7 @@ impl Workbench {
                 self.send(doc.snapshot(ix == previous));
             }
             cx.notify();
-            return;
+            return ix;
         }
         let focus = w.focused(cx).filter(|_| {
             placement.preserve_focus
@@ -169,6 +205,7 @@ impl Workbench {
         if let Some(focus) = focus {
             w.focus(&focus, cx)
         }
+        ix
     }
 
     pub(super) fn group_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
@@ -188,6 +225,7 @@ impl Workbench {
             return;
         }
         match command {
+            "group.keep" => self.keep_open(self.active, cx),
             "group.pin" | "group.unpin" => self.pin_tab(self.active, command == "group.pin", cx),
             "group.closeSaved" => self.close_saved(self.active, w, cx),
             "group.toggleLayout" if self.groups.split() => {

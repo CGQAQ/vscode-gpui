@@ -358,7 +358,7 @@ async fn exercise(
             })
             .unwrap();
     };
-    let click = |cx: &mut gpui::AsyncApp, x, y| {
+    let click_count = |cx: &mut gpui::AsyncApp, x, y, click_count| {
         use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
         let position = point(px(x), px(y));
         handle
@@ -368,7 +368,7 @@ async fn exercise(
                     PlatformInput::MouseDown(MouseDownEvent {
                         button: MouseButton::Left,
                         position,
-                        click_count: 1,
+                        click_count,
                         ..Default::default()
                     }),
                     cx,
@@ -377,7 +377,7 @@ async fn exercise(
                     PlatformInput::MouseUp(MouseUpEvent {
                         button: MouseButton::Left,
                         position,
-                        click_count: 1,
+                        click_count,
                         ..Default::default()
                     }),
                     cx,
@@ -386,6 +386,7 @@ async fn exercise(
             .unwrap();
     };
 
+    let click = |cx: &mut gpui::AsyncApp, x, y| click_count(cx, x, y, 1);
     let key = |cx: &mut gpui::AsyncApp, key: &'static str| {
         draw(cx, "");
         handle
@@ -395,6 +396,84 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_PREVIEW_PROBE").is_some() {
+        wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
+        let cargo = root.join("Cargo.toml");
+        let source = root.join("src/main.rs");
+        click(cx, 130., 125.);
+        wait_for!(
+            |app: &Workbench, _: &App| app.active_path() == Some(cargo.as_path())
+                && app.groups.is_preview(app.active)
+        );
+        click(cx, 120., 103.);
+        click(cx, 125., 125.);
+        wait_for!(
+            |app: &Workbench, _: &App| app.active_path() == Some(source.as_path())
+                && app.groups.is_preview(app.active)
+                && app.index(&cargo).is_none()
+        );
+        draw(cx, "preview-tabs");
+        click_count(cx, 460., 52., 2);
+        wait_for!(|app: &Workbench, _: &App| !app.groups.is_preview(app.active));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.preview_file(&cargo, None, w, cx));
+                assert_eq!(app.tabs.len(), 3);
+                assert!(app.groups.is_preview(app.active));
+                let editor = app.tabs[app.active].doc().unwrap().editor.clone();
+                editor.update(cx, |s, cx| s.replace_all("dirty", w, cx));
+                app.changed(app.active, w, cx);
+                assert!(!app.groups.is_preview(app.active));
+                assert!(app.preview_file(&file, None, w, cx));
+                assert!(!app.groups.is_preview(app.active));
+                let next = root.join("other.txt");
+                fs::write(&next, "text").unwrap();
+                assert!(app.open_text(
+                    &next,
+                    host::Placement {
+                        background: true,
+                        ..Default::default()
+                    },
+                    w,
+                    cx
+                ));
+                assert!(app.open_text(
+                    &next,
+                    host::Placement {
+                        preview: Some(true),
+                        ..Default::default()
+                    },
+                    w,
+                    cx
+                ));
+                assert!(app.groups.is_preview(app.active));
+                assert!(app.tabs[app.index(&cargo).unwrap()].dirty());
+            })
+            .unwrap();
+        key(cx, "cmd-k");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| !app.groups.is_preview(app.active));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let path = root.join("preview.txt");
+                fs::write(&path, "preview").unwrap();
+                assert!(app.preview_file(&path, None, w, cx));
+                assert!(app.groups.is_preview(app.active));
+                app.settings.user["workbench.editor.enablePreview"] = json!(false);
+                app.apply_settings(cx);
+                assert!(!app.groups.is_preview(app.active));
+                let permanent = root.join("permanent.txt");
+                fs::write(&permanent, "permanent").unwrap();
+                assert!(app.preview_file(&permanent, None, w, cx));
+                assert!(!app.groups.is_preview(app.active));
+                assert!(app.index(&path).is_some());
+            })
+            .unwrap();
+        println!(
+            "Verified preview replacement, double-click, dirty protection, extension preload, Keep Open and settings."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_DEBUG_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         super::debug_smoke::exercise(handle, &view, &root, cx).await;

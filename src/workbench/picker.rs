@@ -515,7 +515,16 @@ impl Workbench {
             }
             Picker::Files => {
                 if let Some(path) = item.and_then(|ix| self.quick_files.get(ix)).cloned() {
-                    self.open_file(&path, None, window, cx);
+                    if self.settings.at(
+                        Some(&path),
+                        "workbench.editor.enablePreviewFromQuickOpen",
+                        "",
+                    ) == true
+                    {
+                        self.preview_file(&path, None, window, cx);
+                    } else {
+                        self.open_file(&path, None, window, cx);
+                    }
                 }
             }
             Picker::Repositories(_) => {

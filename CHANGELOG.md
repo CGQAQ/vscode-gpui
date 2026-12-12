@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.84.0
+
+Single-click a text file in Explorer or Search to preview it. Each group reuses its own italic tab. Double-click, edit, pin, save or use Keep Open to retain the file. Extension requests can opt into previews, and the tab API reports the result.
+
 ## 0.83.0
 
 Pin a tab from its context menu or the editor toolbar. Pins follow tabs between groups and survive text session recovery. Close Saved Editors in Group keeps pins and unsaved work. Extensions can observe pin changes through `Tab.isPinned`.

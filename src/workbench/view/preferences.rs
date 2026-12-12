@@ -22,6 +22,18 @@ const SETTINGS: &[Setting] = &[
         values: &["1000", "500", "2000", "5000"],
     },
     Setting {
+        key: "workbench.editor.enablePreview",
+        title: "Workbench · Enable Preview",
+        help: "Reuse a preview tab when you single-click a file in Explorer or Search.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "workbench.editor.enablePreviewFromQuickOpen",
+        title: "Workbench · Preview From Quick Open",
+        help: "Open Quick Open results in a preview tab when previews are enabled.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "editor.tabSize",
         title: "Editor · Tab Size",
         help: "Number of spaces in one indentation level.",

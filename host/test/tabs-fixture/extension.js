@@ -36,9 +36,14 @@ exports.activate = context => {
     })),
     commands.registerCommand('tabs.closeGroup', async index =>
       report(await window.tabGroups.close(window.tabGroups.all[index], true))),
-    commands.registerCommand('tabs.show', async (name, viewColumn, preserveFocus) => {
+    commands.registerCommand('tabs.show', async (name, viewColumn, preserveFocus, preview, command) => {
       const uri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, name);
-      const editor = await window.showTextDocument(uri, { viewColumn, preserveFocus });
+      if (command) {
+        const options = { viewColumn, preserveFocus, preview };
+        await commands.executeCommand(command, uri, ...(command === 'vscode.openWith' ? ['default', options] : [options]));
+        return report(command);
+      }
+      const editor = await window.showTextDocument(uri, { viewColumn, preserveFocus, preview });
       return report([editor.viewColumn, window.activeTextEditor?.viewColumn]);
     }),
     commands.registerCommand('tabs.paint', () => {

@@ -233,7 +233,11 @@ impl Workbench {
                                 .position(|e| Some(e.path.as_path()) == path.parent())
                         }
                         "enter" | "space" if row.is_dir => self.workspace.toggle(&path),
-                        "enter" | "space" => {
+                        "space" => {
+                            self.preview_file(&path, None, w, cx);
+                            return true;
+                        }
+                        "enter" => {
                             self.open_file(&path, None, w, cx);
                             return true;
                         }

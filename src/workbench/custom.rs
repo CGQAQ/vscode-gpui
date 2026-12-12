@@ -142,6 +142,7 @@ impl Workbench {
             return;
         }
         let index = ix.unwrap_or(self.tabs.len());
+        self.groups.keep(index);
         let foreground = !custom.auto || ix.is_none() || self.active == index;
         let mut document = None;
         if ix.is_some()

@@ -28,6 +28,8 @@ struct Entry {
     selected: bool,
     #[serde(default)]
     pinned: bool,
+    #[serde(default)]
+    preview: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
@@ -154,6 +156,7 @@ impl Workbench {
                             }),
                             selected: self.groups.selected(group) == Some(ix),
                             pinned: slot < self.groups.pinned_count(group),
+                            preview: self.groups.preview(group) == Some(ix),
                             selection: doc.selection,
                             mode: doc.mode.clone(),
                         })
@@ -246,6 +249,14 @@ impl Workbench {
                 }
                 if entry.pinned {
                     self.groups.set_pinned(ix, true);
+                } else if entry.preview
+                    && !self.tabs[ix].dirty()
+                    && self
+                        .settings
+                        .at(self.tabs[ix].path(), "workbench.editor.enablePreview", "")
+                        != false
+                {
+                    self.groups.preview_tab(ix);
                 }
                 if entry.selected || selected[group].is_none() {
                     selected[group] = Some(ix);
@@ -483,6 +494,7 @@ mod tests {
             selection: Default::default(),
             selected: true,
             pinned: true,
+            preview: false,
         }
     }
 

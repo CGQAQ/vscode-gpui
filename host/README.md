@@ -118,7 +118,7 @@ The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-si
 
 One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdout. Console logs are forwarded on stderr. Closing stdin starts extension deactivation. Editor coordinates use zero-based lines and UTF-16 characters. Debug messages use one-based DAP lines and columns. Paths are absolute. The numeric `requestId` correlates workbench replies. IDs for commands, panels and status entries are strings.
 
-Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `preserveFocus` fields. Use 0 for left, 1 for right and −2 for the opposite group. A document load with `background` set keeps the current tab selected until the extension requests an editor.
+Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `preserveFocus` fields. Use 0 for left, 1 for right and −2 for the opposite group. A document load with `background` set keeps the current tab selected until the extension requests an editor. For text files, `preview` records the explicit preference from `showTextDocument`, `vscode.open` or `vscode.openWith`.
 
 | From GPUI | Fields and behavior |
 | --- | --- |
@@ -146,7 +146,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
 | `fileOperation` | `operation, path, newPath?, folder` reports a successful Explorer create, rename or move to Trash. Code - OSS publishes `workspace.onDidCreateFiles`, `onDidRenameFiles` or `onDidDeleteFiles` separately from raw file watchers |
 | `colorTheme` | `id, kind, persist?` updates the Code - OSS color theme and optionally saves the ID in user settings |
-| `tabs` | `active, tabs, groups` describes the layout. Each group has a one-based `id`, ordered `indices` into the global tab list, a count of leading `pinned` tabs and a global `active` index. The count determines `Tab.isPinned` for each tab. Tabs have stable IDs, titles, dirty flags and typed inputs. An active index of -1 means no active tab |
+| `tabs` | `active, tabs, groups` describes the layout. Each group has a one-based `id`, ordered `indices` into the global tab list, a count of leading `pinned` tabs and a global `active` index. The count determines `Tab.isPinned` for each tab. The optional global `preview` index determines `Tab.isPreview`. Tabs have stable IDs, titles, dirty flags and typed inputs. An active index of -1 means no active tab |
 | `cancelProgress` | `id` requests cancellation of a running operation |
 | `panelFocus` | `id` is the current panel or null. `editors` lists visible panel IDs by group, `columns` maps panel IDs to zero-based columns, and `sidebar` and `secondary` identify the visible views in each side bar. Send before `blur` or the new active document |
 | `webviewMessage`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |

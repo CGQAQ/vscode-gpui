@@ -35,6 +35,9 @@ impl Workbench {
         self.cancel_completion(cx);
         self.dismiss_signature(cx);
         self.active = ix.min(self.tabs.len().saturating_sub(1));
+        if let Some(doc) = self.tabs.get_mut(self.active).and_then(Tab::doc_mut) {
+            doc.preloaded = false;
+        }
         self.groups.sync(self.tabs.len(), self.active);
         self.sync_panels();
         self.sync_notebook_focus();
@@ -128,7 +131,31 @@ impl Workbench {
             path,
             position,
             position.is_none(),
-            Default::default(),
+            host::Placement {
+                preview: Some(false),
+                ..Default::default()
+            },
+            window,
+            cx,
+        )
+    }
+
+    pub(super) fn preview_file(
+        &mut self,
+        path: &Path,
+        position: Option<Pos>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.open_file_as(
+            path,
+            position,
+            position.is_none(),
+            host::Placement {
+                preview: Some(true),
+                preserve_focus: true,
+                ..Default::default()
+            },
             window,
             cx,
         )
@@ -146,6 +173,7 @@ impl Workbench {
             true,
             host::Placement {
                 column: Some(-2),
+                preview: Some(false),
                 ..Default::default()
             },
             window,
@@ -158,7 +186,7 @@ impl Workbench {
         path: &Path,
         position: Option<Pos>,
         auto: bool,
-        placement: host::Placement,
+        mut placement: host::Placement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -182,7 +210,23 @@ impl Workbench {
             };
             self.add_doc(Some(path.clone()), contents, window, cx)
         };
-        self.place_tab(ix, placement, true, window, cx);
+        if let Some(doc) = self.tabs[ix].doc_mut() {
+            let fresh = existing.is_none() || doc.preloaded;
+            doc.preloaded = fresh && placement.background;
+            if self
+                .settings
+                .at(Some(&path), "workbench.editor.enablePreview", "")
+                == false
+            {
+                placement.preview = Some(false);
+            } else if placement.preview == Some(true)
+                && (!fresh || placement.background || doc.dirty())
+            {
+                // A single click must never demote a tab that was already kept.
+                placement.preview = None;
+            }
+        }
+        let ix = self.place_tab(ix, placement, true, window, cx);
         self.start_script_host(window, cx);
         if try_custom {
             self.send(json!({"type":"openEditor","path":path,"auto":true}));
@@ -327,6 +371,7 @@ impl Workbench {
         self.version += 1;
         self.tabs.push(Tab::Doc(Box::new(Document {
             path,
+            preloaded: false,
             title,
             editor,
             debug_lines,
@@ -363,6 +408,8 @@ impl Workbench {
         if doc.text == text {
             return;
         }
+        self.groups.keep(ix);
+        doc.preloaded = false;
         if let Some(path) = &doc.path {
             self.layers.cancel(path, self.host.as_ref());
         }
@@ -643,6 +690,16 @@ impl Workbench {
         }
     }
     pub(super) fn remove(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.discard_tab(ix, window, cx);
+        self.activate(next, false, window, cx)
+    }
+
+    pub(super) fn discard_tab(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
         if let Tab::Notebook(book) = &self.tabs[ix] {
             self.send(json!({"type":"notebook", "op":"close", "id":book.id}));
         }
@@ -658,7 +715,6 @@ impl Workbench {
             self.layers.cancel(path, self.host.as_ref());
             self.send(json!({"type":"close","path":path}));
         }
-        let next = self.groups.removed(ix);
-        self.activate(next, false, window, cx)
+        self.groups.removed(ix)
     }
 }

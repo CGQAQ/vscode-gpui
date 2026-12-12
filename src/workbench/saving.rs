@@ -120,6 +120,17 @@ impl Workbench {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.refresh_file_icons(cx);
+        for group in 0..self.groups.len() {
+            if let Some(ix) = self.groups.preview(group)
+                && self
+                    .settings
+                    .at(self.tabs[ix].path(), "workbench.editor.enablePreview", "")
+                    == false
+            {
+                self.groups.keep(ix);
+            }
+        }
+        self.sync_tabs();
         self.saves.auto_override = None;
         self.saves.delays.clear();
         for doc in self.tabs.iter().filter_map(Tab::doc) {
@@ -253,6 +264,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.groups.is_preview(ix) {
+            self.groups.keep(ix);
+            self.sync_tabs();
+            cx.notify();
+        }
         if self.host.is_some()
             && let Some(Tab::Doc(doc)) = self.tabs.get(ix)
             && let Some(path) = doc.path.clone()

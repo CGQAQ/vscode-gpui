@@ -245,14 +245,21 @@ impl Workbench {
                                                     .child(format!("→ {preview}")),
                                             )
                                         })
-                                        .on_click(cx.listener(move |app, _, w, cx| {
-                                            if app.search.generation == generation
-                                                && app.open_file(&path, Some(start), w, cx)
-                                                && app.active_path() == Some(&path)
-                                            {
-                                                app.set_selection(app.active, start, end, cx);
-                                            }
-                                        })),
+                                        .on_click(cx.listener(
+                                            move |app, event: &gpui::ClickEvent, w, cx| {
+                                                if app.search.generation != generation {
+                                                    return;
+                                                }
+                                                let opened = if event.click_count() == 1 {
+                                                    app.preview_file(&path, Some(start), w, cx)
+                                                } else {
+                                                    app.open_file(&path, Some(start), w, cx)
+                                                };
+                                                if opened && app.active_path() == Some(&path) {
+                                                    app.set_selection(app.active, start, end, cx);
+                                                }
+                                            },
+                                        )),
                                 )
                             })
                             .collect()
