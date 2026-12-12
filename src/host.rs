@@ -330,6 +330,21 @@ pub struct PickItem {
     pub label: String,
     pub description: Option<String>,
 }
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PickOptions {
+    pub prompt: Option<String>,
+    pub selection: Option<[usize; 2]>,
+    pub password: bool,
+    pub ignore_focus_out: bool,
+    pub validator: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InputValidation {
+    pub message: String,
+    pub severity: u8,
+}
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompletionList {
@@ -671,6 +686,13 @@ pub enum Event {
         items: Option<Vec<PickItem>>,
         #[serde(default)]
         can_pick_many: bool,
+        #[serde(default)]
+        options: Box<PickOptions>,
+    },
+    InputValidated {
+        id: u64,
+        revision: u64,
+        validation: Option<InputValidation>,
     },
     DismissPick {
         request_id: u64,

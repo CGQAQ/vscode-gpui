@@ -2172,7 +2172,12 @@ impl Workbench {
             .shadow_xl()
             .occlude()
             .children(webview_cutout(cx))
-            .on_mouse_down_out(cx.listener(|this, _, w, cx| this.dismiss(w, cx)));
+            .when(
+                !picker
+                    .input()
+                    .is_some_and(|input| input.options.ignore_focus_out),
+                |s| s.on_mouse_down_out(cx.listener(|this, _, w, cx| this.dismiss(w, cx))),
+            );
         if let Picker::Debug(input) = picker {
             picker_view = picker_view.child(div().pb(px(6.)).truncate().child(input.title()));
         }
@@ -2213,6 +2218,28 @@ impl Workbench {
                         .h(px(28.)),
                 ),
         );
+        if let Some(input) = picker.input() {
+            if let Some(prompt) = &input.options.prompt {
+                picker_view =
+                    picker_view.child(div().pt(px(5.)).text_size(px(12.)).child(prompt.clone()));
+            }
+            if let Some(result) = &input.validation {
+                let level = match result.severity {
+                    3 => "error",
+                    2 => "warn",
+                    _ => "info",
+                };
+                picker_view = picker_view.child(
+                    row().gap(px(6.)).pt(px(5.)).child(severity(level)).child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.))
+                            .child(result.message.clone()),
+                    ),
+                );
+            }
+        }
         if height > 0. {
             picker_view = picker_view.child(
                 uniform_list(

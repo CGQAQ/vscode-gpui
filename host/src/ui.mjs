@@ -1,3 +1,4 @@
+import { createQuickInput } from './quick-input.mjs';
 import { createOutput } from './output.mjs';
 import { createNativeUI } from './ui-native.mjs';
 import { createPanels } from './panels.mjs';
@@ -79,54 +80,6 @@ function statusBar({ send, execute, dispatch }) {
   };
 }
 
-function quickOpen({ request, ext, send }) {
-  const waiting = new Map();
-  return {
-    // VS Code may start a picker before the extension's item promise resolves.
-    async $show(instance, options, token) {
-      let cancellation;
-      const items = await new Promise(resolve => {
-        waiting.set(instance, resolve);
-        cancellation = token.onCancellationRequested(() => resolve(undefined));
-      });
-      cancellation.dispose();
-      waiting.delete(instance);
-      if (!items || token.isCancellationRequested) return;
-      const many = options.canPickMany === true;
-      const choices = items.filter(item => item.type !== 'separator').map(({ handle, label, description, picked }) =>
-        ({ handle, label, description, picked: many && picked === true ? true : undefined }));
-      const { ok, value } = await request({
-        type: 'pick', title: options.title, placeholder: options.placeHolder || options.prompt,
-        items: choices, canPickMany: many || undefined,
-      }, token);
-      if (!ok) return;
-      if (!many) return choices.find(item => item.handle === value)?.handle;
-      if (!Array.isArray(value)) return;
-      // Handles index the original array, which can have gaps for separators.
-      const handles = new Set(value);
-      return choices.filter(item => handles.has(item.handle)).map(item => item.handle);
-    },
-    $setItems(instance, items) { waiting.get(instance)?.(items); },
-    $setError(instance) { waiting.get(instance)?.(undefined); },
-    async $input(options = {}, validate, token) {
-      // Never collect passwords in a visible text field.
-      if (options.password) throw new Error('Password input is not supported');
-      const { ok, value } = await request({
-        type: 'pick', title: options.title ?? options.prompt, placeholder: options.placeHolder,
-      }, token);
-      if (!ok || typeof value !== 'string') return;
-      if (validate) {
-        const result = await ext.ExtHostQuickOpen.$validateInput(value);
-        if (result && (typeof result === 'string' || result.severity === 3)) {
-          send({ type: 'message', level: 'error', text: result.content ?? result });
-          return;
-        }
-      }
-      return value;
-    },
-  };
-}
-
 function diagnostics(send) {
   const byOwner = new Map();
   function publish() {
@@ -157,6 +110,7 @@ function diagnostics(send) {
 }
 
 export function createUI({ ext, request, send, log, workspace, execute, dispatch }) {
+  const quick = createQuickInput({ ext, request, send });
   const output = createOutput({ ext, send, log });
   const native = createNativeUI({ ext, request, send });
   const panels = createPanels({ ext, send, workspace });
@@ -171,7 +125,7 @@ export function createUI({ ext, request, send, log, workspace, execute, dispatch
   }
   return {
     panels, openExternal,
-    events: { ...panels.events, ...native.events, ...output.events, statusClick: status.click },
+    events: { ...quick.events, ...panels.events, ...native.events, ...output.events, statusClick: status.click },
     showView: panels.showView,
     isViewFocused: panels.isViewFocused,
     services: {
@@ -189,7 +143,7 @@ export function createUI({ ext, request, send, log, workspace, execute, dispatch
           return uri;
         },
       },
-      MainThreadQuickOpen: quickOpen({ request, ext, send }),
+      MainThreadQuickOpen: quick.service,
       MainThreadDiagnostics: diagnostics(send),
       MainThreadMessageService: {
         async $showMessage(severity, text, options, commands) {

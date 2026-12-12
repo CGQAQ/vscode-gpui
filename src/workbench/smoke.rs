@@ -269,6 +269,10 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_QUICK_INPUT_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/quick-input-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_COLORS_PROBE").is_some() {
         fs::create_dir_all(root.join(".vscode")).unwrap();
         fs::write(
@@ -700,6 +704,50 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_QUICK_INPUT_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.quick-input-test"));
+        view.read_with(cx, |app, _| app.execute("quick.testInput"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .picker
+            .as_ref()
+            .and_then(Picker::input)
+            .and_then(|input| input.validation.as_ref())
+            .is_some_and(|v| v.message == "Name already taken"));
+        view.read_with(cx, |app, cx| {
+            assert_eq!(app.query.read(cx).selected_range(), 4..7)
+        });
+        key(cx, "enter");
+        draw(cx, "input-validation");
+        key(cx, "x");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_none()
+            && app.output.iter().any(|line| line.contains("🌍x")));
+        for accept in [false, true] {
+            view.read_with(cx, |app, _| app.execute("quick.testMasked"));
+            wait_for!(|app: &Workbench, cx: &App| app.query.read(cx).presentation().is_masked());
+            view.read_with(cx, |app, cx| {
+                assert_eq!(app.query.read(cx).selected_range(), 0..11);
+                assert!(!app.query.read(cx).is_copyable());
+            });
+            draw(cx, "masked-input");
+            key(cx, if accept { "enter" } else { "escape" });
+            wait_for!(|app: &Workbench, _: &App| app.picker.is_none()
+                && app.output.iter().any(|line| line.contains(if accept {
+                    "received 11"
+                } else {
+                    "cancelled"
+                })));
+            view.read_with(cx, |app, cx| {
+                assert!(app.query.read(cx).value().is_empty());
+                assert!(!app.query.read(cx).presentation().is_masked());
+                assert!(app.output.iter().all(|line| !line.contains("masked-test")));
+            });
+        }
+        println!(
+            "Verified UTF-16 input defaults, asynchronous validation, correction, masked accept and cancellation."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
         use crate::installed::{self, plan::Plan};
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("code-gpui.workbench-extension"));

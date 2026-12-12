@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.137.0
+
+Extension input boxes now support default selections, masked fields and live validation. Errors stay in the input box for correction. Enter waits for validation of the latest edit.
+
 ## 0.136.0
 
 Open VSX searches and downloads retry temporary connection failures on a fresh connection. A malformed optional extension pack list can be skipped while required dependencies still go through review.

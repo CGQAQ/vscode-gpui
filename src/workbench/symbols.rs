@@ -174,6 +174,7 @@ impl Workbench {
     }
 
     pub(super) fn query_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.input_changed(cx);
         let query = self.query.read(cx).value();
         if self.editor_query(&query, window, cx) {
             return;

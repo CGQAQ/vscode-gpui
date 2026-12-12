@@ -41,6 +41,7 @@ pub(super) enum Picker {
         placeholder: Option<String>,
         items: Option<Vec<host::PickItem>>,
         checked: Option<BTreeSet<usize>>,
+        input: Box<quick_input::State>,
     },
     Locations {
         targets: Vec<language::Target>,
@@ -65,6 +66,13 @@ pub(super) fn checked_handles(
 }
 
 impl Picker {
+    pub(super) fn input(&self) -> Option<&quick_input::State> {
+        match self {
+            Self::Extension { input, .. } => Some(input),
+            _ => None,
+        }
+    }
+
     pub(super) fn checked(&self) -> Option<&BTreeSet<usize>> {
         match self {
             Self::Extension { checked, .. } => checked.as_ref(),
@@ -183,16 +191,23 @@ impl Workbench {
             } else {
                 prompt
             };
+            q.set_masked(
+                picker.input().is_some_and(|input| input.options.password),
+                window,
+                cx,
+            );
             q.set_placeholder(hint.to_string(), window, cx);
             q.set_value(query.to_owned(), window, cx);
             q.focus(window, cx);
         });
         self.picker = Some(picker);
+        self.input_changed(cx);
         self.filter(cx);
     }
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.picker.take() {
             Some(Picker::Extension { request_id, .. }) => {
+                self.clear_masked_input(window, cx);
                 self.reply(request_id, false, Value::Null)
             }
             Some(Picker::WorkspaceSymbols { session, .. }) => {
@@ -211,6 +226,12 @@ impl Workbench {
 
     pub(super) fn filter(&mut self, cx: &mut Context<Self>) {
         let Some(picker) = &self.picker else { return };
+        if matches!(picker, Picker::Extension { items: None, .. }) {
+            self.choices.clear();
+            self.selected = 0;
+            cx.notify();
+            return;
+        }
         let input = self.query.read(cx).value().to_lowercase();
         let query = match picker {
             Picker::Editors(editors) => editors.term(&input),
@@ -483,6 +504,11 @@ impl Workbench {
     }
 
     pub(super) fn choose(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Picker::Extension { input, .. }) = &mut self.picker
+            && !input.can_accept()
+        {
+            return;
+        }
         let item = self.choices.get(ix).map(|choice| choice.index);
         let query = self.query.read(cx).value();
         if item.is_none()
@@ -636,6 +662,7 @@ impl Workbench {
                 checked,
                 ..
             } => {
+                self.clear_masked_input(window, cx);
                 if let Some(checked) = checked {
                     // An accepted empty list is different from dismissing the picker.
                     self.reply(request_id, true, json!(checked));

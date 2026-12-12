@@ -1,0 +1,14 @@
+{
+  "publisher": "gpui",
+  "name": "quick-input-test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "quick.testInput", "title": "Test Input Validation" },
+      { "command": "quick.testMasked", "title": "Test Masked Input" },
+      { "command": "quick.cancel", "title": "Cancel Test Input" }
+    ]
+  }
+}

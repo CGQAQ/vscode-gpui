@@ -701,8 +701,12 @@ impl Workbench {
                 {
                     // The extension already cancelled this request. Do not send a second response.
                     self.picker = None;
+                    self.clear_masked_input(window, cx);
                     self.focus_editor(window, cx);
                 }
+            }
+            Event::InputValidated { id, revision, validation } => {
+                self.input_validated(id, revision, validation, window, cx);
             }
             Event::Pick {
                 request_id,
@@ -711,24 +715,24 @@ impl Workbench {
                 initial_value,
                 items,
                 can_pick_many,
+                options,
             } => {
-                self.pick(
+                let range = initial_value.as_deref().map(|s| quick_input::selection(s, options.selection));
+                self.pick_with_query(
                     Picker::Extension {
                         checked: picker::checked_handles(can_pick_many, items.as_deref()),
                         request_id,
                         title,
                         placeholder,
                         items,
+                        input: Box::new(quick_input::State::new(*options)),
                     },
+                    initial_value.as_deref().unwrap_or_default(),
                     window,
                     cx,
                 );
-                if let Some(value) = initial_value {
-                    self.query.update(cx, |q, cx| {
-                        let len = value.len();
-                        q.set_value(value, window, cx);
-                        q.set_selected_range(0..len, cx);
-                    });
+                if let Some(range) = range {
+                    self.query.update(cx, |q, cx| q.set_selected_range(range, cx));
                 }
             }
             Event::TriggerSuggest => self.complete(window, cx),

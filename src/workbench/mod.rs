@@ -31,6 +31,7 @@ mod notebook;
 mod output;
 mod picker;
 mod projects;
+mod quick_input;
 mod recent;
 mod reload;
 pub(crate) mod reopen;

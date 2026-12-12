@@ -104,6 +104,8 @@ Run **Terminal: Create New Terminal (With Profile)** to choose a profile contrib
 
 ## Choose multiple items in an extension
 
+Extension input boxes can select part of an initial value and validate edits as you type. Press **Enter** to submit or **Escape** to cancel. A validation error keeps the box open for correction. Password prompts mask the text and block copying. Only enter sensitive information when you trust the requesting extension. Its validation function can receive edits as you type.
+
 When an extension opens a multi-select Quick Pick, click a row or use **Space** to toggle the highlighted item. Type to filter the list. Checked items stay selected while hidden. **Enter** or **OK** submits the checked items, including an empty list. **Escape** cancels.
 
 ## Preferences and keyboard shortcuts
