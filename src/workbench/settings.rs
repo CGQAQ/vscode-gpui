@@ -17,43 +17,82 @@ use crate::jsonc::{jsonc, stripped};
 pub(super) struct Settings {
     pub user: Value,
     pub workspace: Value,
+    folders: Vec<(PathBuf, Value)>,
 }
 
 impl Settings {
-    pub fn load(root: &Path, trusted: bool) -> Result<Self> {
+    pub fn load(project: &workspace::Project, trusted: bool) -> Result<Self> {
         let user = read(&profile()?.join("settings.json"), json!({}))?;
-        let workspace = if trusted {
-            read(&root.join(".vscode/settings.json"), json!({}))?
-        } else {
-            json!({})
-        };
+        Self::scoped(user, project, trusted)
+    }
+
+    fn scoped(user: Value, project: &workspace::Project, trusted: bool) -> Result<Self> {
+        let mut workspace = json!({});
+        let mut folders = vec![];
+        if trusted {
+            if let Some(file) = &project.file {
+                let raw = read(file, json!({}))?;
+                if let Some(settings) = raw.get("settings") {
+                    workspace = settings.clone();
+                }
+            }
+            for folder in &project.folders {
+                let settings = read(&folder.path.join(".vscode/settings.json"), json!({}))?;
+                ensure!(
+                    settings.is_object(),
+                    "Expected an object in {}/.vscode/settings.json",
+                    folder.path.display()
+                );
+                if project.multi() {
+                    folders.push((folder.path.clone(), settings));
+                } else {
+                    workspace = settings;
+                }
+            }
+        }
         ensure!(
             user.is_object() && workspace.is_object(),
             "Settings must be JSON objects"
         );
-        Ok(Self { user, workspace })
+        folders.sort_by_key(|(path, _)| std::cmp::Reverse(path.as_os_str().len()));
+        Ok(Self {
+            user,
+            workspace,
+            folders,
+        })
     }
 
     pub fn get(&self, key: &str, language: &str) -> &Value {
-        let language = format!("[{language}]");
-        self.workspace
-            .get(&language)
-            .and_then(|v| v.get(key))
-            .or_else(|| self.user.get(&language).and_then(|v| v.get(key)))
-            .or_else(|| self.workspace.get(key))
-            .unwrap_or(&self.user[key])
+        self.at(None, key, language)
     }
-}
 
-impl Settings {
-    pub fn tab_size(&self, language: &str) -> TabSize {
+    pub fn at(&self, path: Option<&Path>, key: &str, language: &str) -> &Value {
+        let folder = path
+            .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
+            .map(|(_, v)| v);
+        let language = format!("[{language}]");
+        let scopes = [folder, Some(&self.workspace), Some(&self.user)];
+        scopes
+            .into_iter()
+            .flatten()
+            .find_map(|scope| scope.get(&language)?.get(key))
+            .or_else(|| {
+                scopes
+                    .into_iter()
+                    .flatten()
+                    .find_map(|scope| scope.get(key))
+            })
+            .unwrap_or(&Value::Null)
+    }
+
+    pub fn tab_size(&self, path: Option<&Path>, language: &str) -> TabSize {
         TabSize {
             tab_size: self
-                .get("editor.tabSize", language)
+                .at(path, "editor.tabSize", language)
                 .as_u64()
                 .unwrap_or(4)
                 .clamp(1, 32) as usize,
-            hard_tabs: self.get("editor.insertSpaces", language) == false,
+            hard_tabs: self.at(path, "editor.insertSpaces", language) == false,
         }
     }
 }
@@ -80,10 +119,56 @@ mod tests {
         assert!(jsonc("{bad}").is_err());
     }
     #[test]
+    fn nested_settings_preserve_the_entire_workspace() {
+        let raw = r#"{
+          // keep the folder list
+          "folders": [{"path":"."}],
+          "settings": {/* keep */ "editor.tabSize": 3,},
+          "tasks": {"version":"2.0.0"},
+        }"#;
+        let result = update_object(raw, "settings", &json!(7), Some("editor.tabSize")).unwrap();
+        assert_eq!(result, raw.replace(": 3,", ": 7,"));
+        let raw = r#"{"folders":[{"path":"."}]}"#;
+        let result =
+            update_object(raw, "settings", &json!(false), Some("editor.insertSpaces")).unwrap();
+        assert_eq!(
+            jsonc(&result).unwrap()["settings"]["editor.insertSpaces"],
+            false
+        );
+        assert!(update_object(r#"{"settings":[]}"#, "settings", &json!(0), Some("a")).is_err());
+    }
+
+    #[test]
+    fn nested_folder_overrides_are_local_and_require_trust() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let base = tmp.path().canonicalize()?;
+        let file = base.join("Sample.code-workspace");
+        fs::write(
+            &file,
+            r#"{"folders":[{"path":"."},{"path":"src"}],"settings":{"editor.tabSize":2}}"#,
+        )?;
+        fs::create_dir_all(base.join("src/.vscode"))?;
+        fs::write(
+            base.join("src/.vscode/settings.json"),
+            r#"{"editor.tabSize":5,"[rust]":{"editor.tabSize":6}}"#,
+        )?;
+        let project = workspace::Project::open(vec![file])?;
+        let editor = Settings::scoped(json!({}), &project, true)?;
+        let src = base.join("src/test.rs");
+        assert_eq!(editor.tab_size(Some(&base), "go").tab_size, 2);
+        assert_eq!(editor.tab_size(Some(&src), "go").tab_size, 5);
+        assert_eq!(editor.tab_size(Some(&src), "rust").tab_size, 6);
+        let restricted = Settings::scoped(json!({}), &project, false)?;
+        assert!(restricted.folders.is_empty());
+        assert_eq!(restricted.workspace, json!({}));
+        Ok(())
+    }
+    #[test]
     fn language_and_folder_precedence() {
         let s = Settings {
             user: json!({"files.autoSave":"off","[rust]":{"files.autoSave":"onFocusChange"}}),
             workspace: json!({"files.autoSave":"afterDelay"}),
+            folders: vec![],
         };
         assert_eq!(s.get("files.autoSave", "rust"), "onFocusChange");
         assert_eq!(s.get("files.autoSave", "go"), "afterDelay");
@@ -93,13 +178,33 @@ mod tests {
 // Locate top-level properties in the comment-masked copy. Change only the
 // requested value, preserving other properties, comments, BOM and line endings.
 fn updated(raw: &str, key: &str, value: &Value) -> Result<String> {
+    update_object(raw, key, value, None)
+}
+
+// Work only on the requested subobject of a saved workspace. Retain all
+// comments and formatting in the outer file as well as the settings block.
+fn update_object(raw: &str, key: &str, value: &Value, nested: Option<&str>) -> Result<String> {
+    if let Some(rest) = raw.strip_prefix('\u{feff}') {
+        return Ok(format!(
+            "\u{feff}{}",
+            update_object(rest, key, value, nested)?
+        ));
+    }
     let raw = if raw.trim().is_empty() { "{}\n" } else { raw };
     let plain = stripped(raw)?;
     let mut expected: Value = serde_json::from_slice(&plain)?;
-    expected
+    let object = expected
         .as_object_mut()
-        .context("Settings must be an object")?
-        .insert(key.into(), value.clone());
+        .context("Settings must be an object")?;
+    let mut replacement = value.clone();
+    if let Some(inner) = nested {
+        replacement = object.get(key).cloned().unwrap_or_else(|| json!({}));
+        replacement
+            .as_object_mut()
+            .context("Expected workspace settings to be an object")?
+            .insert(inner.to_owned(), value.clone());
+    }
+    object.insert(key.into(), replacement.clone());
     let mut i = 0;
     let skip = |i: &mut usize| {
         while plain.get(*i).is_some_and(u8::is_ascii_whitespace) {
@@ -143,7 +248,11 @@ fn updated(raw: &str, key: &str, value: &Value) -> Result<String> {
     }
     let mut result = raw.to_string();
     if let Some(range) = found {
-        result.replace_range(range, &value.to_string());
+        let text = match nested {
+            Some(inner) => updated(&raw[range.clone()], inner, value)?,
+            None => value.to_string(),
+        };
+        result.replace_range(range, &text);
     } else {
         let prefix = if empty { "" } else { "," };
         let suffix = if raw[insert..].starts_with('}') {
@@ -153,7 +262,7 @@ fn updated(raw: &str, key: &str, value: &Value) -> Result<String> {
         };
         result.insert_str(
             insert,
-            &format!("{prefix}\n    {}: {value}{suffix}", json!(key)),
+            &format!("{prefix}\n    {}: {replacement}{suffix}", json!(key)),
         );
     }
     ensure!(
@@ -185,6 +294,19 @@ impl Workbench {
 
     fn preference_path(&self, kind: &str) -> Result<PathBuf> {
         let dir = if kind == "settings.workspace" {
+            if self.workspace.project.multi() {
+                let file = self
+                    .workspace
+                    .project
+                    .file
+                    .as_ref()
+                    .context("Save the workspace to a file first.")?;
+                ensure!(
+                    file.is_file() && !file.is_symlink(),
+                    "Workspace file is missing or has been replaced by a symbolic link"
+                );
+                return Ok(file.clone());
+            }
             let dir = self.workspace.root.join(".vscode");
             ensure!(
                 !dir.is_symlink(),
@@ -263,8 +385,16 @@ impl Workbench {
             } else {
                 document::read(&path)?
             };
-            let next = updated(&file.text, key, &value)?;
-            let snapshot = jsonc(&next)?;
+            let saved = workspace && self.workspace.project.file.is_some();
+            let next = if saved {
+                update_object(&file.text, "settings", &value, Some(key))?
+            } else {
+                updated(&file.text, key, &value)?
+            };
+            let mut snapshot = jsonc(&next)?;
+            if saved {
+                snapshot = snapshot["settings"].take();
+            }
             document::save(&path, &next, &file, new)?;
             if workspace {
                 self.settings.workspace = snapshot;

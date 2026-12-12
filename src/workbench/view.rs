@@ -776,8 +776,21 @@ impl Workbench {
             .min_w_0()
             .overflow_x_scroll();
         let focused = self.groups.focused() == group;
+        let mut counts = std::collections::HashMap::new();
         for &ix in self.groups.indices(group) {
             let tab = &self.tabs[ix];
+            if tab.path().is_some() {
+                *counts.entry(tab.title()).or_insert(0) += 1;
+            }
+        }
+        for &ix in self.groups.indices(group) {
+            let tab = &self.tabs[ix];
+            let subtitle = tab
+                .path()
+                .filter(|_| counts.get(tab.title()).is_some_and(|n| *n > 1))
+                .and_then(Path::parent)
+                .map(|path| self.workspace.project.relative(path))
+                .filter(|p| !p.as_os_str().is_empty());
             let active = self.groups.selected(group) == Some(ix);
             let glyph = match tab {
                 Tab::Diff(..) => icon(icons::DIFF, 16., colors.link).into_any_element(),
@@ -837,6 +850,16 @@ impl Workbench {
                             .truncate()
                             .child(tab.title().to_owned()),
                     )
+                    .when_some(subtitle, |s, path| {
+                        s.child(
+                            div()
+                                .max_w(px(180.))
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(rgb(colors.dim))
+                                .child(path.to_string_lossy().into_owned()),
+                        )
+                    })
                     .child(
                         row()
                             .id(("close", ix))
@@ -1463,7 +1486,7 @@ impl Workbench {
                         .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("line"), w, cx))),
                 )
                 .child({
-                    let tab = self.settings.tab_size(doc.language());
+                    let tab = self.settings.tab_size(doc.path.as_deref(), doc.language());
                     format!(
                         "{}: {}",
                         if tab.hard_tabs { "Tab Size" } else { "Spaces" },

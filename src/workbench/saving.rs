@@ -44,7 +44,7 @@ impl Reason {
 impl Workbench {
     pub(super) fn reload_settings(&mut self, cx: &mut Context<Self>) {
         self.settings = Default::default();
-        match Settings::load(&self.workspace.root, self.trust.trusted) {
+        match Settings::load(&self.workspace.project, self.trust.trusted) {
             Ok(settings) => self.settings = settings,
             Err(e) => self.message("warn", format!("Settings ignored. {e:#}"), cx),
         }
@@ -52,15 +52,25 @@ impl Workbench {
     }
 
     pub(super) fn watch_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let root = self.workspace.root.clone();
+        let project = self.workspace.project.clone();
         let Ok(user) = settings::profile() else {
             return;
         };
-        let files = [
-            user.join("settings.json"),
-            root.join(".vscode/settings.json"),
-        ];
-        let mut stamps = files.each_ref().map(|p| document::Stamp::read(p));
+        let mut files = vec![user.join("settings.json")];
+        files.extend(project.file.iter().cloned());
+        files.extend(
+            project
+                .folders
+                .iter()
+                .map(|f| f.path.join(".vscode/settings.json")),
+        );
+        let stamps_of = |paths: &[PathBuf]| {
+            paths
+                .iter()
+                .map(|p| document::Stamp::read(p))
+                .collect::<Vec<_>>()
+        };
+        let mut stamps = stamps_of(&files);
         self.reload_settings(cx);
         cx.spawn(async move |this, cx| {
             loop {
@@ -71,14 +81,12 @@ impl Workbench {
                     break;
                 };
                 let paths = files.clone();
-                let folder = root.clone();
+                let folder = project.clone();
                 let (next, updated) = cx
                     .background_spawn(async move {
-                        let next = paths.each_ref().map(|p| document::Stamp::read(p));
-                        (
-                            next,
-                            (next != stamps).then(|| Settings::load(&folder, trusted)),
-                        )
+                        let next = stamps_of(&paths);
+                        let updated = (next != stamps).then(|| Settings::load(&folder, trusted));
+                        (next, updated)
                     })
                     .await;
                 stamps = next;
@@ -115,26 +123,26 @@ impl Workbench {
         self.saves.auto_override = None;
         self.saves.delays.clear();
         for doc in self.tabs.iter().filter_map(Tab::doc) {
-            let tab = self.settings.tab_size(doc.language());
+            let tab = self.settings.tab_size(doc.path.as_deref(), doc.language());
             doc.editor.update(cx, |e, cx| e.set_tab_size(tab, cx));
         }
         cx.notify();
     }
 
-    fn auto_mode(&self, language: &str) -> &str {
+    fn auto_mode(&self, path: Option<&Path>, language: &str) -> &str {
         match self.saves.auto_override {
             Some(true) => "afterDelay",
             Some(false) => "off",
             None => self
                 .settings
-                .get("files.autoSave", language)
+                .at(path, "files.autoSave", language)
                 .as_str()
                 .unwrap_or("off"),
         }
     }
 
     pub(super) fn toggle_auto_save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let on = self.auto_mode("") == "off";
+        let on = self.auto_mode(self.active_path(), "") == "off";
         self.saves.auto_override = Some(on);
         self.saves.delays.clear();
         if on {
@@ -175,7 +183,7 @@ impl Workbench {
             return;
         }
         let version = doc.version;
-        let mode = self.auto_mode(doc.language());
+        let mode = self.auto_mode(doc.path.as_deref(), doc.language());
         match (reason, mode) {
             (Reason::Blur, "onFocusChange")
             | (Reason::Window, "onWindowChange" | "onFocusChange") => {
@@ -186,7 +194,7 @@ impl Workbench {
             (Reason::Delay, "afterDelay") => {
                 let delay = self
                     .settings
-                    .get("files.autoSaveDelay", doc.language())
+                    .at(doc.path.as_deref(), "files.autoSaveDelay", doc.language())
                     .as_u64()
                     .unwrap_or(1000)
                     .min(i32::MAX as u64);
@@ -203,7 +211,8 @@ impl Workbench {
                                 && doc.dirty()
                                 && !doc.disk_warning
                                 && !doc.editor.read(cx).is_composing()
-                                && app.auto_mode(doc.language()) == "afterDelay"
+                                && app.auto_mode(doc.path.as_deref(), doc.language())
+                                    == "afterDelay"
                             {
                                 app.request_save(ix, Reason::Delay, w, cx);
                             }

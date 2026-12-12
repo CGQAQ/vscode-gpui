@@ -99,7 +99,6 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/notebook-extension"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/menus-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/terminal-fixture"),
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/profile-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/secondary-fixture"),
@@ -121,6 +120,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/lens-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/semantic-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/color-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/profile-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/testing-fixture"),
         ],
     };
@@ -130,6 +130,12 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {
         let second = root.with_file_name("second");
         fs::create_dir(&second).unwrap();
+        fs::create_dir(second.join(".vscode")).unwrap();
+        fs::write(
+            second.join(".vscode/settings.json"),
+            r#"{"editor.tabSize":7}"#,
+        )
+        .unwrap();
         let other = second.join("notes.txt");
         fs::write(&other, "from second").unwrap();
         let saved = root.with_file_name("Demo.code-workspace");
@@ -225,6 +231,13 @@ async fn exercise(
         wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
         view.read_with(cx, |app, _| {
             assert!(app.trust.trusted);
+            assert_eq!(
+                app.settings
+                    .tab_size(app.active_path(), "plaintext")
+                    .tab_size,
+                7
+            );
+            assert_eq!(app.settings.tab_size(Some(&file), "plaintext").tab_size, 3);
             assert_eq!(
                 app.workspace.project.relative(app.active_path().unwrap()),
                 Path::new("Web/notes.txt")
@@ -1848,7 +1861,9 @@ async fn exercise(
     }
     assert!(painted, "The selected green file icons did not render");
     assert_eq!(
-        settings::Settings::load(&root, true).unwrap().workspace["workbench.iconTheme"],
+        settings::Settings::load(&workspace::Project::single(root.clone()), true)
+            .unwrap()
+            .workspace["workbench.iconTheme"],
         "smoke-inspector"
     );
     open_icons(cx);
@@ -2800,9 +2815,9 @@ async fn exercise_saving(
         app.set_preference(true, "editor.tabSize", json!(2), cx)
     });
     assert_eq!(
-        settings::Settings::load(&root, true)
+        settings::Settings::load(&workspace::Project::single(root.clone()), true)
             .unwrap()
-            .tab_size("javascript")
+            .tab_size(None, "javascript")
             .tab_size,
         2
     );

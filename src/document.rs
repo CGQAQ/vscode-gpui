@@ -233,7 +233,7 @@ pub fn language(path: &Path) -> &'static str {
     {
         "rs" => "rust",
         "json" => "json",
-        "jsonc" => "jsonc",
+        "jsonc" | "code-workspace" => "jsonc",
         "toml" => "toml",
         "md" | "mdx" => "markdown",
         "py" | "pyi" => "python",

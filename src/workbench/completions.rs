@@ -177,7 +177,11 @@ impl Workbench {
             return;
         }
         let version = doc.version;
-        if self.settings.get("editor.formatOnType", doc.language()) == true {
+        if self
+            .settings
+            .at(doc.path.as_deref(), "editor.formatOnType", doc.language())
+            == true
+        {
             self.send(
                 json!({"type":"language","feature":"formatOnType","path":doc.path,
                 "version":version,"position":doc.current_selection(cx).1,"character":ch}),

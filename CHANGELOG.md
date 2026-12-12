@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.65.0
+
+Native editor preferences now honor saved workspace settings and folder-specific overrides. Same-name tabs show their directories. Editing a workspace setting preserves the rest of the workspace file.
+
 ## 0.64.0
 
 Discover tasks in every workspace folder and in saved workspace files. Resolve dependencies, commands and diagnostics in the correct folder, including named folder variables.

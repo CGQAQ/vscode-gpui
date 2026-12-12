@@ -80,7 +80,7 @@ When an extension opens a multi-select Quick Pick, click a row or use **Space** 
 
 ## Preferences and keyboard shortcuts
 
-Press **⌘,** or click the gear to search common settings. Choose **User** or **Workspace** before changing a value. Changes apply to the selected scope immediately. Use **Open JSON** to edit other options, including language overrides. The editor honors `editor.tabSize` and `editor.insertSpaces`.
+Press **⌘,** or click the gear to search common settings. Choose **User** or **Workspace** before changing a value. Changes apply to the selected scope immediately. Use **Open JSON** to edit other options, including language overrides. The editor honors `editor.tabSize` and `editor.insertSpaces`. In a saved workspace, the Workspace tab updates the `settings` block of the `.code-workspace` file. Each folder’s `.vscode/settings.json` can override indentation, auto save and format on type. Open tabs with duplicate filenames show their directories.
 
 **⌘K then ⌘S** opens the profile’s `keybindings.json`. For example, use the array below to add a two-step shortcut. Saved changes reload automatically.
 
