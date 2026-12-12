@@ -122,7 +122,7 @@ Review the replacements, then confirm a single match or all matches. Changes ope
 
 ## JavaScript and TypeScript
 
-Open a saved JS, JSX, TS or TSX file to start the bundled TypeScript language service. Type a dot after an object or press **Control+Space** for members. Hover, signatures, definitions, references, rename, diagnostics, quick fixes, auto-import and Organize Imports work with unsaved edits. One root `tsconfig.json` or `jsconfig.json` supplies project settings. Without a config, the service follows open files and their imports.
+Open a saved JS, JSX, TS or TSX file to start the bundled TypeScript language service. Type a dot after an object or press **Control+Space** for members. Hover, signatures, definitions, references, rename, diagnostics, quick fixes, auto-import and Organize Imports work with unsaved edits. Each workspace folder uses its own root `tsconfig.json` or `jsconfig.json`. A nested workspace folder has its own project. Without a config, the service follows open files and their imports.
 
 To use a different provider, set `"codeGPUI.typescript.enabled": false` in settings and reopen the folder. `--disable-extensions` also disables this service.
 

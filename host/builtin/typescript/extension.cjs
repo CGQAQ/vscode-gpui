@@ -23,19 +23,22 @@ function inside(root, file) {
   return !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep);
 }
 
-function project(context) {
-  const root = v.workspace.workspaceFolders[0].uri.fsPath;
+const folderOf = uri => v.workspace.getWorkspaceFolder(uri)?.uri.fsPath;
+
+function project(root, diagnostics) {
   const lib = path.dirname(ts.getDefaultLibFilePath({}));
   const open = new Map();
-  const diagnostics = v.languages.createDiagnosticCollection('typescript');
   let revision = 0, service, timer, options, roots = [], reload = false;
 
-  // Only open documents, local project files and the packaged TS libraries
-  // participate in module resolution. Do not read a symlink out of these roots.
+  // A nested workspace folder owns its own project, even when the outer
+  // tsconfig includes **/*.ts. Check both lexical and resolved paths to keep
+  // symlinks from bringing in another folder's sources.
+  const owns = file => inside(root, file) && folderOf(v.Uri.file(file)) === root;
+  const bundled = file => inside(lib, file);
   function disk(file, directory = false) {
     try {
-      const local = inside(root, file) ? root : inside(lib, file) ? lib : undefined;
-      if (!local || !inside(local, fs.realpathSync.native(file))) return;
+      const allowed = bundled(file) ? bundled : owns;
+      if (!allowed(file) || !allowed(fs.realpathSync.native(file))) return;
       const stat = fs.statSync(file);
       if (directory ? stat.isDirectory() : stat.isFile() && stat.size <= 16 * 1024 * 1024) return stat;
     } catch { /* Unresolved imports have many speculative lookup paths. */ }
@@ -66,7 +69,8 @@ function project(context) {
     },
     fileExists: file => open.has(file) || !!disk(file),
     directoryExists: dir => !!disk(dir, true),
-    getDirectories: dir => disk(dir, true) ? ts.sys.getDirectories(dir) : [],
+    getDirectories: dir => disk(dir, true)
+      ? ts.sys.getDirectories(dir).filter(name => disk(path.join(dir, name), true)) : [],
     readFile,
   };
 
@@ -106,7 +110,7 @@ function project(context) {
         let bytes = 0;
         for (const fileName of parsed.fileNames) {
           const stat = disk(fileName);
-          if (!stat || !inside(root, fileName)) continue;
+          if (!stat || !owns(fileName)) continue;
           bytes += stat.size;
           if (roots.length === 512 || bytes > 16 * 1024 * 1024) break;
           roots.push(fileName);
@@ -152,15 +156,15 @@ function project(context) {
     }, 250);
   }
   function update(doc) {
-    if (!supported(doc)) return;
     open.set(doc.uri.fsPath, doc);
     refresh();
   }
   function close(doc) {
     if (open.delete(doc.uri.fsPath)) {
       diagnostics.delete(doc.uri);
-      refresh();
+      if (open.size) refresh();
     }
+    return !open.size;
   }
   function changed(uri, structure = false) {
     if (open.has(uri.fsPath)) return;
@@ -169,16 +173,6 @@ function project(context) {
   }
 
   configure();
-  const watcher = v.workspace.createFileSystemWatcher('**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,json}');
-  context.subscriptions.push(
-    diagnostics, watcher, watcher.onDidCreate(uri => changed(uri, true)),
-    watcher.onDidDelete(uri => changed(uri, true)), watcher.onDidChange(changed),
-    v.workspace.onDidOpenTextDocument(update), v.workspace.onDidCloseTextDocument(close),
-    v.workspace.onDidChangeTextDocument(event => update(event.document)),
-    { dispose() { clearTimeout(timer); service.dispose(); } },
-  );
-  for (const doc of v.workspace.textDocuments) update(doc);
-
   function location({ fileName, textSpan }) {
     const source = service.getProgram().getSourceFile(fileName);
     if (!source) return;
@@ -193,15 +187,55 @@ function project(context) {
       if (reload) configure();
       return service;
     },
-    location,
+    location, update, close, changed,
+    dispose() { clearTimeout(timer); service.dispose(); },
     canRename(file) {
-      if (!inside(root, file) || path.relative(root, file).split(path.sep).includes('node_modules')) return false;
+      if (!owns(file) || path.relative(root, file).split(path.sep).includes('node_modules')) return false;
       // A closed importer may have changed before the file watcher ran.
       // Never apply offsets derived from a stale compiler snapshot.
       const source = service.getProgram().getSourceFile(file);
       return source && source.text === readFile(file);
     },
   };
+}
+
+// Create a compiler only when a folder has an open JS/TS document. Loose
+// documents get their own in-memory project without access to adjacent files.
+function projects(context) {
+  const states = new Map();
+  const diagnostics = v.languages.createDiagnosticCollection('typescript');
+  function forDocument(doc) {
+    const folder = folderOf(doc.uri);
+    const key = folder ?? doc.uri.fsPath;
+    let state = states.get(key);
+    if (!state) {
+      state = project(folder ?? path.dirname(doc.uri.fsPath), diagnostics);
+      states.set(key, state);
+    }
+    return state;
+  }
+  function update(doc) {
+    if (supported(doc)) forDocument(doc).update(doc);
+  }
+  function close(doc) {
+    const key = folderOf(doc.uri) ?? doc.uri.fsPath;
+    const state = states.get(key);
+    if (state?.close(doc)) {
+      state.dispose();
+      states.delete(key);
+    }
+  }
+  const changed = (uri, structure) => states.get(folderOf(uri))?.changed(uri, structure);
+  const watcher = v.workspace.createFileSystemWatcher('**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,json}');
+  context.subscriptions.push(
+    diagnostics, watcher, watcher.onDidCreate(uri => changed(uri, true)),
+    watcher.onDidDelete(uri => changed(uri, true)), watcher.onDidChange(changed),
+    v.workspace.onDidOpenTextDocument(update), v.workspace.onDidCloseTextDocument(close),
+    v.workspace.onDidChangeTextDocument(event => update(event.document)),
+    { dispose() { for (const state of states.values()) state.dispose(); } },
+  );
+  for (const doc of v.workspace.textDocuments) update(doc);
+  return forDocument;
 }
 
 const K = v.CompletionItemKind;
@@ -250,12 +284,12 @@ function codeActions(projectState, doc, _range, context) {
 }
 
 exports.activate = context => {
-  const projectState = project(context);
-  const { location } = projectState;
+  const forDocument = projects(context);
   const imports = new WeakMap();
   const query = (method, doc, pos, ...args) =>
-    projectState.service[method](doc.uri.fsPath, doc.offsetAt(pos), ...args);
-  const locations = (method, doc, pos) => (query(method, doc, pos) ?? []).map(location).filter(Boolean);
+    forDocument(doc).service[method](doc.uri.fsPath, doc.offsetAt(pos), ...args);
+  const locations = (method, doc, pos) =>
+    (query(method, doc, pos) ?? []).map(forDocument(doc).location).filter(Boolean);
   context.subscriptions.push(
     v.languages.registerCompletionItemProvider(selector, {
       provideCompletionItems(doc, pos) {
@@ -289,7 +323,7 @@ exports.activate = context => {
       },
     }, '.', '"', "'", '/'),
     v.languages.registerCodeActionsProvider(selector, {
-      provideCodeActions: (doc, range, ctx) => codeActions(projectState, doc, range, ctx),
+      provideCodeActions: (doc, range, ctx) => codeActions(forDocument(doc), doc, range, ctx),
     }, { providedCodeActionKinds: [v.CodeActionKind.QuickFix, v.CodeActionKind.SourceOrganizeImports] }),
     v.languages.registerHoverProvider(selector, {
       provideHover(doc, pos) {
@@ -338,7 +372,7 @@ exports.activate = context => {
       provideReferences(doc, pos, options) {
         const groups = query('findReferences', doc, pos) ?? [];
         return groups.flatMap(group => group.references)
-          .filter(ref => options.includeDeclaration || !ref.isDefinition).map(location).filter(Boolean);
+          .filter(ref => options.includeDeclaration || !ref.isDefinition).map(forDocument(doc).location).filter(Boolean);
       },
     }),
     v.languages.registerRenameProvider(selector, {
@@ -349,6 +383,7 @@ exports.activate = context => {
       },
       provideRenameEdits(doc, pos, name) {
         if (!ts.isIdentifierText(name, ts.ScriptTarget.Latest)) throw new Error('Enter a valid identifier.');
+        const projectState = forDocument(doc);
         const edits = new v.WorkspaceEdit();
         const refs = query('findRenameLocations', doc, pos, false, false, preferences);
         if (!refs?.length) return;
@@ -356,7 +391,7 @@ exports.activate = context => {
           if (!projectState.canRename(file)) throw new Error('Cannot rename in changed files or external dependencies.');
         }
         for (const ref of refs) {
-          const target = location(ref);
+          const target = projectState.location(ref);
           if (!target) throw new Error('Cannot resolve the rename target.');
           edits.replace(target.uri, target.range, (ref.prefixText ?? '') + name + (ref.suffixText ?? ''));
         }

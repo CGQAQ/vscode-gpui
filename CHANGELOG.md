@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.72.0
+
+Run the bundled TypeScript service independently for each open workspace folder. Module aliases, diagnostics, unsaved edits, rename and configuration reloads respect nested project boundaries.
+
 ## 0.71.0
 
 Use `preLaunchTask` and `postDebugTask` in debug configurations. Each task graph is reviewed before it starts. Declining, cancelling, matcher errors and failed prerequisites stop the launch.

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -11,7 +11,7 @@ const pos = (line, character) => ({ line, character });
 async function editor(t, setup = () => {}) {
   const p = project(t);
   const write = (name, text) => writeFileSync(join(p.root, name), text);
-  setup(write, p.root);
+  setup(write, p.root, p);
   const h = await launch(t, p, builtin);
   let active, version = 0, session = 0;
   function edit(name, text, caret = pos(0, 0), focus = true) {
@@ -196,5 +196,96 @@ test('TypeScript quick fixes provide a plain text edit for a misspelled property
   const action = await h.next('edit');
   assert.equal(action.text, 'const data = { length: 3 };\ndata.length;');
   h.result(action);
+  await h.stop();
+});
+
+function multiRoot(t, setup) {
+  return editor(t, (write, root, p) => {
+    const folders = [
+      { name: 'App', path: root },
+      { name: 'Library', path: join(p.dir, 'library') },
+      { name: 'Nested', path: join(root, 'nested') },
+    ];
+    for (const folder of folders.slice(1)) mkdirSync(folder.path);
+    p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders) };
+    setup(write, root);
+  });
+}
+
+test('TypeScript uses each folder’s paths, unsaved buffers and own rename targets', async t => {
+  const { h, root, edit, ask } = await multiRoot(t, write => {
+    for (const [prefix, module, value] of [['', 'app', '1'], ['../library/', 'lib', '"library"'], ['nested/', 'sub', 'true']]) {
+      write(prefix + 'tsconfig.json', JSON.stringify({ compilerOptions: { paths: { model: ['./' + module] } } }));
+      write(prefix + module + '.ts', 'export const value = ' + value + ';');
+    }
+  });
+  const source = "import { value } from 'model';\nconsole.log(value);";
+  const cursor = pos(1, 13);
+  const def = async file => {
+    const doc = edit(file, source);
+    const target = (await ask('definition', cursor)).links[0];
+    return { doc, path: target?.targetUri };
+  };
+  assert.equal((await def('main.ts')).path, pathToFileURL(join(root, 'app.ts')).href);
+  assert.equal((await def('../library/main.ts')).path, pathToFileURL(join(root, '../library/lib.ts')).href);
+  edit('nested/sub.ts', 'export const value = "unsaved";', undefined, false);
+  const nested = await def('nested/main.ts');
+  assert.equal(nested.path, pathToFileURL(join(root, 'nested/sub.ts')).href);
+  assert.match((await ask('hover', cursor)).markdown, /unsaved/);
+  h.send({ type: 'language', feature: 'renameSymbol', path: nested.doc.path, position: cursor, version: nested.doc.version });
+  h.result(await h.next('pick'), 'renamed');
+  const change = await h.next('workspaceEdit');
+  assert.deepEqual(change.changes.map(item => item.path).sort(), [nested.doc.path, join(root, 'nested/sub.ts')]);
+  h.result(change);
+  await h.stop();
+});
+
+test('TypeScript diagnostics follow the owning tsconfig and clear one project at a time', async t => {
+  const { h, edit } = await multiRoot(t, write => {
+    write('tsconfig.json', '{"compilerOptions":{"strict":true}}');
+    write('nested/tsconfig.json', '{"compilerOptions":{"strict":false}}');
+  });
+  const errors = async () => (await h.next('diagnostics')).items.map(item => item.path).sort();
+  const doc = edit('entry.ts', 'const same: number = null;');
+  assert.deepEqual(await errors(), [doc.path]);
+  const child = edit('nested/entry.ts', 'const same: number = null;');
+  assert.deepEqual(await errors(), [doc.path]);
+  edit('nested/entry.ts', 'const same: number = "broken";');
+  assert.deepEqual(await errors(), [doc.path, child.path]);
+  h.send({ type: 'close', path: child.path });
+  assert.deepEqual(await errors(), [doc.path]);
+  edit('entry.ts', 'const same: number = 42;');
+  assert.deepEqual(await errors(), []);
+  await h.stop();
+});
+
+test('outer TypeScript project cannot read a nested project through imports, symlinks or open documents', async t => {
+  const { h, edit } = await multiRoot(t, (write, root) => {
+    write('tsconfig.json', '{"include":["**/*.ts"]}');
+    write('nested/lib.ts', 'export const secret = 123;');
+    symlinkSync(join(root, 'nested/lib.ts'), join(root, 'linked.ts'));
+  });
+  edit('nested/lib.ts', 'export const secret = 42;');
+  assert.deepEqual((await h.next('diagnostics')).items, []);
+  const parent = edit('outer.ts', "import { secret } from './nested/lib';\nimport { secret as link } from './linked';");
+  const issues = (await h.next('diagnostics')).items;
+  assert.equal(issues.length, 2);
+  assert.ok(issues.every(item => item.path === parent.path && /Cannot find module/.test(item.message)));
+  await h.stop();
+});
+
+test('changing a nested tsconfig reloads that folder without clearing diagnostics elsewhere', async t => {
+  const { h, edit, write } = await multiRoot(t, write => {
+    write('tsconfig.json', '{"compilerOptions":{"strict":true}}');
+    write('nested/tsconfig.json', '{"compilerOptions":{"strict":false}}');
+  });
+  const errors = async () => (await h.next('diagnostics')).items.map(item => item.path).sort();
+  const source = 'const value: number = null;';
+  const main = edit('entry.ts', source);
+  assert.deepEqual(await errors(), [main.path]);
+  const nested = edit('nested/entry.ts', source);
+  assert.deepEqual(await errors(), [main.path]);
+  write('nested/tsconfig.json', '{"compilerOptions":{"strict":true}}');
+  assert.deepEqual(await errors(), [main.path, nested.path]);
   await h.stop();
 });

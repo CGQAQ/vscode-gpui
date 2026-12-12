@@ -29,7 +29,7 @@ It checks both desktop and web Hello World samples, completion suggestions, Cat 
 
 ## Bundled language service
 
-The workbench enables [JavaScript and TypeScript](builtin/typescript) on the Node host with `CODE_GPUI_BUILTIN_TYPESCRIPT=1`. The service loads TypeScript 5.9.3 from the app, uses open buffers before disk files and limits module resolution to the workspace and the compiler libraries. It reads a single root config and skips workspace SDKs, build tools and plugins. Project discovery scans at most 5,000 entries and includes up to 512 roots or 16 MiB of source. Open files and their imports are handled independently. Auto-import and quick fixes apply single-file text edits. Compound projects are unsupported.
+The workbench enables [JavaScript and TypeScript](builtin/typescript) on the Node host with `CODE_GPUI_BUILTIN_TYPESCRIPT=1`. The service loads TypeScript 5.9.3 from the app, uses open buffers before disk files and limits module resolution to the workspace and the compiler libraries. It reads one root config per workspace folder, isolates nested roots, creates projects on demand and skips workspace SDKs, build tools and plugins. Project discovery scans at most 5,000 entries and includes up to 512 roots or 16 MiB of source. Open files and their imports are handled independently. Auto-import and quick fixes apply single-file text edits. Compound projects are unsupported.
 
 ## Compatibility
 
