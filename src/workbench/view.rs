@@ -3,6 +3,7 @@ mod extension;
 mod gallery;
 mod hints;
 mod inline_toolbar;
+mod search;
 mod secondary;
 mod source_control;
 mod suggestions;
@@ -692,81 +693,6 @@ impl Workbench {
                     .min_h_0(),
                 )
             })
-    }
-
-    fn search_results(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        let count = self.matches.len();
-        let info = if self.searching {
-            "Searching…".to_string()
-        } else if self.search.read(cx).value().is_empty() {
-            String::new()
-        } else if count == workspace::MAX_MATCHES {
-            format!("First {count} matching lines")
-        } else {
-            format!("{count} matching lines")
-        };
-        col()
-            .flex_1()
-            .min_h_0()
-            .child(
-                div()
-                    .mx(px(12.))
-                    .child(Input::new(&self.search).cleanable(true)),
-            )
-            .child(
-                div()
-                    .mx(px(14.))
-                    .my(px(8.))
-                    .text_size(px(12.))
-                    .text_color(rgb(colors.dim))
-                    .child(info),
-            )
-            .child(
-                uniform_list(
-                    "search-results",
-                    count,
-                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        range
-                            .map(|ix| {
-                                let hit = &this.matches[ix];
-                                let path = hit.path.clone();
-                                let pos = Pos {
-                                    line: hit.line,
-                                    character: hit.column,
-                                };
-                                col()
-                                    .id(ix)
-                                    .w_full()
-                                    .h(px(48.))
-                                    .px(px(12.))
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(rgb(colors.hover)))
-                                    .child(row().gap(px(5.)).child(file_icon(&path)).child(
-                                        div().truncate().child(format!(
-                                            "{}:{}",
-                                            name(&path),
-                                            pos.line + 1
-                                        )),
-                                    ))
-                                    .child(
-                                        div()
-                                            .ml(px(21.))
-                                            .truncate()
-                                            .text_color(rgb(colors.dim))
-                                            .text_size(px(12.))
-                                            .child(hit.text.trim().to_string()),
-                                    )
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        this.open_file(&path, Some(pos), w, cx);
-                                    }))
-                            })
-                            .collect()
-                    }),
-                )
-                .flex_1()
-                .min_h_0(),
-            )
     }
 }
 

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.46.0
+
+Search all matches, including unsaved text, with regex, case, word and path filters. **⇧⌘H** previews replacements. Confirmed edits open for review with per-file undo and stale-result checks.
+
 ## 0.45.0
 
 Added delayed and focus-based Auto Save, format on save, source actions and extension save listeners for text documents. Save participants can update the target buffer before writing. Stale responses cannot overwrite new edits. Recovery releases its workspace lock explicitly on close.

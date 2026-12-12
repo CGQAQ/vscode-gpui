@@ -170,6 +170,7 @@ fn main() -> Result<()> {
                     MenuItem::separator(),
                     MenuItem::action("Find", input::Search),
                     item("Find in Files", "search"),
+                    item("Replace in Files", "search.replace"),
                     MenuItem::separator(),
                     item("Show Hover", "hover"),
                     item("Rename Symbol", "renameSymbol"),

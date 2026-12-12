@@ -68,6 +68,12 @@ Press **⇧⌘E** to focus the tree. Use the arrow keys to navigate and **Enter*
 
 Use **F2** to rename the selected file or folder. Open text buffers, including unsaved edits, follow the new path. **⌘Backspace** asks before moving the selection to the macOS Trash. Save or close unsaved files before trashing them. Close any affected custom editors or notebooks before changing their paths. The Explorer rejects overwrites and operations through symlinked directories.
 
+## Search and replace across files
+
+Use **⇧⌘F** to find or **⇧⌘H** to replace. Toggle case sensitivity, whole words or regular expressions. The **…** menu shows include and exclude fields for comma-separated globs such as `**/*.{ts,tsx}, *.js`. Searches use open buffers, including unsaved changes. In regex mode, use `\n` for a line break and `$1` or `${name}` for captures.
+
+Review the replacements, then confirm a single match or all matches. Changes open in text tabs for review and can be undone per file. Use **Save All** to write the batch. Auto Save resumes after further edits. When results exceed 5,000 hits, narrow your search to enable Replace All. Each replacement batch supports 100 files and 64 MiB of edits.
+
 ## Accept code suggestions
 
 Open a saved file with a matching completion provider or snippet extension. Pause while typing a word or a trigger character such as `.` to see suggestions beside the caret. Press **Control+Space** or run **Trigger Suggest** to request a list manually. Keep typing in the editor to narrow suggestions. Use **↑** and **↓** to select a row, then **Tab** or **Enter** to accept it. Clicking a row also accepts it. **Escape** cancels the request.
@@ -201,7 +207,7 @@ Language commands require a loaded extension that provides the feature for the c
 ## Architecture and limits
 
 - [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. The Source Control sidebar supports per-file staging and unstaging. A local shell and extension-created terminals share the panel.
-- [Documents](src/document.rs) support UTF-8 text up to 16 MiB. The save path checks the original bytes before replacement, preserves a UTF-8 BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. Clean text tabs reload when a file changes on disk. Dirty tabs keep their edits and warn about conflicts. Use **Save As** to keep both versions or **File: Revert File** to reload from disk. Workspace search returns the first hit per line, up to 500 lines, and skips files over 5 MiB.
+- [Documents](src/document.rs) support UTF-8 text up to 16 MiB. The save path checks the original bytes before replacement, preserves a UTF-8 BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. Clean text tabs reload when a file changes on disk. Dirty tabs keep their edits and warn about conflicts. Use **Save As** to keep both versions or **File: Revert File** to reload from disk. Workspace search skips files over 16 MiB.
 - [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host mirrors both editor groups and the primary selection of each visible file-backed editor. Untitled tabs appear in the group while their text stays local until saved.
 - [Extension menus](src/workbench/menus.rs) support the Command Palette, the editor’s context and **…** menus, and the Explorer context menu. Code - OSS evaluates menu conditions and parses chords. The palette shows active extension shortcuts.
 - [Tasks and extension terminals](docs/tasks.md) support JSONC workspace tasks, extension task providers, shell and process tasks, custom executions and extension-created terminals. **Tasks: Run Task** opens a review panel before execution. **⇧⌘B** filters build tasks.

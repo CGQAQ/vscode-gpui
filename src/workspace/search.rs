@@ -1,0 +1,513 @@
+//! A search result is also a replace preview. Only exact, still-current byte
+//! ranges can be applied. The caller commits all changes through workspace_edit.
+use super::files;
+use crate::{document::Pos, host::Change};
+use anyhow::{Context as _, Result, ensure};
+use gpui::SharedString;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use regex::{Captures, Regex, RegexBuilder};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    fs,
+    io::Read,
+    ops::Range,
+    path::{Path, PathBuf},
+};
+
+const MAX_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_EDIT_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_MATCHES: usize = 5_000;
+pub type Buffers = HashMap<PathBuf, (u64, SharedString)>;
+
+#[derive(Default)]
+pub struct Query {
+    pub term: String,
+    pub regex: bool,
+    pub case: bool,
+    pub word: bool,
+    pub include: String,
+    pub exclude: String,
+    pub replace: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Match {
+    pub path: PathBuf,
+    pub start: Pos,
+    pub end: Pos,
+    pub text: String,
+    pub highlight: Range<usize>,
+    pub replacement: Option<String>,
+    bytes: Range<usize>,
+    digest: [u8; 32],
+    version: Option<u64>,
+}
+
+#[derive(Default, Debug)]
+pub struct Results {
+    pub hits: Vec<Match>,
+    pub truncated: bool,
+    pub files: usize,
+}
+
+// Split the filter field without breaking brace groups such as *.{ts,tsx}.
+fn globs(root: &Path, field: &str) -> Result<Gitignore> {
+    let mut builder = GitignoreBuilder::new(root);
+    builder.allow_unclosed_class(false);
+    let mut depth = 0usize;
+    let mut escaped = false;
+    let patterns = field.split(|c| {
+        if std::mem::take(&mut escaped) {
+            return false;
+        }
+        match c {
+            '\\' => escaped = true,
+            '{' | '[' => depth += 1,
+            '}' | ']' => depth = depth.saturating_sub(1),
+            ',' => return depth == 0,
+            _ => {}
+        }
+        false
+    });
+    for glob in patterns.map(str::trim).filter(|s| !s.is_empty()) {
+        let line = if let Some(anchored) = glob.strip_prefix("./") {
+            format!("/{anchored}")
+        } else if glob.starts_with(['!', '#']) {
+            format!("\\{glob}")
+        } else {
+            glob.to_owned()
+        };
+        builder.add_line(None, &line)?;
+    }
+    builder.build().map_err(Into::into)
+}
+
+fn read(path: &Path) -> Result<String> {
+    let mut raw = String::new();
+    let file = fs::File::open(path)?;
+    ensure!(file.metadata()?.is_file(), "Expected a file");
+    file.take(MAX_BYTES + 1).read_to_string(&mut raw)?;
+    ensure!(
+        raw.len() <= MAX_BYTES as usize && !raw.contains('\0'),
+        "Not an editable text file"
+    );
+    Ok(raw)
+}
+
+fn normalized(raw: &str) -> std::borrow::Cow<'_, str> {
+    let s = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    if s.contains("\r\n") {
+        s.replace("\r\n", "\n").into()
+    } else {
+        s.into()
+    }
+}
+
+// Bound each expansion before appending. A large capture repeated in a small
+// template can otherwise allocate many times the size of the source file.
+fn expand(
+    template: &str,
+    regex: Option<&Regex>,
+    captures: &Captures<'_>,
+    budget: &mut usize,
+) -> Result<String> {
+    let mut result = String::new();
+    let mut append = |s: &str| -> Result<()> {
+        *budget = budget
+            .checked_sub(s.len())
+            .context("Replacement preview exceeds 64 MiB")?;
+        result.push_str(s);
+        Ok(())
+    };
+    let Some(regex) = regex else {
+        append(template)?;
+        return Ok(result);
+    };
+    let mut rest = template;
+    while let Some(i) = rest.find(['$', '\\']) {
+        append(&rest[..i])?;
+        let (sigil, mut tail) = rest[i..].split_at(1);
+        match (sigil, tail.as_bytes().first()) {
+            ("\\", Some(b'n')) => append("\n")?,
+            ("\\", Some(b't')) => append("\t")?,
+            ("\\", Some(b'r')) => append("\r")?,
+            ("\\", Some(b'\\')) | ("$", Some(b'$')) => append(sigil)?,
+            ("$", Some(b'&')) => append(&captures[0])?,
+            ("$", Some(b'0'..=b'9')) => {
+                let len = tail.bytes().take_while(u8::is_ascii_digit).count();
+                let index = tail[..len].parse::<usize>()?;
+                ensure!(index < captures.len(), "No capture group ${index}");
+                if let Some(m) = captures.get(index) {
+                    append(m.as_str())?
+                }
+                tail = &tail[len - 1..];
+            }
+            ("$", Some(b'{')) if tail.contains('}') => {
+                let n = tail.find('}').unwrap();
+                let name = &tail[1..n];
+                let group = match name.parse::<usize>() {
+                    Ok(index) => {
+                        ensure!(index < captures.len(), "No capture group ${index}");
+                        captures.get(index)
+                    }
+                    Err(_) => {
+                        ensure!(
+                            regex.capture_names().flatten().any(|id| id == name),
+                            "No capture group named {name}"
+                        );
+                        captures.name(name)
+                    }
+                };
+                if let Some(m) = group {
+                    append(m.as_str())?
+                }
+                tail = &tail[n..];
+            }
+            _ => {
+                append(sigil)?;
+                rest = tail;
+                continue;
+            }
+        }
+        rest = &tail[1..];
+    }
+    append(rest)?;
+    Ok(result)
+}
+
+fn advance(pos: &mut Pos, text: &str) {
+    let mut parts = text.split('\n');
+    pos.character += parts.next().unwrap().encode_utf16().count();
+    for line in parts {
+        pos.line += 1;
+        pos.character = line.encode_utf16().count();
+    }
+}
+
+pub fn find(
+    root: &Path,
+    query: &Query,
+    buffers: &Buffers,
+    cancelled: impl Fn() -> bool,
+) -> Result<Results> {
+    let mut result = Results::default();
+    if query.term.is_empty() {
+        return Ok(result);
+    }
+    let mut pattern = if query.regex {
+        query.term.clone()
+    } else {
+        regex::escape(&query.term)
+    };
+    if query.word {
+        pattern = format!(r"\b(?:{pattern})\b");
+    }
+    let regex = RegexBuilder::new(&pattern)
+        .case_insensitive(!query.case)
+        .multi_line(true)
+        .build()?;
+    let root = root.canonicalize()?;
+    let include = globs(&root, &query.include)?;
+    let exclude = globs(&root, &query.exclude)?;
+    let mut budget = MAX_EDIT_BYTES;
+    for path in files(&root, Some(MAX_BYTES)) {
+        if cancelled() {
+            break;
+        }
+        if (!include.is_empty()
+            && !include
+                .matched_path_or_any_parents(&path, false)
+                .is_ignore())
+            || exclude
+                .matched_path_or_any_parents(&path, false)
+                .is_ignore()
+        {
+            continue;
+        }
+        let raw;
+        let (version, text) = if let Some((v, text)) = buffers.get(&path) {
+            (Some(*v), std::borrow::Cow::Borrowed(text.as_ref()))
+        } else {
+            let Ok(contents) = read(&path) else { continue };
+            raw = contents;
+            (None, normalized(&raw))
+        };
+        let mut digest = None;
+        let mut pos = Pos::default();
+        let mut previous = 0;
+        for captures in regex.captures_iter(&text) {
+            if result.hits.len() == MAX_MATCHES {
+                result.truncated = true;
+                return Ok(result);
+            }
+            let digest = *digest.get_or_insert_with(|| {
+                result.files += 1;
+                Sha256::digest(text.as_bytes()).into()
+            });
+            let bytes = captures.get(0).unwrap().range();
+            advance(&mut pos, &text[previous..bytes.start]);
+            let start = pos;
+            advance(&mut pos, &text[bytes.clone()]);
+            previous = bytes.end;
+            // Clip the context before copying, including for minified files.
+            let leading = &text[..bytes.start];
+            let offset = leading
+                .char_indices()
+                .rev()
+                .take(32)
+                .take_while(|(_, c)| *c != '\n')
+                .last()
+                .map_or(bytes.start, |(i, _)| i);
+            let mut snippet = text[offset..bytes.start].to_owned();
+            let from = snippet.len();
+            let clipped = text[bytes.clone()].chars().nth(128).is_some();
+            snippet.extend(
+                text[bytes.clone()]
+                    .chars()
+                    .take(128)
+                    .map(|c| if c == '\n' { '↵' } else { c }),
+            );
+            let highlight = from..snippet.len();
+            if clipped {
+                snippet.push('…');
+            } else {
+                snippet.extend(
+                    text[bytes.end..]
+                        .chars()
+                        .take(80)
+                        .take_while(|c| *c != '\n'),
+                );
+            }
+            let replacement = query
+                .replace
+                .as_ref()
+                .map(|r| expand(r, query.regex.then_some(&regex), &captures, &mut budget))
+                .transpose()?;
+            result.hits.push(Match {
+                path: path.clone(),
+                start,
+                end: pos,
+                text: snippet,
+                highlight,
+                replacement,
+                bytes,
+                digest,
+                version,
+            });
+        }
+    }
+    Ok(result)
+}
+
+pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
+    let mut changes = vec![];
+    let mut total = 0;
+    for group in hits.chunk_by(|a, b| a.path == b.path) {
+        let first = &group[0];
+        let path = &first.path;
+        let original;
+        let (version, source) = if let Some((version, text)) = buffers.get(path) {
+            original = None;
+            (Some(*version), std::borrow::Cow::Borrowed(text.as_ref()))
+        } else {
+            ensure!(
+                path.canonicalize()? == *path,
+                "File path changed. Refresh Search."
+            );
+            original = Some(read(path)?);
+            (None, normalized(original.as_ref().unwrap()))
+        };
+        ensure!(
+            first.version.is_none_or(|v| version == Some(v))
+                && first.digest == <[u8; 32]>::from(Sha256::digest(source.as_bytes())),
+            "{} changed. Refresh Search before replacing.",
+            path.display()
+        );
+        let mut text = String::new();
+        let mut previous = 0;
+        for hit in group {
+            text.push_str(&source[previous..hit.bytes.start]);
+            text.push_str(
+                hit.replacement
+                    .as_ref()
+                    .context("Missing replacement preview")?,
+            );
+            previous = hit.bytes.end;
+        }
+        text.push_str(&source[previous..]);
+        if text == source {
+            continue;
+        }
+        total += source.len() + text.len();
+        ensure!(
+            text.len() <= MAX_BYTES as usize,
+            "Replacement exceeds the editor size limit."
+        );
+        ensure!(
+            total <= MAX_EDIT_BYTES && changes.len() < 100,
+            "Narrow the search to replace up to 100 files and 64 MiB at a time."
+        );
+        changes.push(Change {
+            path: path.clone(),
+            version,
+            original,
+            text,
+            selection: None,
+        });
+    }
+    Ok(changes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(root: &Path, query: &Query) -> Results {
+        find(root, query, &Buffers::new(), || false).unwrap()
+    }
+
+    #[test]
+    fn literal_filters_positions_and_undo_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir(root.join("src")).unwrap();
+        let original = "\u{feff}😀 Test Test test testing\r\nTest";
+        for name in ["src/a.ts", "src/a.tsx", "b.js", "c.json", "d.test.ts"] {
+            fs::write(root.join(name), original).unwrap();
+        }
+        let query = Query {
+            term: "Test".into(),
+            case: true,
+            word: true,
+            include: "**/*.{ts,tsx}, *.js".into(),
+            exclude: "*.test.ts, ./b.js".into(),
+            replace: Some(r"$1\n".into()),
+            ..Default::default()
+        };
+        let found = run(root, &query);
+        assert_eq!((found.files, found.hits.len()), (2, 6));
+        let positions = found.hits[..3]
+            .iter()
+            .map(|m| (m.start.line, m.start.character))
+            .collect::<Vec<_>>();
+        assert_eq!(positions, [(0, 3), (0, 8), (1, 0)]);
+        let edits = changes(&found.hits, &Buffers::new()).unwrap();
+        for edit in edits {
+            assert_eq!(edit.original.as_deref(), Some(original));
+            assert_eq!(edit.text, "😀 $1\\n $1\\n test testing\n$1\\n");
+            assert_eq!(fs::read_to_string(edit.path).unwrap(), original);
+        }
+        let edit = changes(&found.hits[1..2], &Buffers::new()).unwrap();
+        assert_eq!(edit[0].text, "😀 Test $1\\n test testing\nTest");
+    }
+
+    #[test]
+    fn multiline_regex_capture_expansion_and_zero_width() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("a"), "👋 a1\r\n😀\r\na2\r\n😀!").unwrap();
+        let mut query = Query {
+            term: r"(?<key>a)(\d)\n😀".into(),
+            regex: true,
+            replace: Some(r"$2_${key}$$\n$&".into()),
+            ..Default::default()
+        };
+        let found = run(root, &query);
+        assert_eq!(found.hits.len(), 2);
+        assert_eq!(
+            found.hits[0].start,
+            Pos {
+                line: 0,
+                character: 3
+            }
+        );
+        assert_eq!(
+            found.hits[0].end,
+            Pos {
+                line: 1,
+                character: 2
+            }
+        );
+        assert_eq!(
+            found.hits[1].end,
+            Pos {
+                line: 3,
+                character: 2
+            }
+        );
+        assert_eq!(found.hits[0].replacement.as_deref(), Some("1_a$\na1\n😀"));
+        let edits = changes(&found.hits, &Buffers::new()).unwrap();
+        assert_eq!(edits[0].text, "👋 1_a$\na1\n😀\n2_a$\na2\n😀!");
+        query.term = "^".into();
+        query.replace = Some("> ".into());
+        let edits = changes(&run(root, &query).hits, &Buffers::new()).unwrap();
+        assert_eq!(edits[0].text, "> 👋 a1\n> 😀\n> a2\n> 😀!");
+    }
+
+    #[test]
+    fn stale_disk_and_dirty_documents_abort_the_transaction() {
+        let root = tempfile::tempdir().unwrap();
+        let a = root.path().canonicalize().unwrap().join("a");
+        let b = a.with_file_name("b");
+        fs::write(&a, "saved").unwrap();
+        fs::write(&b, "abc").unwrap();
+        let mut buffers = Buffers::from([(a.clone(), (1, "abc abc".into()))]);
+        let query = Query {
+            term: "abc".into(),
+            replace: Some("xyz".into()),
+            ..Default::default()
+        };
+        let found = find(root.path(), &query, &buffers, || false).unwrap();
+        let edits = changes(&found.hits, &buffers).unwrap();
+        assert_eq!((found.files, found.hits.len()), (2, 3));
+        assert_eq!(
+            (edits[0].text.as_str(), edits[0].version),
+            ("xyz xyz", Some(1))
+        );
+        assert!(edits[0].original.is_none());
+        assert_eq!(edits[1].original.as_deref(), Some("abc"));
+        fs::write(&b, "abc changed").unwrap();
+        assert!(changes(&found.hits, &buffers).is_err());
+        fs::write(&b, "abc").unwrap();
+        buffers.insert(b.clone(), (2, "abc".into()));
+        assert_eq!(changes(&found.hits, &buffers).unwrap()[1].version, Some(2));
+        buffers.insert(a.clone(), (3, "abc abc".into()));
+        assert!(changes(&found.hits, &buffers).is_err());
+        buffers.remove(&a);
+        assert!(changes(&found.hits, &buffers).is_err());
+        assert_eq!(fs::read_to_string(&a).unwrap(), "saved");
+    }
+
+    #[test]
+    fn invalid_patterns_and_overflowing_previews_fail_closed() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("a"), "x".repeat(MAX_MATCHES + 1)).unwrap();
+        let mut query = Query {
+            term: "x".into(),
+            regex: true,
+            ..Default::default()
+        };
+        let found = run(root.path(), &query);
+        assert!(found.truncated);
+        assert_eq!(found.hits.len(), MAX_MATCHES);
+        assert!(
+            find(root.path(), &query, &Buffers::new(), || true)
+                .unwrap()
+                .hits
+                .is_empty()
+        );
+        for template in ["$1", "${unknown}", "${5}"] {
+            query.replace = Some(template.into());
+            assert!(find(root.path(), &query, &Buffers::new(), || false).is_err());
+        }
+        query.replace = None;
+        query.include = "[".into();
+        assert!(find(root.path(), &query, &Buffers::new(), || false).is_err());
+        query.include.clear();
+        query.term = "(".into();
+        assert!(find(root.path(), &query, &Buffers::new(), || false).is_err());
+        let re = Regex::new(".*").unwrap();
+        assert!(expand("$&$&", Some(&re), &re.captures("abc").unwrap(), &mut 5).is_err());
+    }
+}

@@ -26,6 +26,7 @@ mod picker;
 mod reload;
 mod review;
 mod saving;
+mod search;
 mod secondary;
 mod services;
 mod session;
@@ -112,6 +113,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("close", "View: Close Editor", "cmd-w"),
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
     ("search", "Search: Find in Files", "cmd-shift-f"),
+    ("search.replace", "Search: Replace in Files", "cmd-shift-h"),
     ("scm", "View: Show Source Control", "ctrl-shift-g"),
     ("git.open", "Git: Open Changes", ""),
     ("git.openStaged", "Git: Open Staged Changes", ""),
@@ -308,10 +310,7 @@ pub struct Workbench {
     explorer: explorer::Explorer,
     tree_scroll: UniformListScrollHandle,
     gallery: gallery::Gallery,
-    search: Entity<InputState>,
-    matches: Vec<workspace::Match>,
-    searching: bool,
-    search_task: Option<Task<()>>,
+    search: search::Search,
     query: Entity<InputState>,
     completion: completions::Completions,
     inline: inline::Inline,
@@ -348,14 +347,7 @@ impl Workbench {
     pub fn new(launch: Launch, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let query = cx.new(|cx| InputState::new(window, cx));
-        cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.run_search(cx);
-            }
-        })
-        .detach();
         cx.subscribe_in(&query, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::Change) {
                 this.query_changed(window, cx);
@@ -418,10 +410,7 @@ impl Workbench {
             explorer: explorer::Explorer::new(window, cx),
             tree_scroll: Default::default(),
             gallery: gallery::Gallery::new(window, cx),
-            search,
-            matches: vec![],
-            searching: false,
-            search_task: None,
+            search: search::Search::new(window, cx),
             query,
             completion: Default::default(),
             inline: Default::default(),
@@ -519,7 +508,7 @@ impl Workbench {
         self.sidebar_visible = true;
         self.sync_panels();
         if side == Sidebar::Search {
-            window.focus(&self.search.focus_handle(cx), cx);
+            window.focus(&self.search.query.focus_handle(cx), cx);
         }
         if side == Sidebar::Extensions && !self.disable_extensions {
             window.focus(&self.gallery.query.focus_handle(cx), cx);
@@ -623,6 +612,11 @@ impl Workbench {
             "explorer" => self.show_side(Sidebar::Explorer, window, cx),
             "extensions" => self.show_side(Sidebar::Extensions, window, cx),
             "search" => self.show_side(Sidebar::Search, window, cx),
+            "search.replace" => {
+                self.search.replacing = true;
+                self.run_search(cx);
+                self.show_side(Sidebar::Search, window, cx);
+            }
             id if id.starts_with("git.") => self.git_command(id, window, cx),
             "scm" => self.show_side(Sidebar::Git, window, cx),
             "refresh" => {

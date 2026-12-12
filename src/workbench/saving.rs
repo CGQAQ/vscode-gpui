@@ -9,6 +9,7 @@ pub(super) struct Saves {
     pending: BTreeMap<PathBuf, Pending>,
     delays: BTreeMap<PathBuf, Task<()>>,
     applying: bool,
+    review: BTreeMap<PathBuf, u64>,
     auto_override: Option<bool>,
 }
 
@@ -141,7 +142,7 @@ impl Workbench {
             return;
         };
         let Some(path) = doc.path.clone() else { return };
-        if self.saves.applying {
+        if self.saves.applying || self.saves.review.get(&path) == Some(&doc.version) {
             return;
         }
         if reason == Reason::Delay {
@@ -193,6 +194,7 @@ impl Workbench {
     }
 
     pub(super) fn cancel_save(&mut self, path: &Path) {
+        self.saves.review.remove(path);
         self.saves.delays.remove(path);
         if let Some(job) = self.saves.pending.remove(path) {
             self.send(json!({"type":"cancelSave","path":path,"session":job.session}));
@@ -283,6 +285,29 @@ impl Workbench {
             Ok(()) if reason == Reason::Close => self.remove(ix, w, cx),
             _ => {}
         }
+    }
+
+    // Replace in Files leaves edits open for review even when a delayed or
+    // focus-triggered save was already pending. New typing resumes Auto Save.
+    pub(super) fn replace_edit(
+        &mut self,
+        changes: Vec<host::Change>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let paths: Vec<_> = changes.iter().map(|c| c.path.clone()).collect();
+        self.saves.applying = true;
+        let ok = self.workspace_edit(changes, w, cx);
+        self.saves.applying = false;
+        if ok {
+            for path in paths {
+                self.cancel_save(&path);
+                if let Some(doc) = self.index(&path).and_then(|i| self.tabs[i].doc()) {
+                    self.saves.review.insert(path, doc.version);
+                }
+            }
+        }
+        ok
     }
 
     pub(super) fn save_edit(

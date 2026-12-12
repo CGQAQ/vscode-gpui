@@ -2,14 +2,13 @@
 //! full workspace in background tasks with their own ignore rules.
 
 pub mod operations;
+pub mod search;
 
 use ignore::WalkBuilder;
-use regex::RegexBuilder;
 use std::{
     collections::HashSet,
     ffi::OsStr,
     fs,
-    io::Read,
     path::{Component, Path, PathBuf, absolute},
 };
 
@@ -205,70 +204,21 @@ pub fn list_files(root: &Path) -> Vec<PathBuf> {
     files(root, None).collect()
 }
 
-#[derive(Clone, Debug)]
-pub struct Match {
-    pub path: PathBuf,
-    pub line: usize,
-    pub column: usize,
-    pub text: String,
-}
-
-const MAX_BYTES: u64 = 5 * 1024 * 1024;
-pub const MAX_MATCHES: usize = 500;
-
-/// Literal, case-insensitive search. The first hit per line is reported using
-/// VS Code positions (zero-based lines and UTF-16 code units in the source).
-pub fn search(root: &Path, query: &str) -> Vec<Match> {
-    let mut hits = Vec::new();
-    if query.is_empty() {
-        return hits;
-    }
-    let Ok(pattern) = RegexBuilder::new(&regex::escape(query))
-        .case_insensitive(true)
-        .build()
-    else {
-        return hits;
-    };
-    let mut contents = String::new();
-    for path in files(root, Some(MAX_BYTES)) {
-        let Ok(file) = fs::File::open(&path) else {
-            continue;
-        };
-        contents.clear();
-        if file
-            .take(MAX_BYTES + 1)
-            .read_to_string(&mut contents)
-            .is_err()
-            || contents.len() as u64 > MAX_BYTES
-            || contents.contains('\0')
-        {
-            continue;
-        }
-        let source = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
-        for (line, text) in source.lines().enumerate() {
-            let Some(found) = pattern.find(text) else {
-                continue;
-            };
-            let prefix = &text[..found.start()];
-            // Don't copy entire minified lines into the sidebar.
-            let start = prefix.char_indices().rev().nth(60).map_or(0, |(i, _)| i);
-            hits.push(Match {
-                path: path.clone(),
-                line,
-                column: prefix.encode_utf16().count(),
-                text: text[start..].chars().take(240).collect(),
-            });
-            if hits.len() == MAX_MATCHES {
-                return hits;
-            }
-        }
-    }
-    hits
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use search::{MAX_MATCHES, Match, Query};
+
+    fn search(root: &Path, term: &str) -> Vec<Match> {
+        let query = Query {
+            term: term.into(),
+            ..Default::default()
+        };
+        search::find(root, &query, &Default::default(), || false)
+            .unwrap()
+            .hits
+    }
+
     fn write(root: &Path, name: &str, text: &str) {
         let path = root.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -386,7 +336,7 @@ mod tests {
         assert_eq!(files, [root.join(".config/file"), root.join(".gitignore")]);
         let hits = search(root, "hello");
         assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].path, files[0]);
+        assert_eq!(hits[0].path, files[0].canonicalize().unwrap());
     }
 
     #[test]
@@ -395,10 +345,10 @@ mod tests {
         let root = project.path();
         write(root, "bin", "a.b\0");
         write(root, "sample", "\u{feff}axb\r\n😀é A.B\r\n");
-        assert_eq!(search(root, "axb")[0].column, 0);
+        assert_eq!(search(root, "axb")[0].start.character, 0);
         let hits = search(root, "a.b");
         assert_eq!(hits.len(), 1);
-        assert_eq!((hits[0].line, hits[0].column), (1, 4));
+        assert_eq!((hits[0].start.line, hits[0].start.character), (1, 4));
         assert_eq!(hits[0].text, "😀é A.B");
         write(root, "large", &"x\n".repeat(MAX_MATCHES + 1));
         assert_eq!(search(root, "x").len(), MAX_MATCHES);

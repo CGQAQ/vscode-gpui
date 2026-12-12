@@ -83,31 +83,6 @@ fn score(label: &str, query: &str) -> Option<usize> {
 }
 
 impl Workbench {
-    pub(super) fn run_search(&mut self, cx: &mut Context<Self>) {
-        let query = self.search.read(cx).value();
-        self.search_task = None;
-        self.matches.clear();
-        self.searching = !query.is_empty();
-        cx.notify();
-        if !self.searching {
-            return;
-        }
-        let root = self.workspace.root.clone();
-        self.search_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(220))
-                .await;
-            let hits = cx
-                .background_spawn(async move { workspace::search(&root, &query) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.searching = false;
-                this.matches = hits;
-                cx.notify();
-            });
-        }));
-    }
-
     pub(super) fn quick_open(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.pick_with_query(Picker::Files, query, window, cx);
         let root = self.workspace.root.clone();

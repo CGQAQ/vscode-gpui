@@ -2007,8 +2007,55 @@ async fn exercise(
     for ch in ["w", "o", "r", "k", "b", "e", "n", "c", "h"] {
         key(cx, ch);
     }
-    wait_for!(|a: &Workbench, _: &App| !a.matches.is_empty());
+    wait_for!(|a: &Workbench, _: &App| !a.search.matches.is_empty());
     draw(cx, "search");
+    let search_path = root.join("replace-demo.txt");
+    fs::write(&search_path, "value_4 value_7\n").unwrap();
+    key(cx, "cmd-shift-h");
+    wait_for!(|a: &Workbench, _: &App| a.search.replacing);
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.search.regex = true;
+            app.search.filters = true;
+            app.search
+                .query
+                .update(cx, |q, cx| q.set_value(r"value_(\d)", w, cx));
+            app.search
+                .include
+                .update(cx, |q, cx| q.set_value("replace-demo.txt", w, cx));
+            app.search
+                .replacement
+                .update(cx, |q, cx| q.set_value("item_$1", w, cx));
+            app.run_search(cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.search.matches.len() == 2);
+    draw(cx, "replace-in-files");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert_eq!(app.search.matches[0].replacement.as_deref(), Some("item_4"));
+            app.apply_matches(None, w, cx);
+        })
+        .unwrap();
+    wait_for!(
+        |a: &Workbench, _: &App| a.index(&search_path).is_some_and(|ix| a.tabs[ix]
+            .doc()
+            .is_some_and(|doc| doc.dirty() && doc.text.as_ref() == "item_4 item_7\n"))
+    );
+    assert_eq!(
+        fs::read_to_string(&search_path).unwrap(),
+        "value_4 value_7\n"
+    );
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.activate(app.index(&search_path).unwrap(), false, w, cx);
+        })
+        .unwrap();
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.index(&search_path).is_none());
+    println!("Verified workspace capture previews, replacement in a dirty tab and undo.");
     key(cx, "cmd-p");
     wait_for!(|a: &Workbench, _: &App| !a.choices.is_empty());
     key(cx, "escape");

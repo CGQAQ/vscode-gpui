@@ -503,6 +503,8 @@ impl Workbench {
             "workbench.action.files.save" => "save",
             "workbench.action.files.saveAll" => "saveAll",
             "workbench.action.closeActiveEditor" => "close",
+            "workbench.action.findInFiles" => "search",
+            "workbench.action.replaceInFiles" => "search.replace",
             "workbench.action.terminal.toggleTerminal" => "terminal",
             "workbench.action.toggleSidebarVisibility" => "sidebar",
             "editor.action.smartSelect.expand" | "editor.action.smartSelect.grow" => {
@@ -546,7 +548,7 @@ impl Workbench {
                 .is_some_and(|doc| doc.editor.focus_handle(cx).is_focused(window))
         {
             0
-        } else if self.search.focus_handle(cx).is_focused(window) {
+        } else if self.search.focused(window, cx) {
             1
         } else if self
             .terminal
