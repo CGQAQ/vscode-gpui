@@ -127,6 +127,9 @@ impl Workbench {
         self.host_task = None;
         self.clear_host(window, cx);
         self.host = Some(host);
+        if !self.debug.data.is_empty() {
+            self.send(json!({"type":"debug","action":"restoreData","data":self.debug.data}));
+        }
         if !self.debug.functions.is_empty() {
             self.send(json!({"type":"debug","action":"restoreFunctions","functions":self.debug.functions}));
         }

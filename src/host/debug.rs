@@ -41,6 +41,37 @@ pub struct FunctionBreakpoint {
     pub message: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum AccessType {
+    Read,
+    Write,
+    ReadWrite,
+}
+
+// Data IDs are opaque and only valid for the debugger that issued them.
+// The adapter must explicitly opt a breakpoint into workspace recovery.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DataBreakpoint {
+    pub id: String,
+    pub debug_type: String,
+    pub data_id: String,
+    pub label: String,
+    pub can_persist: bool,
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access_type: Option<AccessType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hit_condition: Option<String>,
+    #[serde(skip_serializing)]
+    pub verified: Option<bool>,
+    #[serde(skip_serializing)]
+    pub message: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Frame {
     pub id: i64,
@@ -59,6 +90,8 @@ pub struct Variable {
     pub editable: bool,
     #[serde(default)]
     pub failed: bool,
+    #[serde(default)]
+    pub evaluated: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Deserialize)]
@@ -78,6 +111,11 @@ pub enum Update {
         points: Vec<Breakpoint>,
         #[serde(default)]
         functions: Vec<FunctionBreakpoint>,
+        #[serde(default)]
+        data: Vec<DataBreakpoint>,
+    },
+    DataSupport {
+        supported: bool,
     },
     State {
         name: String,

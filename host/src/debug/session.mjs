@@ -1,6 +1,7 @@
 // The upstream Node host runs executable and inline adapters. This endpoint
 // owns the DAP client sequence, request lifetimes and the native view model.
 import { randomUUID } from 'node:crypto';
+import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 
 function sourcePath(path) {
@@ -20,6 +21,7 @@ export class Session {
   #paused = false;
   #thread;
   #frame;
+  #dataSource;
   #frames = [];
   #capabilities = {};
   #variables = new Map();
@@ -32,9 +34,15 @@ export class Session {
   }
 
 
+  get dataToken() { return this.#dataSource?.token; }
+  get supportsData() { return !!this.#capabilities.supportsDataBreakpoints; }
   get supportsFunctions() { return !!this.#capabilities.supportsFunctionBreakpoints; }
 
   unsupported(point) {
+    if (point.type === 'data') {
+      if (!this.supportsData) return 'data breakpoints';
+      if (point.logMessage || point.mode) return 'data breakpoint modes or logpoints';
+    }
     if (point.type === 'function') {
       if (!this.supportsFunctions) return 'function breakpoints';
       // DAP FunctionBreakpoint has no logMessage or mode. Never turn such
@@ -98,6 +106,7 @@ export class Session {
       supportsRunInTerminalRequest: false, supportsStartDebuggingRequest: false,
     });
     this.#capabilities = capabilities ?? {};
+    this.publish({ kind: 'dataSupport', supported: this.supportsData });
     await this.api.$acceptDebugSessionStarted(this.dto);
     await this.api.$acceptDebugSessionActiveChanged(this.id);
     const config = this.dto.configuration;
@@ -149,10 +158,14 @@ export class Session {
       case 'module': break;
       case 'breakpoint': return this.breakpointEvent(body);
       case 'capabilities': {
-        const changed = ['supportsFunctionBreakpoints', 'supportsConditionalBreakpoints',
+        const changed = ['supportsDataBreakpoints', 'supportsFunctionBreakpoints', 'supportsConditionalBreakpoints',
           'supportsHitConditionalBreakpoints', 'supportsLogPoints'].some(key =>
           body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
         Object.assign(this.#capabilities, body.capabilities);
+        if (changed) {
+          this.publish({ kind: 'dataSupport', supported: this.supportsData });
+          if (!this.supportsData) this.#dataSource?.cancel();
+        }
         if (changed && this.configured) return this.configure();
         break;
       }
@@ -160,8 +173,14 @@ export class Session {
     }
   }
 
+  #invalidateFrame() {
+    this.#dataSource?.dispose(true);
+    this.#dataSource = undefined;
+    return ++this.#epoch;
+  }
+
   async #running() {
-    this.#epoch++;
+    this.#invalidateFrame();
     this.#paused = false;
     this.#frames = [];
     this.#frame = undefined;
@@ -173,7 +192,7 @@ export class Session {
   }
 
   async #stopAt({ reason, threadId }) {
-    const epoch = ++this.#epoch;
+    const epoch = this.#invalidateFrame();
     this.#paused = true;
     this.#frames = [];
     this.#frame = undefined;
@@ -192,7 +211,7 @@ export class Session {
 
   async selectFrame(id) {
     if (!this.#paused || !this.#frames.some(frame => frame.id === id)) return;
-    const epoch = ++this.#epoch;
+    const epoch = this.#invalidateFrame();
     this.#frame = id;
     this.#variables.clear();
     this.#watches.clear();
@@ -242,7 +261,7 @@ export class Session {
     try {
       const response = await this.request('evaluate', { expression, frameId: this.#frame, context: 'watch' });
       item = {
-        name: expression, value: String(response.result), reference: response.variablesReference || 0,
+        name: expression, value: String(response.result), reference: response.variablesReference || 0, evaluated: true,
         editable: !!this.#capabilities.supportsSetExpression &&
           !response.presentationHint?.attributes?.includes('readOnly'),
       };
@@ -251,7 +270,24 @@ export class Session {
     }
     if (context !== this.context || this.#watches.get(expression) !== token) return;
     token.editable = item.editable;
+    token.evaluated = item.evaluated;
     this.publish({ kind: 'watch', context, item });
+  }
+
+  async dataInfo({ context, parent, name }) {
+    if (!this.supportsData || !context || context !== this.context) return;
+    const watch = this.#watches.get(name);
+    if (parent == null ? !watch?.evaluated : !this.#variables.get(parent)?.some(v => v.name === name)) return;
+    this.#dataSource?.dispose(true);
+    const source = this.#dataSource = new CancellationTokenSource();
+    const token = source.token;
+    try {
+      const info = await this.request('dataBreakpointInfo', parent == null
+        ? { frameId: this.#frame, name } : { variablesReference: parent, name });
+      if (!token.isCancellationRequested && (parent != null || this.#watches.get(name) === watch)) return info;
+    } catch (error) {
+      if (!token.isCancellationRequested) throw error;
+    }
   }
 
   async setValue({ context, parent, name, value }) {
@@ -288,7 +324,7 @@ export class Session {
   async stop(disconnect = true) {
     if (this.#stopping) return;
     this.#stopping = true;
-    this.#epoch++;
+    this.#invalidateFrame();
     if (disconnect) {
       const terminateDebuggee = this.dto.configuration.request === 'launch';
       await this.request('disconnect', { terminateDebuggee }, 500).catch(() => {});

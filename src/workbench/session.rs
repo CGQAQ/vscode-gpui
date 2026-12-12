@@ -46,6 +46,8 @@ struct Snapshot {
     #[serde(default)]
     function_breakpoints: Vec<host::debug::FunctionBreakpoint>,
     #[serde(default)]
+    data_breakpoints: Vec<host::debug::DataBreakpoint>,
+    #[serde(default)]
     closed_editors: reopen::History,
     sidebar: bool,
     primary_width: f32,
@@ -166,6 +168,7 @@ impl Workbench {
             stacked,
             closed_editors: self.closed_editors.snapshot(),
             function_breakpoints: self.debug.functions.clone(),
+            data_breakpoints: self.debug.persisted_data(),
             watches: self
                 .debug
                 .watches
@@ -184,6 +187,7 @@ impl Workbench {
         self.wrap = state.wrap;
         self.debug.restore_watches(state.watches);
         self.debug.restore_functions(state.function_breakpoints);
+        self.debug.restore_data(state.data_breakpoints);
         self.closed_editors = state.closed_editors;
         self.sidebar_visible = state.sidebar;
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
@@ -579,6 +583,7 @@ mod tests {
             stacked: false,
             watches: vec![],
             function_breakpoints: vec![],
+            data_breakpoints: vec![],
             closed_editors: Default::default(),
             sidebar: true,
             primary_width: 280.,

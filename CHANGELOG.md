@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.104.0
+
+While paused, add a data breakpoint to a variable or Watch expression. Choose a supported access type, edit conditions and hit counts, and keep persistent breakpoints for the matching debugger.
+
 ## 0.103.0
 
 Task and debug configurations can use command variables and interactive inputs. Review a command and its arguments before it runs, cancel a pending input or stop waiting for its result. The resolved task has a separate review.

@@ -1,5 +1,9 @@
 use super::*;
-use crate::workbench::debug::{FunctionEdit, FunctionField, function_menu};
+use crate::workbench::debug::{
+    DataEdit, DataField, FunctionEdit, FunctionField, data_menu, function_menu,
+};
+use std::sync::LazyLock;
+static DATA: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eaa9}').unwrap());
 use host::debug::Status;
 
 // Run and Debug activity mark drawn with the same 24-point grid as the rail.
@@ -214,6 +218,9 @@ impl Workbench {
                 ),
         );
         if !points_closed {
+            for (index, point) in self.debug.data.iter().enumerate() {
+                body = body.child(Self::data_row(index, point, cx));
+            }
             for (index, point) in self.debug.functions.iter().enumerate() {
                 body = body.child(Self::function_row(index, point, cx));
             }
@@ -328,7 +335,6 @@ impl Workbench {
         point: &host::debug::FunctionBreakpoint,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        use std::sync::LazyLock;
         static FUNCTION: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb88}').unwrap());
         static UNVERIFIED: LazyLock<Vec<u8>> =
             LazyLock::new(|| icons::codicon('\u{eb87}').unwrap());
@@ -407,6 +413,78 @@ impl Workbench {
                         cx.stop_propagation();
                         app.edit_function(&remove, w, cx);
                     })),
+            )
+    }
+
+    fn data_row(
+        index: usize,
+        point: &host::debug::DataBreakpoint,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        static UNVERIFIED: LazyLock<Vec<u8>> =
+            LazyLock::new(|| icons::codicon('\u{eaa8}').unwrap());
+        let colors = theme::palette(cx);
+        let (glyph, color) = match (point.enabled, point.verified) {
+            (false, _) => (&*DATA, colors.dim),
+            (true, Some(false)) => (&*UNVERIFIED, colors.dim),
+            _ => (&*DATA, 0xf14c4c),
+        };
+        let summary = point.summary();
+        let help = format!(
+            "Data breakpoint · {} · {}\n{summary}",
+            point.debug_type, point.label
+        );
+        let menu_id = point.id.clone();
+        let toggle = DataEdit::at(&point.id, DataField::Enabled);
+        let remove = DataEdit::at(&point.id, DataField::Remove);
+        row()
+            .id(("data-breakpoint", index))
+            .w_full()
+            .flex_shrink_0()
+            .min_h(px(23.))
+            .px(px(9.))
+            .gap(px(4.))
+            .hover(|s| s.bg(rgb(colors.hover)))
+            .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
+            .child(
+                tool_button(
+                    ("enable-data", index),
+                    if point.enabled {
+                        "Disable Breakpoint"
+                    } else {
+                        "Enable Breakpoint"
+                    },
+                    cx,
+                )
+                .size(px(18.))
+                .child(icon(glyph, 16., color))
+                .on_click(cx.listener(move |app, _, w, cx| app.edit_data(&toggle, w, cx))),
+            )
+            .child(
+                col()
+                    .flex_1()
+                    .min_w_0()
+                    .when(!point.enabled, |s| s.text_color(rgb(colors.dim)))
+                    .child(div().truncate().child(point.label.clone()))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .truncate()
+                            .text_color(rgb(colors.dim))
+                            .child(summary),
+                    ),
+            )
+            .child(
+                tool_button(("edit-data", index), "Edit Data Breakpoint", cx)
+                    .size(px(18.))
+                    .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
+                    .on_click(move |_, w, cx| data_menu(&menu_id).show(w.mouse_position(), w, cx)),
+            )
+            .child(
+                tool_button(("remove-data", index), "Remove Data Breakpoint", cx)
+                    .size(px(18.))
+                    .child(icon(icons::CLOSE, 14., colors.sidebar_text))
+                    .on_click(cx.listener(move |app, _, w, cx| app.edit_data(&remove, w, cx))),
             )
     }
 
@@ -490,6 +568,24 @@ impl Workbench {
                             .child(item.value.clone()),
                     )
                     .child(spacer())
+                    .when_some(self.debug.data_target(parent, item), |s, target| {
+                        let action = target.clone();
+                        s.on_mouse_down(MouseButton::Right, move |event, w, cx| {
+                            cx.stop_propagation();
+                            target.menu().show(event.position, w, cx);
+                        })
+                        .child(
+                            tool_button(("add-data", index), "Add Data Breakpoint…", cx)
+                                .size(px(17.))
+                                .invisible()
+                                .group_hover("debug-value", |s| s.visible())
+                                .child(icon(&DATA, 15., colors.sidebar_text))
+                                .on_click(cx.listener(move |app, _, w, cx| {
+                                    cx.stop_propagation();
+                                    app.add_data(&action, w, cx);
+                                })),
+                        )
+                    })
                     .when(item.editable, |s| {
                         let name = item.name.clone();
                         s.child(

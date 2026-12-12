@@ -64,6 +64,20 @@ await build({
           return { path: resolve(source, 'src/vs/workbench/api/common/extHostLoggerService.ts') };
         }
       });
+      // The pinned debug service swaps the condition arguments on creation
+      // and omits data points from changes. Keep extension objects in sync
+      // with the native editor without modifying the cached upstream source.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostDebugService\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const create = 'bpd.canPersist, bpd.enabled, bpd.hitCondition, bpd.condition';
+        const edit = "if (bp instanceof FunctionBreakpoint && bpd.type === 'function') {";
+        if (!source.includes(create) || !source.includes(edit)) throw new Error('Review Code - OSS data breakpoint support');
+        return { loader: 'ts', contents: source
+          .replace(create, 'bpd.canPersist, bpd.enabled, bpd.condition, bpd.hitCondition')
+          .replace(edit, `if (bp instanceof DataBreakpoint && bpd.type === 'data') {
+            Object.assign(bp, { enabled: bpd.enabled, condition: bpd.condition, hitCondition: bpd.hitCondition });
+          } else ${edit}`) };
+      });
       // Route local files through the native webview's protocol handler.
       context.onResolve({ filter: /\/contrib\/webview\/common\/webview\.js$/ },
         () => ({ path: resolve('src/webview-uri.mjs') }));

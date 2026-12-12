@@ -1,4 +1,5 @@
 //! Drives the actual Run and Debug controls through GPUI's keyboard dispatch.
+use super::debug::{DataEdit, DataField};
 use super::*;
 use gpui::{App, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point, px};
 use gpui_kit::component::input::{GutterColumn, InputHitArea};
@@ -175,6 +176,71 @@ pub(super) async fn exercise(
         key(cx, "enter");
         wait!(|app: &Workbench| count(app).as_deref() == Some(value) && watching(app, value));
     }
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let target = app
+                .debug
+                .data_target(Some(1), &app.debug.variables[&1][0])
+                .unwrap();
+            app.add_data(&target, w, cx);
+        })
+        .unwrap();
+    wait!(|app: &Workbench| app.picker.is_some()
+        && app
+            .choices
+            .iter()
+            .any(|item| item.title == "Break on Value Change"));
+    key(cx, "enter");
+    wait!(|app: &Workbench| app
+        .debug
+        .data
+        .first()
+        .is_some_and(|bp| bp.verified == Some(true)
+            && bp.access_type == Some(host::debug::AccessType::Write)));
+    let id = view.read_with(cx, |app, _| app.debug.data[0].id.clone());
+    let edit = |cx: &mut gpui::AsyncApp, field| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.edit_data(&DataEdit::at(&id, field), w, cx);
+                if field == DataField::Condition {
+                    assert!(matches!(&app.picker, Some(Picker::Debug(_))));
+                    app.query
+                        .update(cx, |q, cx| q.set_value("count == 4", w, cx));
+                }
+            })
+            .unwrap();
+    };
+    edit(cx, DataField::Enabled);
+    wait!(|app: &Workbench| !app.debug.data[0].enabled);
+    edit(cx, DataField::Enabled);
+    wait!(|app: &Workbench| app.debug.data[0].verified == Some(true));
+    edit(cx, DataField::Condition);
+    key(cx, "enter");
+    wait!(
+        |app: &Workbench| app.debug.data[0].condition.as_deref() == Some("count == 4")
+            && app.debug.data[0].verified == Some(true)
+    );
+    key(cx, "f5");
+    wait!(
+        |app: &Workbench| app.debug.reason.as_deref() == Some("data breakpoint")
+            && count(app).as_deref() == Some("4")
+            && watching(app, "4")
+    );
+    view.read_with(cx, |app, _| assert_eq!(app.debug.frames[0].line, 5));
+    handle
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            w.render_to_image()
+                .unwrap()
+                .save("target/smoke/data-breakpoints.png")
+                .unwrap();
+        })
+        .unwrap();
+    edit(cx, DataField::Remove);
+    wait!(|app: &Workbench| app.debug.data.is_empty() && app.debug.points.len() == 1);
+    println!(
+        "Verified native data breakpoint creation, access choice, condition, pause and removal."
+    );
     key(cx, "shift-f5");
     wait!(
         |app: &Workbench| app.debug.status == host::debug::Status::Idle

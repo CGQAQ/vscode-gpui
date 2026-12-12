@@ -56,7 +56,7 @@ impl FunctionBreakpoint {
     }
 }
 
-fn summary(
+pub(super) fn summary(
     message: &Option<String>,
     condition: &Option<String>,
     hit_condition: &Option<String>,

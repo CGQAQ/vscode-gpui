@@ -11,6 +11,7 @@ const event = (event, body) => send({ type: 'event', event, body });
 let config, lines, line = 1, count = 0, timer;
 const points = new Map();
 const functions = [];
+const data = [];
 // This sample interprets only its own tiny language, never JavaScript.
 const comparisons = {
   '==': n => count === n, '!=': n => count !== n, '>': n => count > n,
@@ -51,6 +52,14 @@ function run(step, skipCurrent = false) {
     event('output', { category: 'stdout', output: String(count) + '\n' });
     event('counterOutput', { value: count });
   }
+  // Reads include the implicit read in an arithmetic operation. Stop after
+  // the instruction, so the current value and next source line are visible.
+  let dataStop = false;
+  for (const bp of data) {
+    const read = op || instruction === 'print';
+    if ((bp.accessType === 'write' ? op : read) && checkPoint(bp)) dataStop = true;
+  }
+  if (dataStop) return stop('data breakpoint');
   if (step && line <= lines.length) return stop('step');
   timer = setTimeout(run, 40, false);
 }
@@ -64,7 +73,7 @@ function handle({ seq: request_seq, command, arguments: args }) {
       case 'initialize': return respond({
         supportsConfigurationDoneRequest: true, supportsConditionalBreakpoints: true,
         supportsHitConditionalBreakpoints: true, supportsLogPoints: true, supportsFunctionBreakpoints: true,
-        supportsSetVariable: true, supportsSetExpression: true,
+        supportsDataBreakpoints: true, supportsSetVariable: true, supportsSetExpression: true,
       });
       case 'launch':
         config = args;
@@ -72,25 +81,35 @@ function handle({ seq: request_seq, command, arguments: args }) {
         count = config.initialValue;
         respond();
         return event('initialized');
+      case 'dataBreakpointInfo':
+        return respond((args.variablesReference === 1 || args.frameId === 7) && args.name === 'count'
+          ? { dataId: 'counter:count', description: 'count', accessTypes: ['write', 'read', 'readWrite'], canPersist: true }
+          : { dataId: null, description: 'Only count can be monitored' });
+      case 'setDataBreakpoints':
       case 'setFunctionBreakpoints':
       case 'setBreakpoints': {
         const byName = command === 'setFunctionBreakpoints';
-        if (byName) functions.length = 0;
+        const byData = command === 'setDataBreakpoints';
+        if (byData) data.length = 0;
+        else if (byName) functions.length = 0;
         else if (args.source.path === config.program) points.clear();
         return respond({ breakpoints: args.breakpoints.map((bp, index) => {
           const { line, condition, hitCondition } = bp;
           const match = /^count\s*(==|!=|>=|<=|>|<)\s*(-?\d+)$/.exec(condition?.trim());
           let message;
-          if (byName && !['add', 'sub', 'print'].includes(bp.name)) message = 'Unknown counter function';
-          else if (!byName && (args.source.path !== config.program || line > lines.length)) message = 'Outside the program';
+          if (byData && (bp.dataId !== 'counter:count' || !['read', 'write', 'readWrite'].includes(bp.accessType))) {
+            message = 'Unsupported counter data breakpoint';
+          } else if (byName && !['add', 'sub', 'print'].includes(bp.name)) message = 'Unknown counter function';
+          else if (!byName && !byData && (args.source.path !== config.program || line > lines.length)) message = 'Outside the program';
           else if (condition && !match) message = 'Compare count to an integer, e.g. count >= 2';
           else if (hitCondition && !/^[1-9]\d*$/.test(hitCondition)) message = 'Enter a positive hit count';
           if (!message) {
             const point = { ...bp, hits: 0, test: match && (() => comparisons[match[1]](Number(match[2]))) };
-            if (byName) functions.push(point);
+            if (byData) data.push(point);
+            else if (byName) functions.push(point);
             else points.set(line, point);
           }
-          return { verified: !message, line, id: byName ? lines.length + 1 + index : line, message };
+          return { verified: !message, line, id: byData ? lines.length + 1 + 2 * index : byName ? lines.length + 2 + 2 * index : line, message };
         }) });
       }
       case 'configurationDone':

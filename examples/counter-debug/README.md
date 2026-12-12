@@ -28,6 +28,10 @@ Use **+** beside **Watch** to add `count`. It follows the selected frame while y
 
 Remove the line breakpoint with **F9**. Choose **Run → Add Function Breakpoint…** and enter `print`. Open **…** on the new entry and set **Hit Count** to `2`. Start **Debug Counter**, then resume from the entry stop. Execution pauses at the second `print`, on line 5, with `count` at 4. You can also break on `add` and `sub`.
 
+## Break when a value changes
+
+Start **Debug Counter** without line or function breakpoints. At the entry stop, right-click `count` in **Variables** or **Watch**, choose **Add Data Breakpoint…** and select **Break on Value Change**. Under **Breakpoints**, set its condition to `count == 4` and press **F5**. The debugger pauses after subtraction, with the next instruction selected. To monitor reads as well, choose **Break on Value Access** when creating the breakpoint.
+
 ## Conditional breakpoints and logpoints
 
 Right-click the gutter beside line 3 or use **…** on its entry in **Breakpoints**. Choose **Breakpoint Condition** and enter `count == 7`. **Hit Count** accepts a positive integer in this adapter. The counter advances when the condition matches. Use **Log Message** with `Count is {count}` to print the value and continue without pausing. To clear a field, open it again and submit an empty value. **F9** removes the entire breakpoint.

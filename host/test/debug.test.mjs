@@ -408,3 +408,166 @@ test('function breakpoint errors stay visible and late responses cannot invalida
   assert.equal(status.protocol.verified, true);
   await h.stop();
 });
+
+test('data breakpoints use the adapter access types, bind independently of functions and stop on a matching write', async t => {
+  const { h, action, until } = await setup(t);
+  action('function', { field: 'functionName', value: 'print' });
+  action('start');
+  h.result(await h.next('pick'), 0);
+  await until('dataSupport', u => u.supported);
+  const first = await until('stack');
+  await until('variables', u => u.parent === 1);
+  const add = () => action('dataInfo', { context: first.context, parent: 1, name: 'count' });
+  add();
+  const pick = await h.next('pick');
+  assert.deepEqual(pick.items.map(i => i.label), ['Break on Value Change', 'Break on Value Read', 'Break on Value Access']);
+  h.result(pick, 0);
+  const bound = await until('points', u => u.data[0]?.verified);
+  const [point] = bound.data;
+  assert.equal(point.label, 'count');
+  assert.equal(point.accessType, 'write');
+  assert.equal(point.debugType, 'counter');
+  assert.equal(point.canPersist, true);
+  assert.equal(bound.functions[0].verified, true);
+  const edit = (field, value) => action('data', { id: point.id, field, value });
+  edit('enabled');
+  await until('points', u => u.data[0]?.enabled === false);
+  add();
+  h.result(await h.next('pick'), 0);
+  await until('points', u => u.data.length === 1 && u.data[0].id === point.id && u.data[0].verified);
+  edit('condition', 'bad condition');
+  await until('points', u => u.data[0]?.verified === false && /Compare count/.test(u.data[0].message));
+  edit('condition', 'count > 1');
+  await until('points', u => u.data[0]?.verified && u.data[0].condition === 'count > 1');
+  edit('hitCondition', '2');
+  await until('points', u => u.data[0]?.verified && u.data[0].hitCondition === '2');
+  action('continue');
+  await until('state', u => u.reason === 'data breakpoint');
+  assert.equal((await until('stack')).frames[0].line, 3);
+  assert.equal((await until('variables', u => u.parent === 1)).items[0].value, '7');
+  edit('remove');
+  await until('points', u => !u.data.length && u.functions[0]?.verified);
+  action('continue');
+  await until('state', u => u.reason === 'function breakpoint');
+  assert.equal((await until('stack')).frames[0].line, 5);
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await h.stop();
+});
+
+test('data breakpoint access choice is dismissed on step, and canceled and stale choices never bind', async t => {
+  const { h, action, until } = await setup(t);
+  action('start');
+  h.result(await h.next('pick'), 0);
+  const frame = await until('stack');
+  await until('variables', u => u.parent === 1);
+  const add = context => action('dataInfo', { context, parent: 1, name: 'count' });
+  add(frame.context);
+  const cancel = await h.next('pick');
+  h.result(cancel, null, false);
+  add(frame.context);
+  const picker = await h.next('pick');
+  action('next');
+  assert.equal((await h.next('dismissPick')).requestId, picker.requestId);
+  h.result(picker, 0);
+  const next = await until('stack');
+  await until('variables', u => u.parent === 1);
+  add(frame.context);
+  action('watch', { context: next.context, expression: 'count' });
+  assert.equal((await until('watch')).item.evaluated, true);
+  action('dataInfo', { context: next.context, name: 'count' });
+  h.result(await h.next('pick'), 1);
+  const { data } = await until('points', u => u.data[0]?.verified);
+  assert.equal(data.length, 1);
+  assert.equal(data[0].accessType, 'read');
+  action('continue');
+  await until('state', u => u.reason === 'data breakpoint');
+  assert.equal((await until('stack')).frames[0].line, 3);
+  action('continue');
+  await until('state', u => u.reason === 'data breakpoint');
+  assert.equal((await until('stack')).frames[0].line, 4);
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await until('points', u => u.data[0]?.accessType === 'read' && u.data[0].verified == null);
+  await h.stop();
+});
+
+test('restoring data breakpoints drops transient IDs and never binds IDs to a different debugger', async t => {
+  const { h, action, until } = await setup(t);
+  const bp = { id: 'persistent', label: 'count', enabled: true, dataId: 'counter:count', debugType: 'counter',
+    canPersist: true, condition: 'count > 2', hitCondition: '1', accessType: 'readWrite' };
+  action('restoreData', { data: [
+    bp, { ...bp, id: 'transient', canPersist: false }, { ...bp, id: 'other', debugType: 'other' },
+    { ...bp, id: 'invalid', accessType: 'other' },
+  ] });
+  assert.deepEqual((await until('points')).data.map(p => p.id), ['persistent', 'other']);
+  action('start');
+  h.result(await h.next('pick'), 0);
+  const bound = await until('points', u => u.data[0].verified);
+  assert.equal(bound.data[1].verified, undefined);
+  await until('stack');
+  action('continue');
+  await until('state', u => u.reason === 'data breakpoint');
+  assert.equal((await until('stack')).frames[0].line, 3);
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await h.stop();
+});
+
+test('data IDs respect capability changes, adapters with no access list and the extension breakpoint lifecycle', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode/launch.json'), JSON.stringify({ configurations: [
+    { name: 'Frames', request: 'launch', type: 'inline', program: p.path, watchFrames: true },
+  ] }));
+  const h = await launch(t, p, resolve('test/inline-debug'));
+  const action = (action, fields) => h.send({ type: 'debug', action, file: p.path, ...fields });
+  async function until(kind, matches = () => true) {
+    for (;;) {
+      const { update } = await h.next('debug');
+      if (update.kind === kind && matches(update)) return update;
+    }
+  }
+  async function inspect() {
+    h.command('inline.data');
+    return h.message();
+  }
+  action('restoreData', { data: [{ id: 'old', dataId: 'old', debugType: 'inline', label: 'unbound', canPersist: true,
+    enabled: true, condition: 'x > 2', hitCondition: '3' }] });
+  action('start');
+  h.result(await h.next('pick'), 0);
+  await until('dataSupport', u => !u.supported);
+  await until('points', u => /data breakpoints/.test(u.data[0]?.message));
+  const { context } = await until('stack');
+  await until('variables', u => u.parent === 1);
+  const add = name => action('dataInfo', { context, parent: 1, name });
+  add('x');
+  const initial = await inspect();
+  assert.deepEqual(initial.requests, []);
+  assert.deepEqual(initial.points, [{ dataId: 'old', enabled: true, condition: 'x > 2', hitCondition: '3' }]);
+  h.command('inline.enableData');
+  await until('dataSupport', u => u.supported);
+  await until('points', u => /conditional/.test(u.data[0]?.message));
+  h.command('inline.removeData');
+  await until('points', u => !u.data.length);
+  add('constant');
+  assert.equal((await h.next('message')).text, 'Cannot bind constant');
+  add('x');
+  const { data } = await until('points', u => u.data[0]?.verified);
+  assert.equal(data[0].canPersist, false);
+  assert.equal(data[0].accessType, undefined);
+  const bound = await inspect();
+  assert.deepEqual(bound.requests.slice(-2), [{ variablesReference: 1, name: 'x' }, [{ dataId: 'transient' }]]);
+  assert.deepEqual(bound.protocol, { id: 0, verified: true });
+  action('data', { id: data[0].id, field: 'hitCondition', value: '10' });
+  await until('points', u => /hit counts/.test(u.data[0]?.message));
+  const updated = await inspect();
+  assert.equal(updated.changed, true);
+  assert.deepEqual(updated.points, [{ dataId: 'transient', hitCondition: '10', enabled: true }]);
+  assert.deepEqual(updated.requests.at(-1), []);
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await until('points', u => !u.data.length);
+  assert.deepEqual((await inspect()).points, []);
+  await h.stop();
+});

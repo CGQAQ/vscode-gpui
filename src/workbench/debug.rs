@@ -1,13 +1,17 @@
+mod data;
 mod functions;
 mod points;
 mod watch;
 use super::*;
+pub(super) use data::{DataEdit, DataField, data_menu};
 pub(super) use functions::{FunctionEdit, FunctionField, function_menu};
 use gpui::{App, AssetSource, MouseButton, MouseDownEvent, rgb};
 use gpui_kit::component::input::{
     GutterColumn, InputHitArea, LineDecoration, LineDecorationProvider,
 };
-use host::debug::{Breakpoint, Frame, FunctionBreakpoint, Status, Update, Variable};
+use host::debug::{
+    Breakpoint, DataBreakpoint, Frame, FunctionBreakpoint, Status, Update, Variable,
+};
 pub(super) use points::{BreakpointEdit, point_menu};
 use std::{borrow::Cow, ops::Range, rc::Rc};
 pub(super) use watch::DebugInput;
@@ -39,6 +43,8 @@ pub(super) struct Debugger {
     pub reason: Option<String>,
     pub points: Vec<Breakpoint>,
     pub functions: Vec<FunctionBreakpoint>,
+    pub data: Vec<DataBreakpoint>,
+    pub supports_data: bool,
     pub frames: Vec<Frame>,
     pub selected: Option<i64>,
     pub variables: BTreeMap<i64, Vec<Variable>>,
@@ -100,6 +106,12 @@ impl Debugger {
 
     pub(super) fn reset(&mut self) {
         self.status = Status::Idle;
+        self.supports_data = false;
+        self.data.retain(|bp| bp.can_persist);
+        for point in &mut self.data {
+            point.verified = None;
+            point.message = None;
+        }
         self.clear_stack();
         for point in &mut self.functions {
             point.verified = None;
@@ -127,7 +139,16 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match event {
-            Update::Points { points, functions } => {
+            Update::DataSupport { supported } => {
+                self.debug.supports_data = supported;
+                return;
+            }
+            Update::Points {
+                points,
+                functions,
+                data,
+            } => {
+                self.debug.data = data;
                 self.debug.points = points;
                 self.debug.functions = functions;
             }

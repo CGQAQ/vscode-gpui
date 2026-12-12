@@ -4,7 +4,7 @@ const { debug, commands, window } = vscode;
 // Emits initialized early, then defers the launch response until configurationDone.
 function adapter() {
   const emitter = new vscode.EventEmitter();
-  const functionRequests = [];
+  const functionRequests = [], dataRequests = [];
   let seq = 0, launch, delayedWatch, delayedFunctions, value = 'original';
   const send = message => emitter.fire({ seq: ++seq, ...message });
   const respond = (request, body) => send({
@@ -20,6 +20,18 @@ function adapter() {
         case 'launch':
           launch = message;
           return;
+        case 'enableData':
+          send({ type: 'event', event: 'capabilities', body: { capabilities: { supportsDataBreakpoints: true } } });
+          return respond(message, {});
+        case 'dataBreakpointInfo':
+          dataRequests.push(message.arguments);
+          if (message.arguments.name === 'x') return respond(message, { dataId: 'transient', description: 'local x' });
+          return respond(message, { dataId: null, description: 'Cannot bind constant' });
+        case 'setDataBreakpoints':
+          dataRequests.push(message.arguments.breakpoints);
+          return respond(message, { breakpoints: message.arguments.breakpoints.map((_, id) => ({ id, verified: true })) });
+        case 'data':
+          return respond(message, { requests: dataRequests });
         case 'setFunctionBreakpoints':
           functionRequests.push(message.arguments.breakpoints);
           if (message.arguments.breakpoints.some(bp => bp.name === 'rejected')) {
@@ -114,6 +126,18 @@ exports.activate = context => {
       const session = debug.activeDebugSession;
       return window.showInformationMessage(JSON.stringify({
         folder: session.workspaceFolder?.name ?? null, ...session.configuration,
+      }));
+    }),
+    commands.registerCommand('inline.enableData', () => debug.activeDebugSession.customRequest('enableData')),
+    commands.registerCommand('inline.removeData', () => debug.removeBreakpoints(debug.breakpoints.filter(bp => bp.dataId))),
+    commands.registerCommand('inline.data', async () => {
+      const session = debug.activeDebugSession;
+      const points = debug.breakpoints.filter(bp => bp.dataId);
+      return window.showInformationMessage(JSON.stringify({
+        ...await session?.customRequest('data'),
+        points: points.map(({ dataId, condition, hitCondition, enabled }) => ({ dataId, condition, hitCondition, enabled })),
+        changed: !!changed && changed === points[0],
+        protocol: session && points.length ? await session.getDebugProtocolBreakpoint(points[0]) : undefined,
       }));
     }),
     commands.registerCommand('inline.addFunctions', () => debug.addBreakpoints([
