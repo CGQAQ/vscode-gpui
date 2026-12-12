@@ -1,0 +1,16 @@
+{
+  "publisher": "gpui",
+  "name": "language-test",
+  "displayName": "Language provider test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:plaintext"],
+  "contributes": {
+    "commands": [
+      { "command": "symbols.api", "title": "Query providers" },
+      { "command": "symbols.bulk", "title": "Edit two documents" },
+      { "command": "symbols.invalid", "title": "Attempt mixed edit" }
+    ]
+  }
+}

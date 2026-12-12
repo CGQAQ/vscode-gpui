@@ -64,13 +64,14 @@ const rpc = new RPCProtocol({
 }, null, null);
 const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
-const docs = createDocuments({ ext, request, send, languages, activate, report });
+const docs = createDocuments({ ext, request, send, languages, activate, report, execute });
 const ui = createUI({ ext, request, send, log, workspace });
 
 const trees = createTrees({ ext, views, send, execute });
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
+  if (docs.api.has(id)) return docs.runApi(id, args);
   if (views.has(id)) {
     const view = views.get(id);
     await activate('onView:' + view.viewId);
@@ -191,6 +192,7 @@ const events = {
   // state queue on them. Document updates are ordered before the next result.
   command({ id, args }) { dispatch(execute(id, args)); },
   format({ path }) { dispatch(docs.format(path)); },
+  language(event) { dispatch(docs.language(event)); },
   complete(event) { dispatch(docs.complete(event)); },
 };
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });

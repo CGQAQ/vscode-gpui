@@ -90,6 +90,10 @@ pub struct FileContents {
 }
 
 impl FileContents {
+    pub fn matches_original(&self, raw: &str) -> bool {
+        self.original.as_ref() == raw
+    }
+
     fn from_disk(raw: String) -> Self {
         let bom = raw.starts_with('\u{feff}');
         let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw);

@@ -2,6 +2,7 @@ mod bridge;
 mod diagnostics;
 mod files;
 mod icons;
+mod language;
 mod picker;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
@@ -65,6 +66,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("load", "Extensions: Load Extension Directory…", ""),
     ("vsix", "Extensions: Load from VSIX…", ""),
     ("complete", "Trigger Suggest", "ctrl-space"),
+    ("hover", "Show Hover", "cmd-k cmd-i"),
+    ("definition", "Go to Definition", "f12"),
+    ("declaration", "Go to Declaration", ""),
+    ("typeDefinition", "Go to Type Definition", ""),
+    ("implementation", "Go to Implementations", "cmd-f12"),
+    ("references", "Go to References", "shift-f12"),
+    ("renameSymbol", "Rename Symbol", "f2"),
+    ("codeAction", "Quick Fix…", "cmd-."),
     ("format", "Format Document", "alt-shift-f"),
     ("quit", "File: Close Window", "cmd-q"),
 ];
@@ -157,6 +166,7 @@ pub struct Workbench {
     selected: usize,
     quick_files: Vec<PathBuf>,
     choice_scroll: UniformListScrollHandle,
+    language: language::Language,
     host: Option<Host>,
     host_task: Option<Task<()>>,
     extension_paths: Vec<PathBuf>,
@@ -233,6 +243,7 @@ impl Workbench {
             selected: 0,
             quick_files: vec![],
             choice_scroll: Default::default(),
+            language: Default::default(),
             host: None,
             host_task: None,
             extension_paths: launch.extensions,
@@ -393,6 +404,10 @@ impl Workbench {
                     doc.editor
                         .update(cx, |s, cx| s.set_soft_wrap(self.wrap, window, cx));
                 }
+            }
+            "hover" | "definition" | "declaration" | "typeDefinition" | "implementation"
+            | "references" | "renameSymbol" | "codeAction" => {
+                self.language_command(cmd.0, window, cx)
             }
             "complete" => self.complete(cx),
             "format" => {

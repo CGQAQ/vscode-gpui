@@ -10,6 +10,10 @@ pub(super) enum Picker {
         placeholder: Option<String>,
         items: Option<Vec<host::PickItem>>,
     },
+    Locations {
+        targets: Vec<language::Target>,
+        references: bool,
+    },
     Completions {
         path: PathBuf,
         version: u64,
@@ -24,6 +28,13 @@ impl Picker {
             Self::Files => "Search files by name",
             Self::Line => "Go to Line/Column (e.g. 15:3)",
             Self::Extension { placeholder, .. } => placeholder.as_deref().unwrap_or(""),
+            Self::Locations { references, .. } => {
+                if *references {
+                    "Go to reference"
+                } else {
+                    "Go to location"
+                }
+            }
             Self::Completions { .. } => "Select a suggestion",
         }
     }
@@ -169,6 +180,18 @@ impl Workbench {
                     );
                 }
             }
+            Picker::Locations { targets, .. } => {
+                for (i, t) in targets.iter().enumerate() {
+                    let relative = t.path.strip_prefix(&self.workspace.root).unwrap_or(&t.path);
+                    let display = format!(
+                        "{}:{}:{}",
+                        name(&t.path),
+                        t.start.line + 1,
+                        t.start.character + 1
+                    );
+                    add(i, &display, &relative.to_string_lossy());
+                }
+            }
             Picker::Completions { items, .. } => {
                 for (ix, item) in items.iter().enumerate() {
                     add(ix, &item.label, item.detail.as_deref().unwrap_or(""));
@@ -223,6 +246,11 @@ impl Workbench {
                     self.reply(request_id, true, json!(query.as_ref()));
                 } else {
                     self.reply(request_id, item.is_some(), json!(item));
+                }
+            }
+            Picker::Locations { targets, .. } => {
+                if let Some(target) = item.and_then(|i| targets.get(i)) {
+                    self.go_to_target(target, window, cx);
                 }
             }
             Picker::Completions {

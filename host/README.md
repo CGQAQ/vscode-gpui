@@ -35,7 +35,8 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | --- | --- |
 | Activation | CommonJS and ES modules, manifest commands, startup, language events, webview views and explicitly supplied dependencies |
 | Workspace | One local folder, local filesystem, basic glob search, configuration defaults, JSONC updates, settings and file change events, workspace and global extension state |
-| Editor | Saved file tabs, changes, active document and selection, open and save requests, single-buffer text edits, basic snippets, diagnostics, manual completions and formatting |
+| Editor | Saved file tabs, changes, active document and selection, open and save requests, multi-buffer text edits, basic snippets and diagnostics |
+| Language providers | Manual completions and formatting, Markdown hovers, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items and output |
 | Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain |
@@ -43,7 +44,11 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 
 User settings live under `CODE_GPUI_DATA_DIR/settings.json` and workspace settings under `.vscode/settings.json`. Extensions can update both and receive configuration change events. These settings feed the extension API. Native editor preferences are separate. File watchers coalesce bursts of changes. Where recursive OS events are unavailable, a polling fallback checks up to 5,000 entries and skips `.git`, `target` and `node_modules`. Rapid changes and atomic replacements can be coalesced or classified as creates.
 
-The native bridge currently tracks one visible editor and one selection. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Multi-file transactions are rejected. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webview restore across restarts and binary postMessage payloads are unavailable. Output channels share one log.
+The native bridge currently tracks one visible editor and one selection. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webview restore across restarts and binary postMessage payloads are unavailable. Output channels share one log.
+
+The [language adapter](src/language.mjs) routes provider registrations and requests through Code - OSS. Extensions can also invoke `vscode.executeHoverProvider`, `vscode.executeDefinitionProvider`, `vscode.executeDeclarationProvider`, `vscode.executeTypeDefinitionProvider`, `vscode.executeImplementationProvider`, `vscode.executeReferenceProvider` and `vscode.executeDocumentRenameProvider`. Navigation opens local files only.
+
+Text-only workspace edits check every open buffer version and compare staged disk snapshots for closed targets before changing any buffer. The editor opens affected files as dirty tabs and leaves saving to the user. Undo applies per editor. File operations, edits requiring confirmation, snippet edits in workspace transactions, and non-file resources are rejected as a unit.
 
 Other gaps include browser-only extensions, remote hosts, extension menus and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, extension-controlled terminals, debugging, notebooks, theming and custom editors. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
@@ -59,6 +64,7 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `blur` | No active text editor, except while a contributed view has focus |
 | `command` | `id, args` activates and executes a command |
 | `format`, `complete` | Both take `path`. Completion additionally takes `version, position` |
+| `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
 | `panelFocus` | `id` is the current panel or null and `sidebar` identifies the visible contributed view. Send before `blur` or the new active document |
 | `webviewMessage`, `dispose` | `id` identifies the panel. Messages include `message` |
 | `result` | `requestId, ok, value?` replies to an open, edit, save request or picker |
@@ -71,8 +77,10 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `message`, `output` | `text`. Messages include `level` of `info`, `warn` or `error` |
 | `open`, `saveRequest` | `requestId, path` requests a native open or save |
 | `edit` | `requestId, path, version, text` proposes a full replacement against an exact base version |
+| `workspaceEdit` | `requestId, changes` proposes a batch of `path, text` with either an open document `version` or the closed file’s `original` UTF-8 text |
+| `lookup` | `id?, path, version, feature, markdown?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |
 | `selection` | `path, anchor, activePosition` requests the native selection |
-| `pick` | `requestId, title?, placeholder?, items?`. Return the selected numeric handle, or a string when items are absent. Cancel with `ok: false` |
+| `pick` | `requestId, title?, placeholder?, initialValue?, items?`. Return the selected numeric handle, or a string when items are absent. Cancel with `ok: false` |
 | `panel` | `id, title, html, enableScripts, roots, viewId?` creates or updates a webview |
 | `postMessage`, `reveal`, `dispose` | `id` identifies the panel. Messages include `message` |
 | `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |

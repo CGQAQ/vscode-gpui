@@ -44,6 +44,7 @@ pub(crate) fn run(cx: &mut App) {
         files: vec![file.clone()],
         extensions: vec![
             vsix,
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/language-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
         ],
     };
@@ -222,6 +223,94 @@ async fn exercise(
         })
         .unwrap();
     draw(cx, "welcome");
+
+    let target = root.join("target #1.txt");
+    let original = "\u{feff}😀 abc\r\n";
+    fs::write(&target, original).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.open_file(&file, Some(Pos::default()), w, cx);
+        })
+        .unwrap();
+    key(cx, "cmd-k");
+    key(cx, "cmd-i");
+    wait_for!(|a: &Workbench, cx: &App| a.tabs[0]
+        .doc()
+        .unwrap()
+        .editor
+        .read(cx)
+        .hover_popover()
+        .is_some());
+    draw(cx, "hover");
+    key(cx, "escape");
+    key(cx, "f12");
+    wait_for!(|a: &Workbench, _: &App| matches!(
+        a.picker,
+        Some(Picker::Locations {
+            references: false,
+            ..
+        })
+    ) && a.choices.len() == 2);
+    draw(cx, "definitions");
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.active_path() == Some(target.as_path()));
+    view.read_with(cx, |app, cx| {
+        let editor = app.tabs[app.active].doc().unwrap().editor.read(cx);
+        assert_eq!(editor.selected_range(), 5..8);
+    });
+    key(cx, "cmd-w");
+    key(cx, "shift-f12");
+    wait_for!(|a: &Workbench, _: &App| matches!(
+        a.picker,
+        Some(Picker::Locations {
+            references: true,
+            ..
+        })
+    ) && a.choices.len() == 2);
+    key(cx, "escape");
+    key(cx, "f2");
+    wait_for!(
+        |a: &Workbench, cx: &App| a.query.read(cx).value().as_ref() == "ABC" && a.picker.is_some()
+    );
+    for ch in ["n", "e", "w"] {
+        key(cx, ch);
+    }
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.tabs.iter().all(Tab::dirty));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let invalid = vec![
+                host::Change {
+                    path: file.clone(),
+                    version: Some(app.tabs[0].doc().unwrap().version),
+                    text: "wrong".into(),
+                    original: None,
+                },
+                host::Change {
+                    path: target.clone(),
+                    version: Some(0),
+                    text: "stale".into(),
+                    original: None,
+                },
+            ];
+            assert!(!app.workspace_edit(invalid, w, cx));
+            assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "new 😀\n");
+            assert_eq!(app.tabs[1].doc().unwrap().text.as_ref(), "😀 new\n");
+            assert_eq!(fs::read_to_string(&target).unwrap(), original);
+            assert_eq!(fs::read_to_string(&file).unwrap(), "ABC 😀\n");
+        })
+        .unwrap();
+    key(cx, "cmd-.");
+    wait_for!(|a: &Workbench, _: &App| a.picker.is_some()
+        && a.choices.first().is_some_and(|c| c.title == "Replace new"));
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "fix 😀\n");
+    key(cx, "cmd-alt-s");
+    assert_eq!(fs::read_to_string(&target).unwrap(), "\u{feff}😀 new\r\n");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "fix 😀\n");
+    println!(
+        "Verified hover, navigation, references, rename, multi-buffer edits, Quick Fix and Save All."
+    );
     println!(
         "Verified VSIX activation, GPUI commands, document edits, save, completions, WKWebView, diagnostics and file search."
     );

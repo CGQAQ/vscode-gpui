@@ -59,7 +59,13 @@ See [packaging notes](scripts/README.md) for runtime lookup and signing. The gen
 | Toggle integrated terminal | Control and backtick |
 | Problems / Output | ⇧⌘M / ⇧⌘U |
 | Format Document / Trigger Suggest | ⇧⌥F / ⌃Space |
+| Show Hover | ⌘K then ⌘I, or rest the pointer on a symbol |
+| Go to Definition / Implementations | F12 or ⌘-click / ⌘F12 |
+| Go to References | ⇧F12 |
+| Rename Symbol / Quick Fix | F2 / ⌘. |
 | Toggle word wrap | ⌥Z |
+
+Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Filter multiple targets by file name or position. A rename or quick fix that changes several files leaves each changed tab open for review. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
 
 ![Command Palette in a GPUI window](docs/palette.png)
 
@@ -88,6 +94,6 @@ cargo run --locked --example webview_smoke
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
 ```
 
-The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives keyboard shortcuts and tests editing, formatting, saving, completions, diagnostics, search, a sidebar view and a panel message round trip. It renders screenshots into `target/smoke`.
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives keyboard shortcuts and tests editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, a sidebar view and a panel message round trip. It renders screenshots into `target/smoke`.
 
 The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

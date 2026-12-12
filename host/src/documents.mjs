@@ -1,3 +1,5 @@
+import { readFile, stat } from 'node:fs/promises';
+import { createLanguage } from './language.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
@@ -64,7 +66,7 @@ function editedText(source, edits, endOfLine) {
   return chunks.join('').replace(/\r\n|\r|\n/g, newline);
 }
 
-export function createDocuments({ ext, request, send, languages, activate, report }) {
+export function createDocuments({ ext, request, send, languages, activate, report, execute }) {
   const docs = new Map();
   const formatters = new Map();
   const completions = new Map();
@@ -212,8 +214,48 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     return !!path && (await request({ type: 'saveRequest', path })).ok;
   }
 
+  // Keep all changes in editors. The native transaction validates these
+  // versions and disk snapshots again before changing the first buffer.
+  async function applyEdits(edits, versions = new Map([...docs].map(([p, d]) => [p, d.version]))) {
+    if (!edits.length) return true;
+    const groups = new Map();
+    for (const e of edits) {
+      if (!e.textEdit || e.textEdit.insertAsSnippet || e.metadata?.needsConfirmation || e.resource?.scheme !== 'file') return false;
+      const path = filePath(e.resource);
+      if (e.versionId != null && e.versionId !== versions.get(path)) return false;
+      if (!groups.has(path)) groups.set(path, []);
+      groups.get(path).push(e.textEdit);
+    }
+    const changes = [];
+    for (const [path, group] of groups) {
+      const version = versions.get(path);
+      const doc = docs.get(path);
+      if (version !== doc?.version) return false;
+      let original;
+      if (!doc) {
+        try {
+          const meta = await stat(path);
+          if (!meta.isFile() || meta.size > 16 * 1024 * 1024) return false;
+          original = await readFile(path, 'utf8');
+        } catch { return false; }
+      }
+      const source = doc?.text ?? original.replace(/^\uFEFF/, '');
+      const text = editedText(source, group);
+      if (text !== source) changes.push({ path, version, original, text });
+    }
+    if (!changes.length) return true;
+    if (changes.length === 1 && changes[0].version != null) {
+      return (await request({ type: 'edit', ...changes[0] })).ok;
+    }
+    return (await request({ type: 'workspaceEdit', changes })).ok;
+  }
+
+  const { language, services, unregister, api, runApi } = createLanguage({
+    ext, docs, activate, send, request, execute, open, applyEdits, providers, active: () => active,
+  });
+
   return {
-    format, save, open, complete,
+    format, save, open, complete, language, api, runApi,
     events: {
       document, selection: acceptSelection,
       blur: () => focus(null),
@@ -258,21 +300,13 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         },
       },
       MainThreadBulkEdits: {
-        async $tryApplyWorkspaceEdit({ value: { edits } }) {
-          if (!edits.length) return true;
-          if (!edits.every(e => e.textEdit && !e.textEdit.insertAsSnippet && e.resource?.scheme === 'file')) return false;
-          const path = filePath(edits[0].resource);
-          // The native transaction covers one buffer. Never partially apply a multi-file edit.
-          if (edits.some(e => filePath(e.resource) !== path)) return false;
-          const version = docs.get(path)?.version;
-          if (edits.some(e => e.versionId != null && e.versionId !== version)) return false;
-          return edit(path, version, edits.map(e => e.textEdit));
-        },
+        $tryApplyWorkspaceEdit: ({ value: { edits } }) => applyEdits(edits),
       },
       MainThreadLanguageFeatures: {
+        ...services,
         $registerDocumentFormattingSupport: (handle, selector) => { formatters.set(handle, selector); },
         $registerCompletionsProvider: (handle, selector) => { completions.set(handle, selector); },
-        $unregister(handle) { formatters.delete(handle); completions.delete(handle); },
+        $unregister(handle) { formatters.delete(handle); completions.delete(handle); unregister(handle); },
       },
     },
   };

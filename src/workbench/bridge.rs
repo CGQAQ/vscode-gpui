@@ -72,6 +72,7 @@ impl Workbench {
 
     fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.host = None;
+        self.language = Default::default();
         self.extensions.clear();
         self.problems.clear();
         self.sync_diagnostics(cx);
@@ -221,6 +222,14 @@ impl Workbench {
                 self.reply(request_id, result.is_ok(), Value::Null);
                 result?;
             }
+            Event::Lookup(result) => self.lookup_result(result, window, cx),
+            Event::WorkspaceEdit {
+                request_id,
+                changes,
+            } => {
+                let ok = self.workspace_edit(changes, window, cx);
+                self.reply(request_id, ok, Value::Null);
+            }
             Event::Edit {
                 path,
                 version,
@@ -228,27 +237,20 @@ impl Workbench {
                 request_id,
             } => {
                 // Acknowledge only after sending the new document version to Code - OSS.
-                if let Some(ix) = self.index(&path)
-                    && let Some(doc) = self.tabs[ix].doc()
-                    && doc.version == version
-                    && !text.contains('\0')
-                    && text.len() <= 16 * 1024 * 1024
-                {
-                    let (a, b) = doc.selection;
-                    doc.editor.update(cx, |state, cx| {
-                        state.replace_all(text.replace("\r\n", "\n"), window, cx)
-                    });
-                    self.set_selection(ix, a, b, cx);
-                    self.changed(ix, window, cx);
-                    self.reply(request_id, true, Value::Null);
-                } else {
-                    self.reply(request_id, false, Value::Null)
-                }
+                let change = host::Change {
+                    path,
+                    version: Some(version),
+                    original: None,
+                    text,
+                };
+                let ok = self.workspace_edit(vec![change], window, cx);
+                self.reply(request_id, ok, Value::Null);
             }
             Event::Pick {
                 request_id,
                 title,
                 placeholder,
+                initial_value,
                 items,
             } => {
                 self.pick(
@@ -261,6 +263,13 @@ impl Workbench {
                     window,
                     cx,
                 );
+                if let Some(value) = initial_value {
+                    self.query.update(cx, |q, cx| {
+                        let len = value.len();
+                        q.set_value(value, window, cx);
+                        q.set_selected_range(0..len, cx);
+                    });
+                }
             }
             Event::Completions {
                 path,

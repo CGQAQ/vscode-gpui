@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.5.0
+
+Added provider-backed hovers, navigation, references, rename and quick fixes. Text-only workspace edits validate all targets before changing buffers. Affected files open as dirty tabs and can be undone or saved individually.
+
 ## 0.4.0
 
 Added writable JSONC settings for extensions, configuration change events and filesystem watchers. The local app profile stores global settings separately from VS Code. Workspace updates write to the project's `.vscode/settings.json`.

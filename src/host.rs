@@ -16,6 +16,25 @@ use std::{
     time::Duration,
 };
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct Lookup {
+    pub id: Option<u64>,
+    pub feature: String,
+    pub path: PathBuf,
+    pub version: u64,
+    pub markdown: Option<String>,
+    #[serde(default)]
+    pub links: Vec<lsp_types::LocationLink>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Change {
+    pub path: PathBuf,
+    pub version: Option<u64>,
+    pub original: Option<String>,
+    pub text: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Extension {
     pub id: String,
@@ -119,6 +138,11 @@ pub enum Event {
         text: String,
         command: Option<String>,
     },
+    Lookup(Lookup),
+    WorkspaceEdit {
+        request_id: u64,
+        changes: Vec<Change>,
+    },
     Edit {
         request_id: u64,
         path: PathBuf,
@@ -142,6 +166,7 @@ pub enum Event {
         request_id: u64,
         title: Option<String>,
         placeholder: Option<String>,
+        initial_value: Option<String>,
         items: Option<Vec<PickItem>>,
     },
     Panel {

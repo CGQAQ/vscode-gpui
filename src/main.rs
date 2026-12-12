@@ -174,6 +174,10 @@ fn main() -> Result<()> {
                     MenuItem::separator(),
                     MenuItem::action("Find", input::Search),
                     item("Find in Files", "search"),
+                    MenuItem::separator(),
+                    item("Show Hover", "hover"),
+                    item("Rename Symbol", "renameSymbol"),
+                    item("Quick Fix…", "codeAction"),
                 ]),
                 Menu::new("View").items([
                     item("Explorer", "explorer"),
@@ -190,6 +194,12 @@ fn main() -> Result<()> {
                 Menu::new("Go").items([
                     item("Go to File…", "quick"),
                     item("Go to Line…", "line"),
+                    item("Go to Definition", "definition"),
+                    item("Go to Declaration", "declaration"),
+                    item("Go to Type Definition", "typeDefinition"),
+                    item("Go to Implementations", "implementation"),
+                    item("Go to References", "references"),
+                    MenuItem::separator(),
                     item("Back", "back"),
                     item("Forward", "forward"),
                 ]),

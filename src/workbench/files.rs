@@ -107,7 +107,7 @@ impl Workbench {
         let ix = self.add_doc(None, Default::default(), window, cx);
         self.activate(ix, true, window, cx);
     }
-    fn add_doc(
+    pub(super) fn add_doc(
         &mut self,
         path: Option<PathBuf>,
         saved: document::FileContents,
@@ -133,6 +133,7 @@ impl Workbench {
                 })
                 .default_value(text.clone())
         });
+        self.attach_language(&editor, cx);
         let changes = cx.subscribe_in(
             &editor,
             window,
