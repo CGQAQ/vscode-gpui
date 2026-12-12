@@ -269,6 +269,15 @@ async fn exercise(
                     }),
                     cx,
                 );
+                w.dispatch_event(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position: point(px(x + 8.), px(y)),
+                        pressed_button: Some(left),
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.draw(cx).clear(cx);
                 let end = point(px(to_x), px(to_y));
                 w.dispatch_event(
                     PlatformInput::MouseMove(MouseMoveEvent {
@@ -392,7 +401,13 @@ async fn exercise(
         wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 2);
         key(cx, "cmd-w");
         wait_for!(|a: &Workbench, _: &App| a.groups.len() == 2 && a.active == 1);
-        eprintln!("Multi-root and nested group workbench probe passed");
+        drag(cx, 700., 52., 314., 52.);
+        wait_for!(|app: &Workbench, _: &App| app.groups.indices(0) == [1, 0]);
+        drag(cx, 315., 52., 665., 52.);
+        wait_for!(|app: &Workbench, _: &App| app.groups.indices(0) == [0, 1] && app.active == 1);
+        eprintln!(
+            "Verified multi-root layout, nested dividers and tab drag within and between groups."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some() {

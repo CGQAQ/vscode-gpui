@@ -343,6 +343,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.focusFourthEditorGroup" => "group.fourth",
         "workbench.action.focusNextGroup" => "group.next",
         "workbench.action.focusPreviousGroup" => "group.previous",
+        "workbench.action.moveEditorLeftInGroup" => "group.shiftLeft",
+        "workbench.action.moveEditorRightInGroup" => "group.shiftRight",
         "workbench.action.joinAllGroups" => "group.join",
         "workbench.action.files.save" => "save",
         "workbench.action.files.saveAll" => "saveAll",

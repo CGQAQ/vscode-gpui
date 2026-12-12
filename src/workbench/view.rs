@@ -8,6 +8,7 @@ mod search;
 mod secondary;
 mod source_control;
 mod suggestions;
+mod tab_drag;
 mod testing;
 use super::*;
 use gpui::{
@@ -805,6 +806,9 @@ impl Workbench {
         let mut tabs = row()
             .id(("tabs", group))
             .track_scroll(self.groups.scroll(group))
+            .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
+                app.drop_tab(drag, group, app.groups.indices(group).len(), w, cx);
+            }))
             .h_full()
             .flex_1()
             .min_w_0()
@@ -817,7 +821,7 @@ impl Workbench {
                 *counts.entry(tab.title()).or_insert(0) += 1;
             }
         }
-        for &ix in self.groups.indices(group) {
+        for (slot, &ix) in self.groups.indices(group).iter().enumerate() {
             let tab = &self.tabs[ix];
             let subtitle = tab
                 .path()
@@ -918,7 +922,8 @@ impl Workbench {
                                 this.close(ix, w, cx)
                             })),
                     )
-                    .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, true, w, cx))),
+                    .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, true, w, cx)))
+                    .map(|s| self.draggable_tab(s, ix, group, slot, cx)),
             );
         }
         let mut tools = row().px(px(7.)).gap(px(3.)).flex_shrink_0();

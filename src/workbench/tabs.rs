@@ -119,6 +119,14 @@ impl Workbench {
                 self.groups.layout.transpose();
                 cx.notify();
             }
+            "group.shiftLeft" | "group.shiftRight" => {
+                if self
+                    .groups
+                    .shift(self.active, command == "group.shiftRight")
+                {
+                    self.activate(self.active, false, w, cx);
+                }
+            }
             "group.join" => {
                 self.groups.merge();
                 self.activate(self.active, false, w, cx);

@@ -203,6 +203,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("group.fourth", "View: Focus Fourth Editor Group", "cmd-4"),
     ("group.next", "View: Focus Next Editor Group", ""),
     ("group.previous", "View: Focus Previous Editor Group", ""),
+    ("group.shiftLeft", "View: Move Editor Left", ""),
+    ("group.shiftRight", "View: Move Editor Right", ""),
     ("group.move", "View: Move Editor into Other Group", ""),
     ("group.join", "View: Join All Editor Groups", ""),
     ("next", "View: Open Next Editor", "ctrl-tab"),

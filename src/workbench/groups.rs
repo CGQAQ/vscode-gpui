@@ -258,23 +258,43 @@ impl Groups {
             self.layout.divide(group - 1, false);
             self.panes.push(Pane::default());
         }
-        if group >= self.panes.len() {
+        let slot = if from == group {
+            pos
+        } else {
+            self.indices(group).len()
+        };
+        self.insert_at(ix, group, slot)
+    }
+
+    // Slots are gaps in the strip before the source tab is removed.
+    pub(super) fn insert_at(&mut self, ix: usize, group: usize, slot: usize) -> bool {
+        let Some((from, pos)) = self.locate(ix) else {
+            return false;
+        };
+        if group >= self.len() || slot > self.indices(group).len() {
             return false;
         }
-        if from == group {
-            self.panes[group].selected = pos;
-        } else {
-            if self.indices(from).len() == 1 && self.indices(group).is_empty() {
-                return false;
-            }
-            self.panes[from].remove(pos);
-            let target = &mut self.panes[group];
-            target.selected = target.indices.len();
-            target.indices.push(ix);
-        }
+        let destination = slot - usize::from(group == from && slot > pos);
+        self.panes[from].remove(pos);
+        let target = &mut self.panes[group];
+        target.indices.insert(destination, ix);
+        target.selected = destination;
         self.focused = group;
         self.collapse_empty(from);
         true
+    }
+
+    pub(super) fn shift(&mut self, ix: usize, right: bool) -> bool {
+        let Some((group, pos)) = self.locate(ix) else {
+            return false;
+        };
+        if right && pos + 1 < self.indices(group).len() {
+            self.insert_at(ix, group, pos + 2)
+        } else if !right && pos > 0 {
+            self.insert_at(ix, group, pos - 1)
+        } else {
+            false
+        }
     }
 
     pub(super) fn merge(&mut self) {
@@ -307,6 +327,25 @@ impl Groups {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reorder_and_transfer_tabs_without_changing_global_indices() {
+        let mut g = Groups::default();
+        g.sync(4, 0);
+        assert!(g.insert_at(0, 0, 3));
+        assert_eq!(g.indices(0), &[1, 2, 0, 3]);
+        assert!(g.shift(0, false));
+        assert_eq!(g.indices(0), &[1, 0, 2, 3]);
+        assert!(g.split_tab(1, false));
+        assert!(g.insert_at(3, 1, 0));
+        assert_eq!(g.indices(1), &[3, 1]);
+        assert!(g.insert_at(2, 1, 1));
+        assert!(!g.insert_at(0, 1, 9));
+        assert!(g.insert_at(0, 1, 2));
+        assert_eq!(g.indices(0), &[3, 2, 0, 1]);
+        assert_eq!(g.selected(0), Some(0));
+        assert!(!g.split());
+    }
 
     #[test]
     fn nested_dividers_survive_pruning_and_reindexing() {

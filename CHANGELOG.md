@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.74.0
+
+Drag tabs to reorder them or move them between editor groups. Move Editor Left and Move Editor Right are also available from the Command Palette and user keybindings.
+
 ## 0.73.0
 
 Split any editor group right or down, resize each divider independently, and restore nested layouts with unsaved drafts. Extensions can place text editors and webviews beyond the second column.
