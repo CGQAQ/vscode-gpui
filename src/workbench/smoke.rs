@@ -197,6 +197,13 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_EDITS_PROBE").is_some() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        launch.extensions = vec![
+            base.join("examples/notebook-extension"),
+            base.join("host/test/notebook-edit-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_AS_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/notebook-extension")];
@@ -2295,6 +2302,41 @@ async fn exercise(
         draw(cx, "reopen-editor");
         eprintln!(
             "Verified Reopen Closed Editor, pinned groups, UTF-16 selections, batches and already-open guards."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_EDITS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let path = root.join("notebook-edit.gpnb");
+        let original = r#"{"metadata":{"old":true},"cells":[{"language":"plaintext","text":"one"},{"language":"plaintext","text":"two"},{"language":"plaintext","text":"three"}]}"#;
+        fs::write(&path, original).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.open_notebook(&path, w, cx))
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.notebook_index(&path) == Some(app.active));
+        view.read_with(cx, |app, _| app.execute("test.notebookEdits"));
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active].dirty()
+            && app
+                .output
+                .iter()
+                .any(|line| line.contains(r#""applied":true"#)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        draw(cx, "notebook-edits");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("addCode"), w, cx);
+                app.command(&Cmd("save"), w, cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["metadata"], json!({"title":"replacement"}));
+        assert_eq!(saved["cells"].as_array().unwrap().len(), 4);
+        assert_eq!(saved["cells"][0]["text"], "new heading");
+        assert_eq!(saved["cells"][2]["outputs"][0][0]["base64"], "AP8=");
+        assert_eq!(saved["cells"][3]["metadata"], json!({"marker":true}));
+        println!(
+            "Verified notebook WorkspaceEdit, subsequent local insertion, metadata and binary outputs."
         );
         return;
     }

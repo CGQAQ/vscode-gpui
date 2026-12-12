@@ -445,6 +445,10 @@ impl Workbench {
                 })
                 .detach();
             }
+            Event::NotebookEdits { request_id, edits } => {
+                let selections = self.apply_notebook_edits(edits, window, cx);
+                self.reply(request_id, selections.is_some(), json!(selections));
+            }
             Event::Notebook { event } => self.notebook_event(event, window, cx),
             Event::SelectProductIconTheme =>self.pick_icon_theme(file_icons::Kind::Product,window,cx),
             Event::SelectTheme => self.pick(Picker::Themes, window, cx),

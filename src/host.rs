@@ -814,6 +814,10 @@ pub enum Event {
     AcceptSuggestion {
         alternative: bool,
     },
+    NotebookEdits {
+        request_id: u64,
+        edits: Vec<notebook::Edit>,
+    },
     Notebook {
         event: notebook::NotebookEvent,
     },

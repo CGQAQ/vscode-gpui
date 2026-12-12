@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.122.0
+
+Extensions can change cells and metadata in multiple open notebooks with a single WorkspaceEdit. The workbench checks each notebook before applying the batch. Unchanged cells retain their editors and undo histories. Save writes the updated metadata and binary outputs through the serializer.
+
 ## 0.121.0
 
 Select a product icon theme to change activity bar, toolbar, status and other native icons. Local font glyphs follow the current foreground color. The picker remembers the theme and falls back to the built-in artwork where an icon is missing.

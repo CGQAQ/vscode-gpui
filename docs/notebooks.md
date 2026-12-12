@@ -25,6 +25,12 @@ GPUI owns the tab, cell editors, selection and output previews. Code - OSS suppl
 
 This implementation handles local files up to 16 MiB, using the first matching contributed filename selector. Previews show plain text, streams, error and JSON output up to 64 KiB per cell. The first 32 outputs per cell can show a static PNG or JPEG (up to 1 MiB and 2,097,152 pixels per image) or styled Markdown (up to 16 KiB). Preview decoding runs off the UI thread and shares a pixel budget across the notebook. The editor falls back to text or a MIME placeholder when no supported representation fits. Native previews do not execute scripts or fetch remote images. Markdown cells are editable source.
 
+## Extension edits
+
+Extensions can apply `NotebookEdit` operations to one or more open notebooks in a single `WorkspaceEdit`. They can insert, replace or remove cells and replace notebook or cell metadata. Cells outside the changed ranges keep their editors and individual undo histories. The workbench checks the full batch first. It rejects overlapping replacements, stale versions, edits to removed cells and changes during a save or execution. A confirmation prompt appears for edits marked `needsConfirmation`.
+
+The host accepts up to 2,048 operations, 2,048 inserted cells and 16 MiB per batch. Save the notebook to write the edited cells, metadata and outputs to disk. Mixed text and notebook transactions and undo of a whole batch are still unsupported.
+
 ## Extension renderers
 
 A loaded extension can contribute a standalone `notebookRenderer` module for a MIME type. Its `activate` and `renderOutputItem` functions run in WKWebView on macOS or WebView2 on Windows. The extension receives output bytes and metadata. The workbench loads the renderer module from the extension directory and routes `createRendererMessaging` messages to live outputs in the requested notebook.
@@ -35,4 +41,4 @@ Static notebook preloads and scripts from the selected controller run before ren
 
 Each notebook can display up to eight webview outputs at once. A custom item and its metadata must fit in 1 MiB. Larger or unsupported outputs fall back to a native preview.
 
-Extension-driven notebook workspace edits and complete Jupyter compatibility are outside this implementation. Close notebook tabs before changing loaded extensions, since that restarts the host.
+Full Jupyter compatibility remains in progress. Close notebook tabs before changing loaded extensions, since that restarts the host.

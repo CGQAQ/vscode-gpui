@@ -61,7 +61,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'closeTabs'];
+    const interactive = ['notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'closeTabs'];
     const timer = interactive.includes(message.type) ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });
@@ -86,7 +86,7 @@ const rpc = new RPCProtocol({
 const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
-const docs = createDocuments({ folders: init.workspace.folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
+const docs = createDocuments({ applyNotebookEdits: edits => notebooks.applyEdits(edits), folders: init.workspace.folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });

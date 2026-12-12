@@ -51,6 +51,22 @@ pub struct Cell {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Edit {
+    pub id: String,
+    pub revision: u64,
+    pub before: Vec<u64>,
+    pub dirty: bool,
+    pub splices: Vec<Splice>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Splice {
+    pub index: usize,
+    pub count: usize,
+    pub cells: Vec<Cell>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SaveAsSource {
     pub id: String,
     pub revision: u64,

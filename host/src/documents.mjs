@@ -134,7 +134,7 @@ function editTransaction(source, edits, endOfLine, path) {
   return { text, tabstops };
 }
 
-export function createDocuments({ folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
+export function createDocuments({ applyNotebookEdits, folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
   const docs = new Map();
   const activating = new Set();
   const virtual = createVirtualDocuments({ ext, activate, change, send, request });
@@ -396,6 +396,7 @@ export function createDocuments({ folders, ext, request, send, languages, activa
   // versions and disk snapshots again before changing the first buffer.
   async function applyEdits(edits, versions = versionsOfDocuments()) {
     if (!edits.length) return true;
+    if (edits.some(e => e.cellEdit)) return !saves.participant() && applyNotebookEdits(edits);
     if (edits.some(e => e.oldResource || e.newResource || e.metadata?.needsConfirmation)) {
       if (saves.participant()) return false;
       try {

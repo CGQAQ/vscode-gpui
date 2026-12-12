@@ -1,0 +1,147 @@
+// WorkspaceEdit ranges refer to the original notebook. Keep all provider
+// bytes in memory here, sending only splices and previews to the workbench.
+import { isDeepStrictEqual } from 'node:util';
+import { CellEditType as Edit, CellKind, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
+import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
+import { filePath } from './documents.mjs';
+
+function requireValid(condition) {
+  if (!condition) throw new Error('Invalid notebook edit');
+}
+const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
+const editable = book => !book.closed && !book.saving && !book.pendingEdit && !book.cells.some(cell => cell.running);
+
+function prepare(book, edits, { clean, toModel, cellPreview, renderers, budget }) {
+  const metadata = new Map();
+  const ranges = [];
+  let documentMetadata;
+  for (const { cellEdit: edit, notebookVersionId } of edits) {
+    requireValid(notebookVersionId == null || notebookVersionId === book.versionId);
+    const { index, count, cells, editType } = edit;
+    if (editType === Edit.DocumentMetadata) {
+      requireValid(object(edit.metadata));
+      documentMetadata = edit.metadata;
+      continue;
+    }
+    requireValid(Number.isSafeInteger(index) && index >= 0 && index <= book.cells.length);
+    if (editType === Edit.Metadata) {
+      requireValid(index < book.cells.length && object(edit.metadata));
+      metadata.set(index, edit.metadata);
+    } else {
+      requireValid(editType === Edit.Replace && Array.isArray(cells) && Number.isSafeInteger(count)
+        && count >= 0 && index + count <= book.cells.length);
+      ranges.push({ index, count, cells });
+    }
+  }
+  // Stable ordering preserves multiple insertions at the same boundary.
+  ranges.sort((a, b) => a.index - b.index || a.count - b.count);
+  let end = 0, next = book.nextHandle;
+  const staged = { ...book, renderers: new Map(book.renderers) };
+  for (const range of ranges) {
+    requireValid(range.index >= end);
+    end = range.index + range.count;
+    for (let i = range.index; i < end; i++) {
+      requireValid(!metadata.has(i));
+      renderers.clear(staged, book.cells[i].handle);
+    }
+    range.cells = range.cells.map(cell => {
+      requireValid((cell.cellKind === CellKind.Code || cell.cellKind === CellKind.Markup)
+        && typeof cell.language === 'string' && cell.language.length > 0
+        && typeof cell.source === 'string' && cell.source.isWellFormed() && !cell.source.includes('\0')
+        && (cell.metadata === undefined || object(cell.metadata)) && Array.isArray(cell.outputs));
+      return { ...cell, handle: next++, version: 1 };
+    });
+  }
+  const { options } = book.serializer;
+  let dirty = ranges.length > 0;
+  const events = [];
+  if (documentMetadata) {
+    const transient = options.transientDocumentMetadata;
+    dirty ||= !isDeepStrictEqual(clean(book.metadata, transient), clean(documentMetadata, transient));
+    events.push({ kind: Change.ChangeDocumentMetadata, metadata: documentMetadata });
+  }
+  for (const [index, value] of metadata) {
+    const transient = options.transientCellMetadata;
+    dirty ||= !isDeepStrictEqual(clean(book.cells[index].metadata, transient), clean(value, transient));
+    events.push({ kind: Change.ChangeCellMetadata, index, metadata: value });
+  }
+  if (ranges.length) events.push({ kind: Change.ModelChange, changes: ranges.map(({ index, count, cells }) =>
+    [index, count, cells.map(cell => toModel(book, cell))]) });
+  const splices = ranges.map(({ index, count, cells }) => ({
+    index, count, cells: cells.map(cell => ({
+      handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
+      text: cell.source.replace(/\r\n|\r/g, '\n'), ...cellPreview(staged, cell, budget),
+    })),
+  }));
+  const version = book.versionId;
+  const wire = { id: book.id, revision: book.revision, before: book.cells.map(cell => cell.handle), dirty, splices };
+  return {
+    book, wire,
+    current: () => editable(book) && book.versionId === version && book.revision === wire.revision,
+    commit(documents) {
+      for (const [index, value] of metadata) book.cells[index].metadata = value;
+      if (documentMetadata) book.metadata = documentMetadata;
+      for (const { index, count, cells } of ranges.reverse()) {
+        for (const removed of book.cells.splice(index, count, ...cells)) renderers.clear(book, removed.handle);
+      }
+      for (const [token, slot] of staged.renderers) {
+        if (slot.handle >= book.nextHandle) book.renderers.set(token, slot);
+      }
+      book.nextHandle = next;
+      book.revision++;
+      book.dirty ||= dirty;
+      return documents.$acceptModelChanged(book.uri,
+        new Envelope({ rawEvents: events, versionId: ++book.versionId }), book.dirty, documentMetadata);
+    },
+  };
+}
+
+export function notebookEdits(context) {
+  const { byPath, request, documents, ext } = context;
+  return async edits => {
+    let plans;
+    try {
+      requireValid(edits.length > 0 && edits.length <= 2048);
+      const grouped = new Map();
+      let inserted = 0, size = 0;
+      for (const edit of edits) {
+        requireValid(edit.cellEdit && !edit.textEdit && !edit.newResource && !edit.oldResource);
+        const book = byPath(filePath(edit.resource));
+        requireValid(book && editable(book));
+        inserted += edit.cellEdit.cells?.length ?? 0;
+        const json = JSON.stringify(edit.cellEdit, (key, value) => {
+          if (key === 'valueBytes' && value?.buffer instanceof Uint8Array) { size += value.byteLength; return null; }
+          return value;
+        });
+        size += Buffer.byteLength(json);
+        requireValid(inserted <= 2048 && size <= 16 * 1024 * 1024);
+        if (!grouped.has(book)) grouped.set(book, []);
+        grouped.get(book).push(edit);
+      }
+      const shared = { ...context, budget: { bytes: context.richBudget } };
+      plans = [...grouped].map(([book, group]) => prepare(book, group, shared));
+      if (edits.some(e => e.metadata?.needsConfirmation)) {
+        const label = 'Apply notebook edits to ' + plans.map(p => p.book.path).join(', ');
+        const result = await request({ type: 'pick', title: 'Confirm Workspace Edit', placeholder: label,
+          items: [{ handle: 0, label: 'Cancel' }, { handle: 1, label }] });
+        if (!result.ok || result.value !== 1) return false;
+      }
+    } catch { return false; }
+    if (!plans.every(plan => plan.current())) return false;
+    for (const { book } of plans) book.pendingEdit = true;
+    try {
+      const result = await request({ type: 'notebookEdits', edits: plans.map(plan => plan.wire) });
+      if (!result.ok || plans.some(({ book, wire }) => book.closed || book.revision !== wire.revision)) return false;
+      await Promise.all(plans.map(plan => plan.commit(documents)));
+      await Promise.all(plans.map(({ book, wire }, i) => {
+        if (!wire.splices.length) return;
+        const start = result.value?.[i] ?? 0;
+        const selections = [{ start, end: Math.min(start + 1, book.cells.length) }];
+        return ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, { selections: { selections } });
+      }));
+      return true;
+    } finally {
+      for (const { book } of plans) book.pendingEdit = false;
+    }
+  };
+}

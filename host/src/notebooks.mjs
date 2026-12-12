@@ -1,5 +1,6 @@
 // The extension host owns serializer and kernel implementations. Keep binary
 // output and metadata on this side of the pipe, including formats GPUI cannot draw.
+import { notebookEdits } from './notebook-edits.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -196,7 +197,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     if (copy) await publishCopy(path, copy);
     const book = {
       id: randomUUID(), uri: URI.file(path), path, serializer, viewType, saved, renderers: new Map(),
-      versionId: 1, revision: 0, dirty: false, metadata: data.metadata,
+      versionId: 1, revision: 0, dirty: false, metadata: data.metadata, nextHandle: data.cells.length,
       cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })),
     };
     const { id, uri, cells, metadata, versionId } = book;
@@ -229,6 +230,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
   }
 
   async function save(book, target) {
+    if (book.pendingEdit) throw new Error('Notebook edits are in progress');
     if (book.saving) throw new Error('A notebook save is already in progress');
     book.saving = true;
     // Only user edits increment revision. Kernel updates increment versionId
@@ -276,6 +278,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     const index = book.cells.findIndex(c => c.handle === handle);
     if (op === 'insert') {
       if (index !== -1) throw new Error('Duplicate notebook cell');
+      book.nextHandle = Math.max(book.nextHandle, handle + 1);
       const cell = { handle, cellKind: markup ? CellKind.Markup : CellKind.Code,
         language, source: '', outputs: [], version: 1 };
       book.cells.splice(event.index, 0, cell);
@@ -310,7 +313,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       if (!result.ok) return;
       selected = result.value;
     }
-    if (book.closed || !book.cells.includes(cell)) return;
+    if (book.closed || book.pendingEdit || !book.cells.includes(cell)) return;
     if (book.kernel !== selected) {
       const changed = kernels.get(book.kernel)?.preloads?.length || kernels.get(selected)?.preloads?.length;
       if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
@@ -365,6 +368,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
   }
 
   return {
+    applyEdits: notebookEdits({ byPath, request, ext, documents, clean, toModel, cellPreview, renderers, richBudget }),
     async handle(event) {
       if (event.op === 'open') return dispatch(open(event.path, event.reopen, event.cell));
       const book = books.get(event.id);
@@ -428,7 +432,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         $createExecution(handle, _controllerId, uri, cellHandle) {
           const book = byPath(filePath(uri));
           const cell = book?.cells.find(c => c.handle === cellHandle);
-          if (!cell) return;
+          if (!cell || book.pendingEdit) return;
           cell.running = true;
           executions.set(handle, { book, cell });
           notify(book, 'output', { handle: cellHandle, ...cellPreview(book, cell, undefined, false), running: true, dirty: false });

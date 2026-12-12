@@ -96,6 +96,15 @@ await build({
           }
           ${update}`) };
       });
+      // NotebookEdit.updateNotebookMetadata replaces the complete object.
+      // The pinned RPC receiver merges it, keeping keys the edit removed.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostNotebookDocument\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const update = 'this.acceptDocumentPropertiesChanged({ metadata: newMetadata });';
+        if (!source.includes(update)) throw new Error('Review Code - OSS notebook metadata updates');
+        return { loader: 'ts', contents: source.replace(update,
+          'if (newMetadata) this._metadata = Object.freeze({ ...newMetadata });') };
+      });
       // Route local files through the native webview's protocol handler.
       context.onResolve({ filter: /\/contrib\/webview\/common\/webview\.js$/ },
         () => ({ path: resolve('src/webview-uri.mjs') }));

@@ -5,14 +5,15 @@ mod renderer;
 mod view;
 
 use super::*;
-use crate::host::notebook::{Action, Cell as CellData, NotebookEvent};
-use gpui::{ScrollHandle, Subscription};
+use crate::host::notebook::{Action, Cell as CellData, Edit, NotebookEvent};
+use gpui::{App, ScrollHandle, Subscription};
 
 struct Cell {
     handle: u64,
     markup: bool,
     language: String,
     editor: Entity<EditorState>,
+    sent: SharedString,
     output: String,
     browsers: BTreeMap<usize, renderer::Browser>,
     rendered: Vec<preview::Output>,
@@ -56,6 +57,44 @@ impl Notebook {
         } else {
             window.focus(fallback, cx);
         }
+    }
+
+    fn accepts(&self, edit: &Edit, cx: &App) -> bool {
+        if self.revision != edit.revision
+            || self.disconnected
+            || self.saving()
+            || !self
+                .cells
+                .iter()
+                .map(|c| c.handle)
+                .eq(edit.before.iter().copied())
+            || self.cells.iter().any(|c| {
+                c.running || c.editor.read(cx).is_composing() || c.editor.read(cx).value() != c.sent
+            })
+        {
+            return false;
+        }
+        let mut end = 0;
+        let mut handle = self.next_handle;
+        for splice in &edit.splices {
+            if splice.index < end
+                || splice.index > self.cells.len()
+                || splice.count > self.cells.len() - splice.index
+            {
+                return false;
+            }
+            end = splice.index + splice.count;
+            for cell in &splice.cells {
+                if cell.handle != handle
+                    || cell.text.contains('\0')
+                    || cell.text.len() > 16 * 1024 * 1024
+                {
+                    return false;
+                }
+                handle += 1;
+            }
+        }
+        true
     }
 
     fn changed(&mut self) {
@@ -155,14 +194,11 @@ impl Workbench {
                 }
                 for tab in &mut this.tabs {
                     let Tab::Notebook(book) = tab else { continue };
-                    let Some(handle) = book
-                        .cells
-                        .iter()
-                        .find(|c| c.editor == *editor)
-                        .map(|c| c.handle)
-                    else {
+                    let Some(cell) = book.cells.iter_mut().find(|c| c.editor == *editor) else {
                         continue;
                     };
+                    let handle = cell.handle;
+                    cell.sent = editor.read(cx).value();
                     book.changed();
                     let event = json!({"type":"notebook","op":"text","id":book.id,"handle":handle,
                                    "text":editor.read(cx).value().as_ref()});
@@ -189,6 +225,7 @@ impl Workbench {
             handle,
             markup: data.markup,
             language: data.language,
+            sent: editor.read(cx).value(),
             editor,
             output: data.output,
             browsers: BTreeMap::new(),
@@ -447,6 +484,68 @@ impl Workbench {
             });
         })
         .detach();
+    }
+
+    // Preflight every notebook before touching the first. Ranges refer to
+    // the original ordering. Retained cells keep their editor, undo history,
+    // previews and focus handles when other cells move around them.
+    pub(super) fn apply_notebook_edits(
+        &mut self,
+        edits: Vec<Edit>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<usize>> {
+        if !self.trust.trusted || edits.is_empty() {
+            return None;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut checked = Vec::new();
+        for edit in edits {
+            let ix = self.notebook_by_id(&edit.id)?;
+            let Tab::Notebook(book) = &self.tabs[ix] else {
+                return None;
+            };
+            if !seen.insert(ix) || !book.accepts(&edit, cx) {
+                return None;
+            }
+            checked.push((ix, edit));
+        }
+        let mut selections = Vec::new();
+        for (ix, edit) in checked {
+            let Tab::Notebook(book) = &mut self.tabs[ix] else {
+                unreachable!()
+            };
+            let selected = book.cells.get(book.selected).map(|cell| cell.handle);
+            let structural = !edit.splices.is_empty();
+            for splice in edit.splices.into_iter().rev() {
+                book.next_handle += splice.cells.len() as u64;
+                let added = splice
+                    .cells
+                    .into_iter()
+                    .map(|data| Self::make_cell(data, &book.id, &book.budget, window, cx));
+                book.cells
+                    .splice(splice.index..splice.index + splice.count, added);
+            }
+            book.revision += 1;
+            book.dirty |= edit.dirty;
+            if structural {
+                let kept =
+                    selected.and_then(|handle| book.cells.iter().position(|c| c.handle == handle));
+                book.selected =
+                    kept.unwrap_or_else(|| book.selected.min(book.cells.len().saturating_sub(1)));
+                if !book.cells.is_empty() {
+                    book.scroll.scroll_to_item(book.selected);
+                }
+                if ix == self.active && kept.is_none() {
+                    book.focus(&self.focus, window, cx);
+                }
+            }
+            selections.push(book.selected);
+        }
+        self.sync_tabs();
+        self.title(window);
+        cx.notify();
+        Some(selections)
     }
 
     pub(super) fn notebook_event(
