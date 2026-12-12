@@ -20,18 +20,27 @@ function quickOpen({ request, ext, send }) {
   return {
     // VS Code may start a picker before the extension's item promise resolves.
     async $show(instance, options, token) {
+      let cancellation;
       const items = await new Promise(resolve => {
         waiting.set(instance, resolve);
-        token.onCancellationRequested(() => resolve(undefined));
+        cancellation = token.onCancellationRequested(() => resolve(undefined));
       });
+      cancellation.dispose();
       waiting.delete(instance);
       if (!items || token.isCancellationRequested) return;
+      const many = options.canPickMany === true;
+      const choices = items.filter(item => item.type !== 'separator').map(({ handle, label, description, picked }) =>
+        ({ handle, label, description, picked: many && picked === true ? true : undefined }));
       const { ok, value } = await request({
         type: 'pick', title: options.title, placeholder: options.placeHolder || options.prompt,
-        items: items.filter(item => item.type !== 'separator').map(({ handle, label, description }) =>
-          ({ handle, label, description })),
+        items: choices, canPickMany: many || undefined,
       }, token);
-      if (ok && typeof value === 'number') return options.canPickMany ? [value] : value;
+      if (!ok) return;
+      if (!many) return choices.find(item => item.handle === value)?.handle;
+      if (!Array.isArray(value)) return;
+      // Handles index the original array, which can have gaps for separators.
+      const handles = new Set(value);
+      return choices.filter(item => handles.has(item.handle)).map(item => item.handle);
     },
     $setItems(instance, items) { waiting.get(instance)?.(items); },
     $setError(instance) { waiting.get(instance)?.(undefined); },

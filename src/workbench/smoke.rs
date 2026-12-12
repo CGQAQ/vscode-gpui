@@ -1993,6 +1993,33 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|line| line == "Tab closed true"));
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == tab_count);
     println!("Verified live tab labels, dirty state, active tab and extension-requested close.");
+    let selected_picks = |a: &Workbench, _: &App| {
+        a.picker
+            .as_ref()
+            .and_then(Picker::checked)
+            .map(|checked| checked.iter().copied().collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    view.read_with(cx, |a, _| a.execute("uiTest.pick"));
+    wait_for!(|a: &Workbench, cx: &App| selected_picks(a, cx) == [0, 3]);
+    key(cx, "space");
+    key(cx, "b");
+    wait_for!(|a: &Workbench, _: &App| a.choices.len() == 1 && a.choices[0].title == "Beta");
+    key(cx, "space");
+    wait_for!(|a: &Workbench, cx: &App| selected_picks(a, cx) == [2, 3]);
+    draw(cx, "quick-pick-many");
+    key(cx, "enter");
+    wait_for!(
+        |a: &Workbench, _: &App| a.picker.is_none() && a.output.iter().any(|s| s.contains("[2,3]"))
+    );
+    view.read_with(cx, |a, _| a.execute("uiTest.pick"));
+    wait_for!(|a: &Workbench, cx: &App| selected_picks(a, cx) == [0, 3]);
+    key(cx, "escape");
+    wait_for!(|a: &Workbench, _: &App| a.picker.is_none()
+        && a.output.iter().any(|s| s.contains("pick dismissed")));
+    println!(
+        "Verified multi-select quick picks, initial checks, filtering, confirmation and cancellation."
+    );
     view.read_with(cx, |a, _| {
         a.send(json!({"type":"command","id":"uiTest.progress","args":["wait"]}))
     });

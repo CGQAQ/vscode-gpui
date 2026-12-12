@@ -57,7 +57,10 @@ function request(message, token) {
     };
     const interactive = ['pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'closeTabs'];
     const timer = interactive.includes(message.type) ? undefined : setTimeout(finish, 30000);
-    const cancellation = token?.onCancellationRequested(() => finish());
+    const cancellation = token?.onCancellationRequested(() => {
+      if (message.type === 'pick') send({ type: 'dismissPick', requestId });
+      finish();
+    });
     requests.set(requestId, finish);
     send({ ...message, requestId });
   });

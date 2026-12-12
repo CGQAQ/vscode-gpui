@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.58.0
+
+Extension Quick Picks support multiple selections, initially checked choices, keyboard and mouse toggles, filtering and cancellation. Duplicate labels retain their distinct identities.
+
 ## 0.57.0
 
 Create or switch local Git branches from the status bar or Command Palette. The editor verifies that the source and destination commits still match the reviewed branches and asks Git to protect ignored files.

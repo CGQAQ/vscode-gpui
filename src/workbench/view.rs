@@ -127,6 +127,10 @@ fn label(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 fn button(id: &'static str, text: &'static str, cx: &mut Context<Workbench>) -> Stateful<Div> {
+    button_base(id, text, cx)
+        .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
+}
+fn button_base(id: &'static str, text: &'static str, cx: &gpui::App) -> Stateful<Div> {
     let colors = theme::palette(cx);
     row()
         .id(id)
@@ -140,7 +144,6 @@ fn button(id: &'static str, text: &'static str, cx: &mut Context<Workbench>) -> 
         .hover(|s| s.bg(rgb(colors.button_hover)))
         .cursor_pointer()
         .child(text)
-        .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
 }
 fn list_row(ix: usize, selected: bool, colors: theme::Palette) -> Stateful<Div> {
     row()
@@ -1503,6 +1506,31 @@ impl Workbench {
                                         s.bg(rgb(colors.active)).text_color(rgb(colors.active_text))
                                     })
                                     .when(!active, |s| s.hover(|s| s.bg(rgb(colors.selected))))
+                                    .when_some(
+                                        this.picker.as_ref().and_then(Picker::checked),
+                                        |s, checked| {
+                                            let marked = checked.contains(&choice.index);
+                                            s.child(
+                                                row()
+                                                    .size(px(15.))
+                                                    .flex_shrink_0()
+                                                    .justify_center()
+                                                    .rounded(px(3.))
+                                                    .border_1()
+                                                    .border_color(rgb(if active {
+                                                        colors.active_text
+                                                    } else {
+                                                        colors.dim
+                                                    }))
+                                                    .text_size(px(12.))
+                                                    .when(marked, |s| {
+                                                        s.bg(rgb(colors.button))
+                                                            .text_color(rgb(colors.button_text))
+                                                            .child("✓")
+                                                    }),
+                                            )
+                                        },
+                                    )
                                     .when_some(choice.glyph, |s, glyph| {
                                         s.child(icon(
                                             glyph,
@@ -1528,9 +1556,11 @@ impl Workbench {
                                             }))
                                             .child(choice.detail.clone()),
                                     )
-                                    .on_click(
-                                        cx.listener(move |this, _, w, cx| this.choose(ix, w, cx)),
-                                    )
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        if !this.toggle_choice(ix, w, cx) {
+                                            this.choose(ix, w, cx)
+                                        }
+                                    }))
                             })
                             .collect()
                     }),
@@ -1561,6 +1591,26 @@ impl Workbench {
                 _ => "No matching results",
             };
             picker_view = picker_view.child(div().p(px(7.)).child(message));
+        }
+        if let Some(checked) = picker.checked() {
+            picker_view =
+                picker_view.child(
+                    row()
+                        .pt(px(6.))
+                        .gap(px(8.))
+                        .text_size(px(12.))
+                        .text_color(rgb(colors.dim))
+                        .child(format!("{} selected", checked.len()))
+                        .child(div().flex_1().truncate().child("Space to toggle"))
+                        .child(
+                            tool_button("picker-cancel", "Cancel (Escape)", cx)
+                                .child(icon(icons::CLOSE, 16., colors.text))
+                                .on_click(cx.listener(|this, _, w, cx| this.dismiss(w, cx))),
+                        )
+                        .child(button_base("picker-accept", "OK", cx).on_click(
+                            cx.listener(|this, _, w, cx| this.choose(this.selected, w, cx)),
+                        )),
+                );
         }
         row()
             .absolute()

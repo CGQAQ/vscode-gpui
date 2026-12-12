@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 
 pub(super) enum Picker {
     Commands,
@@ -30,6 +31,7 @@ pub(super) enum Picker {
         title: Option<String>,
         placeholder: Option<String>,
         items: Option<Vec<host::PickItem>>,
+        checked: Option<BTreeSet<usize>>,
     },
     Locations {
         targets: Vec<language::Target>,
@@ -37,7 +39,30 @@ pub(super) enum Picker {
     },
 }
 
+// The extension's original handles remain stable when the list is filtered,
+// re-ranked, or contains gaps left by separators.
+pub(super) fn checked_handles(
+    many: bool,
+    items: Option<&[host::PickItem]>,
+) -> Option<BTreeSet<usize>> {
+    let items = items?;
+    many.then(|| {
+        items
+            .iter()
+            .filter(|item| item.picked)
+            .map(|item| item.handle)
+            .collect()
+    })
+}
+
 impl Picker {
+    pub(super) fn checked(&self) -> Option<&BTreeSet<usize>> {
+        match self {
+            Self::Extension { checked, .. } => checked.as_ref(),
+            _ => None,
+        }
+    }
+
     pub(super) fn prompt(&self) -> &str {
         match self {
             Self::Modes(_) => "Select Language Mode",
@@ -67,7 +92,7 @@ pub(super) struct Choice {
     pub glyph: Option<&'static [u8]>,
     pub title: String,
     pub detail: String,
-    index: usize,
+    pub(super) index: usize,
     score: usize,
 }
 
@@ -336,12 +361,38 @@ impl Workbench {
             Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. }
         ) {
             list.sort_by_key(|c| c.score);
-            list.truncate(200);
+            if picker.checked().is_none() {
+                list.truncate(200);
+            }
         }
         self.choices = list;
         self.selected = 0;
         self.choice_scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
+    }
+
+    pub(super) fn toggle_choice(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(Picker::Extension {
+            checked: Some(checked),
+            ..
+        }) = &mut self.picker
+        else {
+            return false;
+        };
+        if let Some(choice) = self.choices.get(ix) {
+            if !checked.remove(&choice.index) {
+                checked.insert(choice.index);
+            }
+            self.selected = ix;
+            window.focus(&self.query.focus_handle(cx), cx);
+            cx.notify();
+        }
+        true
     }
 
     pub(super) fn choose(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -447,9 +498,15 @@ impl Workbench {
                 self.set_selection(self.active, pos, pos, cx);
             }
             Picker::Extension {
-                request_id, items, ..
+                request_id,
+                items,
+                checked,
+                ..
             } => {
-                if items.is_none() {
+                if let Some(checked) = checked {
+                    // An accepted empty list is different from dismissing the picker.
+                    self.reply(request_id, true, json!(checked));
+                } else if items.is_none() {
                     self.reply(request_id, true, json!(query.as_ref()));
                 } else {
                     self.reply(request_id, item.is_some(), json!(item));
@@ -478,6 +535,9 @@ impl Workbench {
             match key {
                 "escape" => self.dismiss(window, cx),
                 "enter" => self.choose(self.selected, window, cx),
+                "space"
+                    if event.keystroke.modifiers == Default::default()
+                        && self.toggle_choice(self.selected, window, cx) => {}
                 "up" | "down" if count > 0 => {
                     self.selected =
                         (self.selected + if key == "up" { count - 1 } else { 1 }) % count;
@@ -578,6 +638,37 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quick_pick_preserves_sparse_handles_and_accepted_empty_selection() {
+        let wire = json!({"type":"pick", "requestId":1, "canPickMany":true,
+            "items":[{"handle":0,"label":"Two","picked":true}, {"handle":2,"label":"One"},
+                {"handle":3,"label":"Two","picked":true}]});
+        let host::Event::Pick {
+            items,
+            can_pick_many,
+            ..
+        } = serde_json::from_value(wire).unwrap()
+        else {
+            panic!()
+        };
+        let items = items.as_deref();
+        assert_eq!(json!(checked_handles(can_pick_many, items)), json!([0, 3]));
+        assert_eq!(json!(checked_handles(true, Some(&[]))), json!([]));
+        assert!(checked_handles(false, items).is_none());
+        assert!(checked_handles(true, None).is_none());
+        let single: host::Event = serde_json::from_value(json!({
+            "type":"pick","requestId":2,"items":[{"handle":5,"label":"single"}]
+        }))
+        .unwrap();
+        assert!(matches!(
+            single,
+            host::Event::Pick {
+                can_pick_many: false,
+                ..
+            }
+        ));
+    }
+
     #[test]
     fn direct_match_beats_subsequence() {
         assert!(score("RUST", "rust") < score("run set", "rust"));

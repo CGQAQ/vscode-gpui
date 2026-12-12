@@ -20,6 +20,24 @@ exports.activate = context => {
     }));
   }
 
+  let source;
+  context.subscriptions.push(commands.registerCommand('uiTest.cancelPick', () => source?.cancel()));
+  register('pick', async (many = true) => {
+    const { CancellationTokenSource, QuickPickItemKind } = require('vscode');
+    source = new CancellationTokenSource();
+    const values = [
+      { label: 'Alpha', picked: true },
+      { label: 'Other', kind: QuickPickItemKind.Separator },
+      { label: 'Beta' }, { label: 'Alpha', description: 'Another', picked: true },
+    ];
+    try {
+      const result = await window.showQuickPick(Promise.resolve(values),
+        { placeHolder: 'Select values', canPickMany: many }, source.token);
+      if (result === undefined) return 'pick dismissed';
+      return many ? result.map(item => values.indexOf(item)) : values.indexOf(result);
+    } finally { source.dispose(); }
+  });
+
   register('clipboard', async (operation, text) => {
     if (operation === 'write') return env.clipboard.writeText(text);
     return env.clipboard.readText();

@@ -142,6 +142,9 @@ impl Workbench {
     pub(super) fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.disconnect_saves(cx);
         self.host = None;
+        if matches!(self.picker, Some(Picker::Extension { .. })) {
+            self.dismiss(window, cx);
+        }
         self.refresh_file_icons(cx);
         self.cancel_completion(cx);
         self.refresh_inline(false, window, cx);
@@ -533,15 +536,25 @@ impl Workbench {
                 };
                 self.reply(request_id, ok, Value::Null);
             }
+            Event::DismissPick { request_id } => {
+                if matches!(self.picker, Some(Picker::Extension { request_id: id, .. }) if id == request_id)
+                {
+                    // The extension already cancelled this request. Do not send a second response.
+                    self.picker = None;
+                    self.focus_editor(window, cx);
+                }
+            }
             Event::Pick {
                 request_id,
                 title,
                 placeholder,
                 initial_value,
                 items,
+                can_pick_many,
             } => {
                 self.pick(
                     Picker::Extension {
+                        checked: picker::checked_handles(can_pick_many, items.as_deref()),
                         request_id,
                         title,
                         placeholder,

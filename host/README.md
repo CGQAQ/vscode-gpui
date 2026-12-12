@@ -46,7 +46,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor and Explorer context menus, editor title menu, ordered groups and nested submenus |
 | File icon themes | Native picker for `contributes.iconThemes`, file and folder rules, language IDs, light and high contrast overrides, bounded PNG and simple SVG icons |
 | Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, the native picker, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
-| UI | Notifications, action prompts, single-choice quick picks, plain text input, status items with leading Codicons, cancellable progress, clipboard consent, native file/folder dialogs and output |
+| UI | Notifications, action prompts, single and multi-select quick picks, plain text input, status items with leading Codicons, cancellable progress, clipboard consent, native file/folder dialogs and output |
 | [Tasks](../docs/tasks.md) | JSONC workspace tasks, parallel and sequential dependencies, compound tasks, extension providers, shell, process and custom executions, lifecycle events and cancellation |
 | Terminals | Extension-created processes and pseudoterminals, session-scoped environment variable collections for new processes, input, output, resize and lifecycle events |
 | Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
@@ -167,7 +167,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `workspaceEdit` | `requestId, changes` proposes a batch of `path, text` with either an open document `version` or the closed file’s `original` text including its BOM and optional `encoding` for UTF-16 |
 | `lookup` | `id?, path, version, feature, markdown?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |
 | `selection` | `path, anchor, activePosition` requests the native selection |
-| `pick` | `requestId, title?, placeholder?, initialValue?, items?`. Return the selected numeric handle, or a string when items are absent. Cancel with `ok: false` |
+| `pick` | `requestId, title?, placeholder?, initialValue?, items?, canPickMany?`. Return the selected numeric handle, an array of checked handles for a multi-select picker, or a string when items are absent. Cancel with `ok: false` |
 | `secondaryViews` | `views` lists available secondary webviews with `viewId, title, extensionId, actions?`. Each action has `id, title` and an optional `icon` containing a single Codicon character |
 | `secondaryBar` | `visible?` sets visibility or toggles the secondary side bar when omitted |
 | `clipboard`, `fileDialog` | `requestId, operation` asks for a clipboard read or write, or a native path selection |

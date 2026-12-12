@@ -13,6 +13,38 @@ async function setup(t) {
   return { h, run, root: info.root, file: info.path };
 }
 
+test('quick picks preserve initial checks and original item identity through separators and cancellation', async t => {
+  const { h, run } = await setup(t);
+  run('pick');
+  const first = await h.next('pick');
+  assert.equal(first.canPickMany, true);
+  assert.deepEqual(first.items, [
+    { handle: 0, label: 'Alpha', picked: true },
+    { handle: 2, label: 'Beta' },
+    { handle: 3, label: 'Alpha', description: 'Another', picked: true },
+  ]);
+  h.result(first, [3, 2, 2, 1, 98]);
+  assert.deepEqual(await h.message(), [2, 3]);
+  run('pick');
+  h.result(await h.next('pick'), []);
+  assert.deepEqual(await h.message(), []);
+  run('pick');
+  h.result(await h.next('pick'), null, false);
+  assert.equal(await h.message(), 'pick dismissed');
+  run('pick');
+  const pending = await h.next('pick');
+  run('cancelPick');
+  assert.equal((await h.next('dismissPick')).requestId, pending.requestId);
+  assert.equal(await h.message(), 'pick dismissed');
+  h.result(pending, [0]);
+  run('pick', false);
+  const single = await h.next('pick');
+  assert.equal(single.canPickMany, undefined);
+  h.result(single, 0);
+  assert.equal(await h.message(), 0);
+  await h.stop();
+});
+
 test('clipboard requests are individually authorized and denied contents stay private', async t => {
   const { h, run } = await setup(t);
   const text = 'mock clipboard line\n🧪';

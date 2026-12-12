@@ -223,6 +223,8 @@ pub struct Custom {
 #[derive(Debug, Deserialize)]
 pub struct PickItem {
     pub handle: usize,
+    #[serde(default)]
+    pub picked: bool,
     pub label: String,
     pub description: Option<String>,
 }
@@ -423,6 +425,11 @@ pub enum Event {
         placeholder: Option<String>,
         initial_value: Option<String>,
         items: Option<Vec<PickItem>>,
+        #[serde(default)]
+        can_pick_many: bool,
+    },
+    DismissPick {
+        request_id: u64,
     },
     CloseCustom {
         id: String,
