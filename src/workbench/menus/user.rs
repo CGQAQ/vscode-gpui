@@ -143,6 +143,8 @@ pub(super) struct Keys {
     explorer: bool,
     sidebar: bool,
     panel: bool,
+    watching: bool,
+    can_watch: bool,
 }
 
 impl Keys {
@@ -169,6 +171,8 @@ impl Keys {
             explorer: wb.explorer.focus.is_focused(window),
             sidebar: wb.sidebar_visible,
             panel: wb.bottom_visible,
+            watching: wb.testing.watching,
+            can_watch: wb.testing.can_watch,
         }
     }
 
@@ -194,6 +198,8 @@ impl Keys {
             "explorerViewletFocus" | "filesExplorerFocus" => self.explorer,
             "sideBarVisible" => self.sidebar,
             "panelVisible" => self.panel,
+            "testing.isContinuousModeOn" => self.watching,
+            "testing.supportsContinuousRun" => self.can_watch,
             "isMac" => cfg!(target_os = "macos"),
             "isLinux" => cfg!(target_os = "linux"),
             "isWindows" => cfg!(target_os = "windows"),

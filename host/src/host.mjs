@@ -107,7 +107,7 @@ const tasks = createTasks({ ext, activate, workspace: init.workspace, terminals,
   activeFile: docs.activeFile, send, request, report, dispatch });
 
 const scm = createScm({ ext, activate, execute, send, dispatch, menus });
-const testing = createTesting({ ext, activate, send, dispatch });
+const testing = createTesting({ ext, activate, send, dispatch, request, menus });
 const debug = createDebug({
   ext, init, docs, request, send, report, workspace: init.workspace, activate, dispatch,
   runDebugTask: tasks.runDebugTask,
@@ -123,7 +123,7 @@ const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
 async function execute(id, args = []) {
-  if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id) });
+  if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id), args });
   if (acceptSuggestion.has(id)) return send({ type: 'acceptSuggestion', alternative: acceptSuggestion.get(id) });
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
@@ -388,6 +388,7 @@ for await (const line of input) {
 disconnected = true;
 docs.cancelQueries();
 tasks.shutdown();
+testing.shutdown();
 trees.shutdown();
 for (const finish of requests.values()) finish();
 await debug.shutdown()?.catch(report);

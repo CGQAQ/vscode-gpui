@@ -1,10 +1,30 @@
 use super::*;
+use host::testing::Watch;
 
 pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8 2h8m-6 0v7l-7 11q-1 2 2 2h14q3 0 2-2L14 9V2M7 14h10"/></svg>"#;
 pub(super) const RUN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 2v12l10-6z"/></svg>"#;
 pub(super) const STOP: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg>"#;
 
+const WATCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><path d="M6 5v6l5-3z"/></svg>"#;
+const WATCHING: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><rect x="6" y="6" width="4" height="4"/></svg>"#;
+
 impl Workbench {
+    pub(super) fn continuous_control(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        if !self.testing.watching {
+            return tool(
+                "testing.startContinuousRun",
+                WATCH,
+                "Start Continuous Run",
+                cx,
+            );
+        }
+        tool_button("testing.stopContinuousRun", "Stop Continuous Run", cx)
+            .child(icon(WATCHING, 16., theme::palette(cx).link))
+            .on_click(
+                cx.listener(|app, _, w, cx| app.command(&Cmd("testing.stopContinuousRun"), w, cx)),
+            )
+    }
+
     pub(super) fn testing_view(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let body = col().flex_1().min_h_0().text_size(px(13.));
@@ -73,6 +93,7 @@ impl Workbench {
         };
         row()
             .id(("test", ix))
+            .group("test-row")
             .w_full()
             .h(px(24.))
             .pl(px(4. + item.depth as f32 * 12.))
@@ -117,6 +138,39 @@ impl Workbench {
                         .text_size(px(11.))
                         .text_color(rgb(colors.dim))
                         .child(format!("{duration} ms")),
+                )
+            })
+            .when_some(item.watch, |s, watch| {
+                let id = item.id.clone();
+                let (tip, glyph, tint) = match watch {
+                    Watch::Active => ("Stop Continuous Run", WATCHING, colors.link),
+                    Watch::Inherited => ("Continuous Run enabled by parent", WATCH, colors.dim),
+                    Watch::Available => (
+                        "Start Continuous Run (Shift-click to choose profiles)",
+                        WATCH,
+                        colors.text,
+                    ),
+                };
+                s.child(
+                    tool_button(("watch-test", ix), tip, cx)
+                        .size(px(20.))
+                        .child(icon(glyph, 15., tint))
+                        .when(watch != Watch::Active, |s| {
+                            s.invisible().group_hover("test-row", |s| s.visible())
+                        })
+                        .when(watch != Watch::Inherited, |s| {
+                            s.on_click(cx.listener(move |app, event: &gpui::ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                let op = if watch == Watch::Active {
+                                    "unwatch"
+                                } else if event.modifiers().shift {
+                                    "watchUsing"
+                                } else {
+                                    "watch"
+                                };
+                                app.test_action(op, Some(&id), cx);
+                            }))
+                        }),
                 )
             })
             .when(item.runnable && !self.testing.running, |s| {

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.89.0
+
+The Testing view can run supported profiles continuously for an entire workspace, a suite or one test. Profiles control reruns. Stopping a single run leaves the watcher available until you stop continuous mode.
+
 ## 0.88.0
 
 Fold and unfold code with native keyboard shortcuts, the editor menu or the Command Palette. Language extensions can supply folding regions. Navigating into a folded block reveals the target without editing the file.

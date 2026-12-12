@@ -30,6 +30,7 @@ impl Workbench {
         }
         if self.tasks.busy()
             || self.testing.running
+            || self.testing.watching
             || self.debug.status != host::debug::Status::Idle
         {
             self.message(

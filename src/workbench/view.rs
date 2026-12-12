@@ -523,6 +523,9 @@ impl Workbench {
                         ))
                     })
                     .when(self.sidebar == Sidebar::Testing, |s| {
+                        let s = s.when(self.testing.watching || self.testing.can_watch, |s| {
+                            s.child(self.continuous_control(cx))
+                        });
                         if self.testing.running {
                             s.child(tool(
                                 "testing.cancelRun",

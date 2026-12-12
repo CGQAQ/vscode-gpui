@@ -590,6 +590,56 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_CONTINUOUS_PROBE").is_some() {
+        wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("testing.startContinuousRun"), w, cx);
+            })
+            .unwrap();
+        wait_for!(|a: &Workbench, _: &App| a.testing.watching
+            && !a.testing.running
+            && a.testing.output.contains("Continuous Suite #1")
+            && a.testing
+                .items
+                .iter()
+                .any(|i| i.watch == Some(host::testing::Watch::Active)));
+        let change = |cx: &mut gpui::AsyncApp, value: &'static str| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    app.tabs[app.active]
+                        .doc()
+                        .unwrap()
+                        .editor
+                        .update(cx, |editor, cx| editor.replace_all(value, w, cx));
+                })
+                .unwrap();
+        };
+        change(cx, "fail");
+        wait_for!(|a: &Workbench, _: &App| a.testing.watching
+            && a.testing.output.contains("Changed input failed")
+            && a.testing.items.iter().any(|i| i.state == "failed"));
+        draw(cx, "continuous-testing");
+        change(cx, "hold");
+        wait_for!(|a: &Workbench, _: &App| a.testing.watching
+            && a.testing.running
+            && a.testing.output.contains("Continuous Suite #3"));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("testing.stopContinuousRun"), w, cx);
+            })
+            .unwrap();
+        wait_for!(|a: &Workbench, _: &App| !a.testing.watching
+            && !a.testing.running
+            && a.testing.output.contains("Current run cancelled")
+            && a.output
+                .iter()
+                .any(|line| line.contains("Stopped watching Suite")));
+        println!(
+            "Verified automatic test reruns, failures, and cancellation via the native Testing view."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_DEBUG_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         super::debug_smoke::exercise(handle, &view, &root, cx).await;

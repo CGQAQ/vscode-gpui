@@ -336,6 +336,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("testing.refreshTests", "Test: Refresh Tests", ""),
     ("testing.cancelRun", "Test: Cancel Test Run", ""),
+    (
+        "testing.startContinuousRun",
+        "Test: Start Continuous Run",
+        "",
+    ),
+    ("testing.stopContinuousRun", "Test: Stop Continuous Run", ""),
     ("debug.view", "View: Run and Debug", "cmd-shift-d"),
     ("debug.start", "Debug: Start Debugging / Continue", "f5"),
     ("debug.stop", "Debug: Stop", "shift-f5"),
@@ -851,17 +857,20 @@ impl Workbench {
             "testing.runAll"
             | "testing.debugAll"
             | "testing.coverageAll"
+            | "testing.startContinuousRun"
             | "testing.refreshTests" => {
                 self.show_side(Sidebar::Testing, window, cx);
                 let op = match cmd.0 {
                     "testing.runAll" => "run",
                     "testing.debugAll" => "debug",
                     "testing.coverageAll" => "coverage",
+                    "testing.startContinuousRun" => "watch",
                     _ => "refresh",
                 };
                 self.test_action(op, None, cx);
             }
             "testing.cancelRun" => self.test_action("cancel", None, cx),
+            "testing.stopContinuousRun" => self.test_action("unwatch", None, cx),
             "extensions" => self.show_side(Sidebar::Extensions, window, cx),
             "search" => self.show_side(Sidebar::Search, window, cx),
             "search.replace" => {

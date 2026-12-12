@@ -74,6 +74,8 @@ Claude Code may ask you to trust the folder and sign in. Review the folder befor
 
 Choose the flask in the Activity Bar or **View: Show Testing**. Expand a suite, use its play button or run **Test: Run All Tests**. Click a test with a source location to open it. The results area shows output and failures. Extensions can provide debug and coverage profiles. Coverage is shown as counts per file.
 
+Choose **Start Continuous Run** in Testing for extensions that support it. Use the circular arrow on a suite or test to narrow the scope. Shift-click to choose profiles. **Stop Continuous Run** ends the subscription. Cancelling an individual test run leaves the subscription active.
+
 ## Use an extension terminal
 
 Use **Terminal: Create New Terminal** or the **+** button to open another private shell. In multi-folder workspaces, choose the starting folder. The active file’s folder is listed first.

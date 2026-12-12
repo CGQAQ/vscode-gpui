@@ -31,7 +31,34 @@ exports.activate = context => {
   controller.createRunProfile('Alternate', vscode.TestRunProfileKind.Run, () => {
     throw new Error('Expected default profile');
   });
-  controller.createRunProfile('Run', vscode.TestRunProfileKind.Run, async (request, token) => {
+  const profile = controller.createRunProfile('Run', vscode.TestRunProfileKind.Run, async (request, token) => {
+    if (request.continuous) {
+      const test = request.include?.[0] ?? suite;
+      let n = 0;
+      const execute = text => {
+        if (token.isCancellationRequested) return;
+        const run = controller.createTestRun(request, 'Continuous ' + test.label + ' #' + ++n);
+        run.started(test);
+        if (text === 'hold') {
+          run.token.onCancellationRequested(() => {
+            run.appendOutput('Current run cancelled\r\n');
+            run.skipped(test);
+            run.end();
+          });
+          return;
+        }
+        if (text === 'fail') run.failed(test, new vscode.TestMessage('Changed input failed'));
+        else run.passed(test, n);
+        run.end();
+      };
+      const changes = vscode.workspace.onDidChangeTextDocument(({ document }) => execute(document.getText()));
+      token.onCancellationRequested(() => {
+        changes.dispose();
+        vscode.window.showInformationMessage('Stopped watching ' + test.label);
+      });
+      execute('initial');
+      return;
+    }
     const run = controller.createTestRun(request);
     try {
       for (const test of request.include ?? [ok, fail]) {
@@ -50,7 +77,18 @@ exports.activate = context => {
     } finally {
       run.end();
     }
-  }, true);
+  }, true, undefined, true);
+  const command = (id, handler) => context.subscriptions.push(vscode.commands.registerCommand(id, handler));
+  command('fixture.startWatch', () => vscode.commands.executeCommand('vscode.startContinuousTestRun', profile, [ok]));
+  command('fixture.stopWatch', () => vscode.commands.executeCommand('vscode.stopContinuousTestRun', [suite]));
+  command('fixture.disableWatch', () => { profile.supportsContinuousRun = false; });
+  command('fixture.moreProfiles', () => {
+    const tag = new vscode.TestTag('eligible');
+    ok.tags = [tag];
+    controller.createRunProfile('Tagged Debug', vscode.TestRunProfileKind.Debug, () => {
+      throw new Error('Watch failed to start');
+    }, false, tag, true);
+  });
   context.subscriptions.push(vscode.commands.registerCommand('fixture.detachedTests', () => {
     const run = controller.createTestRun(new vscode.TestRunRequest([ok]));
     run.errored(ok, new vscode.TestMessage('outside run'));

@@ -1,3 +1,4 @@
+import { continuousTesting } from './continuous-testing.mjs';
 import { randomUUID } from 'node:crypto';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
@@ -9,7 +10,7 @@ import { TestResultState as State, TestDiffOpType as Op, TestItemExpandState as 
 const text = value => typeof value === 'string' ? value : value?.value ?? '';
 const under = (root, id) => root === id || TestId.isChild(root, id);
 
-export function createTesting({ ext, activate, send, dispatch }) {
+export function createTesting({ ext, activate, send, dispatch, request, menus }) {
   const api = ext.ExtHostTesting;
   const controllers = new Map();
   const nodes = new Map();
@@ -21,6 +22,9 @@ export function createTesting({ ext, activate, send, dispatch }) {
   let opened = false;
   let observing = false;
   let timer;
+  let lastContinuous;
+  let lastAvailable;
+  const continuous = continuousTesting({ api, controllers, nodes, request, changed, append, dispatch });
 
   function profile(id, group = Group.Run) {
     const profiles = controllers.get(TestId.root(id))?.profiles;
@@ -37,6 +41,7 @@ export function createTesting({ ext, activate, send, dispatch }) {
 
   function publish() {
     timer = undefined;
+    continuous.reconcile();
     const children = new Map();
     for (const { item } of nodes.values()) {
       const parent = TestId.parentId(item.extId);
@@ -60,7 +65,7 @@ export function createTesting({ ext, activate, send, dispatch }) {
         const uri = URI.revive(item.uri);
         const expandable = children.has(id) || nodes.get(id).expand !== Expand.NotExpandable;
         const result = results.get(id);
-        items.push({ id, label: item.label, description: item.description, depth, expandable,
+        items.push({ id, watch: continuous.state(id), label: item.label, description: item.description, depth, expandable,
           expanded: expanded.has(id), runnable: !!profile(id), error: text(item.error),
           path: uri?.scheme === 'file' ? uri.fsPath : undefined,
           line: (item.range?.startLineNumber ?? 1) - 1, column: (item.range?.startColumn ?? 1) - 1,
@@ -69,7 +74,13 @@ export function createTesting({ ext, activate, send, dispatch }) {
       }
     }
     visit(undefined, 0);
-    send({ type: 'testing', snapshot: { items, running: runs.size > 0, output } });
+    const watching = continuous.active;
+    const canWatch = continuous.available;
+    if (watching !== lastContinuous) menus.setContext('testing.isContinuousModeOn', watching);
+    if (canWatch !== lastAvailable) menus.setContext('testing.supportsContinuousRun', canWatch);
+    lastContinuous = watching;
+    lastAvailable = canWatch;
+    send({ type: 'testing', snapshot: { items, running: runs.size > 0, watching, canWatch, output } });
   }
 
   function clear(root, removing = false) {
@@ -120,6 +131,7 @@ export function createTesting({ ext, activate, send, dispatch }) {
 
   function finish(id) {
     if (!runs.delete(id)) return;
+    continuous.finished(id);
     for (const [key, result] of results) {
       if (result.run === id && [State.Queued, State.Running].includes(result.state)) results.delete(key);
     }
@@ -153,11 +165,15 @@ export function createTesting({ ext, activate, send, dispatch }) {
 
   const commands = new Map([
     ['testing.runAll', 'run'], ['testing.debugAll', 'debug'], ['testing.coverageAll', 'coverage'],
+    ['testing.startContinuousRun', 'watch'], ['testing.stopContinuousRun', 'unwatch'],
+    ['testing.startContinuousRunFromExtension', 'apiStart'], ['testing.stopContinuousRunFromExtension', 'apiStop'],
     ['testing.cancelRun', 'cancel'], ['testing.refreshTests', 'refresh'],
   ]);
   const groups = new Map([['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]]);
 
-  async function action({ op, id }) {
+  async function action({ op, id, args }) {
+    if (op === 'apiStart' || op === 'apiStop') return continuous.fromExtension(op, args);
+    if (op === 'unwatch') return continuous.stop(id);
     if (op === 'cancel') {
       for (const [run, source] of runs) {
         if (source) source.cancel();
@@ -172,6 +188,7 @@ export function createTesting({ ext, activate, send, dispatch }) {
       opened = false;
       throw error;
     });
+    if (op === 'watch' || op === 'watchUsing') return continuous.choose(id, opening, op === 'watchUsing');
     await opening;
     if (op === 'toggle' && nodes.has(id)) {
       if (!expanded.delete(id)) {
@@ -205,6 +222,7 @@ export function createTesting({ ext, activate, send, dispatch }) {
       changed();
     },
     $unregisterTestController(id) {
+      continuous.stop(id);
       controllers.delete(id);
       clear(id, true);
       if (observing) dispatch(api.$acceptDiff([{ op: Op.Remove, itemId: id }]));
@@ -225,6 +243,7 @@ export function createTesting({ ext, activate, send, dispatch }) {
           node.expand = item.expand ?? node.expand;
           Object.assign(node.item, item.item);
         }
+        if (op === Op.Remove) continuous.stop(itemId);
         if (op === Op.Remove || op === Op.Retire) clear(itemId, op === Op.Remove);
       }
       if (observing) dispatch(api.$acceptDiff(diff));
@@ -242,14 +261,16 @@ export function createTesting({ ext, activate, send, dispatch }) {
     $updateTestRunConfig(id, profile, patch) {
       const found = controllers.get(id)?.profiles.get(profile);
       if (found) Object.assign(found, patch);
+      continuous.reconcile();
       changed();
     },
     $removeTestProfile(id, profile) {
       controllers.get(id)?.profiles.delete(profile);
+      continuous.reconcile();
       changed();
     },
     $runTests: run,
-    $startedExtensionTestRun(req) { start(req.id, req.include); },
+    $startedExtensionTestRun(req) { continuous.started(req); start(req.id, req.include); },
     $finishedExtensionTestRun: finish,
     $startedTestRunTask(id, task) {
       if (runs.has(id) && task.name) append(task.name + '\n');
@@ -281,5 +302,5 @@ export function createTesting({ ext, activate, send, dispatch }) {
     },
     async $getCoverageDetails() { return []; },
   };
-  return { service, action, commands };
+  return { service, action, commands, shutdown: () => continuous.stop() };
 }
