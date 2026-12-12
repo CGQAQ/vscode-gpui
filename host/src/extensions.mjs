@@ -39,6 +39,7 @@ function loadExtension(root) {
   }));
   const events = new Set(manifest.activationEvents);
   for (const command of commands) events.add('onCommand:' + command.id);
+  for (const provider of many(contributes.authentication)) events.add('onAuthenticationRequest:' + provider.id);
   for (const language of many(contributes.languages)) events.add('onLanguage:' + language.id);
   const views = new Map();
   for (const view of Object.values(contributes.views ?? {}).flat()) {

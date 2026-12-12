@@ -11,6 +11,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createAccounts } from './accounts.mjs';
 import { setup } from './extensions.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createUI } from './ui.mjs';
@@ -42,7 +43,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const timer = message.type === 'pick' ? undefined : setTimeout(finish, 30000);
+    const timer = ['pick', 'consent', 'secret'].includes(message.type) ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => finish());
     requests.set(requestId, finish);
     send({ ...message, requestId });
@@ -97,6 +98,7 @@ async function findFiles(folder, options, token) {
 const extensionError = (id, error) => report(new Error(`${id.value}: ${error.message}`));
 const services = {
   ...docs.services, ...ui.services,
+  ...createAccounts({ ext, activate, request }),
   MainThreadStorage: storage,
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },

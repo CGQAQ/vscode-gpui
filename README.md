@@ -68,7 +68,11 @@ See [packaging notes](scripts/README.md) for runtime lookup and signing. The gen
 - [Documents](src/document.rs) support UTF-8 text up to 16 MiB. The save path checks the original bytes before replacement, preserves a UTF-8 BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. There is no automatic reload for external changes or session recovery. Workspace search returns the first hit per line, up to 500 lines, and skips files over 5 MiB.
 - [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host sees one active file-backed editor and its primary selection. Unsaved untitled buffers stay local until saved.
 - [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON messages, session state and theme variables. Native webviews currently require macOS.
-- Full parity still requires more workbench services, including debugger and task integration, custom trees and editors, notebooks, authentication, remote and browser hosts, extension-contributed menus and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
+- Full parity still requires more workbench services, including debugger and task integration, custom trees and editors, notebooks, OAuth callbacks, remote and browser hosts, extension-contributed menus and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
+
+## Releases
+
+See the [milestone log](CHANGELOG.md). Use `node scripts/version.mjs --check` to check package versions or `node scripts/version.mjs 0.x.0` with a numeric version to update them together. The app prints its version with `--version`.
 
 ## Verification
 

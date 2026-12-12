@@ -28,6 +28,10 @@ impl Launch {
         let mut files = vec![];
         let mut extensions = vec![];
         while let Some(arg) = args.next() {
+            if arg == "--version" || arg == "-V" {
+                println!("Code GPUI {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
             if arg == "--help" || arg == "-h" {
                 println!(
                     "code-gpui [folder] [files...] [--extension <trusted-extension-directory-or-vsix>]...\nExtensions run as your user. Only load trusted code in trusted workspaces."

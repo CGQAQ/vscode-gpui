@@ -1,5 +1,6 @@
 //! The native side of the Code - OSS bridge. Never block GPUI on an extension.
 mod queue;
+pub mod secrets;
 
 use crate::document::Pos;
 use anyhow::{Context, Result, ensure};
@@ -64,6 +65,18 @@ pub struct Problem {
 pub enum Event {
     Ready {
         extensions: Vec<Extension>,
+    },
+    Consent {
+        request_id: u64,
+        extension: String,
+        provider: String,
+        account: Option<String>,
+        scopes: Vec<String>,
+    },
+    Secret {
+        request_id: u64,
+        extension: String,
+        operation: secrets::Operation,
     },
     Message {
         level: String,

@@ -94,6 +94,50 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         match event {
+            Event::Secret {
+                request_id,
+                extension,
+                operation,
+            } => {
+                if let Some(host) = &self.host {
+                    let sender = host.sender.clone();
+                    cx.background_spawn(async move {
+                        let result = host::secrets::perform(&extension, operation);
+                        let _ = sender.send(json!({"type":"result","requestId":request_id,
+                            "ok":result.is_ok(),"value":result.ok()}));
+                    })
+                    .detach();
+                }
+            }
+            Event::Consent {
+                request_id,
+                extension,
+                provider,
+                account,
+                scopes,
+            } => {
+                let Some(host) = &self.host else {
+                    return Ok(());
+                };
+                let sender = host.sender.clone();
+                let account = account.unwrap_or_else(|| "a new account".into());
+                let details = format!(
+                    "Provider: {provider}\nAccount: {account}\nRequested scopes: {}\nAccess lasts until the extension host restarts.",
+                    scopes.join(", ")
+                );
+                let prompt = window.prompt(
+                    PromptLevel::Warning,
+                    &format!("Allow {extension} to access this account?"),
+                    Some(&details),
+                    &["Cancel", "Allow"],
+                    cx,
+                );
+                cx.spawn_in(window, async move |_, _| {
+                    let _ = sender.send(json!({"type":"result","requestId":request_id,
+                        "ok":matches!(prompt.await, Ok(1))}));
+                })
+                .detach();
+            }
             Event::Ready { extensions } => {
                 self.log(format!(
                     "Extension host started with {} extension(s).",
