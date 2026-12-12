@@ -1,33 +1,116 @@
-import { Placeholder, SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
+import { basename, dirname, parse } from 'node:path';
+import { Placeholder, SnippetParser, TextmateSnippet, Variable } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 
-// Parse in the LF coordinate space of the GPUI editor. The upstream parser
-// copies linked defaults, selects the first choice and adds a missing $0
-// when the template contains numbered placeholders.
-export function expandSnippet(template) {
-  const snippet = new SnippetParser().parse(template.replace(/\r\n|\r/g, '\n'), true);
-  const text = snippet.toString();
+const lf = text => text.replace(/\r\n|\r/g, '\n');
+const maxBytes = 16 * 1024 * 1024;
+
+// The parser clones linked defaults before returning. Count the cloned
+// markers as they are attached, so recursive references cannot build an
+// unbounded tree before we get a chance to check the rendered byte count.
+class BoundedSnippet extends TextmateSnippet {
+  remaining = 32768;
+  replace(child, replacements) {
+    const count = marker => {
+      if (--this.remaining < 0) throw new Error('Snippet contains too many linked markers');
+      for (const nested of marker.children) count(nested);
+    };
+    for (const marker of replacements) count(marker);
+    super.replace(child, replacements);
+  }
+}
+
+export function expandSnippet(template, { path, selectedText, lineIndex, currentLine, indent = '' } = {}) {
+  if (Buffer.byteLength(template) > 1024 * 1024 || !template.isWellFormed() || template.includes('\0')) {
+    throw new Error('Invalid or oversized snippet template');
+  }
+  let markers = 0;
+  for (const _ of template.matchAll(/\$(?=[\w{])/g)) {
+    if (++markers > 4096) throw new Error('Snippet contains too many markers');
+  }
+  // The parser treats malformed transforms as literal text. Reject those
+  // too when they would overwrite the selection they were meant to use.
+  if (selectedText && /(?:^|[^\\])(?:\\\\)*\$\{(?:SELECTION|TM_SELECTED_TEXT)\//.test(template)) {
+    throw new Error('Snippet selection transforms are unsupported');
+  }
+  // These are the two steps of SnippetParser.parse(template, true), with
+  // our own root so the parser's placeholder expansion can be bounded.
+  const parser = new SnippetParser();
+  const snippet = new BoundedSnippet();
+  parser.parseFragment(lf(template), snippet);
+  // Plain templates also place the caret at the end of the insertion,
+  // even if they replace identical text or share a suffix with the selection.
+  parser.ensureFinalTabstop(snippet, true, true);
+
+  const values = {
+    TM_FILENAME: path && basename(path),
+    TM_FILENAME_BASE: path && parse(path).name,
+    TM_FILEPATH: path,
+    TM_DIRECTORY: path && dirname(path),
+    TM_DIRECTORY_BASE: path && basename(dirname(path)),
+    TM_CURRENT_LINE: currentLine,
+    TM_LINE_INDEX: lineIndex == null ? undefined : String(lineIndex),
+    TM_LINE_NUMBER: lineIndex == null ? undefined : String(lineIndex + 1),
+  };
+  const selection = selectedText ? lf(selectedText) : undefined;
+  const parts = [];
   const tabstops = [];
-  let offset = 0, valid = true, final = false;
-  snippet.walk(marker => {
-    // Nested placeholders and transforms need edit tracking beyond simple
-    // linked ranges. Keep their default rendering without an editing session.
-    if (marker.transform) {
-      valid = false;
-      return false;
-    }
-    if (marker instanceof Placeholder) {
-      const { index } = marker;
-      if (tabstops.length >= 512 || !Number.isSafeInteger(index) || index > 0xffff_ffff ||
-          (index === 0 && final) || snippet.enclosingPlaceholders(marker).length) {
-        valid = false;
-        return false;
+  let offset = 0, bytes = 0, valid = true, final = false;
+  let whitespace = indent, leading = true;
+  function append(value, padding = '') {
+    bytes += Buffer.byteLength(value);
+    if (bytes > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
+    if (padding && value.includes('\n')) {
+      for (let i = value.indexOf('\n'); i >= 0; i = value.indexOf('\n', i + 1)) {
+        bytes += padding.length; // Only spaces and tabs.
+        if (bytes > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
       }
-      if (index === 0) final = true;
-      tabstops.push({ index, start: offset, end: offset + snippet.fullLen(marker) });
+      value = value.replace(/\n/g, '\n' + padding);
     }
-    offset += marker.len();
-    return true;
-  });
+    const lineStart = value.lastIndexOf('\n') + 1;
+    if (lineStart) {
+      whitespace = '';
+      leading = true;
+    }
+    if (leading) {
+      const spaces = /^[ \t]*/.exec(value.slice(lineStart))[0];
+      whitespace += spaces;
+      leading = lineStart + spaces.length === value.length;
+    }
+    parts.push(value);
+    offset += value.length;
+  }
+
+  // Render once, recording UTF-16 spans after all substitutions and
+  // indentation. Insert selection text literally, never as snippet syntax.
+  function render(marker, nested = false) {
+    const selected = marker instanceof Variable && (marker.name === 'TM_SELECTED_TEXT' || marker.name === 'SELECTION');
+    if (marker.transform) {
+      if (selected && selection) throw new Error('Snippet selection transforms are unsupported');
+      valid = false;
+    } else if (selected && selection) {
+      // The selected lines already contain their original indentation.
+      return append(selection, whitespace.startsWith(indent) ? whitespace.slice(indent.length) : whitespace);
+    } else if (marker instanceof Variable && Object.hasOwn(values, marker.name)) {
+      const value = values[marker.name];
+      if (value !== undefined) return append(value);
+    }
+    let stop;
+    if (valid && marker instanceof Placeholder) {
+      const { index } = marker;
+      if (nested || tabstops.length >= 512 || !Number.isSafeInteger(index) || index > 0xffff_ffff || (index === 0 && final)) {
+        valid = false;
+      } else {
+        if (index === 0) final = true;
+        stop = { index, start: offset };
+        tabstops.push(stop);
+      }
+    }
+    if (marker.len()) append(marker.toString(), indent);
+    for (const child of marker.children) render(child, nested || marker instanceof Placeholder);
+    if (stop) stop.end = offset;
+  }
+  render(snippet);
+  const text = parts.join('');
   return valid && final ? { text, tabstops } : { text };
 }
 

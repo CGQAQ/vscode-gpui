@@ -33,8 +33,11 @@ if (!existsSync(marker)) {
 
 const license = readFileSync('CODE-OSS-LICENSE.txt', 'utf8');
 await build({
-  entryPoints: ['src/host.mjs'],
-  outfile: 'dist/host.mjs',
+  // Isolate the loader for tests with the same Code - OSS JSONC and glob
+  // implementations. The app only ships the self-contained host.
+  entryPoints: ['src/host.mjs', 'src/snippet-files.mjs'],
+  outdir: 'dist',
+  outExtension: { '.js': '.mjs' },
   bundle: true,
   format: 'esm',
   target: 'node24',

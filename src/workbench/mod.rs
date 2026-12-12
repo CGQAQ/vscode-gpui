@@ -117,6 +117,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("install", "Extensions: Install VSIX for Workspace…", ""),
     ("vsix", "Extensions: Load from VSIX…", ""),
     ("complete", "Trigger Suggest", "ctrl-space"),
+    ("insertSnippet", "Snippets: Insert Snippet", ""),
     ("languageMode", "Change Language Mode", "cmd-k m"),
     ("hover", "Show Hover", "cmd-k cmd-i"),
     ("definition", "Go to Definition", "f12"),
@@ -605,6 +606,18 @@ impl Workbench {
                 self.language_command(cmd.0, window, cx)
             }
             "complete" => self.complete(window, cx),
+            "insertSnippet" => {
+                if self.active_path().is_some() && self.host.is_some() {
+                    self.cancel_completion(cx);
+                    self.execute("editor.action.insertSnippet");
+                } else {
+                    self.message(
+                        "info",
+                        "Open a saved document and load a snippet extension first.",
+                        cx,
+                    );
+                }
+            }
             "format" => {
                 if let Some(path) = self.active_path()
                     && self.host.is_some()

@@ -19,6 +19,7 @@ import { createTabs } from './tabs.mjs';
 import { createDiff } from './diff.mjs';
 import { setup } from './extensions.mjs';
 import { createDocuments, filePath } from './documents.mjs';
+import { createSnippetFiles } from './snippet-files.mjs';
 import { createTrees } from './trees.mjs';
 import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
@@ -74,7 +75,8 @@ const rpc = new RPCProtocol({
 }, null, null);
 const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
-const docs = createDocuments({ ext, request, send, languages, activate, report, execute });
+const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
+const docs = createDocuments({ ext, request, send, languages, activate, report, execute, snippetFiles });
 const ui = createUI({ ext, request, send, log, workspace });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });
@@ -97,6 +99,7 @@ const themes = createThemes({ extensions: init.extensions.allExtensions, ext, se
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
+  if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
   if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest' });
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
@@ -160,7 +163,8 @@ const services = {
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared,
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
-      'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest'])],
+      'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
+      'editor.action.insertSnippet'])],
     $fireCommandActivationEvent: id => activate('onCommand:' + id),
     $executeCommand: (id, args) => execute(id, args?.value ?? args),
   },

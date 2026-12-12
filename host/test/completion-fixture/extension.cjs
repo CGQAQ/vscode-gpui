@@ -54,6 +54,12 @@ exports.activate = context => {
           return waiting('provider', token);
         }
         if (mode === 'many') return Array.from({ length: 2100 }, (_, i) => new CompletionItem(String(i)));
+        if (mode === 'suffix') {
+          return [
+            Object.assign(new CompletionItem('()'), { range: new Range(position, position) }),
+            new CompletionItem('fooBar'),
+          ];
+        }
         if (mode === 'rank') {
           if (context.triggerKind !== CompletionTriggerKind.Invoke || context.triggerCharacter !== undefined) return;
           return [

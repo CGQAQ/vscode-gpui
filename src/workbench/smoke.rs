@@ -96,6 +96,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/decorations-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/completion-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/javascript-snippets"),
         ],
     };
     let options = WindowOptions {
@@ -708,6 +709,51 @@ async fn exercise(
     key(cx, "escape");
     let (_, selections, active) = snippet_state(cx);
     assert!(!active && selections.len() == 1);
+
+    // This extension has only a manifest and a snippet file, no entrypoint.
+    key(cx, "cmd-a");
+    for ch in ["l", "o", "g", "p", "a", "i", "r"] {
+        key(cx, ch);
+    }
+    wait_for!(|a: &Workbench, _: &App| a
+        .completion
+        .menu()
+        .is_some_and(|m| m.items[0].label == "logpair"));
+    key(cx, "tab");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().snippet.is_some());
+    let expected = (
+        r#"console.log("value", value);"#.to_string(),
+        vec![(13..18, false), (21..26, false)],
+        true,
+    );
+    assert_eq!(snippet_state(cx), expected);
+    key(cx, "escape");
+    key(cx, "cmd-a");
+    key(cx, "x");
+    key(cx, "cmd-a");
+    key(cx, "cmd-shift-p");
+    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Commands)));
+    for ch in ["i", "n", "s", "e", "r", "t", "s", "n", "i", "p"] {
+        key(cx, ch);
+    }
+    draw(cx, "snippet-command");
+    wait_for!(|a: &Workbench, _: &App| a
+        .choices
+        .first()
+        .is_some_and(|c| c.title == "Snippets: Insert Snippet"));
+    key(cx, "enter");
+    wait_for!(
+        |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. }))
+            && a.choices
+                .first()
+                .is_some_and(|c| c.title == "Log a named value")
+    );
+    draw(cx, "snippet-picker");
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().snippet.is_some());
+    assert_eq!(snippet_state(cx), expected);
+    key(cx, "escape");
+    println!("Verified a declarative extension through typing and the Insert Snippet picker.");
     assert_eq!(fs::read_to_string(&snippets).unwrap(), "");
     key(cx, "cmd-s");
     key(cx, "cmd-w");

@@ -6,7 +6,8 @@ exports.activate = context => {
       window.activeTextEditor.insertSnippet(new SnippetString('const ${1:key} = { $1: ${2:value} };$0'))),
     commands.registerCommand('test.insertTemplate', async (template, positions) => {
       const where = positions?.map(([line, character]) => new Position(line, character));
-      const ok = await window.activeTextEditor.insertSnippet(new SnippetString(template), where);
+      const ok = await window.activeTextEditor.insertSnippet(new SnippetString(template), where)
+        .then(result => result, err => err.message);
       await window.showInformationMessage(JSON.stringify(ok));
     }),
     languages.registerCompletionItemProvider({ language: 'javascript', pattern: '**/snippets.js' }, {

@@ -500,6 +500,7 @@ impl Workbench {
             "workbench.action.terminal.toggleTerminal" => "terminal",
             "workbench.action.toggleSidebarVisibility" => "sidebar",
             "editor.action.triggerSuggest" => "complete",
+            "editor.action.insertSnippet" if arg.is_none() => "insertSnippet",
             "editor.action.formatDocument" => "format",
             "editor.action.showHover" => "hover",
             "editor.action.revealDefinition" => "definition",

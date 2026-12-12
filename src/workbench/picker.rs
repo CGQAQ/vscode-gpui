@@ -59,6 +59,13 @@ fn score(label: &str, query: &str) -> Option<usize> {
         let index = tail.find(needle)?;
         tail = &tail[index + needle.len_utf8()..];
     }
+    // A query like "insertsnip" should find "Snippets: Insert Snippet"
+    // before "Insert Test Snippet", even with the category in front.
+    if label.contains(' ')
+        && let Some(at) = label.replace(' ', "").find(query)
+    {
+        return Some(512 + at);
+    }
     Some(1024 + label.len() - tail.len())
 }
 
@@ -399,5 +406,13 @@ mod tests {
         assert!(score("RUST", "rust") < score("run set", "rust"));
         assert_eq!(score("draft", "dft"), Some(1029));
         assert!(score("中文", "文中").is_none());
+    }
+
+    #[test]
+    fn command_words_without_spaces_beat_scattered_letters() {
+        let query = "insertsnip";
+        let joined = score("Snippets: Insert Snippet", query).unwrap();
+        assert!(score("InsertSnippet", query).unwrap() < joined);
+        assert!(joined < score("Insert Test Snippet", query).unwrap());
     }
 }

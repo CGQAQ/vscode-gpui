@@ -1,0 +1,11 @@
+{
+  "name": "javascript-snippets",
+  "displayName": "JavaScript Snippets",
+  "publisher": "code-gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Snippets"],
+  "contributes": {
+    "snippets": [{ "path": "./snippets.code-snippets" }]
+  }
+}

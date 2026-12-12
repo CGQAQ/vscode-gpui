@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { launch, project } from './helpers.mjs';
+
+const pos = (character, line = 0) => ({ line, character });
+const action = 'editor.action.insertSnippet';
+const expected = 'console.log("value", value);';
+
+async function setup(t, text = '', position = pos(text.length), anchor = position, languageId = 'javascript') {
+  const p = project(t);
+  const root = join(p.dir, 'extra');
+  mkdirSync(root);
+  writeFileSync(join(root, 'package.json'), JSON.stringify({
+    name: 'extra', version: '1.0.0', publisher: 'test', engines: { vscode: '^1.90.0' },
+    contributes: { snippets: [{ path: './extra.json', language: 'javascript' }] },
+  }));
+  writeFileSync(join(root, 'extra.json'), JSON.stringify({
+    Wrap: { body: ['if (${1:condition}) {', '    $TM_SELECTED_TEXT', '}$0'] },
+    Loop: { prefix: ['for-of', 'loop'], body: 'for (const ${1:item} of ${2:list}) {$0}' },
+  }));
+  const h = await launch(t, p, resolve('../examples/javascript-snippets'), root);
+  const doc = { type: 'document', path: p.path, version: 1, languageId, explicitLanguage: true, text,
+    activePosition: position, anchor, dirty: false, active: true };
+  h.send(doc);
+  const insert = options => h.send({ type: 'command', id: action, args: [options] });
+  const suggest = async triggerCharacter => {
+    h.send({ type: 'complete', path: p.path, session: 1, version: 1, position, anchor,
+      automatic: triggerCharacter !== undefined, triggerCharacter });
+    return (await h.next('completions')).items;
+  };
+  return { h, doc, insert, suggest };
+}
+
+test('a code-free snippet pack participates in automatic completion and replaces the typed word only', async t => {
+  const { h, suggest } = await setup(t, '🐈 logp');
+  const items = await suggest('p');
+  assert.deepEqual(items.map(i => i.label), ['logpair']);
+  assert.equal(items[0].kind, 28);
+  assert.match(items[0].detail, /JavaScript Snippets/);
+  h.send({ type: 'acceptCompletion', session: 1, index: 0 });
+  const edit = await h.next('completionEdit');
+  assert.equal(edit.text, '🐈 ' + expected);
+  assert.deepEqual(edit.tabstops, [
+    { index: 1, start: 16, end: 21 }, { index: 1, start: 24, end: 29 }, { index: 0, start: 31, end: 31 },
+  ]);
+  h.result(edit);
+  await h.stop();
+});
+
+test('manual suggestions skip prefixless entries and replace the entire hyphenated prefix', async t => {
+  const { h, suggest } = await setup(t, '  for-o');
+  const items = await suggest();
+  assert.deepEqual(items.map(i => i.label), ['for-of']);
+  h.send({ type: 'acceptCompletion', session: 1, index: 0 });
+  const edit = await h.next('completionEdit');
+  assert.equal(edit.text, '  for (const item of list) {}');
+  h.result(edit);
+  await h.stop();
+});
+
+test('Insert Snippet lists prefixless entries and replaces a reversed selection', async t => {
+  const { h } = await setup(t, '🧪 before!', pos(3), pos(9));
+  h.command(action);
+  const pick = await h.next('pick');
+  assert.equal(pick.title, 'Insert Snippet');
+  assert.ok(pick.items.some(i => i.label === 'Wrap'));
+  const chosen = pick.items.find(i => i.label === 'Log a named value');
+  assert.match(chosen.description, /logpair/);
+  h.result(pick, chosen.handle);
+  const edit = await h.next('edit');
+  assert.equal(edit.text, '🧪 ' + expected + '!');
+  assert.equal(edit.tabstops[0].start, 16);
+  h.result(edit);
+  await h.stop();
+});
+
+test('picker cancellation and selection changes discard the pending edit', async t => {
+  const { h, doc, insert } = await setup(t, 'abc');
+  h.command(action);
+  h.result(await h.next('pick'), 0, false);
+  h.command(action);
+  const pick = await h.next('pick');
+  h.send({ type: 'selection', path: doc.path, anchor: pos(0), activePosition: pos(0) });
+  h.result(pick, 0);
+  insert({ snippet: 'fresh' });
+  const edit = await h.next('edit');
+  assert.equal(edit.text, 'freshabc');
+  h.result(edit);
+  await h.stop();
+});
+
+test('the catalog respects the document language and a named snippet can override it', async t => {
+  const { h, insert, suggest } = await setup(t, '', pos(0), pos(0), 'rust');
+  assert.deepEqual(await suggest(), []);
+  h.command(action);
+  assert.match((await h.next('message')).text, /No extension snippets available for rust/);
+  insert({ langId: 'javascript', name: 'Log a named value' });
+  const edit = await h.next('edit');
+  assert.equal(edit.text, expected);
+  h.result(edit);
+  await h.stop();
+});
+
+test('selecting a named wrapper preserves literal snippet syntax, line endings and indentation', async t => {
+  const source = '  const x = "$1";\r\n  print(x);';
+  const { h, insert } = await setup(t, source, pos(11, 1), pos(2));
+  insert({ name: 'Wrap' });
+  const edit = await h.next('edit');
+  const result = '  if (condition) {\n      const x = "$1";\n      print(x);\n  }';
+  assert.equal(edit.text, result.replaceAll('\n', '\r\n'));
+  assert.deepEqual(edit.tabstops, [
+    { index: 1, start: 6, end: 15 }, { index: 0, start: result.length, end: result.length },
+  ]);
+  h.result(edit);
+  await h.stop();
+});
+
+test('command templates resolve file and line variables before computing UTF-16 field positions', async t => {
+  const { h, insert } = await setup(t, 'one\n🧪', pos(2, 1), pos(0, 1));
+  insert({ snippet: '$TM_FILENAME_BASE:$TM_LINE_NUMBER:${1:$SELECTION}=$1' });
+  const edit = await h.next('edit');
+  assert.equal(edit.text, 'one\ntest:2:🧪=🧪');
+  assert.deepEqual(edit.tabstops, [
+    { index: 1, start: 11, end: 13 }, { index: 1, start: 14, end: 16 }, { index: 0, start: 16, end: 16 },
+  ]);
+  h.result(edit);
+  await h.stop();
+});
+
+test('unsupported selection transforms and excessive linked expansion fail before any replacement', async t => {
+  const { h, insert } = await setup(t, 'selected', pos(8), pos(0));
+  insert({ snippet: '${TM_SELECTED_TEXT/(.*)/$1/}' });
+  assert.match((await h.next('error')).text, /selection transforms/);
+  insert({ snippet: '${1:' + 'x'.repeat(65500) + '}' + '$1'.repeat(300) });
+  assert.match((await h.next('error')).text, /exceeds 16 MiB/);
+  insert({ snippet: '($TM_SELECTED_TEXT)' });
+  const edit = await h.next('edit');
+  assert.equal(edit.text, '(selected)');
+  h.result(edit);
+  await h.stop(/Error: (Snippet selection transforms are unsupported|Expanded snippet exceeds 16 MiB)/g);
+});

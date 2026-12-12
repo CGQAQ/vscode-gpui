@@ -94,3 +94,21 @@ test('Complex snippets and multiple ranges fall back to plain rendered edits', a
   }
   await h.stop();
 });
+
+test('TextEditor.insertSnippet resolves selection variables per range and keeps literal dollar signs', async t => {
+  const { h, insert } = await setup(t, '🧪 $1', pos(0, 5), pos(0, 0));
+  const edit = await insert('($TM_SELECTED_TEXT) $TM_FILENAME');
+  assert.equal(edit.text, '(🧪 $1) snippets.js');
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  await h.stop();
+});
+
+test('a direct snippet cannot split an emoji or insert outside the file', async t => {
+  const { h } = await setup(t, '😀');
+  for (const where of [[0, 1], [0, 3], [1, 0]]) {
+    h.send({ type: 'command', id: 'test.insertTemplate', args: ['new', [where]] });
+    assert.match(await h.message(), /Invalid UTF-16 edit position/);
+  }
+  await h.stop();
+});

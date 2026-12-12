@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
+import { EditPositions } from './text-edits.mjs';
 import { createCompletions } from './completions.mjs';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { targetColumn } from './tabs.mjs';
@@ -49,12 +50,23 @@ export function change(before, after) {
   };
 }
 
-function editTransaction(source, edits, endOfLine) {
-  const positions = new PositionOffsetTransformer(source);
-  const replacements = edits.map(({ range, text, eol }) => {
+function editTransaction(source, edits, endOfLine, path) {
+  const positions = new EditPositions(source);
+  let size = 0, stops;
+  const replacements = edits.map(({ range, text = '', eol, template }) => {
     if (eol !== undefined) endOfLine = eol;
-    const offsets = positions.getOffsetRange(Range.lift(range));
-    return { start: offsets.start, end: offsets.endExclusive, text: text ?? '' };
+    const start = positions.offset(range.startLineNumber, range.startColumn);
+    const end = positions.offset(range.endLineNumber, range.endColumn);
+    if (end < start) throw new Error('Invalid extension edit range');
+    if (template !== undefined) {
+      const snippet = expandSnippet(template, positions.snippetContext(path, start, end));
+      text = snippet.text;
+      if (edits.length === 1) stops = snippet.tabstops;
+    }
+    if (typeof text !== 'string' || !text.isWellFormed() || text.includes('\0')) throw new Error('Invalid extension text');
+    size += Buffer.byteLength(text);
+    if (size > 16 * 1024 * 1024) throw new Error('Extension edits are too large');
+    return { start, end, text };
   });
   replacements.sort((a, b) => a.start - b.start || a.end - b.end);
   let cursor = 0;
@@ -69,11 +81,12 @@ function editTransaction(source, edits, endOfLine) {
   const text = chunks.join('').replace(/\r\n|\r|\n/g, newline);
   // A multi-selection snippet still edits every range, without attempting
   // to drive independent tabstop sessions from the single native caret.
-  const tabstops = edits.length === 1 ? absoluteTabstops(edits[0].tabstops, source, replacements[0].start) : undefined;
+  if (Buffer.byteLength(text) > 16 * 1024 * 1024) throw new Error('Extension result is too large');
+  const tabstops = stops && absoluteTabstops(stops, source, replacements[0].start);
   return { text, tabstops };
 }
 
-export function createDocuments({ ext, request, send, languages, activate, report, execute }) {
+export function createDocuments({ ext, request, send, languages, activate, report, execute, snippetFiles }) {
   const docs = new Map();
   const virtual = createVirtualDocuments({ ext, activate, change });
   let active = null;
@@ -81,7 +94,9 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   let visible = new Map();
   const decorations = createDecorations({ docs, send, visible: path => visible.has(path) });
   const formatters = new Map();
-  const completions = createCompletions({ ext, docs, active: () => active, activate, providers, request, send, execute });
+  const completions = createCompletions({
+    ext, docs, active: () => active, activate, providers, request, send, execute, snippetFiles,
+  });
 
   // Native layout and document snapshots can arrive in either order. Keep
   // desired positions even if the corresponding document has not arrived yet.
@@ -211,9 +226,47 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   async function edit(path, version, edits, opts = {}) {
     const doc = docs.get(path);
     if (!doc || doc.version !== version) return false;
-    const { text, tabstops } = editTransaction(doc.text, edits, opts.setEndOfLine);
+    const { text, tabstops } = editTransaction(doc.text, edits, opts.setEndOfLine, path);
     if (text === doc.text && !tabstops) return true;
     return (await request({ type: 'edit', path, version, text, tabstops })).ok;
+  }
+
+  async function insertSnippet(options) {
+    const doc = docs.get(active);
+    if (!doc) return;
+    const { path, version, text, languageId } = doc;
+    const before = selection(doc);
+    const current = () => {
+      const next = docs.get(active);
+      if (next?.path !== path || next.version !== version || next.text !== text || next.languageId !== languageId) return false;
+      const after = selection(next);
+      return Object.keys(before).every(key => before[key] === after[key]);
+    };
+    let template = options?.snippet;
+    if (typeof template !== 'string') {
+      const language = typeof options?.langId === 'string' ? options.langId : languageId;
+      const snippets = await snippetFiles(language, path);
+      if (!current()) return;
+      if (typeof options?.name === 'string') {
+        template = snippets.find(item => item.name === options.name)?.body;
+      } else {
+        if (!snippets.length) {
+          return send({ type: 'message', level: 'info', text: 'No extension snippets available for ' + language + '.' });
+        }
+        const items = snippets.map(({ name, prefix, source }, handle) => ({
+          handle, label: name, description: [prefix, source].filter(Boolean).join(' · '),
+        }));
+        const { ok, value } = await request({ type: 'pick', title: 'Insert Snippet', placeholder: 'Select a snippet', items });
+        if (!ok || !Number.isInteger(value) || !current()) return;
+        template = snippets[value]?.body;
+      }
+    }
+    if (typeof template !== 'string') return;
+    // Range normalizes reversed selections. Never apply an old picker choice
+    // to a newer selection, even if the file version is unchanged.
+    const range = new Range(before.selectionStartLineNumber, before.selectionStartColumn,
+      before.positionLineNumber, before.positionColumn);
+    return edit(path, version, [{ range, template }]);
   }
 
   function providers(registry, doc) {
@@ -284,7 +337,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     activeDocument: () => docs.get(active),
     virtual, text: path => docs.get(path)?.text,
     syncEditors,
-    format, save, open, completions, language, api, runApi,
+    format, save, open, completions, insertSnippet, language, api, runApi,
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,
     events: {
@@ -331,8 +384,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...decorations.services,
         $tryApplyEdits: edit,
         $tryInsertSnippet(path, version, template, ranges) {
-          const snippet = expandSnippet(template);
-          return edit(path, version, ranges.map(range => ({ range, ...snippet })));
+          return edit(path, version, ranges.map(range => ({ range, template })));
         },
         async $tryShowTextDocument(resource, opts) {
           const path = await open(resource, true, opts);

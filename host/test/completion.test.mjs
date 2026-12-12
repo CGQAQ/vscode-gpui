@@ -207,3 +207,13 @@ test('Cancellation reaches both upstream calls and a later request is bounded', 
   dismiss(3);
   await h.stop();
 });
+
+test('a zero-width suffix edit ranks below word matches and preserves the existing word', async t => {
+  const { h, items, accept } = await setup(t, 'suffix\nfoo', pos(1, 3), 'plaintext');
+  assert.deepEqual((await items(1, 'o')).map(i => i.label), ['fooBar', '()']);
+  accept(1, 1);
+  const edit = await h.next('completionEdit');
+  assert.equal(edit.text, 'suffix\nfoo()');
+  h.result(edit);
+  await h.stop();
+});

@@ -1,10 +1,11 @@
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { fuzzyScore } from 'vs/base/common/filters.js';
+import { FuzzyScore, fuzzyScore } from 'vs/base/common/filters.js';
 import { compareIgnoreCase } from 'vs/base/common/strings.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
-import { CompletionItemInsertTextRule, CompletionTriggerKind } from 'vs/editor/common/languages.js';
+import { EditPositions } from './text-edits.mjs';
+import { CompletionItemKind, CompletionItemInsertTextRule, CompletionTriggerKind } from 'vs/editor/common/languages.js';
 import { ISuggestDataDtoField as field, ISuggestResultDtoField as list } from 'vs/workbench/api/common/extHost.protocol.js';
 
 const limit = 2000;
@@ -39,7 +40,7 @@ function automaticRequest({ position, triggerCharacter }, text, handles, trigger
   return { handles, context: invoke, leading, word };
 }
 
-function matchScore({ range, dto, label }, position, { leading, word }) {
+function matchScore({ range, dto, label }, position, { leading }) {
   if (range.startLineNumber !== position.line + 1 || range.endLineNumber !== position.line + 1 ||
       range.startColumn < 1 || range.startColumn > position.character + 1 || range.endColumn < position.character + 1) {
     return undefined;
@@ -47,7 +48,9 @@ function matchScore({ range, dto, label }, position, { leading, word }) {
   // Explicit trigger characters (e.g. the dot in math.) don't form a
   // word. For quick suggestions, score each provider's own replacement span.
   if (!leading) return 0;
-  const prefix = leading.slice(range.startColumn - 1).trimStart() || word;
+  const prefix = leading.slice(range.startColumn - 1).trimStart();
+  // A zero-width insertion can append a suffix to the word already typed.
+  if (!prefix) return FuzzyScore.Default[0];
   const filter = dto[field.filterText] ?? label;
   if (typeof filter !== 'string') return undefined;
   return fuzzyScore(prefix, prefix.toLowerCase(), 0, filter, filter.toLowerCase(), 0)?.[0];
@@ -59,31 +62,61 @@ function rank(items) {
   if (items.length > limit) items.length = limit;
 }
 
-function insertion({ dto, label }) {
+// Consider whole words, including prefixes like "for-of" that start
+// before the current word. Never replace a suffix of a longer identifier.
+function* snippetSuggestions(snippets, leading, position) {
+  const tail = leading.slice(-256);
+  const word = tail.match(/[$\p{ID_Continue}]+$/u)?.[0] ?? '';
+  if (word.length === tail.length && tail.length < leading.length) return;
+  const starts = [];
+  // Scan code point boundaries once per query. Skip a partial word at
+  // the left edge of the bounded prefix window.
+  for (const { index } of tail.matchAll(/(?<![$\p{ID_Continue}])(?=\S)|(?=[^$\p{ID_Continue}\s])/gu)) {
+    if (index === 0 && leading.length > tail.length) continue;
+    const text = tail.slice(index);
+    if (text.length > word.length) starts.push({ text, lower: text.toLowerCase() });
+  }
+  for (const { name, prefix, description, body, source } of snippets) {
+    if (!prefix) continue;
+    const lower = prefix.toLowerCase();
+    const typed = starts.find(s => lower.startsWith(s.lower))?.text ?? word;
+    const score = typed ? fuzzyScore(typed, typed.toLowerCase(), 0, prefix, lower, 0)?.[0] : 0;
+    if (score === undefined) continue;
+    const column = position.character + 1, line = position.line + 1;
+    yield {
+      contributed: true, label: prefix, detail: (description || name) + ' (' + source + ')', score, sort: prefix,
+      range: { startLineNumber: line, startColumn: column - typed.length, endLineNumber: line, endColumn: column },
+      dto: {
+        [field.kind]: CompletionItemKind.Snippet, [field.insertText]: body,
+        [field.insertTextRules]: CompletionItemInsertTextRule.InsertAsSnippet,
+      },
+    };
+  }
+}
+
+function insertion({ dto, label, range }, positions, path) {
   const text = dto[field.insertText] ?? label;
-  return dto[field.insertTextRules] & CompletionItemInsertTextRule.InsertAsSnippet ? expandSnippet(text) : { text };
+  const rules = dto[field.insertTextRules];
+  if (!(rules & CompletionItemInsertTextRule.InsertAsSnippet)) return { text };
+  if (!positions) return expandSnippet(text);
+  const context = positions.snippetContext(path, positions.offset(range.startLineNumber, range.startColumn, 'completion'));
+  if (rules & CompletionItemInsertTextRule.KeepWhitespace) context.indent = '';
+  return expandSnippet(text, context);
 }
 
 // Validate the whole transaction before handing it to the native editor.
 // Code - OSS's offset transformer ordinarily clamps out-of-bounds positions.
-function transaction(source, caret, item, additional = []) {
-  const positions = new PositionOffsetTransformer(source);
+function transaction(source, { path, position: caret }, item, additional = []) {
+  const positions = new EditPositions(source);
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
-  const offset = (lineNumber, column) => {
-    if (Number.isInteger(lineNumber) && Number.isInteger(column) && column > 0 &&
-        column <= positions.getLineLength(lineNumber) + 1) {
-      const index = positions.getOffset({ lineNumber, column });
-      if (!/[\uDC00-\uDFFF]/.test(source[index])) return index;
-    }
-    throw new Error('Invalid UTF-16 completion position');
-  };
+  const offset = (line, column) => positions.offset(line, column, 'completion');
   const { range } = item;
   if (range.startLineNumber !== caret.line + 1 || range.endLineNumber !== caret.line + 1 ||
       range.startColumn > caret.character + 1 || range.endColumn < caret.character + 1) {
     throw new Error('Completion range does not contain the cursor');
   }
   if (additional.length > limit) throw new Error('Too many completion edits');
-  const primary = { range, ...insertion(item) };
+  const primary = { range, ...insertion(item, positions, path) };
   let size = 0;
   const edits = [primary, ...additional].map(edit => {
     const { range, text } = edit;
@@ -115,7 +148,7 @@ function transaction(source, caret, item, additional = []) {
   return { text, position: wirePosition(lineNumber, column), tabstops };
 }
 
-export function createCompletions({ ext, docs, active, activate, providers, request, send, execute }) {
+export function createCompletions({ ext, docs, active, activate, providers, request, send, execute, snippetFiles }) {
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map();
   const triggers = new Map();
@@ -202,6 +235,18 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
         if (!event.automatic && state.items.length === limit) break;
       }
       if (!fresh(state)) return;
+      if (session != null && (event.automatic ? query.word : state.items.length < limit)) {
+        const snippets = await snippetFiles(doc.languageId, path);
+        if (!fresh(state)) return;
+        if (snippets.length) {
+          const leading = query.leading ?? leadingText(doc.text, position);
+          for (const item of snippetSuggestions(snippets, leading, position)) {
+            state.items.push(item);
+            if (!event.automatic && state.items.length === limit) break;
+            if (state.items.length === 2 * limit) rank(state.items);
+          }
+        }
+      }
       if (event.automatic) rank(state.items);
       for (const { label, detail, dto } of state.items) items.push({
         label: label.slice(0, 512).toWellFormed(),
@@ -223,13 +268,17 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
       if (!fresh(state) || !Number.isInteger(index) || !state.items[index]) return;
       const item = state.items[index];
       const { handle, dto } = item;
-      if (!registry.has(handle)) return;
-      const resolved = resolvable.has(handle) && dto.x
-        ? await features.$resolveCompletionItem(handle, dto.x, state.source.token) : undefined;
-      if (!fresh(state) || !registry.has(handle)) return;
-      const { path, version, position } = state.event;
+      let resolved;
+      if (!item.contributed) {
+        if (!registry.has(handle)) return;
+        if (resolvable.has(handle) && dto.x) {
+          resolved = await features.$resolveCompletionItem(handle, dto.x, state.source.token);
+          if (!fresh(state) || !registry.has(handle)) return;
+        }
+      }
+      const { path, version } = state.event;
       const edits = resolved?.[field.additionalTextEdits] ?? dto[field.additionalTextEdits];
-      const edit = transaction(state.text, position, item, edits);
+      const edit = transaction(state.text, state.event, item, edits);
       // The native editor publishes the new text and caret before the ACK.
       state.phase = 'applying';
       const reply = await request({ type: 'completionEdit', session, path, version, ...edit }, state.source.token);
