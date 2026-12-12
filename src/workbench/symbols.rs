@@ -47,7 +47,84 @@ impl host::Symbol {
     }
 }
 
+pub(super) enum Search {
+    Loading { _timer: Task<()> },
+    Ready(Vec<host::WorkspaceSymbol>),
+    Resolving,
+}
+
 impl Workbench {
+    pub(super) fn workspace_symbols(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.host.is_none() {
+            if self.picker.is_some() {
+                self.dismiss(window, cx);
+            }
+            self.message("info", "Load a workspace symbol provider first.", cx);
+            return;
+        }
+        self.symbol_session += 1;
+        let session = self.symbol_session;
+        let term = query.strip_prefix('#').unwrap_or(query).trim().to_owned();
+        // Drop the timer on the next keystroke. Cancel requests already sent
+        // immediately so old lists cannot be accepted during the debounce.
+        let timer = cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(120))
+                .await;
+            let _ = this.update(cx, |this, _| {
+                if this.symbol_session == session {
+                    this.send(json!({"type":"workspaceSymbols", "session":session, "query":term}));
+                }
+            });
+        });
+        let picker = Picker::WorkspaceSymbols {
+            session,
+            state: Search::Loading { _timer: timer },
+        };
+        if let Some(Picker::WorkspaceSymbols { session: old, .. }) = self.picker {
+            self.send(json!({"type":"dismissWorkspaceSymbols", "session":old}));
+            self.picker = Some(picker);
+            self.filter(cx);
+        } else {
+            self.pick_with_query(picker, query, window, cx);
+        }
+    }
+
+    pub(super) fn open_workspace_symbol(
+        &mut self,
+        session: u64,
+        item: Option<host::WorkspaceSymbol>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(self.picker, Some(Picker::WorkspaceSymbols {
+            session: current, state: Search::Resolving
+        }) if session == current)
+        {
+            return;
+        }
+        self.picker = None;
+        self.focus_editor(window, cx);
+        if let Some(host::WorkspaceSymbol { path, symbol }) = item {
+            self.go_to_target(
+                &language::Target {
+                    path,
+                    start: symbol.start,
+                    end: symbol.end,
+                },
+                window,
+                cx,
+            );
+        } else {
+            self.message("info", "The extension could not locate this symbol.", cx);
+        }
+    }
+
     pub(super) fn document_symbols(
         &mut self,
         query: &str,
@@ -88,18 +165,30 @@ impl Workbench {
     }
 
     pub(super) fn dismiss_symbols(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.picker, Some(Picker::DocumentSymbols { .. })) {
+        if matches!(
+            self.picker,
+            Some(Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. })
+        ) {
             self.dismiss(window, cx);
         }
     }
 
     pub(super) fn query_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.query.read(cx).value();
-        match self.picker {
-            Some(Picker::Files) if query.starts_with('@') => {
+        match (&self.picker, query.chars().next()) {
+            (Some(Picker::Files | Picker::WorkspaceSymbols { .. }), Some('@')) => {
                 self.document_symbols(&query, window, cx)
             }
-            Some(Picker::DocumentSymbols { .. }) if !query.starts_with('@') => {
+            (
+                Some(
+                    Picker::Files
+                    | Picker::DocumentSymbols { .. }
+                    | Picker::WorkspaceSymbols { .. },
+                ),
+                Some('#'),
+            ) => self.workspace_symbols(&query, window, cx),
+            (Some(Picker::DocumentSymbols { .. }), Some('@')) => self.filter(cx),
+            (Some(Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. }), _) => {
                 self.quick_open(&query, window, cx)
             }
             _ => self.filter(cx),

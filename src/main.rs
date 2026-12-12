@@ -211,6 +211,7 @@ fn main() -> Result<()> {
                     item("Go to File…", "quick"),
                     item("Go to Line…", "line"),
                     item("Go to Symbol in Editor…", "gotoSymbol"),
+                    item("Go to Symbol in Workspace…", "showAllSymbols"),
                     item("Go to Definition", "definition"),
                     item("Go to Declaration", "declaration"),
                     item("Go to Type Definition", "typeDefinition"),

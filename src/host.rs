@@ -42,6 +42,13 @@ pub struct Symbol {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct WorkspaceSymbol {
+    pub path: PathBuf,
+    #[serde(flatten)]
+    pub symbol: Symbol,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Change {
     pub path: PathBuf,
     pub version: Option<u64>,
@@ -399,6 +406,15 @@ pub enum Event {
         items: Vec<Problem>,
     },
     TriggerSuggest,
+    ShowAllSymbols,
+    WorkspaceSymbols {
+        session: u64,
+        items: Vec<WorkspaceSymbol>,
+    },
+    WorkspaceSymbol {
+        session: u64,
+        item: Option<WorkspaceSymbol>,
+    },
     GotoSymbol,
     DocumentSymbols {
         session: u64,

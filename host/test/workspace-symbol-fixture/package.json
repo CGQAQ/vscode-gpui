@@ -1,0 +1,14 @@
+{
+  "publisher": "gpui",
+  "name": "workspace-symbol-test",
+  "displayName": "Workspace Symbol Provider Test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript", "onCommand:workbench.action.showAllSymbols"],
+  "contributes": {
+    "commands": [
+      { "command": "test.showAllSymbols", "title": "Show Test Workspace Symbols" }
+    ]
+  }
+}

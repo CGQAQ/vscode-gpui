@@ -4,6 +4,7 @@ import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentSymbols } from './document-symbols.mjs';
 import { createSignatures } from './signatures.mjs';
 import { createCompletions } from './completions.mjs';
@@ -96,6 +97,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   let visible = new Map();
   const decorations = createDecorations({ docs, send, visible: path => visible.has(path) });
   const formatters = new Map();
+  const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send });
   const documentSymbols = createDocumentSymbols({ ext, docs, active: () => active, activate, providers, send });
   const signatures = createSignatures({ ext, docs, active: () => active, activate, providers, send });
   const completions = createCompletions({
@@ -340,14 +342,15 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   }
 
   const { language, services, unregister, api, runApi } = createLanguage({
-    ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures, documentSymbols, active: () => active,
+    ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures,
+    documentSymbols, workspaceSymbols, active: () => active,
   });
 
   return {
     activeDocument: () => docs.get(active),
     virtual, text: path => docs.get(path)?.text,
     syncEditors,
-    format, save, open, completions, signatures, documentSymbols, insertSnippet, language, api, runApi,
+    format, save, open, completions, signatures, documentSymbols, workspaceSymbols, insertSnippet, language, api, runApi,
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,
     events: {
@@ -428,6 +431,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       MainThreadLanguageFeatures: {
         ...services,
         ...documentSymbols.services,
+        ...workspaceSymbols.services,
         $registerDocumentFormattingSupport: (handle, selector) => { formatters.set(handle, selector); },
         $registerCompletionsProvider: completions.register,
         $registerSignatureHelpProvider: signatures.register,
@@ -436,6 +440,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
           completions.unregister(handle);
           signatures.unregister(handle);
           documentSymbols.unregister(handle);
+          workspaceSymbols.unregister(handle);
           unregister(handle);
         },
       },

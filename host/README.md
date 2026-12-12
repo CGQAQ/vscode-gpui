@@ -38,7 +38,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Editor | Live editor tabs and tab events, text diffs, range and whole-line decorations, closing clean tabs, saved file changes, active document and selection, range reveal, open and save requests, multi-buffer text edits and diagnostics |
 | Snippets | `contributes.snippets`, `editor.action.insertSnippet`, `TextEditor.insertSnippet`, snippet completion items, linked placeholders, Tab and Shift+Tab |
 | Languages | Contributed extensions, filenames, filename patterns and first-line rules, startup `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses the shipped grammars |
-| Language providers | Automatic and manual completions with lazy resolution, auto-imports and commands, signature help with overloads and parameter documentation, formatting, Markdown hovers, document symbols, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
+| Language providers | Automatic and manual completions with lazy resolution, auto-imports and commands, signature help with overloads and parameter documentation, formatting, Markdown hovers, document and workspace symbols, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
 | Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor and Explorer context menus, editor title menu, ordered groups and nested submenus |
 | Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, the native picker, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items with leading Codicons, cancellable progress, clipboard consent, native file/folder dialogs and output |
@@ -113,6 +113,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
 | `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame` or `variables` with `id`, `toggle` with `path, line`, or `sync` with `points` |
 | `format`, `complete` | Both take `path`. Completion additionally takes `session, version, anchor, position` and optional `automatic, triggerCharacter` |
+| `workspaceSymbols`, `resolveWorkspaceSymbol`, `dismissWorkspaceSymbols` | Search with `session, query`, resolve an `index` in that session, or cancel the session |
 | `documentSymbols`, `dismissDocumentSymbols` | Request `session, path, version` for a saved document or cancel by `session` |
 | `signature` | `session, path, version, position, automatic, triggerCharacter?, previous?, activeSignature?` requests hints at a UTF-16 position. The previous visible session identifies retriggers |
 | `dismissSignature` | `session` cancels the query and releases its cached provider result |
@@ -157,6 +158,8 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
 | `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |
 | `debug` | `update.kind` is `state` with `name, status, reason?`, `points` with all source breakpoints, `stack` with `frames, selected`, `variables` with `parent, items`, or `output` with `text` |
+| `showAllSymbols` | Open workspace symbol search |
+| `workspaceSymbols`, `workspaceSymbol` | `session, items` returns up to 500 ranked local file results from the first 5,000 candidates per provider. Selection returns `session, item` with a resolved range or null. `vscode.executeWorkspaceSymbolProvider` also returns non-file symbols without these limits |
 | `gotoSymbol` | Open the document symbol picker |
 | `documentSymbols` | `session, path, version, items` returns up to 2,000 names, kinds, containers and UTF-16 selections. `vscode.executeDocumentSymbolProvider` retains the full tree |
 | `signatureTriggers` | `open, retrigger` contain the characters registered by providers |

@@ -5,6 +5,10 @@ pub(super) enum Picker {
     Modes(Vec<String>),
     Themes,
     Files,
+    WorkspaceSymbols {
+        session: u64,
+        state: symbols::Search,
+    },
     DocumentSymbols {
         session: u64,
         path: PathBuf,
@@ -31,6 +35,7 @@ impl Picker {
             Self::Themes => "Select Color Theme",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
+            Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
             Self::DocumentSymbols { .. } => "Go to Symbol in Editor",
             Self::Line => "Go to Line/Column (e.g. 15:3)",
             Self::Extension { placeholder, .. } => placeholder.as_deref().unwrap_or(""),
@@ -156,6 +161,9 @@ impl Workbench {
             Some(Picker::Extension { request_id, .. }) => {
                 self.reply(request_id, false, Value::Null)
             }
+            Some(Picker::WorkspaceSymbols { session, .. }) => {
+                self.send(json!({"type":"dismissWorkspaceSymbols", "session":session}))
+            }
             Some(Picker::DocumentSymbols {
                 session,
                 items: None,
@@ -185,6 +193,28 @@ impl Workbench {
             }
         };
         match picker {
+            Picker::WorkspaceSymbols {
+                state: symbols::Search::Ready(items),
+                ..
+            } => {
+                for (index, host::WorkspaceSymbol { path, symbol }) in items.iter().enumerate() {
+                    let path = path
+                        .strip_prefix(&self.workspace.root)
+                        .unwrap_or(path)
+                        .to_string_lossy();
+                    let detail = match &symbol.container {
+                        Some(name) => format!("{name} · {path}"),
+                        None => path.into_owned(),
+                    };
+                    list.push(Choice {
+                        index,
+                        title: symbol.name.clone(),
+                        detail,
+                        score: 0,
+                        glyph: symbol.glyph(),
+                    });
+                }
+            }
             Picker::DocumentSymbols {
                 items: Some(items), ..
             } => {
@@ -291,7 +321,10 @@ impl Workbench {
             }
             _ => {}
         }
-        if !matches!(picker, Picker::DocumentSymbols { .. }) {
+        if !matches!(
+            picker,
+            Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. }
+        ) {
             list.sort_by_key(|c| c.score);
             list.truncate(200);
         }
@@ -304,14 +337,31 @@ impl Workbench {
     pub(super) fn choose(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let item = self.choices.get(ix).map(|choice| choice.index);
         let query = self.query.read(cx).value();
-        if item.is_none() && matches!(self.picker, Some(Picker::DocumentSymbols { .. })) {
+        if item.is_none()
+            && matches!(
+                self.picker,
+                Some(Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. })
+            )
+        {
             return;
         }
         let Some(picker) = self.picker.take() else {
             return;
         };
-        self.focus_editor(window, cx);
+        if !matches!(picker, Picker::WorkspaceSymbols { .. }) {
+            self.focus_editor(window, cx);
+        }
         match picker {
+            Picker::WorkspaceSymbols { session, .. } => {
+                self.picker = Some(Picker::WorkspaceSymbols {
+                    session,
+                    state: symbols::Search::Resolving,
+                });
+                self.filter(cx);
+                self.send(
+                    json!({"type":"resolveWorkspaceSymbol", "session":session, "index":item}),
+                );
+            }
             Picker::DocumentSymbols {
                 path,
                 version,

@@ -102,6 +102,7 @@ async function execute(id, args = []) {
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
   if (id === 'editor.action.triggerParameterHints') return send({ type: 'triggerSignature' });
   if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest' });
+  if (id === 'workbench.action.showAllSymbols') return send({ type: 'showAllSymbols' });
   if (id === 'workbench.action.gotoSymbol') return send({ type: 'gotoSymbol' });
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
@@ -165,7 +166,7 @@ const services = {
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared,
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
-      'workbench.action.gotoSymbol',
+      'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],
     $fireCommandActivationEvent: id => activate('onCommand:' + id),
@@ -270,6 +271,9 @@ const events = {
   format({ path }) { dispatch(docs.format(path)); },
   language(event) { dispatch(docs.language(event)); },
   debug(event) { dispatch(debug.action(event)); },
+  workspaceSymbols(event) { dispatch(docs.workspaceSymbols.request(event)); },
+  resolveWorkspaceSymbol(event) { dispatch(docs.workspaceSymbols.resolve(event)); },
+  dismissWorkspaceSymbols: docs.workspaceSymbols.dismiss,
   documentSymbols(event) { dispatch(docs.documentSymbols.request(event)); },
   dismissDocumentSymbols: docs.documentSymbols.dismiss,
   signature(event) { dispatch(docs.signatures.request(event)); },
@@ -293,6 +297,7 @@ disconnected = true;
 docs.completions.cancel();
 docs.signatures.cancel();
 docs.documentSymbols.cancel();
+docs.workspaceSymbols.cancel();
 tasks.shutdown();
 for (const finish of requests.values()) finish();
 await debug.shutdown()?.catch(report);

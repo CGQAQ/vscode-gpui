@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.33.0
+
+Search workspace symbols with **⌘T** or `#` in Quick Open. Results include container and file names, support fuzzy matching and resolve locations on selection. Extensions can call `vscode.executeWorkspaceSymbolProvider`.
+
 ## 0.32.0
 
 Go to Symbol in Editor opens with **⇧⌘O** or `@` in Quick Open. Filter nested symbols and jump to their name ranges. Extensions can query the document hierarchy through `vscode.executeDocumentSymbolProvider`. Open Folder moved to **⌘K then ⌘O**.

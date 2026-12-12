@@ -1557,6 +1557,15 @@ impl Workbench {
             );
         } else if !matches!(picker, Picker::Line | Picker::Extension { items: None, .. }) {
             let message = match picker {
+                Picker::WorkspaceSymbols {
+                    state: symbols::Search::Loading { .. },
+                    ..
+                } => "Searching workspace symbols…",
+                Picker::WorkspaceSymbols {
+                    state: symbols::Search::Resolving,
+                    ..
+                } => "Opening symbol…",
+                Picker::WorkspaceSymbols { .. } => "No matching workspace symbols",
                 Picker::DocumentSymbols { items: None, .. } => "Loading document symbols…",
                 Picker::DocumentSymbols {
                     items: Some(items), ..

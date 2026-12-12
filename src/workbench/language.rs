@@ -95,7 +95,7 @@ impl DefinitionProvider for Provider {
 pub(super) struct Target {
     pub path: PathBuf,
     pub start: Pos,
-    end: Pos,
+    pub end: Pos,
 }
 
 fn target(link: LocationLink) -> Option<Target> {

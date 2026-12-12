@@ -493,6 +493,7 @@ impl Workbench {
             "workbench.action.showCommands" => "commands",
             "workbench.action.quickOpen" => "quick",
             "workbench.action.gotoSymbol" => "gotoSymbol",
+            "workbench.action.showAllSymbols" => "showAllSymbols",
             "workbench.action.splitEditor" | "workbench.action.splitEditorRight" => "split",
             "workbench.action.focusFirstEditorGroup" => "group.first",
             "workbench.action.focusSecondEditorGroup" => "group.second",

@@ -65,6 +65,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("theme", "Preferences: Color Theme", "cmd-k cmd-t"),
     ("line", "Go to Line/Column…", "ctrl-g"),
     ("gotoSymbol", "Go to Symbol in Editor…", "cmd-shift-o"),
+    ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
     ("open", "File: Open File…", "cmd-o"),
     ("folder", "File: Open Folder in New Window…", "cmd-k cmd-o"),
@@ -520,6 +521,7 @@ impl Workbench {
             "theme" => self.pick(Picker::Themes, window, cx),
             "quick" => self.quick_open("", window, cx),
             "gotoSymbol" => self.document_symbols("@", window, cx),
+            "showAllSymbols" => self.workspace_symbols("#", window, cx),
             "line" => self.pick(Picker::Line, window, cx),
             "new" => self.new_file(window, cx),
             "openNotebook" | "asNotebook" | "runCell" | "addCode" | "addMarkdown"

@@ -471,6 +471,22 @@ impl Workbench {
                 }
             }
             Event::TriggerSuggest => self.complete(window, cx),
+            Event::ShowAllSymbols => self.workspace_symbols("#", window, cx),
+            Event::WorkspaceSymbols { session, items } => {
+                if matches!(self.picker, Some(Picker::WorkspaceSymbols {
+                    session: current, state: symbols::Search::Loading { .. }
+                }) if session == current)
+                {
+                    self.picker = Some(Picker::WorkspaceSymbols {
+                        session,
+                        state: symbols::Search::Ready(items),
+                    });
+                    self.filter(cx);
+                }
+            }
+            Event::WorkspaceSymbol { session, item } => {
+                self.open_workspace_symbol(session, item, window, cx);
+            }
             Event::GotoSymbol => self.document_symbols("@", window, cx),
             Event::DocumentSymbols {
                 session,

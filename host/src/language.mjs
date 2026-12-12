@@ -17,9 +17,13 @@ const api = new Map([
   ['_executeSignatureHelpProvider', 'signature'],
   ['_executeCompletionItemProvider', 'completion'],
   ['_executeDocumentSymbolProvider', 'documentSymbols'],
+  ['_executeWorkspaceSymbolProvider', 'workspaceSymbols'],
 ]);
 
-export function createLanguage({ ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures, documentSymbols, active }) {
+export function createLanguage({
+  ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures,
+  documentSymbols, workspaceSymbols, active,
+}) {
   const background = { completion: completions, signature: signatures, documentSymbols };
   const features = ext.ExtHostLanguageFeatures;
   const registries = {};
@@ -91,6 +95,7 @@ export function createLanguage({ ext, docs, activate, send, request, execute, op
   // back to typed objects including Location, Hover and CompletionList.
   async function runApi(id, args) {
     const feature = api.get(id);
+    if (feature === 'workspaceSymbols') return workspaceSymbols.execute(...args);
     const [resource, pos, name] = args;
     if (background[feature]) {
       // Querying another file must not take focus from an active editor,

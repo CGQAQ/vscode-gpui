@@ -99,6 +99,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/signature-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/javascript-snippets"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/document-symbol-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/workspace-symbol-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -932,6 +933,40 @@ async fn exercise(
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!("Verified document symbols, Quick Open mode changes and UTF-16 name selection.");
+
+    fs::write(&symbols, "// Symbols\nexport function greet() {}\n").unwrap();
+    key(cx, "cmd-p");
+    key(cx, "#");
+    wait_for!(
+        |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::WorkspaceSymbols { .. }))
+            && a.choices.len() == 2
+    );
+    key(cx, "escape");
+    key(cx, "cmd-t");
+    for ch in ["g", "r", "t"] {
+        key(cx, ch);
+    }
+    wait_for!(|a: &Workbench, _: &App| a.choices.len() == 1
+        && a.choices[0].title == "greet"
+        && a.choices[0].detail == "demo · symbols.js");
+    draw(cx, "workspace-symbols");
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, cx: &App| a.picker.is_none()
+        && a.active_path() == Some(&symbols)
+        && a.tabs[a.active].doc().unwrap().current_selection(cx)
+            == (
+                Pos {
+                    line: 1,
+                    character: 16
+                },
+                Pos {
+                    line: 1,
+                    character: 21
+                }
+            ));
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!("Verified workspace search, fuzzy ranking and resolved navigation to a closed file.");
 
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.
