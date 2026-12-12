@@ -13,6 +13,7 @@ enum Phase {
     #[default]
     Idle,
     Review(u64, Box<Review>),
+    Resolving(u64),
     Running(&'static str),
     Cancelled,
     Failed(&'static str),
@@ -35,8 +36,16 @@ impl Tasks {
         }
     }
 
+    #[cfg(feature = "smoke")]
+    pub(super) fn input_command(&self) -> bool {
+        matches!(&self.phase, Phase::Review(_, review) if review.input_command)
+    }
+
     pub(super) fn busy(&self) -> bool {
-        matches!(self.phase, Phase::Review(..) | Phase::Running(_))
+        matches!(
+            self.phase,
+            Phase::Review(..) | Phase::Resolving(_) | Phase::Running(_)
+        )
     }
 
     pub(super) fn disconnected(&mut self) {
@@ -89,6 +98,8 @@ impl Workbench {
         if command == "stopTask" {
             if let Some(id) = self.tasks.reviewing() {
                 self.answer_task(id, false, cx);
+            } else if let Phase::Resolving(id) = self.tasks.phase {
+                self.send(json!({"type":"cancelInput", "id":id}));
             } else if self.tasks.busy() {
                 self.send(json!({"type":"task", "op":"stop"}));
                 self.tasks.phase = Phase::Running("Stopping…");
@@ -137,14 +148,11 @@ impl Workbench {
             return;
         }
         let approved = approved && self.require_trust(cx);
-        let more = matches!(&self.tasks.phase, Phase::Review(_, review) if review.more);
-        self.tasks.phase = if approved && more {
-            // The host only starts a group after the last review succeeds.
-            Phase::Idle
-        } else if approved {
-            Phase::Running("Starting…")
-        } else {
-            Phase::Cancelled
+        self.tasks.phase = match &self.tasks.phase {
+            Phase::Review(_, _) if !approved => Phase::Cancelled,
+            Phase::Review(_, review) if review.input_command => Phase::Resolving(id),
+            Phase::Review(_, review) if review.more => Phase::Idle,
+            _ => Phase::Running("Starting…"),
         };
         self.reply(id, approved, json!(approved));
         cx.notify();
@@ -153,6 +161,18 @@ impl Workbench {
     pub(super) fn task_event(&mut self, event: TaskEvent, cx: &mut Context<Self>) {
         let tasks = &mut self.tasks;
         match event {
+            TaskEvent::InputDone { id, ok } => {
+                if matches!(tasks.phase, Phase::Resolving(current) if current == id) {
+                    tasks.phase = if ok { Phase::Idle } else { Phase::Cancelled };
+                }
+            }
+            TaskEvent::DismissReview { id } => {
+                if tasks.reviewing() == Some(id)
+                    || matches!(tasks.phase, Phase::Resolving(current) if current == id)
+                {
+                    tasks.phase = Phase::Cancelled;
+                }
+            }
             TaskEvent::Started { name } => {
                 tasks.name = name;
                 tasks.phase = Phase::Running("Running");

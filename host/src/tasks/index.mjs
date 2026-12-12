@@ -7,7 +7,7 @@ import { finishWatchers, matchTask, prepareGroup, preparePlans, runGroup, stopGr
 
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-export function createTasks({ ext, activate, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
+export function createTasks({ ext, activate, resolveInputs, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
   send, request, report, dispatch }) {
   const api = ext.ExtHostTask;
   const providers = new Map();
@@ -83,18 +83,19 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
     current = group;
     try {
       const file = debug ? debug.file : activeFile();
-      const inputs = taskInputs(group.ordered);
-      for (const { message, accept } of inputs.prompts) {
-        const reply = await request(message, group.consent.token);
-        if (!reply.ok || disconnected || group.cancelled || !accept(reply.value)) return;
-      }
+      const source = task => [debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)]
+        .filter(Boolean).join(' · ');
+      const inputs = taskInputs(group.ordered, task => ({
+        name: task.name, source: source(task), cwd: (taskFolder(task, workspace) ?? workspace.folders[0]).uri.fsPath,
+      }));
+      if (!await resolveInputs(inputs.prompts, group.consent.token) || disconnected || group.cancelled) return;
       preparePlans(group, workspace, file, matchers, inputs.values);
       group.key = fingerprint(value);
       for (const [index, job] of group.reviews.entries()) {
         const { plan: prepared, execution: { task } } = job;
         const result = await request({
           type: 'taskConfirm', name: task.name,
-          source: [debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)].filter(Boolean).join(' · '),
+          source: source(task),
           more: index + 1 < group.reviews.length,
           ...(group.reviews.length > 1 ? { step: index + 1, total: group.reviews.length } : {}),
           cwd: prepared.cwd, command: prepared.custom ? [] : [prepared.executable, ...prepared.args],

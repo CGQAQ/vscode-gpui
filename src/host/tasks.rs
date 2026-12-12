@@ -3,6 +3,8 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize)]
 pub struct Review {
     pub name: String,
+    #[serde(default, rename = "inputCommand")]
+    pub input_command: bool,
     #[serde(default)]
     pub step: usize,
     #[serde(default)]
@@ -19,6 +21,13 @@ pub struct Review {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum TaskEvent {
+    InputDone {
+        id: u64,
+        ok: bool,
+    },
+    DismissReview {
+        id: u64,
+    },
     Started {
         name: String,
     },

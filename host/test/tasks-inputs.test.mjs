@@ -128,11 +128,11 @@ test('Task input definitions belong to their folder or workspace file, including
   await h.stop();
 });
 
-test('Password, command, unknown and duplicate inputs fail before any prompt or review', async t => {
+test('Password, malformed command, unknown and duplicate inputs fail before any prompt or review', async t => {
   const p = project(t);
   const bad = ['secret', 'execute', 'missing', 'duplicate'];
   configure(p.root, [...bad.map(id => echo(id, '${input:text}', '${input:' + id + '}')), echo('ok', 'ok')], [
-    text, { ...text, id: 'secret', password: true }, { id: 'execute', type: 'command', command: 'run' },
+    text, { ...text, id: 'secret', password: true }, { id: 'execute', type: 'command', command: '' },
     { ...text, id: 'duplicate' }, { ...text, id: 'duplicate' },
   ]);
   const h = await launch(t, p);
@@ -186,5 +186,193 @@ test('Stop Debugging cancels preLaunchTask input and a retry must review the res
   assert.equal(retry.command.at(-1), 'new');
   h.result(retry, false);
   assert.deepEqual(await h.message(), { started: false, active: false });
+  await h.stop();
+});
+
+const inputExtension = resolve('test/input-fixture');
+const command = args => ({ type: 'command', id: 'value', command: 'input.value', args });
+
+test('Input commands require fresh approval, use one exact argument and never approve the task', async t => {
+  const p = project(t);
+  const args = { value: '${command:input.value} ${input:value} & more', options: ['a', 1] };
+  configure(p.root, [
+    { ...echo('first', '${input:value}'), hide: true },
+    { ...echo('second', '${input:value}', '${command:input.value}'), dependsOn: 'first' },
+  ], [command(args)]);
+  const h = await launch(t, p, inputExtension);
+  const calls = async () => { h.command('input.calls'); return h.message(); };
+  await choose(h);
+  const declined = await h.next('taskConfirm');
+  assert.equal(declined.inputCommand, true);
+  assert.equal(declined.name, 'first');
+  assert.equal(declined.cwd, p.root);
+  assert.deepEqual(declined.command, ['input.value', JSON.stringify(args)]);
+  assert.deepEqual(await calls(), []);
+  h.result(declined, false);
+  await choose(h);
+  const accepted = await h.next('taskConfirm');
+  assert.deepEqual(accepted.command, declined.command);
+  assert.deepEqual(await calls(), []);
+  h.result(accepted, true);
+  const direct = await h.next('taskConfirm');
+  assert.equal(direct.inputCommand, true);
+  const variables = ['${input:value}', '${command:input.value}'];
+  assert.deepEqual(JSON.parse(direct.command[1]), variables);
+  h.result(direct, true);
+  const first = await h.next('taskConfirm');
+  assert.equal(first.inputCommand, undefined);
+  assert.equal(first.command.at(-1), args.value);
+  h.result(first, true);
+  const second = await h.next('taskConfirm');
+  assert.deepEqual(second.command.slice(-2), [args.value, 'task']);
+  assert.deepEqual(await calls(), [args, variables]);
+  h.result(second, true);
+  const lines = (await finish(h)).split('\n');
+  assert.deepEqual(lines.filter(line => line.startsWith('[')).map(line => JSON.parse(line)), [[args.value], [args.value, 'task']]);
+  await h.stop();
+});
+
+test('Cancellation during a pending command releases the task slot and ignores a late string', async t => {
+  const p = project(t);
+  configure(p.root, [echo('Slow', '${input:value}'), echo('Next', 'next')], [command({ defer: true })]);
+  const h = await launch(t, p, inputExtension);
+  await choose(h);
+  const pending = await h.next('taskConfirm');
+  const reviewId = pending.requestId;
+  h.result(pending, true);
+  assert.equal(await h.message(), 'waiting');
+  h.send({ type: 'cancelInput', id: reviewId });
+  assert.deepEqual((await h.next('task')).event, { op: 'inputDone', id: reviewId, ok: false });
+  await choose(h, 1);
+  h.command('input.resume');
+  const review = await h.next('taskConfirm');
+  assert.equal(review.name, 'Next');
+  h.result(review, true);
+  assert.deepEqual(JSON.parse(await finish(h)), ['next']);
+  await h.stop();
+});
+
+test('A cancelled or non-string command result never starts a task', async t => {
+  const p = project(t);
+  configure(p.root, [echo('None', '${input:none}'), echo('Bad', '${input:value}'), echo('Next', 'ok')],
+    [{ ...command({}), id: 'none' }, command({ value: 42 })]);
+  const h = await launch(t, p, inputExtension);
+  await choose(h);
+  h.result(await h.next('taskConfirm'), true);
+  assert.equal((await h.next('task')).event.ok, false);
+  h.command('input.calls');
+  assert.deepEqual(await h.message(), [{}]);
+  await choose(h, 1);
+  const bad = await h.next('taskConfirm');
+  assert.equal(bad.inputCommand, true);
+  h.result(bad, true);
+  assert.match((await h.next('error')).text, /must return a string/);
+  await choose(h, 2);
+  const next = await h.next('taskConfirm');
+  assert.equal(next.name, 'Next');
+  h.result(next, false);
+  await h.stop(/Error: Input command must return a string: input.value/);
+});
+
+test('Debug inputs come from the selected folder, cancel cleanly, and resolve before the substituted callback', async t => {
+  const p = project(t);
+  const folders = [{ name: 'App', path: p.root }, { name: 'Library', path: join(p.dir, 'lib') }];
+  const file = join(p.dir, 'Test.code-workspace');
+  for (const { name, path } of folders) {
+    mkdirSync(join(path, '.vscode'), { recursive: true });
+    writeFileSync(join(path, '.vscode/launch.json'), JSON.stringify({
+      configurations: [{
+        name: 'Launch', type: 'inline', request: 'launch', program: '${input:target}.js',
+        args: ['${input:text}', { inner: '${input:value}', choice: '${input:target}' }, '${command:inlineTarget}'],
+      }],
+      inputs: [target, { ...text, default: name }, command({ value: name })],
+    }));
+  }
+  writeFileSync(file, JSON.stringify({ folders }));
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders), CODE_GPUI_WORKSPACE_FILE: file };
+  const h = await launch(t, p, resolve('test/inline-debug'), inputExtension);
+  async function start() {
+    h.command('inline.startTaskLaunch');
+    h.result(await h.next('pick'), 0);
+    const pick = await h.next('pick');
+    assert.match(pick.title, /Debug input · Target/);
+    assert.equal(pick.items[0].label, 'Development');
+    h.result(pick, 0);
+    const prompt = await h.next('pick');
+    assert.equal(prompt.initialValue, 'Library');
+    h.result(prompt, '${input:target}');
+    return h.next('taskConfirm');
+  }
+  const stale = await start();
+  h.send({ type: 'debug', action: 'stop' });
+  assert.deepEqual((await h.next('task')).event, { op: 'dismissReview', id: stale.requestId });
+  h.result(stale, true);
+  assert.deepEqual(await h.message(), { started: false, active: false });
+  const review = await start();
+  assert.deepEqual(review.command, ['input.value', JSON.stringify({ value: 'Library' })]);
+  assert.equal(review.cwd, folders[1].path);
+  h.result(review, true);
+  const direct = await h.next('taskConfirm');
+  assert.equal(direct.command[0], 'input.value');
+  assert.equal(JSON.parse(direct.command[1]).program, '${input:target}.js');
+  h.result(direct, true);
+  assert.deepEqual(await h.message(), { started: true, active: true });
+  h.command('inline.scope');
+  const scope = await h.message();
+  assert.equal(scope.unresolved, true);
+  assert.equal(scope.after, 'dev.js');
+  assert.deepEqual(scope.args, ['${input:target}', { inner: 'Library', choice: 'dev' }, 'debug']);
+  h.command('input.calls');
+  assert.equal((await h.message()).length, 2);
+  h.send({ type: 'debug', action: 'stop' });
+  await h.stop();
+});
+
+test('An extension-supplied debug configuration can read folder inputs or cancel a picker', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode/launch.json'), JSON.stringify({ configurations: [], inputs: [target] }));
+  const h = await launch(t, p, resolve('test/inline-debug'), inputExtension);
+  async function start() {
+    h.send({ type: 'command', id: 'input.start', args: [{
+      name: 'From extension', type: 'inline', request: 'launch', program: '${input:target}',
+    }] });
+    h.result(await h.next('pick'), 0);
+    return h.next('pick');
+  }
+  h.result(await start(), undefined, false);
+  assert.deepEqual(await h.message(), { started: false });
+  h.result(await start(), 1);
+  assert.deepEqual(await h.message(), { started: true });
+  h.command('inline.scope');
+  assert.equal((await h.message()).program, 'prod');
+  h.send({ type: 'debug', action: 'stop' });
+  await h.stop();
+});
+
+test('Workspace-level debug inputs resolve in the unscoped launch configuration', async t => {
+  const p = project(t);
+  const folders = [{ name: 'App', path: p.root }];
+  const file = join(p.dir, 'Test.code-workspace');
+  const config = { name: 'Shared', type: 'inline', request: 'launch', program: '${input:text}' };
+  writeFileSync(file, JSON.stringify({ folders, launch: {
+    configurations: [config], inputs: [{ ...text, default: 'workspace' }],
+  } }));
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders), CODE_GPUI_WORKSPACE_FILE: file };
+  const h = await launch(t, p, resolve('test/inline-debug'));
+  h.send({ type: 'debug', action: 'start', file: p.path });
+  h.result(await h.next('pick'), 0);
+  const prompt = await h.next('pick');
+  assert.equal(prompt.initialValue, 'workspace');
+  h.result(prompt, 'selected');
+  for (;;) {
+    const { update } = await h.next('debug');
+    if (update.kind === 'output' && update.text === 'selected') break;
+  }
+  h.command('inline.scope');
+  const scope = await h.message();
+  assert.equal(scope.folder, null);
+  assert.equal(scope.program, 'selected');
+  h.send({ type: 'debug', action: 'stop' });
   await h.stop();
 });

@@ -57,7 +57,13 @@ impl Workbench {
             .h(px(30.));
         if let Phase::Review(id, review) = &tasks.phase {
             let id = *id;
-            let (title, accept, note) = if review.total > 1 {
+            let (title, accept, note) = if review.input_command {
+                (
+                    "Review input command".to_owned(),
+                    "Run Command",
+                    "This command runs immediately and can change your workspace. Its result supplies a configuration value.",
+                )
+            } else if review.total > 1 {
                 (
                     format!("Review {} of {}", review.step, review.total),
                     if review.more {
@@ -81,7 +87,11 @@ impl Workbench {
                 .map(|s| format!("{s:?}"))
                 .collect::<Vec<_>>()
                 .join("  ");
-            let command = if let Some(definition) = &review.definition {
+            let command = if review.input_command {
+                let id = review.command.first().map_or("", String::as_str);
+                let argument = review.command.get(1).map_or("(none)", String::as_str);
+                format!("Command  {id:?}\nArgument  {argument}")
+            } else if let Some(definition) = &review.definition {
                 format!("Extension pseudoterminal  {definition}")
             } else {
                 command
@@ -94,7 +104,15 @@ impl Workbench {
                 .text_color(rgb(colors.text))
                 .line_height(px(20.))
                 .child(div().child(format!("Source    {:?}", review.source)))
-                .child(div().child(format!("Directory    {:?}", review.cwd)))
+                .child(div().child(format!(
+                    "{}    {:?}",
+                    if review.input_command {
+                        "Workspace"
+                    } else {
+                        "Directory"
+                    },
+                    review.cwd
+                )))
                 .when(!review.environment.is_empty(), |s| {
                     s.child(div().child(format!("Environment keys    {:?}", review.environment)))
                 })
@@ -125,6 +143,7 @@ impl Workbench {
         }
         let (status, color) = match &tasks.phase {
             Phase::Failed(message) => (message.to_string(), 0xf48771),
+            Phase::Resolving(_) => ("Waiting for command…".into(), colors.link),
             Phase::Running(message) => (message.to_string(), colors.link),
             Phase::Cancelled => ("Cancelled".into(), colors.dim),
             Phase::Exited(Some(code)) => (
@@ -161,11 +180,21 @@ impl Workbench {
             .when_else(
                 tasks.busy(),
                 |s| {
-                    s.child(button(colors, "task-stop", "Stop", false).on_click(
-                        cx.listener(|this, _, window, cx| {
+                    s.child(
+                        button(
+                            colors,
+                            "task-stop",
+                            if matches!(tasks.phase, Phase::Resolving(_)) {
+                                "Stop Waiting"
+                            } else {
+                                "Stop"
+                            },
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
                             this.task_command("stopTask", window, cx)
-                        }),
-                    ))
+                        })),
+                    )
                 },
                 |s| {
                     s.child(button(colors, "task-pick", "Run Task…", true).on_click(

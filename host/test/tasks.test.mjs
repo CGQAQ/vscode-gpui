@@ -182,7 +182,7 @@ test('Stop terminates a Windows task and its running child process', { skip: pro
 
 test('Unsupported task variables do not enter the execution path', async t => {
   const p = project(t);
-  configure(p, [{ label: 'Unsupported', type: 'shell', command: '${command:doSomething}' }]);
+  configure(p, [{ label: 'Unsupported', type: 'shell', command: '${unsupported:doSomething}' }]);
   const h = await launch(t, p);
   h.send({ type: 'task', op: 'pick' });
   h.result(await h.next('pick'), 0);

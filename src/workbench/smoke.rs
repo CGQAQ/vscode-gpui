@@ -152,6 +152,10 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_TASK_INPUTS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/input-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_LINKS_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/links-fixture")];
@@ -485,6 +489,62 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_TASK_INPUTS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/tasks.json"),
+            json!({"version":"2.0.0", "tasks":[{
+                "label":"Build sample", "type":"process", "group":"build", "command":"node",
+                "args":["-e", "console.log(process.argv.slice(1).join(' '))", "--",
+                    "${input:profile}", "${input:name}", "${input:target}"]
+            }],"inputs":[
+                {"id":"profile","type":"pickString","description":"Build profile", "default":"dev",
+                    "options":["prod",{"label":"Development","value":"dev"}]},
+                {"id":"name","type":"promptString","description":"Project name","default":"sample"},
+                {"id":"target","type":"command","command":"input.value","args":{"value":"app"}}
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        for approve in [false, true] {
+            key(cx, "cmd-shift-b");
+            wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+                && app
+                    .choices
+                    .first()
+                    .is_some_and(|c| c.title == "Build sample"));
+            key(cx, "enter");
+            wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+                && app
+                    .choices
+                    .first()
+                    .is_some_and(|c| c.title == "Development" && c.detail == "dev (default)"));
+            key(cx, "enter");
+            wait_for!(|app: &Workbench, cx: &App| app.picker.is_some()
+                && app.query.read(cx).value().as_ref() == "sample");
+            key(cx, "enter");
+            wait_for!(|app: &Workbench, _: &App| app.tasks.input_command());
+            draw(cx, "task-input-command");
+            view.update(cx, |app, cx| {
+                let id = app.tasks.reviewing().unwrap();
+                app.answer_task(id, approve, cx);
+                assert_eq!(app.tasks.busy(), approve);
+            });
+        }
+        wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
+        view.update(cx, |app, cx| {
+            assert!(!app.tasks.input_command() && !app.tasks.contains("dev sample app"));
+            app.answer_task(app.tasks.reviewing().unwrap(), true, cx);
+        });
+        wait_for!(
+            |app: &Workbench, _: &App| !app.tasks.busy() && app.tasks.contains("dev sample app")
+        );
+        println!(
+            "Verified native task inputs, command cancellation, retry and separate process review."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_LINKS_PROBE").is_some() {
         use gpui::{MouseDownEvent, MouseUpEvent, PlatformInput};
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());

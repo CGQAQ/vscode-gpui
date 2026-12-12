@@ -6,12 +6,12 @@ import { filePath } from '../documents.mjs';
 import { launchPicker } from './configuration.mjs';
 import { Session } from './session.mjs';
 
-export function createDebug({ ext, init, docs, request, send, report, workspace, activate, dispatch, runDebugTask }) {
+export function createDebug({ ext, init, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask }) {
   const api = ext.ExtHostDebugService;
   const providers = new Map();
   const breakpoints = new Map();
   const contributions = init.extensions.allExtensions.flatMap(item => item.contributes?.debuggers || []);
-  const pick = launchPicker({ workspace, contributions, request, activate, api, providers });
+  const pick = launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers });
   const publish = update => send({ type: 'debug', update });
   let active, pending, disconnected = false, counter = 0;
 

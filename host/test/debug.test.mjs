@@ -78,15 +78,21 @@ test('extension-initiated debugging always waits for a picker and respects cance
   await h.stop();
 });
 
-test('untrusted command substitutions are rejected before adapter startup', async t => {
+test('debug command variables require explicit approval before command or adapter startup', async t => {
   const { h, action, projectInfo } = await setup(t);
   writeFileSync(join(projectInfo.root, '.vscode/launch.json'), JSON.stringify({ configurations: [{
-    name: 'Unsupported', type: 'counter', request: 'launch', program: '${command:counter.start}',
+    name: 'Needs approval', type: 'counter', request: 'launch', program: '${command:counter.start}',
   }] }));
   action('start');
   h.result(await h.next('pick'), 0);
-  assert.match((await h.next('error')).text, /Unavailable debug variable/);
-  await h.stop('Error: Unavailable debug variable command:counter.start');
+  const review = await h.next('taskConfirm');
+  assert.equal(review.inputCommand, true);
+  assert.equal(review.command[0], 'counter.start');
+  assert.equal(JSON.parse(review.command[1]).program, '${command:counter.start}');
+  h.result(review, false);
+  h.command('counter.inspect');
+  assert.deepEqual(await h.message(), { breakpoints: 0 });
+  await h.stop();
 });
 
 test('inline descriptor, initial config provider, extension source breakpoints and adapter tracker', async t => {

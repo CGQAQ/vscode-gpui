@@ -1,0 +1,8 @@
+{
+  "name": "input-fixture",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "activationEvents": ["onCommand:input.value", "onCommand:input.calls", "onCommand:input.resume", "onCommand:input.start"],
+  "main": "./extension.cjs"
+}

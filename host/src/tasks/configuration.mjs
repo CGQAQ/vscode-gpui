@@ -45,6 +45,7 @@ function configuredTasks(config, source) {
   if (!Array.isArray(config?.tasks)) throw new Error('Expected a tasks array');
   if (config.version && config.version !== '2.0.0') throw new Error('Only tasks.json version 2.0.0 is supported');
   const defaults = override(config);
+  const inputs = defaults.inputs ?? [];
   return defaults.tasks.map(override).map(task => {
     const { group, type = 'shell', label, detail, isBackground } = task;
     const builtIn = type === 'shell' || type === 'process';
@@ -56,7 +57,7 @@ function configuredTasks(config, source) {
     const matches = list(matcher).filter(m => typeof m === 'string');
     const dto = {
       definition, name: String(label || task.task || task.script || type),
-      source, [inputDefinitions]: defaults.inputs,
+      source, [inputDefinitions]: inputs,
       group: group && { _id: group.kind ?? group, isDefault: group.isDefault },
       isBackground, detail, problemMatchers: matches, presentationOptions: task.presentation,
     };
@@ -105,7 +106,7 @@ function substitutions(layout, workspace, file, inputs) {
   return value => {
     if (typeof value !== 'string') throw new Error('Expected a string in the command, arguments or environment');
     return value.replace(/\$\{([^}]+)\}/g, (_, key) => {
-      if (key.startsWith('input:') && inputs?.has(key.slice(6))) return inputs.get(key.slice(6));
+      if (inputs?.has(key)) return inputs.get(key);
       if (key.startsWith('env:')) return process.env[key.slice(4)] ?? '';
       const scoped = /^(workspaceFolder|workspaceRoot|workspaceFolderBasename):(.+)$/.exec(key);
       if (scoped) {

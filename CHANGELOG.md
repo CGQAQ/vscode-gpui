@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.103.0
+
+Task and debug configurations can use command variables and interactive inputs. Review a command and its arguments before it runs, cancel a pending input or stop waiting for its result. The resolved task has a separate review.
+
 ## 0.102.0
 
 Follow underlined document links with Cmd+click or Ctrl+click. Add Alt to open files beside the current editor. Extensions can resolve the target when you click, and local file links can select a line or range.

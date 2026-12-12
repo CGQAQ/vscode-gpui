@@ -6,7 +6,7 @@
   "activationEvents": ["onDebugInitialConfigurations", "onCommand:inline.startSecond", "onCommand:inline.startTaskLaunch"],
   "main": "./extension.cjs",
   "contributes": {
-    "debuggers": [{ "type": "inline", "label": "Inline" }],
+    "debuggers": [{ "type": "inline", "label": "Inline", "variables": { "inlineTarget": "input.value" } }],
     "commands": [{ "command": "inline.inspect", "title": "Inspect Inline Breakpoints" }]
   }
 }

@@ -1,3 +1,4 @@
+import { collectInputs } from '../configuration-inputs.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { parse } from 'vs/base/common/json.js';
@@ -7,14 +8,14 @@ import { containingFolder, namedFolder } from '../workspace.mjs';
 // Only read workspace settings on an explicit request to start debugging.
 // Task references are handled separately by the native task approval flow.
 function configurations(file, workspaceFile = false) {
-  if (!existsSync(file)) return [];
+  if (!existsSync(file)) return {};
   const errors = [];
   const value = parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true });
   if (errors.length) throw new Error('Invalid debug configuration file: ' + file);
-  if (workspaceFile && value?.launch === undefined) return [];
+  if (workspaceFile && value?.launch === undefined) return {};
   const launch = workspaceFile ? value.launch : value;
   if (!Array.isArray(launch?.configurations)) throw new Error('Invalid launch configurations in ' + file);
-  return launch.configurations;
+  return launch;
 }
 
 // Show the effective program and adapter type in the native picker, including
@@ -28,7 +29,7 @@ function platformOptions(value) {
   return config;
 }
 
-function substitute(config, workspace, folder, file) {
+function substitute(config, workspace, folder, file, inputs) {
   const fileRoot = file && containingFolder(workspace.folders, file)?.uri.fsPath;
   const vars = {
     file, fileBasename: file && basename(file), fileDirname: file && dirname(file),
@@ -37,6 +38,8 @@ function substitute(config, workspace, folder, file) {
     pathSeparator: sep, '/': sep,
   };
   function variable(_, key) {
+    if (inputs.has(key)) return inputs.get(key);
+    if (key.startsWith('env:')) return process.env[key.slice(4)] ?? '';
     if (Object.hasOwn(vars, key) && vars[key] != null) return vars[key];
     const scoped = /^(workspaceFolder|workspaceRoot|cwd|workspaceFolderBasename|workspaceRootFolderName|relativeFile|relativeFileDirname)(?::(.+))?$/.exec(key);
     if (scoped) {
@@ -65,7 +68,7 @@ function substitute(config, workspace, folder, file) {
   return visit(config);
 }
 
-export function launchPicker({ workspace, contributions, request, activate, api, providers }) {
+export function launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers }) {
   const types = new Set(contributions.map(item => item.type));
   return async ({ file, requested, folderUri }, token) => {
     const uri = URI.revive(folderUri);
@@ -82,17 +85,17 @@ export function launchPicker({ workspace, contributions, request, activate, api,
       return folder.name;
     }
     const options = [];
-    const add = (configs, folder) => {
+    const add = ({ configurations: configs = [], inputs }, folder) => {
       for (const candidate of configs) {
         const config = platformOptions(candidate);
         if (typeof requested === 'string' && config.name !== requested) continue;
         if (!config.type || typeof config.type !== 'string' ||
             (config.name !== undefined && typeof config.name !== 'string')) throw new Error('Invalid debug configuration');
-        options.push({ config, folder });
+        options.push({ config, folder, inputs });
       }
     };
     if (requested && typeof requested === 'object') {
-      add([requested], active);
+      add({ configurations: [requested] }, active);
     } else {
       for (const folder of roots) add(configurations(join(folder.uri.fsPath, '.vscode', 'launch.json')), folder);
       if (!scoped && workspace.configuration) add(configurations(workspace.configuration.fsPath, true));
@@ -104,10 +107,10 @@ export function launchPicker({ workspace, contributions, request, activate, api,
         for (const [handle, provider] of providers) {
           if (!provider.initial) continue;
           const provided = await api.$provideDebugConfigurations(handle, folder.uri, token);
-          add(provided ?? [], folder);
+          add({ configurations: provided ?? [] }, folder);
         }
         for (const { initialConfigurations } of contributions) {
-          if (Array.isArray(initialConfigurations)) add(initialConfigurations, folder);
+          if (Array.isArray(initialConfigurations)) add({ configurations: initialConfigurations }, folder);
         }
       }
     }
@@ -120,7 +123,7 @@ export function launchPicker({ workspace, contributions, request, activate, api,
       })),
     }, token);
     if (!ok || !Number.isInteger(value) || !options[value]) return;
-    let { config, folder } = options[value];
+    let { config, folder, inputs } = options[value];
     const type = config.type;
     if (!types.has(type)) throw new Error('Load a trusted debugger extension for ' + type);
     await activate('onDebug');
@@ -134,13 +137,27 @@ export function launchPicker({ workspace, contributions, request, activate, api,
         if (!config) return;
       }
     }
-    config = substitute(config, workspace, folder, file);
+    const base = folder?.uri.fsPath ?? dirname(workspace.configuration.fsPath);
+    // Extension-supplied configurations can also reference inputs declared
+    // by the selected folder. Avoid touching launch.json for unrelated runs.
+    if (inputs == null && folder && JSON.stringify(config).includes('${input:')) {
+      inputs = configurations(join(base, '.vscode', 'launch.json')).inputs;
+    }
+    const values = new Map(), prompts = [];
+    collectInputs(config, {
+      kind: 'debug', definitions: inputs, values, prompts,
+      aliases: contributions.find(item => item.type === type && item.variables)?.variables,
+      review: () => ({
+        name: config.name || type, cwd: base, source: [scopeLabel(folder), 'Debug configuration'].filter(Boolean).join(' · '),
+      }),
+    });
+    if (!await resolveInputs(prompts, token)) return;
+    config = substitute(config, workspace, folder, file, values);
     // A launch such as ${workspaceFolder}/app.js must match native breakpoint paths.
     if (process.platform === 'win32' && typeof config.program === 'string' && /^[a-z]:[\\/]/i.test(config.program)) {
       config.program = config.program.replaceAll('/', '\\');
     }
     // Resolve local working directories without changing the host process cwd.
-    const base = folder?.uri.fsPath ?? dirname(workspace.configuration.fsPath);
     if (config.request === 'launch' && config.cwd === undefined) config.cwd = base;
     else if (typeof config.cwd === 'string') config.cwd = resolve(base, config.cwd);
     for (const [handle, provider] of providers) {

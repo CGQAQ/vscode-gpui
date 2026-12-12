@@ -27,6 +27,7 @@ import { createTrees } from './trees.mjs';
 import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { createTerminals } from './terminals.mjs';
+import { createInputResolver } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
 import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
@@ -64,6 +65,7 @@ function request(message, token) {
     const timer = interactive.includes(message.type) ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });
+      if (message.type === 'taskConfirm') send({ type: 'task', event: { op: 'dismissReview', id: requestId } });
       finish();
     });
     requests.set(requestId, finish);
@@ -102,7 +104,8 @@ const terminals = createTerminals({
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
   report, activate, request, extensions: init.extensions.allExtensions,
 });
-const tasks = createTasks({ ext, activate, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
+const inputs = createInputResolver({ request, execute, send });
+const tasks = createTasks({ ext, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, send, request, report, dispatch });
 
@@ -111,7 +114,7 @@ const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, dif
 const testing = createTesting({ ext, activate, send, dispatch, request, menus });
 const debug = createDebug({
   ext, init, docs, request, send, report, workspace: init.workspace, activate, dispatch,
-  runDebugTask: tasks.runDebugTask,
+  resolveInputs: inputs.resolve, runDebugTask: tasks.runDebugTask,
 });
 const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send });
 const commands = new Set();
@@ -346,7 +349,7 @@ const events = {
   scmGutter: scm.quick.info.gutter,
   testing(event) { dispatch(testing.action(event)); },
   notebook: notebooks.handle,
-  task: tasks.handle, terminal: terminals.handle,
+  task: tasks.handle, cancelInput: inputs.cancel, terminal: terminals.handle,
   // A contributed view retains the text editor context just as it would
   // when opened in a sidebar. A standalone webview panel takes it over.
   blur() { if (!ui.isViewFocused() && !diff.active()) return docs.events.blur(); },
