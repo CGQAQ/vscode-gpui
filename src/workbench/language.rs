@@ -263,16 +263,30 @@ impl Workbench {
                 }
                 _ => return false,
             };
-            staged.push((change.path, saved, change.text));
+            // The caret can move after the host computed the edit but before
+            // this event reaches GPUI. Never restore a stale selection.
+            if let Some(selection) = &change.selection
+                && !self
+                    .tabs
+                    .get(self.active)
+                    .and_then(Tab::doc)
+                    .is_some_and(|doc| {
+                        doc.path.as_ref() == Some(&change.path)
+                            && doc.current_selection(cx) == selection.before
+                    })
+            {
+                return false;
+            }
+            staged.push((change.path, saved, change.text, change.selection));
         }
-        for (path, saved, text) in staged {
+        for (path, saved, text, selection) in staged {
             let ix = match saved {
                 Some(file) => self.add_doc(Some(path), file, window, cx),
                 None => self.index(&path).unwrap(),
             };
             let doc = self.tabs[ix].doc_mut().unwrap();
             doc.snippet = None;
-            let (a, b) = doc.selection;
+            let (a, b) = selection.map_or(doc.selection, |s| s.after);
             doc.editor.update(cx, |state, cx| {
                 state.replace_all(text.replace("\r\n", "\n"), window, cx)
             });

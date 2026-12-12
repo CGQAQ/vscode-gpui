@@ -146,7 +146,8 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | Toggle primary side bar / secondary side bar / bottom panel | ⌘B / ⌥⌘B / ⌘J |
 | Toggle integrated terminal | Control and backtick |
 | Problems / Output | ⇧⌘M / ⇧⌘U |
-| Format Document / Trigger Suggest | ⇧⌥F / ⌃Space |
+| Format Document / Format Selection | ⇧⌥F / ⌘K then ⌘F |
+| Trigger Suggest | ⌃Space |
 | Show Hover | ⌘K then ⌘I, or rest the pointer on a symbol |
 | Go to Definition / Implementations | F12 or ⌘-click / ⌘F12 |
 | Go to References | ⇧F12 |
@@ -160,6 +161,8 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 Use **⇧⌘O** in a saved file to browse the symbols supplied by your language extension. Type part of the name to filter, or start with `@:` to sort by kind. Select a result to jump to the name. Deleting the `@` returns to file search.
 
 Use **⌘T** to search across files with a workspace symbol provider. Follow the symbol name with a space and part of a container or path to narrow the search. Results open local files, including files outside the current set of tabs.
+
+With a range formatter installed, **⌘K then ⌘F** formats the primary selection, or the current line if nothing is selected. Undo with **⌘Z**. **⇧⌥F** formats the whole document and can use a range formatter when no document formatter is available. If several formatters match, choose one in the picker or set `editor.defaultFormatter` to an extension ID in your user or workspace settings. Language-specific overrides such as `[javascript]` take precedence.
 
 Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Filter multiple targets by file name or position. A rename or quick fix that changes several files leaves each changed tab open for review. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
 

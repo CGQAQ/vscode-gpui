@@ -49,11 +49,18 @@ pub struct WorkspaceSymbol {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct EditSelection {
+    pub before: (Pos, Pos),
+    pub after: (Pos, Pos),
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Change {
     pub path: PathBuf,
     pub version: Option<u64>,
     pub original: Option<String>,
     pub text: String,
+    pub selection: Option<EditSelection>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -304,6 +311,7 @@ pub enum Event {
     },
     Edit {
         request_id: u64,
+        selection: Option<EditSelection>,
         #[serde(default)]
         tabstops: Vec<Tabstop>,
         path: PathBuf,

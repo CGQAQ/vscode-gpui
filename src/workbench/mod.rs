@@ -133,6 +133,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("renameSymbol", "Rename Symbol", "f2"),
     ("codeAction", "Quick Fix…", "cmd-."),
     ("format", "Format Document", "alt-shift-f"),
+    ("formatSelection", "Format Selection", "cmd-k cmd-f"),
     ("openNotebook", "Notebook: Open Notebook…", ""),
     ("asNotebook", "Notebook: Reopen Active File as Notebook", ""),
     ("runCell", "Notebook: Run Cell", ""),
@@ -630,11 +631,11 @@ impl Workbench {
                     );
                 }
             }
-            "format" => {
+            "format" | "formatSelection" => {
                 if let Some(path) = self.active_path()
                     && self.host.is_some()
                 {
-                    self.send(json!({"type":"format","path":path}));
+                    self.send(json!({"type":"format","path":path,"selectionOnly":cmd.0 == "formatSelection"}));
                 } else {
                     self.message(
                         "info",

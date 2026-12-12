@@ -8,7 +8,7 @@ const asRange = r => ({
   start: { line: r.startLineNumber - 1, character: r.startColumn - 1 },
   end: { line: r.endLineNumber - 1, character: r.endColumn - 1 },
 });
-const api = new Map([
+const providerCommands = new Map([
   ['_executeHoverProvider', 'hover'], ['_executeDefinitionProvider', 'definition'],
   ['_executeImplementationProvider', 'implementation'], ['_executeTypeDefinitionProvider', 'typeDefinition'],
   ['_executeDeclarationProvider', 'declaration'], ['_executeReferenceProvider', 'references'],
@@ -22,8 +22,10 @@ const api = new Map([
 
 export function createLanguage({
   ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures,
-  documentSymbols, workspaceSymbols, active,
+  documentSymbols, workspaceSymbols, formatting, active,
 }) {
+  const api = new Map(providerCommands);
+  for (const id of formatting.api) api.set(id, 'formatting');
   const background = { completion: completions, signature: signatures, documentSymbols };
   const features = ext.ExtHostLanguageFeatures;
   const registries = {};
@@ -97,10 +99,11 @@ export function createLanguage({
     const feature = api.get(id);
     if (feature === 'workspaceSymbols') return workspaceSymbols.execute(...args);
     const [resource, pos, name] = args;
-    if (background[feature]) {
+    if (feature === 'formatting' || background[feature]) {
       // Querying another file must not take focus from an active editor,
       // dismiss its popup or change its current selection.
       await open(resource, false, { background: !!active() });
+      if (feature === 'formatting') return formatting.execute(id, ...args);
       return background[feature].execute(...args);
     }
     const path = await open(resource);

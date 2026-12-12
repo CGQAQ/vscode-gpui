@@ -309,6 +309,7 @@ impl Workbench {
                     "renameSymbol",
                     "codeAction",
                     "format",
+                    "formatSelection",
                 ] {
                     if let Some((_, title, _)) = COMMANDS.iter().find(|entry| entry.0 == id) {
                         menu = menu.menu(*title, Box::new(Cmd(id)));
@@ -507,6 +508,7 @@ impl Workbench {
             "editor.action.triggerParameterHints" => "signature",
             "editor.action.insertSnippet" if arg.is_none() => "insertSnippet",
             "editor.action.formatDocument" => "format",
+            "editor.action.formatSelection" => "formatSelection",
             "editor.action.showHover" => "hover",
             "editor.action.revealDefinition" => "definition",
             "editor.action.goToReferences" => "references",

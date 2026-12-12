@@ -173,6 +173,9 @@ fn main() -> Result<()> {
                     item("Show Hover", "hover"),
                     item("Rename Symbol", "renameSymbol"),
                     item("Quick Fix…", "codeAction"),
+                    MenuItem::separator(),
+                    item("Format Document", "format"),
+                    item("Format Selection", "formatSelection"),
                 ]),
                 Menu::new("View").items([
                     item("Explorer", "explorer"),

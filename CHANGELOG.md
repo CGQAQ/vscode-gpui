@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.34.0
+
+Use **⌘K then ⌘F** to format the primary selection or current line with an extension. The selection follows the edit and **⌘Z** undoes it in one step. Document formatting can also use range providers. Multiple matches use `editor.defaultFormatter` or open a picker. Added both public formatting query commands.
+
 ## 0.33.0
 
 Search workspace symbols with **⌘T** or `#` in Quick Open. Results include container and file names, support fuzzy matching and resolve locations on selection. Extensions can call `vscode.executeWorkspaceSymbolProvider`.

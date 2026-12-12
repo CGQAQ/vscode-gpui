@@ -38,7 +38,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Editor | Live editor tabs and tab events, text diffs, range and whole-line decorations, closing clean tabs, saved file changes, active document and selection, range reveal, open and save requests, multi-buffer text edits and diagnostics |
 | Snippets | `contributes.snippets`, `editor.action.insertSnippet`, `TextEditor.insertSnippet`, snippet completion items, linked placeholders, Tab and Shift+Tab |
 | Languages | Contributed extensions, filenames, filename patterns and first-line rules, startup `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses the shipped grammars |
-| Language providers | Automatic and manual completions with lazy resolution, auto-imports and commands, signature help with overloads and parameter documentation, formatting, Markdown hovers, document and workspace symbols, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
+| Language providers | Automatic and manual completions with lazy resolution, auto-imports and commands, signature help with overloads and parameter documentation, document and selection formatting, Markdown hovers, document and workspace symbols, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
 | Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor and Explorer context menus, editor title menu, ordered groups and nested submenus |
 | Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, the native picker, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items with leading Codicons, cancellable progress, clipboard consent, native file/folder dialogs and output |
@@ -68,6 +68,8 @@ Other gaps include remote hosts, additional menu locations and context keys, tre
 Extensions can call `vscode.executeCompletionItemProvider(uri, position, triggerCharacter?, itemResolveCount?)` for a local file. Provider results retain snippet templates, command arguments, insertion and replacement ranges, commit characters and additional edits. The command resolves up to the requested number of items after sorting. A query can load another file into a background tab without dismissing an existing suggestion list. The query itself does not accept a suggestion, edit the document or run the returned commands.
 
 ### Signature help
+
+Extensions can register document and range formatters. `editor.action.formatDocument` and `editor.action.formatSelection` apply edits to the current editor. When several providers match, the host checks `editor.defaultFormatter` including language overrides, then offers a single-use choice if needed. The public `vscode.executeFormatDocumentProvider` and `vscode.executeFormatRangeProvider` commands return the provider's proposed edits without applying them or minimizing the replacements.
 
 `languages.registerSignatureHelpProvider` supplies opening and retrigger characters. `editor.action.triggerParameterHints` opens the native hint manually. The bridge preserves a provider’s prior result and selected overload across edits for the next `SignatureHelpContext`. The native view displays up to 32 signatures with up to 48 parameters each. Parameter labels can be strings or UTF-16 offsets. The documentation renderer supports basic Markdown formatting and treats links and images as inert text.
 
@@ -112,7 +114,8 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `command` | `id, args, resource?, resourceUri?` activates and executes a command. A path or full resource URI supplies a single URI argument |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
 | `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame` or `variables` with `id`, `toggle` with `path, line`, or `sync` with `points` |
-| `format`, `complete` | Both take `path`. Completion additionally takes `session, version, anchor, position` and optional `automatic, triggerCharacter` |
+| `format` | `path, selectionOnly?` requests formatting for the document or primary selection. An empty selection expands to the current line |
+| `complete` | `path, session, version, anchor, position` and optional `automatic, triggerCharacter` |
 | `workspaceSymbols`, `resolveWorkspaceSymbol`, `dismissWorkspaceSymbols` | Search with `session, query`, resolve an `index` in that session, or cancel the session |
 | `documentSymbols`, `dismissDocumentSymbols` | Request `session, path, version` for a saved document or cancel by `session` |
 | `signature` | `session, path, version, position, automatic, triggerCharacter?, previous?, activeSignature?` requests hints at a UTF-16 position. The previous visible session identifies retriggers |
@@ -140,7 +143,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `diff` | `requestId, original, modified, title, before, after, preserveFocus` opens two snapshots identified by full URIs. Send the tabs update before the reply |
 | `decorations` | `update` registers a style, sets versioned document ranges, clears an editor or disposes a style |
 | `open`, `saveRequest` | `requestId, path` requests a native open or save |
-| `edit` | `requestId, path, version, text, tabstops?` proposes a full replacement against an exact base version. Each snippet stop has `{index, start, end, choices?}` with absolute UTF-16 offsets into the LF-normalized result |
+| `edit` | `requestId, path, version, text, tabstops?, selection?` proposes a full replacement against an exact base version. Range formatting supplies `before` and `after` anchor/caret pairs. Each snippet stop has `{index, start, end, choices?}` with absolute UTF-16 offsets into the LF-normalized result |
 | `workspaceEdit` | `requestId, changes` proposes a batch of `path, text` with either an open document `version` or the closed file’s `original` UTF-8 text |
 | `lookup` | `id?, path, version, feature, markdown?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |
 | `selection` | `path, anchor, activePosition` requests the native selection |

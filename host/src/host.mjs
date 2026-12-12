@@ -76,7 +76,7 @@ const rpc = new RPCProtocol({
 const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
-const docs = createDocuments({ ext, request, send, languages, activate, report, execute, snippetFiles });
+const docs = createDocuments({ ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });
@@ -123,6 +123,7 @@ async function execute(id, args = []) {
     return custom.open({ path: filePath(args[0]), viewType: args[1] });
   }
   if (id === 'editor.action.formatDocument') return docs.format();
+  if (id === 'editor.action.formatSelection') return docs.format(undefined, true);
   if (id === 'vscode.open' || id === '_workbench.open') {
     if (args[0]?.scheme === 'https') return ui.openExternal(args[0]);
     return custom.open({ path: filePath(args[0]) });
@@ -166,6 +167,7 @@ const services = {
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared,
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
+      'editor.action.formatDocument', 'editor.action.formatSelection',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],
@@ -268,7 +270,7 @@ const events = {
   explorerMenu: menus.explorer,
   fileOperation: event => fileOperation(ext, event),
   colorTheme(event) { dispatch(themes.apply(event)); },
-  format({ path }) { dispatch(docs.format(path)); },
+  format({ path, selectionOnly }) { dispatch(docs.format(path, selectionOnly)); },
   language(event) { dispatch(docs.language(event)); },
   debug(event) { dispatch(debug.action(event)); },
   workspaceSymbols(event) { dispatch(docs.workspaceSymbols.request(event)); },

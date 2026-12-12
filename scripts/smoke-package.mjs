@@ -17,6 +17,8 @@ const child = spawn(join(contents, 'MacOS/node'), [
   join(contents, 'Resources/host/dist/host.mjs'), dir, join(repo, 'examples/workbench-extension'),
   join(repo, 'examples/javascript-snippets'),
   join(repo, 'host/test/signature-fixture'), join(repo, 'host/test/completion-api-fixture'),
+  join(repo, 'host/test/document-symbol-fixture'), join(repo, 'host/test/workspace-symbol-fixture'),
+  join(repo, 'host/test/formatting-fixture'),
 ], {
   cwd: dir, env: { HOME: dir, PATH: '', CODE_GPUI_DATA_DIR: join(dir, 'state') },
   stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
@@ -27,13 +29,14 @@ const document = {
   type: 'document', path, text, active: true, dirty: false, languageId: 'plaintext', version: 1,
   anchor: { line: 0, character: 0 }, activePosition: { line: 0, character: 5 },
 };
-const js = name => {
+const js = (name, text = 'pair()', from = 5, to = from) => {
   const path = join(dir, name + '.js');
-  writeFileSync(path, 'pair()');
-  const position = { line: 0, character: 5 };
-  send({ ...document, languageId: 'javascript', path, text: 'pair()', anchor: position, activePosition: position });
+  writeFileSync(path, text);
+  send({ ...document, languageId: 'javascript', path, text,
+    anchor: { line: 0, character: from }, activePosition: { line: 0, character: to } });
+  return path;
 };
-let edited = false, expanded = false, signature = false, queried = false;
+let edited = false, expanded = false, signature = false, queried = false, formatted = false;
 try {
   for await (const line of createInterface({ input: child.stdout })) {
     const msg = JSON.parse(line);
@@ -51,7 +54,7 @@ try {
       edited = true;
       send({ type: 'command', id: 'editor.action.insertSnippet',
         args: [{ name: 'Log a named value', langId: 'javascript' }] });
-    } else if (msg.type === 'edit') {
+    } else if (msg.type === 'edit' && !expanded) {
       assert.equal(msg.text, 'console.log("value", value); from GPUI');
       assert.deepEqual(msg.tabstops.map(stop => stop.index), [1, 1, 0]);
       send({ type: 'result', requestId: msg.requestId, ok: true });
@@ -63,13 +66,32 @@ try {
       signature = true;
       js('test');
       send({ type: 'command', id: 'test.completionApi', args: [{ count: 1 }] });
-    } else if (msg.type === 'message' && signature) {
+    } else if (msg.type === 'message' && signature && !queried) {
       const result = JSON.parse(msg.text);
       assert.equal(result.list, true);
       assert.deepEqual(result.resolved, ['alpha']);
       assert.equal(result.items[0].detail, 'Resolved alpha');
       assert.ok(result.items.some(item => item.label === 'loglevel' && item.snippet));
       queried = true;
+      const path = js('symbols', 'class Animal {\n  /*🐈*/ speak() {}\n}\nconst answer = 42;');
+      send({ type: 'documentSymbols', path, session: 1, version: 1 });
+    } else if (msg.type === 'documentSymbols') {
+      assert.deepEqual(msg.items.map(item => item.name), ['Animal', 'speak', 'answer']);
+      assert.deepEqual(msg.items[1].start, { line: 1, character: 9 });
+      send({ type: 'workspaceSymbols', session: 2, query: 'grt' });
+    } else if (msg.type === 'workspaceSymbols') {
+      assert.equal(msg.items[0].name, 'greet');
+      send({ type: 'resolveWorkspaceSymbol', session: 2, index: 0 });
+    } else if (msg.type === 'workspaceSymbol') {
+      assert.equal(msg.item.name, 'greet');
+      assert.deepEqual(msg.item.start, { line: 1, character: 16 });
+      const path = js('formatting', 'let x=1; let y=2;\n', 17, 9);
+      send({ type: 'format', path, selectionOnly: true });
+    } else if (msg.type === 'edit' && queried) {
+      assert.equal(msg.text, 'let x=1; let y = 2;\n');
+      assert.deepEqual(msg.selection.after.map(p => p.character), [19, 9]);
+      formatted = true;
+      send({ type: 'result', requestId: msg.requestId, ok: true });
       child.stdin.end();
     }
   }
@@ -77,8 +99,8 @@ try {
   assert.equal(code, 0);
   assert.ok(edited);
   assert.ok(expanded);
-  assert.ok(signature && queried);
-  console.log('Bundled Node verified a command edit, linked snippet, signature help and completion queries.');
+  assert.ok(signature && queried && formatted);
+  console.log('Bundled Node verified command edits, snippets, signature help, completions, both symbol pickers and selection formatting.');
 } finally {
   if (child.exitCode === null) child.kill();
   rmSync(dir, { force: true, recursive: true });

@@ -100,6 +100,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/javascript-snippets"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/document-symbol-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/workspace-symbol-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/formatting-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -968,6 +969,64 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!("Verified workspace search, fuzzy ranking and resolved navigation to a closed file.");
 
+    let formatting = root.join("formatting.js");
+    let unformatted = "let x=1; let y=2;\n";
+    fs::write(&formatting, unformatted).unwrap();
+    let column = |character| Pos { line: 0, character };
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&formatting, Some(column(17)), w, cx));
+        })
+        .unwrap();
+    for _ in 0..8 {
+        key(cx, "shift-left");
+    }
+    draw(cx, "");
+    view.read_with(cx, |a, cx| {
+        let doc = a.tabs[a.active].doc().unwrap();
+        assert_eq!(doc.current_selection(cx), (column(17), column(9)));
+    });
+    wait_for!(
+        |a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().selection
+            == (column(17), column(9))
+    );
+    key(cx, "cmd-k");
+    key(cx, "cmd-f");
+    wait_for!(|a: &Workbench, cx: &App| {
+        let doc = a.tabs[a.active].doc().unwrap();
+        doc.text.as_ref() == "let x=1; let y = 2;\n"
+            && doc.current_selection(cx) == (column(19), column(9))
+    });
+    draw(cx, "format-selection");
+    assert_eq!(fs::read_to_string(&formatting).unwrap(), unformatted);
+    key(cx, "cmd-z");
+    wait_for!(
+        |a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().text.as_ref() == unformatted
+    );
+    key(cx, "alt-shift-f");
+    wait_for!(
+        |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. }))
+            && a.choices.len() == 2
+    );
+    draw(cx, "format-picker");
+    for ch in ["f", "o", "r", "m"] {
+        key(cx, ch);
+    }
+    wait_for!(|a: &Workbench, _: &App| a.choices.len() == 1
+        && a.choices[0].title == "Formatting provider test");
+    key(cx, "enter");
+    wait_for!(
+        |a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().text.as_ref()
+            == "// formatted\nlet x = 1; let y = 2;\n"
+    );
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified range and document formatting, reverse selection tracking and single-step undo."
+    );
+
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.
     click(cx, 1135., 52.);
@@ -1638,12 +1697,14 @@ async fn exercise(
         .update_in(cx, |app, w, cx| {
             let invalid = vec![
                 host::Change {
+                    selection: None,
                     path: file.clone(),
                     version: Some(app.tabs[0].doc().unwrap().version),
                     text: "wrong".into(),
                     original: None,
                 },
                 host::Change {
+                    selection: None,
                     path: target.clone(),
                     version: Some(0),
                     text: "stale".into(),

@@ -1,5 +1,6 @@
 import { detectMode } from './modes.mjs';
 import { readFile, stat } from 'node:fs/promises';
+import { createFormatting } from './formatting.mjs';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
@@ -11,7 +12,6 @@ import { createCompletions } from './completions.mjs';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { targetColumn } from './tabs.mjs';
 import { URI } from 'vs/base/common/uri.js';
-import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { score } from 'vs/editor/common/languageSelector.js';
@@ -89,14 +89,16 @@ function editTransaction(source, edits, endOfLine, path) {
   return { text, tabstops };
 }
 
-export function createDocuments({ ext, request, send, languages, activate, report, execute, snippetFiles }) {
+export function createDocuments({ ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
   const docs = new Map();
   const virtual = createVirtualDocuments({ ext, activate, change });
   let active = null;
   let layout;
   let visible = new Map();
   const decorations = createDecorations({ docs, send, visible: path => visible.has(path) });
-  const formatters = new Map();
+  const formatting = createFormatting({
+    ext, docs, active: () => active, activate, providers, edit, options, send, request, configuration,
+  });
   const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send });
   const documentSymbols = createDocumentSymbols({ ext, docs, active: () => active, activate, providers, send });
   const signatures = createSignatures({ ext, docs, active: () => active, activate, providers, send });
@@ -240,7 +242,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     if (!doc || doc.version !== version) return false;
     const { text, tabstops } = editTransaction(doc.text, edits, opts.setEndOfLine, path);
     if (text === doc.text && !tabstops) return true;
-    return (await request({ type: 'edit', path, version, text, tabstops })).ok;
+    return (await request({ type: 'edit', path, version, text, tabstops, selection: opts.selection })).ok;
   }
 
   async function insertSnippet(options) {
@@ -287,20 +289,6 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       .filter(([, rank]) => rank > 0).sort((a, b) => b[1] - a[1]).map(([handle]) => handle);
   }
 
-  async function format(path = active) {
-    const doc = docs.get(path);
-    if (!doc) throw new Error('Open a document to format it');
-    await activate('onLanguage:' + doc.languageId);
-    const uri = URI.file(path);
-    const [handle] = providers(formatters, doc);
-    if (handle === undefined) throw new Error('No formatter registered for ' + doc.languageId);
-    const edits = await ext.ExtHostLanguageFeatures.$provideDocumentFormattingEdits(
-      handle, uri, { tabSize: options.tabSize, insertSpaces: options.insertSpaces }, CancellationToken.None);
-    if (edits?.length && !await edit(path, doc.version, edits)) {
-      throw new Error('Document changed before formatting completed');
-    }
-  }
-
   async function save(path = active) {
     return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
@@ -343,14 +331,15 @@ export function createDocuments({ ext, request, send, languages, activate, repor
 
   const { language, services, unregister, api, runApi } = createLanguage({
     ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures,
-    documentSymbols, workspaceSymbols, active: () => active,
+    documentSymbols, workspaceSymbols, formatting, active: () => active,
   });
 
   return {
     activeDocument: () => docs.get(active),
     virtual, text: path => docs.get(path)?.text,
     syncEditors,
-    format, save, open, completions, signatures, documentSymbols, workspaceSymbols, insertSnippet, language, api, runApi,
+    format: formatting.format, save, open, completions, signatures, documentSymbols, workspaceSymbols,
+    insertSnippet, language, api, runApi,
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,
     events: {
@@ -432,11 +421,11 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...services,
         ...documentSymbols.services,
         ...workspaceSymbols.services,
-        $registerDocumentFormattingSupport: (handle, selector) => { formatters.set(handle, selector); },
+        ...formatting.services,
         $registerCompletionsProvider: completions.register,
         $registerSignatureHelpProvider: signatures.register,
         $unregister(handle) {
-          formatters.delete(handle);
+          formatting.unregister(handle);
           completions.unregister(handle);
           signatures.unregister(handle);
           documentSymbols.unregister(handle);

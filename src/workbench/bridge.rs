@@ -420,6 +420,7 @@ impl Workbench {
                 self.reply(request_id, ok, Value::Null);
             }
             Event::Edit {
+                selection,
                 path,
                 version,
                 text,
@@ -436,6 +437,7 @@ impl Workbench {
                         && self.insert_suggestion(text, None, tabstops, window, cx)
                 } else {
                     let change = host::Change {
+                        selection,
                         path,
                         version: Some(version),
                         original: None,
