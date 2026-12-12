@@ -23,7 +23,7 @@ impl Edit {
     /// A new entry is inserted before the parent's first child. A rename
     /// replaces its original row, preserving the scroll position.
     pub fn row(&self, workspace: &Workspace) -> Option<(usize, usize)> {
-        if !self.rename && self.path == workspace.root {
+        if !self.rename && !workspace.project.multi() && self.path == workspace.root {
             return Some((0, 0));
         }
         let (ix, entry) = workspace
@@ -95,10 +95,12 @@ impl Workbench {
                     cx,
                 );
             }
-            "explorer.rename" if selected != root => {
+            "explorer.rename" if !self.workspace.project.is_root(selected) => {
                 self.edit_entry(path.clone(), path.is_dir(), true, w, cx)
             }
-            "explorer.trash" if selected != root => self.ask_trash(path, w, cx),
+            "explorer.trash" if !self.workspace.project.is_root(selected) => {
+                self.ask_trash(path, w, cx)
+            }
             _ => self.message("info", "Select a file or folder in Explorer first.", cx),
         }
     }
@@ -248,7 +250,12 @@ impl Workbench {
     ) -> Result<()> {
         operations::validate_name(value)?;
         let path = &edit.path;
-        let root = &self.workspace.root;
+        let root = &self
+            .workspace
+            .project
+            .folder(path)
+            .ok_or_else(|| anyhow::anyhow!("Outside workspace"))?
+            .path;
         let folder = edit.folder;
         let new = if edit.rename {
             if path.file_name() == Some(value.as_ref()) {
@@ -295,7 +302,13 @@ impl Workbench {
 
     fn check_entry(&self, path: &Path, trash: bool) -> Result<()> {
         ensure!(
-            path.starts_with(&self.workspace.root) && path != self.workspace.root,
+            self.workspace.project.folder(path).is_some()
+                && !self
+                    .workspace
+                    .project
+                    .folders
+                    .iter()
+                    .any(|f| f.path.starts_with(path)),
             "Select an item inside this workspace."
         );
         ensure!(
@@ -354,7 +367,7 @@ impl Workbench {
                     return None;
                 }
                 app.explorer.trashing = Some(path.clone());
-                Some(app.workspace.root.clone())
+                app.workspace.project.folder(&path).map(|f| f.path.clone())
             }) else {
                 return;
             };

@@ -4,11 +4,13 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, watchFile, writeFileSync,
 } from 'node:fs';
+import { URI } from 'vs/base/common/uri.js';
 import { parse, parseTree, createScanner, SyntaxKind, findNodeAtLocation } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
 import { ConfigurationModelParser } from 'vs/platform/configuration/common/configurationModels.js';
 import { NullLogService } from 'vs/platform/log/common/log.js';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
+import { containingFolder } from './workspace.mjs';
 
 function model(raw) {
   const parser = new ConfigurationModelParser('settings', new NullLogService());
@@ -46,25 +48,34 @@ function removal(text, path) {
 }
 
 export function createSettings(workspace, dataDir, defaults, report) {
-  const paths = {
-    userLocal: join(dataDir, 'settings.json'),
-    workspace: join(workspace, '.vscode', 'settings.json'),
-  };
+  const file = workspace.configuration?.fsPath;
+  const folders = file || workspace.folders.length > 1 ? workspace.folders : [];
+  const folderSettings = folder => join(folder.uri.fsPath, '.vscode', 'settings.json');
+  // A plain folder supplies workspace settings. A saved workspace supplies
+  // its own settings plus one resource-specific layer per folder.
+  const paths = new Map([['userLocal', join(dataDir, 'settings.json')]]);
+  if (file) paths.set('workspace', file);
+  else if (!folders.length) paths.set('workspace', folderSettings(workspace.folders[0]));
+  for (const folder of folders) paths.set(folder.index, folderSettings(folder));
   const empty = model({});
   const configuration = {
     defaults: model(defaults), policy: empty, application: empty, userRemote: empty,
-    folders: [], configurationScopes: [],
+    workspace: empty, userLocal: empty, folders: folders.map(folder => [folder.uri, empty]), configurationScopes: [],
   };
   const previous = {};
   let api, onChange;
 
   async function refresh(scope) {
-    const { raw } = read(paths[scope]);
+    const path = paths.get(scope);
+    const data = read(path).raw;
+    const raw = scope === 'workspace' && file ? data.settings ?? {} : data;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid settings object in ' + path);
     const old = previous[scope] ?? {};
     const keys = [...new Set([...Object.keys(old), ...Object.keys(raw)])]
       .filter(key => !isDeepStrictEqual(raw[key], old[key]));
     previous[scope] = raw;
-    configuration[scope] = model(raw);
+    if (typeof scope === 'number') configuration.folders[scope][1] = model(raw);
+    else configuration[scope] = model(raw);
     if (api && keys.length) {
       const overrides = [];
       for (const key of keys) {
@@ -76,18 +87,26 @@ export function createSettings(workspace, dataDir, defaults, report) {
       await api.$acceptConfigurationChanged(configuration, { keys, overrides });
     }
   }
-  for (const scope of Object.keys(paths)) {
-    configuration[scope] = empty;
-    refresh(scope).catch(report);
-  }
+  for (const scope of paths.keys()) refresh(scope).catch(report);
 
   async function update(target, key, value, overrides, scopeToLanguage) {
-    const scope = target === ConfigurationTarget.USER || (target == null && !Object.hasOwn(previous.workspace ?? {}, key))
-      ? 'userLocal' : 'workspace';
-    const path = paths[scope];
+    const resource = URI.revive(overrides?.resource);
+    const folder = resource?.scheme === 'file' ? containingFolder(folders, resource.fsPath) : undefined;
+    let scope = 'workspace';
+    if (target === ConfigurationTarget.USER) scope = 'userLocal';
+    else if (target === ConfigurationTarget.WORKSPACE_FOLDER && folders.length) {
+      if (!folder) throw new Error('Folder settings require a resource in the workspace');
+      scope = folder.index;
+    } else if (target == null) {
+      if (folder && Object.hasOwn(previous[folder.index] ?? {}, key)) scope = folder.index;
+      else if (!Object.hasOwn(previous.workspace ?? {}, key)) scope = 'userLocal';
+    }
+    const path = paths.get(scope);
+    if (!path || (scope === 'workspace' && file && !existsSync(file))) throw new Error('Missing workspace file');
     const { text } = read(path);
     const language = scopeToLanguage && overrides?.overrideIdentifier;
     const property = language ? ['[' + language + ']', key] : [key];
+    if (scope === 'workspace' && file) property.unshift('settings');
     const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
     const original = text.slice(bom.length) || '{}\n';
     const edits = value === undefined ? removal(original, property) : setProperty(original, property, value, { tabSize: 2, insertSpaces: true,
@@ -113,7 +132,7 @@ export function createSettings(workspace, dataDir, defaults, report) {
     start(proxy, changed) {
       api = proxy;
       onChange = changed;
-      for (const [scope, path] of Object.entries(paths)) {
+      for (const [scope, path] of paths) {
         watchFile(path, { persistent: false, interval: 350 }, () => refresh(scope).catch(report));
       }
     },

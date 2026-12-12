@@ -1,6 +1,6 @@
 //! A search result is also a replace preview. Only exact, still-current byte
 //! ranges can be applied. The caller commits all changes through workspace_edit.
-use super::files;
+use super::{Project, files};
 use crate::{document::Pos, host::Change};
 use anyhow::{Context as _, Result, ensure};
 use gpui::SharedString;
@@ -182,8 +182,23 @@ fn advance(pos: &mut Pos, text: &str) {
     }
 }
 
+#[cfg(test)]
 pub fn find(
     root: &Path,
+    query: &Query,
+    buffers: &Buffers,
+    cancelled: impl Fn() -> bool,
+) -> Result<Results> {
+    find_all(
+        &Project::open(vec![root.to_owned()])?,
+        query,
+        buffers,
+        cancelled,
+    )
+}
+
+pub fn find_all(
+    project: &Project,
     query: &Query,
     buffers: &Buffers,
     cancelled: impl Fn() -> bool,
@@ -204,96 +219,98 @@ pub fn find(
         .case_insensitive(!query.case)
         .multi_line(true)
         .build()?;
-    let root = root.canonicalize()?;
-    let include = globs(&root, &query.include)?;
-    let exclude = globs(&root, &query.exclude)?;
     let mut budget = MAX_EDIT_BYTES;
-    for path in files(&root, Some(MAX_BYTES)) {
-        if cancelled() {
-            break;
-        }
-        if (!include.is_empty()
-            && !include
-                .matched_path_or_any_parents(&path, false)
-                .is_ignore())
-            || exclude
-                .matched_path_or_any_parents(&path, false)
-                .is_ignore()
-        {
-            continue;
-        }
-        let raw;
-        let (version, text) = if let Some((v, text)) = buffers.get(&path) {
-            (Some(*v), std::borrow::Cow::Borrowed(text.as_ref()))
-        } else {
-            let Ok((contents, _)) = read(&path) else {
-                continue;
-            };
-            raw = contents;
-            (None, normalized(&raw))
-        };
-        let mut digest = None;
-        let mut pos = Pos::default();
-        let mut previous = 0;
-        for captures in regex.captures_iter(&text) {
-            if result.hits.len() == MAX_MATCHES {
-                result.truncated = true;
+    for folder in &project.folders {
+        let root = folder.path.canonicalize()?;
+        let include = globs(&root, &query.include)?;
+        let exclude = globs(&root, &query.exclude)?;
+        for path in files(project, &root, Some(MAX_BYTES)) {
+            if cancelled() {
                 return Ok(result);
             }
-            let digest = *digest.get_or_insert_with(|| {
-                result.files += 1;
-                Sha256::digest(text.as_bytes()).into()
-            });
-            let bytes = captures.get(0).unwrap().range();
-            advance(&mut pos, &text[previous..bytes.start]);
-            let start = pos;
-            advance(&mut pos, &text[bytes.clone()]);
-            previous = bytes.end;
-            // Clip the context before copying, including for minified files.
-            let leading = &text[..bytes.start];
-            let offset = leading
-                .char_indices()
-                .rev()
-                .take(32)
-                .take_while(|(_, c)| *c != '\n')
-                .last()
-                .map_or(bytes.start, |(i, _)| i);
-            let mut snippet = text[offset..bytes.start].to_owned();
-            let from = snippet.len();
-            let clipped = text[bytes.clone()].chars().nth(128).is_some();
-            snippet.extend(
-                text[bytes.clone()]
-                    .chars()
-                    .take(128)
-                    .map(|c| if c == '\n' { '↵' } else { c }),
-            );
-            let highlight = from..snippet.len();
-            if clipped {
-                snippet.push('…');
-            } else {
-                snippet.extend(
-                    text[bytes.end..]
-                        .chars()
-                        .take(80)
-                        .take_while(|c| *c != '\n'),
-                );
+            if (!include.is_empty()
+                && !include
+                    .matched_path_or_any_parents(&path, false)
+                    .is_ignore())
+                || exclude
+                    .matched_path_or_any_parents(&path, false)
+                    .is_ignore()
+            {
+                continue;
             }
-            let replacement = query
-                .replace
-                .as_ref()
-                .map(|r| expand(r, query.regex.then_some(&regex), &captures, &mut budget))
-                .transpose()?;
-            result.hits.push(Match {
-                path: path.clone(),
-                start,
-                end: pos,
-                text: snippet,
-                highlight,
-                replacement,
-                bytes,
-                digest,
-                version,
-            });
+            let raw;
+            let (version, text) = if let Some((v, text)) = buffers.get(&path) {
+                (Some(*v), std::borrow::Cow::Borrowed(text.as_ref()))
+            } else {
+                let Ok((contents, _)) = read(&path) else {
+                    continue;
+                };
+                raw = contents;
+                (None, normalized(&raw))
+            };
+            let mut digest = None;
+            let mut pos = Pos::default();
+            let mut previous = 0;
+            for captures in regex.captures_iter(&text) {
+                if result.hits.len() == MAX_MATCHES {
+                    result.truncated = true;
+                    return Ok(result);
+                }
+                let digest = *digest.get_or_insert_with(|| {
+                    result.files += 1;
+                    Sha256::digest(text.as_bytes()).into()
+                });
+                let bytes = captures.get(0).unwrap().range();
+                advance(&mut pos, &text[previous..bytes.start]);
+                let start = pos;
+                advance(&mut pos, &text[bytes.clone()]);
+                previous = bytes.end;
+                // Clip the context before copying, including for minified files.
+                let leading = &text[..bytes.start];
+                let offset = leading
+                    .char_indices()
+                    .rev()
+                    .take(32)
+                    .take_while(|(_, c)| *c != '\n')
+                    .last()
+                    .map_or(bytes.start, |(i, _)| i);
+                let mut snippet = text[offset..bytes.start].to_owned();
+                let from = snippet.len();
+                let clipped = text[bytes.clone()].chars().nth(128).is_some();
+                snippet.extend(
+                    text[bytes.clone()]
+                        .chars()
+                        .take(128)
+                        .map(|c| if c == '\n' { '↵' } else { c }),
+                );
+                let highlight = from..snippet.len();
+                if clipped {
+                    snippet.push('…');
+                } else {
+                    snippet.extend(
+                        text[bytes.end..]
+                            .chars()
+                            .take(80)
+                            .take_while(|c| *c != '\n'),
+                    );
+                }
+                let replacement = query
+                    .replace
+                    .as_ref()
+                    .map(|r| expand(r, query.regex.then_some(&regex), &captures, &mut budget))
+                    .transpose()?;
+                result.hits.push(Match {
+                    path: path.clone(),
+                    start,
+                    end: pos,
+                    text: snippet,
+                    highlight,
+                    replacement,
+                    bytes,
+                    digest,
+                    version,
+                });
+            }
         }
     }
     Ok(result)

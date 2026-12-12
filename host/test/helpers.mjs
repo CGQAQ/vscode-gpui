@@ -20,9 +20,9 @@ export function project(t) {
   return { dir, root, path, hosts };
 }
 
-export async function launch(t, { dir, root, hosts }, ...extensions) {
+export async function launch(t, { dir, root, hosts, env }, ...extensions) {
   const child = spawn(process.execPath, ['dist/host.mjs', root, ...extensions], {
-    env: { ...process.env, CODE_GPUI_DATA_DIR: join(dir, 'state') },
+    env: { ...process.env, ...env, CODE_GPUI_DATA_DIR: join(dir, 'state') },
   });
   // Some error-path tests intentionally leave the host running. Close stdin
   // first so it can reap tasks, then bound teardown even if an extension hangs.

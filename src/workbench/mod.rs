@@ -119,6 +119,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
     ("open", "File: Open File…", "cmd-o"),
+    ("openWorkspace", "File: Open Workspace from File…", ""),
     ("folder", "File: Open Folder in New Window…", "cmd-k cmd-o"),
     ("openWith", "View: Reopen Editor With…", ""),
     ("save", "File: Save", "cmd-s"),
@@ -421,7 +422,7 @@ impl Workbench {
         .detach();
         let mut this = Self {
             focus,
-            workspace: Workspace::new(launch.root),
+            workspace: Workspace::from_project(launch.project),
             tabs: vec![],
             last_tabs: None,
             saves: Default::default(),
@@ -501,7 +502,10 @@ impl Workbench {
         this.watch_git(cx);
         this.refresh_git(cx);
         if !this.disable_extensions {
-            match crate::installed::for_workspace(&this.workspace.root)
+            match this
+                .workspace
+                .project
+                .profile()
                 .and_then(|dir| crate::installed::list(&dir))
             {
                 Ok(paths) => this.installed = paths,
@@ -535,7 +539,10 @@ impl Workbench {
             .get(self.active)
             .map(|tab| format!("{} — ", tab.title()))
             .unwrap_or_default();
-        window.set_window_title(&format!("{file}{} — Code GPUI", name(&self.workspace.root)));
+        window.set_window_title(&format!(
+            "{file}{} — Code GPUI",
+            self.workspace.project.name()
+        ));
         window.set_window_edited(self.tabs.iter().any(Tab::dirty));
     }
 
@@ -631,7 +638,9 @@ impl Workbench {
             "new" => self.new_file(window, cx),
             "openNotebook" | "asNotebook" | "runCell" | "addCode" | "addMarkdown"
             | "deleteCell" => self.notebook_command(cmd.0, window, cx),
-            "open" | "folder" | "load" | "vsix" | "install" => self.prompt(cmd.0, window, cx),
+            "open" | "folder" | "openWorkspace" | "load" | "vsix" | "install" => {
+                self.prompt(cmd.0, window, cx)
+            }
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),

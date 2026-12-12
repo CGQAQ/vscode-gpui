@@ -124,7 +124,7 @@ fn score(label: &str, query: &str) -> Option<usize> {
 impl Workbench {
     pub(super) fn quick_open(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.pick_with_query(Picker::Files, query, window, cx);
-        let root = self.workspace.root.clone();
+        let root = self.workspace.project.clone();
         let index = cx.background_spawn(async move { workspace::list_files(&root) });
         cx.spawn(async move |this, cx| {
             let files = index.await;
@@ -222,10 +222,8 @@ impl Workbench {
                 ..
             } => {
                 for (index, host::WorkspaceSymbol { path, symbol }) in items.iter().enumerate() {
-                    let path = path
-                        .strip_prefix(&self.workspace.root)
-                        .unwrap_or(path)
-                        .to_string_lossy();
+                    let relative = self.workspace.project.relative(path);
+                    let path = relative.to_string_lossy();
                     let detail = match &symbol.container {
                         Some(name) => format!("{name} · {path}"),
                         None => path.into_owned(),
@@ -326,7 +324,7 @@ impl Workbench {
             }
             Picker::Files => {
                 for (i, path) in self.quick_files.iter().enumerate() {
-                    let relative = path.strip_prefix(&self.workspace.root).unwrap_or(path);
+                    let relative = self.workspace.project.relative(path);
                     add(i, &name(path), &relative.to_string_lossy());
                     if query.is_empty() && i >= 199 {
                         break;
@@ -346,7 +344,7 @@ impl Workbench {
             }
             Picker::Locations { targets, .. } => {
                 for (i, t) in targets.iter().enumerate() {
-                    let relative = t.path.strip_prefix(&self.workspace.root).unwrap_or(&t.path);
+                    let relative = self.workspace.project.relative(&t.path);
                     let display = format!(
                         "{}:{}:{}",
                         name(&t.path),

@@ -89,7 +89,7 @@ pub(crate) fn run(cx: &mut App) {
     }
     let mut launch = Launch {
         disable_extensions: false,
-        root: root.clone(),
+        project: crate::workspace::Project::single(root.clone()),
         files: vec![file.clone()],
         extensions: vec![
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme"),
@@ -124,6 +124,17 @@ pub(crate) fn run(cx: &mut App) {
     };
     if typescript {
         launch.extensions.clear();
+    }
+    if std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {
+        let second = root.with_file_name("second");
+        fs::create_dir(&second).unwrap();
+        let other = second.join("notes.txt");
+        fs::write(&other, "from second").unwrap();
+        let saved = root.with_file_name("Demo.code-workspace");
+        fs::write(&saved, r#"{"folders":[{"path":"hello-world","name":"API"},{"path":"second","name":"Web"}],"settings":{"editor.tabSize":3}}"#).unwrap();
+        launch.project = workspace::Project::open(vec![saved]).unwrap();
+        launch.files.push(other);
+        launch.extensions.truncate(1);
     }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -208,6 +219,23 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {
+        wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
+        view.read_with(cx, |app, _| {
+            assert!(app.trust.trusted);
+            assert_eq!(
+                app.workspace.project.relative(app.active_path().unwrap()),
+                Path::new("Web/notes.txt")
+            );
+            assert_eq!(
+                app.workspace.rows().iter().filter(|e| e.depth == 0).count(),
+                2
+            );
+        });
+        draw(cx, "multi-root");
+        eprintln!("Multi-root workbench probe passed");
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some() {
         let path = root.join("example.ts");
         let source = "const api = { enabled: true }; api.";

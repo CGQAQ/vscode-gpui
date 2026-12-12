@@ -554,15 +554,25 @@ impl Workbench {
             );
             return;
         }
-        let files = matches!(kind, "open" | "vsix" | "openNotebook" | "install");
+        let files = matches!(
+            kind,
+            "open" | "openWorkspace" | "vsix" | "openNotebook" | "install"
+        );
         let pick = cx.prompt_for_paths(PathPromptOptions {
             files,
             directories: !files,
-            multiple: kind == "open",
+            multiple: matches!(kind, "open" | "folder"),
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = pick.await else { return };
+            if matches!(kind, "folder" | "openWorkspace") {
+                let _ = this.update(cx, |this,cx| match workspace::Project::open(paths) {
+                    Ok(project) => crate::open(Launch {project,files:vec![],extensions:vec![],disable_extensions:this.disable_extensions},cx),
+                    Err(err) => this.message("error",format!("{err:#}"),cx),
+                });
+                return;
+            }
             for path in paths {
                 if matches!(kind,"load"|"vsix") {
                     let Ok(reply) = cx.update(|window,cx| {
@@ -580,7 +590,6 @@ impl Workbench {
                 let _=this.update_in(cx,|this,window,cx| match kind {
                     "open"=>{this.open_file(&path,None,window,cx);}
                     "openNotebook"=>this.open_notebook(&path,window,cx),
-                    "folder"=>crate::open(Launch{root:path,files:vec![],extensions:vec![],disable_extensions:this.disable_extensions},cx),
                     "install"=>this.install_vsix(path,window,cx),
                     _=>{
                         let path=path.canonicalize().unwrap_or(path);

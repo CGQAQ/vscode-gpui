@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.61.0
+
+Open local `.code-workspace` files or select multiple folders. Explorer, Quick Open, Search and extensions see the folder set. Reopening a changed set requires its own trust decision.
+
 ## 0.60.0
 
 Edit breakpoint conditions, hit counts and log messages from the gutter, Breakpoints list or Command Palette. Debug adapters report unsupported fields. The Counter example demonstrates all three features.

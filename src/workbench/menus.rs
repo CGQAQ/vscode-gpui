@@ -397,7 +397,7 @@ impl Workbench {
             let language = (!folder).then(|| document::language(&path));
             self.send(
                 json!({"type":"explorerMenu","id":id,"path":path,"folder":folder,
-                "languageId":language,"root":path==self.workspace.root}),
+                "languageId":language,"root":self.workspace.project.is_root(&path)}),
             );
         }
         self.contributions.explorer = Some(ExplorerRequest {
@@ -429,7 +429,7 @@ impl Workbench {
         }
         let request = self.contributions.explorer.take().unwrap();
         let path = request.path;
-        let relative = path.strip_prefix(&self.workspace.root).unwrap_or(&path);
+        let relative = self.workspace.project.relative(&path);
         let mut menu = self
             .contributions
             .append(items, self.menu_mask(3, cx), Some(&path), true);
@@ -466,7 +466,7 @@ impl Workbench {
                 Box::new(ExplorerAction::Copy(relative.to_owned())),
             );
         }
-        if path != self.workspace.root {
+        if !self.workspace.project.is_root(&path) {
             menu = menu
                 .separator()
                 .menu(
@@ -499,7 +499,7 @@ impl Workbench {
             }
             ExplorerAction::OpenToSide(path) => self.open_to_side(path, window, cx),
             ExplorerAction::Toggle(path) => {
-                if path == &self.workspace.root {
+                if !self.workspace.project.multi() && path == &self.workspace.root {
                     self.expanded = !self.expanded;
                 } else {
                     self.workspace.toggle(path);

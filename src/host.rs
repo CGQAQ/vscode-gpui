@@ -625,7 +625,7 @@ pub struct Host {
 
 impl Host {
     pub fn start(
-        root: &Path,
+        workspace: &crate::workspace::Workspace,
         extensions: &[PathBuf],
         builtin_typescript: bool,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
@@ -653,6 +653,19 @@ impl Host {
             "CODE_GPUI_BUILTIN_TYPESCRIPT",
             if builtin_typescript { "1" } else { "0" },
         );
+        let root = &workspace.root;
+        command
+            .env_remove("CODE_GPUI_WORKSPACE_FOLDERS")
+            .env_remove("CODE_GPUI_WORKSPACE_FILE");
+        if workspace.project.multi() {
+            command.env(
+                "CODE_GPUI_WORKSPACE_FOLDERS",
+                serde_json::to_string(&workspace.project.folders)?,
+            );
+            if let Some(file) = &workspace.project.file {
+                command.env("CODE_GPUI_WORKSPACE_FILE", file);
+            }
+        }
         command.arg(host).arg(root);
         // The UI smoke test changes the preferred theme. Keep its settings
         // inside the disposable project unless the runner supplies a test store.

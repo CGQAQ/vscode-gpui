@@ -2,6 +2,7 @@ import { join, relative, isAbsolute } from 'node:path';
 import { statSync, watch, promises as fs } from 'node:fs';
 import { URI } from 'vs/base/common/uri.js';
 import { FileOperation } from 'vs/platform/files/common/files.js';
+import { containingFolder } from './workspace.mjs';
 
 // Only successful workbench actions produce workspace.onDid*Files. Raw
 // filesystem notifications below independently feed createFileSystemWatcher.
@@ -60,7 +61,7 @@ function poll(folder, recursive, onEvent, log) {
 
 // String globs already subscribe to the workspace in ExtHostFileSystemEventService.
 // Watch outside folders separately and let the upstream dispatcher filter globs.
-export function createWatchers({ workspace, ext, log }) {
+export function createWatchers({ folders, ext, log }) {
   const watches = new Map();
   function start(folder, recursive, session) {
     const started = Date.now();
@@ -90,6 +91,7 @@ export function createWatchers({ workspace, ext, log }) {
     const onEvent = (kind, name) => {
       if (!name || /(^|\/)\.git(\/|$)/.test(name)) return;
       const path = join(folder, name);
+      if (session === undefined && folders.length > 1 && containingFolder(folders, path)?.uri.fsPath !== folder) return;
       if (pending.get(path) !== 'rename') pending.set(path, kind);
       timer ??= setTimeout(() => {
         try { flush(); } catch (error) { log(error); }
@@ -109,13 +111,12 @@ export function createWatchers({ workspace, ext, log }) {
     }
     return () => { clearTimeout(timer); stop(); };
   }
-  start(workspace, true);
+  for (const folder of folders) start(folder.uri.fsPath, true);
   return {
     $watch(_id, session, resource, options) {
       const uri = URI.revive(resource);
       if (uri.scheme !== 'file') return;
-      const rel = relative(workspace, uri.fsPath);
-      if (rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel)) return;
+      if (containingFolder(folders, uri.fsPath)) return;
       const dispose = start(uri.fsPath, !!options.recursive, session);
       if (dispose) watches.set(session, dispose);
     },

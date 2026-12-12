@@ -234,7 +234,10 @@ impl Workbench {
     }
 
     pub(super) fn start_session(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let (store, previous) = match crate::installed::for_workspace(&self.workspace.root)
+        let (store, previous) = match self
+            .workspace
+            .project
+            .profile()
             .and_then(|dir| Store::open(&dir.with_extension("session")))
         {
             Ok(pair) => pair,
@@ -360,7 +363,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     let file = root.join("session.txt");
     fs::write(&file, "before\r\n").unwrap();
     let launch = || Launch {
-        root: root.clone(),
+        project: crate::workspace::Project::single(root.clone()),
         files: vec![],
         extensions: vec![],
         disable_extensions: true,

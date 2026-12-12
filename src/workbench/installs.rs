@@ -117,8 +117,8 @@ impl Workbench {
         }
         self.gallery.installing = Some(label);
         cx.notify();
-        let root = self.workspace.root.clone();
-        let workspace = root.display().to_string();
+        let project = self.workspace.project.clone();
+        let workspace = project.description();
         let paths = self.installed.clone();
         let session = self
             .extensions
@@ -128,7 +128,7 @@ impl Workbench {
             .collect();
         let session_paths = self.extension_paths.clone();
         let scan = cx.background_spawn(async move {
-            let dir = installed::for_workspace(&root)?;
+            let dir = project.profile()?;
             let (package, source) = stage(&dir)?;
             let mut plan = Plan::new(&dir, &paths, session, package, source)?;
             let missing = plan.missing()?;

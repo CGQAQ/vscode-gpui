@@ -14,7 +14,7 @@ From this directory, launch the bundled app with a saved Rust file and the [exam
 "dist/Code GPUI.app/Contents/MacOS/code-gpui" . src/main.rs --extension examples/workbench-extension
 ```
 
-When the trust prompt appears, choose **Trust Folder** if you trust this checkout. The example extension starts after that approval.
+When the trust prompt appears, choose **Trust Workspace** if you trust this checkout. The example extension starts after that approval.
 
 1. Select a word, press **⇧⌘P**, and run **GPUI: Uppercase Selection**. You can also right-click the selection to run the command. Undo with **⌘Z**.
 2. Press **⌥⌘I** or choose **GPUI: Inspect Active Document** from the editor’s **…** menu. The inspector opens a native WebKit panel. Select different text in the file, return to the inspector and press **Refresh**.
@@ -44,11 +44,17 @@ Installed extensions live in the Code GPUI profile and load automatically when t
 
 Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save dirty binary editors and stop tasks or debugging before changing extensions. With no user extensions, a task or a saved JavaScript or TypeScript file starts the host on demand.
 
+## Multiple folders
+
+Use **File → Open Workspace from File…** to open a local `.code-workspace` file. To group folders without a file, select several in **Open Folder…** or pass them together on the command line. For example, run `code-gpui ./api ./web`.
+
+Explorer shows folder names in workspace order. Search, Replace and Quick Open include each nested folder once. Relative paths and local file URIs are supported. Reopen the workspace to apply edits to its folder list. Trust, installed extensions and recovery are separate from each individual folder.
+
 ## Workspace trust
 
-New folders start in **Restricted Mode**. You can browse and edit files and recover drafts. Extensions, including the bundled script service, workspace settings, Git operations, tasks and debugging wait for approval. A local shell you start yourself still runs as your user. Only choose **Trust Folder** for folders whose authors you trust.
+New folders start in **Restricted Mode**. You can browse and edit files and recover drafts. Extensions, including the bundled script service, workspace settings, Git operations, tasks and debugging wait for approval. A local shell you start yourself still runs as your user. Only choose **Trust Workspace** for folders whose authors you trust.
 
-Click **Restricted Mode** in the status bar or run **Manage Workspace Trust** to change your choice. The decision belongs to this folder’s identity and lives in the Code GPUI profile, outside the project. Switching back closes extension panels, the host and its terminals in this window. It preserves text tabs. Reopen other windows for this folder to apply the change there.
+Click **Restricted Mode** in the status bar or run **Manage Workspace Trust** to change your choice. The decision belongs to the workspace and its folder identities and lives in the Code GPUI profile, outside the project. Switching back closes extension panels, the host and its terminals in this window. It preserves text tabs. Reopen other windows for this folder to apply the change there.
 
 Extensions, including browser-only bundles, can read files and run commands with your privileges. Only install extensions you trust. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
 

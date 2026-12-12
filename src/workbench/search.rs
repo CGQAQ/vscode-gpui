@@ -104,7 +104,7 @@ impl Workbench {
         if !state.searching {
             return;
         }
-        let root = self.workspace.root.clone();
+        let root = self.workspace.project.clone();
         self.search.task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(220))
@@ -117,7 +117,7 @@ impl Workbench {
             let weak = Arc::downgrade(&guard);
             let result = cx
                 .background_spawn(async move {
-                    search::find(&root, &query, &buffers, || weak.strong_count() == 0)
+                    search::find_all(&root, &query, &buffers, || weak.strong_count() == 0)
                 })
                 .await;
             drop(guard);

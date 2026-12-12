@@ -1,6 +1,7 @@
 mod document;
 mod host;
 mod installed;
+mod jsonc;
 mod registry;
 mod terminal;
 mod theme;
@@ -19,7 +20,7 @@ use std::{env, path::PathBuf};
 use workbench::{COMMANDS, Cmd, Workbench};
 
 struct Launch {
-    root: PathBuf,
+    project: workspace::Project,
     files: Vec<PathBuf>,
     extensions: Vec<PathBuf>,
     disable_extensions: bool,
@@ -28,7 +29,7 @@ struct Launch {
 impl Launch {
     fn parse() -> Result<Self> {
         let mut args = env::args_os().skip(1);
-        let mut root = None;
+        let mut roots = vec![];
         let mut disable_extensions = false;
         let mut files = vec![];
         let mut extensions = vec![];
@@ -39,7 +40,7 @@ impl Launch {
             }
             if arg == "--help" || arg == "-h" {
                 println!(
-                    "code-gpui [folder] [files...] [--disable-extensions] [--extension <trusted-extension-directory-or-vsix>]...\nExtensions run as your user. Only load trusted code in trusted workspaces."
+                    "code-gpui [folders... | project.code-workspace] [files...] [--disable-extensions] [--extension <trusted-extension-directory-or-vsix>]...\nExtensions run as your user. Only load trusted code in trusted workspaces."
                 );
                 std::process::exit(0);
             }
@@ -58,8 +59,8 @@ impl Launch {
             let path = path
                 .canonicalize()
                 .with_context(|| format!("Cannot open {}", path.display()))?;
-            if path.is_dir() {
-                ensure!(root.replace(path).is_none(), "Pass one workspace folder");
+            if path.is_dir() || path.extension().is_some_and(|ext| ext == "code-workspace") {
+                roots.push(path);
             } else {
                 files.push(path);
             }
@@ -68,11 +69,17 @@ impl Launch {
             !disable_extensions || extensions.is_empty(),
             "Choose either --extension or --disable-extensions"
         );
-        let root = root
-            .or_else(|| files.first()?.parent().map(PathBuf::from))
-            .unwrap_or(env::current_dir()?);
+        if roots.is_empty() {
+            roots.push(
+                files
+                    .first()
+                    .and_then(|file| file.parent())
+                    .map(PathBuf::from)
+                    .unwrap_or(env::current_dir()?),
+            );
+        }
         Ok(Self {
-            root,
+            project: workspace::Project::open(roots)?,
             files,
             extensions,
             disable_extensions,
@@ -153,6 +160,7 @@ fn main() -> Result<()> {
                     item("Open File…", "open"),
                     item("Reopen Editor With…", "openWith"),
                     item("Open Folder…", "folder"),
+                    item("Open Workspace from File…", "openWorkspace"),
                     MenuItem::separator(),
                     item("Save", "save"),
                     item("Save As…", "saveAs"),
@@ -253,7 +261,7 @@ fn main() -> Result<()> {
             cx.activate(true);
             let launch = launch.expect("launch arguments");
             // Finder starts a bundle in /. Never index the whole drive by default.
-            if launch.root.parent().is_none() && env::args_os().len() == 1 {
+            if launch.project.folders[0].path.parent().is_none() && env::args_os().len() == 1 {
                 let selection = cx.prompt_for_paths(gpui::PathPromptOptions {
                     directories: true,
                     files: false,
@@ -268,7 +276,13 @@ fn main() -> Result<()> {
                         .flatten()
                         .and_then(|mut paths| paths.pop());
                     cx.update(|cx| match chosen {
-                        Some(root) => open(Launch { root, ..launch }, cx),
+                        Some(root) => open(
+                            Launch {
+                                project: workspace::Project::single(root),
+                                ..launch
+                            },
+                            cx,
+                        ),
                         None => cx.quit(),
                     });
                 })

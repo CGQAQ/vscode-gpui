@@ -101,14 +101,13 @@ impl Workbench {
             .chain(&self.installed)
             .cloned()
             .collect::<Vec<_>>();
-        let (host, events) =
-            match Host::start(&self.workspace.root, &paths, self.builtin_typescript()) {
-                Ok(pair) => pair,
-                Err(err) => {
-                    self.message("error", format!("{err:#}"), cx);
-                    return false;
-                }
-            };
+        let (host, events) = match Host::start(&self.workspace, &paths, self.builtin_typescript()) {
+            Ok(pair) => pair,
+            Err(err) => {
+                self.message("error", format!("{err:#}"), cx);
+                return false;
+            }
+        };
         self.host_task = None;
         self.clear_host(window, cx);
         self.host = Some(host);

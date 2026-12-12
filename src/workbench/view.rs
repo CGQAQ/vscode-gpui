@@ -209,7 +209,7 @@ impl Workbench {
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(colors.hover)).border_color(rgb(colors.dim)))
                     .child(icon(icons::SEARCH, 14., colors.text))
-                    .child(div().truncate().child(name(&self.workspace.root)))
+                    .child(div().truncate().child(self.workspace.project.name()))
                     .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("quick"), w, cx))),
             )
             .child(spacer())
@@ -567,11 +567,19 @@ impl Workbench {
                         self.file_icons
                             .folder(&self.workspace.root, true, self.expanded, cx),
                     )
-                    .child(label(name(&self.workspace.root).to_uppercase()))
+                    .child(label(self.workspace.project.name().to_uppercase()))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|this, e: &gpui::MouseDownEvent, w, cx| {
-                            this.explorer_menu(this.workspace.root.clone(), true, e.position, w, cx)
+                            if !this.workspace.project.multi() {
+                                this.explorer_menu(
+                                    this.workspace.root.clone(),
+                                    true,
+                                    e.position,
+                                    w,
+                                    cx,
+                                )
+                            }
                         }),
                     )
                     .on_click(cx.listener(|this, _, w, cx| {
@@ -663,7 +671,7 @@ impl Workbench {
                                             .children(
                                                 this.file_icons.folder(
                                                     &path,
-                                                    false,
+                                                    this.workspace.project.is_root(&path),
                                                     entry.expanded,
                                                     cx,
                                                 ),
@@ -676,7 +684,17 @@ impl Workbench {
                                                 cx,
                                             )))
                                         })
-                                        .child(div().truncate().flex_1().child(name(&path)))
+                                        .child(div().truncate().flex_1().child(
+                                            if entry.depth == 0 && this.workspace.project.multi() {
+                                                this.workspace
+                                                    .project
+                                                    .relative(&path)
+                                                    .to_string_lossy()
+                                                    .into_owned()
+                                            } else {
+                                                name(&path)
+                                            },
+                                        ))
                                         .when_some(status, |s, text| {
                                             s.child(label(text.to_string()))
                                         })
@@ -962,7 +980,7 @@ impl Workbench {
                     .text_size(px(12.))
                     .text_color(rgb(colors.dim));
                 if let Some(path) = &doc.path {
-                    let relative = path.strip_prefix(&self.workspace.root).unwrap_or(path);
+                    let relative = self.workspace.project.relative(path);
                     if let Some(dir) = relative.parent() {
                         for part in dir.iter() {
                             crumbs = crumbs
@@ -1087,7 +1105,7 @@ impl Workbench {
                             .line_height(px(32.))
                             .text_color(rgb(colors.dim))
                             .mb(px(36.))
-                            .child(name(&self.workspace.root)),
+                            .child(self.workspace.project.name()),
                     )
                     .child(
                         row()

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { URI } from 'vs/base/common/uri.js';
 import 'vs/base/common/codicons.js';
@@ -10,6 +10,7 @@ import { ExtensionIdentifier, UNDEFINED_PUBLISHER } from 'vs/platform/extensions
 import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.js';
 import { registerModes } from './modes.mjs';
 import { createSettings } from './settings.mjs';
+import { workspaceLayout } from './workspace.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -122,12 +123,14 @@ export function setup(workspace, roots, report) {
   }
 
   const dataDir = resolve(process.env.CODE_GPUI_DATA_DIR || join(homedir(), '.code-gpui'));
-  const id = hash(workspace);
+  const layout = workspaceLayout(workspace);
+  const id = hash(layout.configuration?.fsPath ?? (layout.folders.length === 1
+    ? workspace : JSON.stringify(layout.folders.map(folder => folder.uri.fsPath))));
   const storage = join(dataDir, 'state', id);
   const global = join(dataDir, 'state', 'global');
   for (const path of [storage, global]) mkdirSync(path, { recursive: true, mode: 0o700 });
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
-  const settings = createSettings(workspace, dataDir, defaults, report);
+  const settings = createSettings(layout, dataDir, defaults, report);
   const allExtensions = extensions.map(entry => entry.description);
   const views = new Map(extensions.flatMap(entry => [...entry.views]));
   const locations = new Map();
@@ -174,7 +177,7 @@ export function setup(workspace, roots, report) {
         globalStorageHome: URI.file(join(dataDir, 'globalStorage')),
         workspaceStorageHome: URI.file(join(dataDir, 'workspaceStorage')),
       },
-      workspace: { id, name: basename(workspace), configuration: null },
+      workspace: { id, ...layout },
       extensions: {
         versionId: 1, allExtensions, activationEvents,
         myExtensions: allExtensions.map(ext => ext.identifier),

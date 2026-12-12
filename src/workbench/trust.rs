@@ -7,6 +7,7 @@ use std::{fs, io::Write};
 const GRANTED: &[u8] = b"trusted-v1\n";
 const RESTRICTED: &[u8] = b"restricted-v1\n";
 
+#[cfg(any(test, feature = "smoke"))]
 fn marker(root: &Path) -> Result<PathBuf> {
     Ok(crate::installed::for_workspace(root)?.with_extension("trust"))
 }
@@ -45,10 +46,15 @@ impl Workbench {
     // Only the dedicated smoke executable invocation creates disposable test
     // projects. Building with the feature alone grants no privileges.
     pub(super) fn init_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let result = marker(&self.workspace.root).and_then(|path| {
-            self.trust.marker = Some(path.clone());
-            decision(&path)
-        });
+        let result = self
+            .workspace
+            .project
+            .profile()
+            .map(|p| p.with_extension("trust"))
+            .and_then(|path| {
+                self.trust.marker = Some(path.clone());
+                decision(&path)
+            });
         match result {
             Ok(Some(trusted)) => self.trust.trusted = trusted,
             #[cfg(feature = "smoke")]
@@ -77,7 +83,15 @@ impl Workbench {
             );
             return false;
         }
-        if marker(&self.workspace.root).ok().as_ref() != self.trust.marker.as_ref() {
+        if self
+            .workspace
+            .project
+            .profile()
+            .map(|p| p.with_extension("trust"))
+            .ok()
+            .as_ref()
+            != self.trust.marker.as_ref()
+        {
             self.message(
                 "warn",
                 "This folder changed. Reopen it to review workspace trust.",
@@ -101,12 +115,12 @@ impl Workbench {
             )
         } else {
             (
-                "Do you trust the authors of this folder?",
+                "Do you trust the authors of this workspace?",
                 "Trust allows extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code.",
-                ["Restricted Mode", "Trust Folder"],
+                ["Restricted Mode", "Trust Workspace"],
             )
         };
-        let folder = self.workspace.root.display();
+        let folder = self.workspace.project.description();
         let detail =
             format!("{folder}\n\n{details}\n\nChange this later with Manage Workspace Trust.");
         let prompt = w.prompt(PromptLevel::Warning, question, Some(&detail), &buttons, cx);
@@ -141,13 +155,18 @@ impl Workbench {
                 return;
             }
         }
-        let result = marker(&self.workspace.root).and_then(|path| {
-            ensure!(
-                self.trust.marker.as_ref() == Some(&path),
-                "The folder identity changed. Reopen it first."
-            );
-            record(&path, trusted)
-        });
+        let result = self
+            .workspace
+            .project
+            .profile()
+            .map(|p| p.with_extension("trust"))
+            .and_then(|path| {
+                ensure!(
+                    self.trust.marker.as_ref() == Some(&path),
+                    "The folder identity changed. Reopen it first."
+                );
+                record(&path, trusted)
+            });
         if let Err(err) = result {
             self.message(
                 "error",
@@ -205,7 +224,7 @@ pub(super) fn exercise(w: &mut Window, cx: &mut gpui::App) {
     let view = cx.new(|cx| {
         Workbench::new(
             Launch {
-                root: root.clone(),
+                project: crate::workspace::Project::single(root.clone()),
                 files: vec![file],
                 extensions: vec![
                     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme"),
@@ -251,7 +270,7 @@ pub(super) fn exercise(w: &mut Window, cx: &mut gpui::App) {
     let restored = cx.new(|cx| {
         Workbench::new(
             Launch {
-                root,
+                project: crate::workspace::Project::single(root.clone()),
                 files: vec![],
                 extensions: vec![],
                 disable_extensions: true,

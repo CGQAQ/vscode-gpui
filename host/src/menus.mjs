@@ -3,6 +3,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
 import { KeybindingParser } from 'vs/base/common/keybindingParser.js';
 import { KeyCodeUtils } from 'vs/base/common/keyCodes.js';
+import { containingFolder } from './workspace.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform];
@@ -36,8 +37,9 @@ function parseGroup(value) {
   return { group: group || '', order: Number(order) || 0 };
 }
 
-function setting(configuration, key, language) {
-  for (const layer of [configuration.workspace, configuration.userLocal, configuration.defaults]) {
+function setting(configuration, key, language, folder) {
+  for (const layer of [folder, configuration.workspace, configuration.userLocal, configuration.defaults]) {
+    if (!layer) continue;
     const value = (language ? layer.override(language) : layer).getValue(key);
     if (value !== undefined) return value;
   }
@@ -82,6 +84,9 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     const path = explorer?.path ?? editorPath;
     const resource = !explorer && diff ? diff : path && URI.file(path);
     const language = explorer ? explorer.languageId : editorLanguage;
+    const folder = resource?.scheme === 'file' && configuration.folders.length
+      ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
+    const folderSettings = folder && configuration.folders[folder.index][1];
     if (!explorer) last = [file, language, diffUri];
     const masks = new Map();
     // Precompute the small set of local editor states. GPUI can then handle
@@ -105,12 +110,13 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
         explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false, listFocus: !!explorer,
-        workspaceFolderCount: 1, workbenchState: 'folder', isWorkspaceTrusted: true,
+        workspaceFolderCount: init.workspace.folders.length, isWorkspaceTrusted: true,
+        workbenchState: init.workspace.configuration || init.workspace.folders.length > 1 ? 'workspace' : 'folder',
       };
       return {
         getValue(key) {
           if (Object.hasOwn(values, key)) return values[key];
-          if (key.startsWith('config.')) return setting(configuration, key.slice(7), language);
+          if (key.startsWith('config.')) return setting(configuration, key.slice(7), language, folderSettings);
           return custom.get(key);
         },
       };

@@ -1,0 +1,269 @@
+//! An ordered snapshot of the local folders approved for one window.
+//! Changes to a workspace file's folder list take effect on reopening.
+use anyhow::{Context, Result, ensure};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Folder {
+    pub path: PathBuf,
+    pub name: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Project {
+    pub folders: Vec<Folder>,
+    pub file: Option<PathBuf>,
+}
+
+fn basename(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+impl Project {
+    pub fn single(path: PathBuf) -> Self {
+        Self {
+            folders: vec![Folder {
+                name: basename(&path),
+                path,
+            }],
+            file: None,
+        }
+    }
+
+    pub fn open(paths: Vec<PathBuf>) -> Result<Self> {
+        let mut folders = Vec::new();
+        let mut seen = HashSet::new();
+        let mut add = |path: PathBuf, alias: Option<&str>| -> Result<()> {
+            let path = path
+                .canonicalize()
+                .with_context(|| format!("Cannot open folder {}", path.display()))?;
+            ensure!(path.is_dir(), "Expected a folder at {}", path.display());
+            if seen.insert(path.clone()) {
+                let name = alias
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map_or_else(|| basename(&path), str::to_owned);
+                ensure!(
+                    !name.chars().any(char::is_control),
+                    "Invalid workspace folder name"
+                );
+                folders.push(Folder { path, name });
+            }
+            Ok(())
+        };
+        let file = if paths.len() == 1 && paths[0].is_file() {
+            let file = paths[0].canonicalize()?;
+            ensure!(
+                file.extension().is_some_and(|ext| ext == "code-workspace"),
+                "Choose a .code-workspace file"
+            );
+            let value = crate::jsonc::read(&file, serde_json::Value::Null)?;
+            let entries = value["folders"]
+                .as_array()
+                .context("Expected a workspace folders array")?;
+            for entry in entries {
+                let path = if let Some(path) = entry["path"].as_str() {
+                    ensure!(!path.is_empty(), "Empty workspace folder path");
+                    file.parent().unwrap().join(path)
+                } else {
+                    let uri = url::Url::parse(
+                        entry["uri"]
+                            .as_str()
+                            .context("Expected a folder path or file URI")?,
+                    )?;
+                    uri.to_file_path()
+                        .map_err(|_| anyhow::anyhow!("Only local file URIs are supported"))?
+                };
+                add(path, entry["name"].as_str())?;
+            }
+            Some(file)
+        } else {
+            for path in paths {
+                add(path, None)?;
+            }
+            None
+        };
+        ensure!(!folders.is_empty(), "Choose at least one workspace folder");
+        Ok(Self { folders, file })
+    }
+
+    pub fn multi(&self) -> bool {
+        self.file.is_some() || self.folders.len() > 1
+    }
+
+    pub fn name(&self) -> String {
+        match &self.file {
+            Some(path) => format!(
+                "{} (Workspace)",
+                path.file_stem().unwrap_or_default().to_string_lossy()
+            ),
+            None if self.multi() => "Untitled (Workspace)".into(),
+            None => self.folders[0].name.clone(),
+        }
+    }
+
+    pub fn description(&self) -> String {
+        self.file
+            .iter()
+            .chain(self.folders.iter().map(|f| &f.path))
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    pub fn folder(&self, path: &Path) -> Option<&Folder> {
+        self.folders
+            .iter()
+            .filter(|f| path.starts_with(&f.path))
+            .max_by_key(|f| f.path.as_os_str().len())
+    }
+
+    pub fn is_root(&self, path: &Path) -> bool {
+        self.folders.iter().any(|f| f.path == path)
+    }
+
+    pub fn relative(&self, path: &Path) -> PathBuf {
+        let Some(folder) = self.folder(path) else {
+            return path.to_owned();
+        };
+        let rel = path.strip_prefix(&folder.path).unwrap();
+        if !self.multi() {
+            return rel.to_owned();
+        }
+        if rel.as_os_str().is_empty() {
+            return folder.name.clone().into();
+        }
+        PathBuf::from(&folder.name).join(rel)
+    }
+
+    // Bind trust, installed extensions and recovery to every folder identity.
+    // Preserve the existing single-folder profile exactly.
+    pub fn profile(&self) -> Result<PathBuf> {
+        let primary = crate::installed::for_workspace(&self.folders[0].path)?;
+        if !self.multi() {
+            return Ok(primary);
+        }
+        let mut key = Sha256::new();
+        key.update(b"workspace-v1\0");
+        key.update(
+            self.file
+                .as_deref()
+                .unwrap_or(Path::new(""))
+                .as_os_str()
+                .as_encoded_bytes(),
+        );
+        for folder in &self.folders {
+            key.update([0]);
+            key.update(folder.name.as_bytes());
+            key.update([0]);
+            let profile = crate::installed::for_workspace(&folder.path)?;
+            key.update(profile.file_name().unwrap().as_encoded_bytes());
+        }
+        Ok(primary.with_file_name(format!("{:x}", key.finalize())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::{
+        Workspace, list_files,
+        search::{self, Query},
+    };
+    use std::fs;
+
+    #[test]
+    fn named_nested_folders_have_distinct_rows_and_one_search_hit_per_file() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let base = tmp.path().canonicalize()?;
+        let inner = base.join("api/lib");
+        let other = base.join("web");
+        fs::create_dir_all(&inner)?;
+        fs::create_dir(&other)?;
+        let file = base.join("Sample.code-workspace");
+        fs::write(
+            &file,
+            format!(
+                r#"{{ // folders in UI order
+            "folders":[{{"path":"api","name":"API"}},{{"path":"api/lib","name":"Shared"}},
+                       {{"uri":"{}"}},{{"path":"./web"}},],
+        }}"#,
+                url::Url::from_directory_path(&other).unwrap()
+            ),
+        )?;
+        for path in [base.join("api"), inner.clone(), other.clone()] {
+            fs::write(path.join("index.ts"), "hello")?;
+        }
+        let project = Project::open(vec![file])?;
+        assert_eq!(project.name(), "Sample (Workspace)");
+        assert_eq!(project.folders.len(), 3);
+        assert_eq!(
+            project.relative(&inner.join("index.ts")),
+            Path::new("Shared/index.ts")
+        );
+        assert_eq!(list_files(&project).len(), 3);
+        let result = search::find_all(
+            &project,
+            &Query {
+                term: "hello".into(),
+                include: "./index.ts".into(),
+                ..Default::default()
+            },
+            &Default::default(),
+            || false,
+        )?;
+        assert_eq!(result.hits.len(), 3);
+        let mut ws = Workspace::from_project(project);
+        assert_eq!(ws.rows().len(), 6);
+        ws.collapse_all();
+        assert_eq!(ws.rows().len(), 3);
+        ws.reveal(&inner.join("index.ts"));
+        assert_eq!(ws.rows().len(), 4);
+        assert_eq!(ws.rows()[2].path, inner.join("index.ts"));
+        Ok(())
+    }
+
+    #[test]
+    fn changes_to_any_folder_invalidate_trust_and_recovery_identity() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let primary = tmp.path().join("first");
+        let other = tmp.path().join("second");
+        fs::create_dir(&primary)?;
+        fs::create_dir(&other)?;
+        let project = Project::open(vec![primary.clone(), other.clone()])?;
+        let key = project.profile()?;
+        let single = Project::open(vec![primary.clone()])?;
+        assert_eq!(
+            single.profile()?,
+            crate::installed::for_workspace(&primary)?
+        );
+        assert_ne!(key, single.profile()?);
+        fs::rename(&other, tmp.path().join("old"))?;
+        fs::create_dir(&other)?;
+        assert_ne!(key, project.profile()?);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_incomplete_or_remote_workspaces() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let file = tmp.path().join("test.code-workspace");
+        for contents in [
+            r#"{"folders":[]}"#,
+            r#"{"folders":[{"path":"."},{"path":"missing"}]}"#,
+            r#"{"folders":[{"uri":"vscode-remote://other/dir"}]}"#,
+        ] {
+            fs::write(&file, contents)?;
+            assert!(Project::open(vec![file.clone()]).is_err());
+        }
+        Ok(())
+    }
+}

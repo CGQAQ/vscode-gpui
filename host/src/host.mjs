@@ -8,7 +8,7 @@ import { MainContext, ExtHostContext } from 'vs/workbench/api/common/extHost.pro
 import { Emitter } from 'vs/base/common/event.js';
 import { URI } from 'vs/base/common/uri.js';
 import { existsSync, promises as fs } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createWatchers, fileOperation } from './watchers.mjs';
@@ -159,17 +159,22 @@ async function execute(id, args = []) {
 }
 
 async function findFiles(folder, options, token) {
-  const cwd = folder ? filePath(folder) : workspace;
+  const bases = folder ? [filePath(folder)] : init.workspace.folders.map(item => item.uri.fsPath);
   const pattern = options.includePattern ?? options.filePattern ?? '**/*';
   const exclude = (options.excludePattern ?? []).map(item => item.pattern);
   if (!options.disregardExcludeSettings) exclude.push('**/.git/**', '**/node_modules/**');
-  const files = [];
-  for await (const path of fs.glob(pattern, { cwd, exclude })) {
-    if (token.isCancellationRequested || files.length >= (options.maxResults ?? Infinity)) break;
-    const absolute = join(cwd, path);
-    if ((await fs.stat(absolute).catch(() => null))?.isFile()) files.push(URI.file(absolute));
+  const files = new Set();
+  const limit = options.maxResults ?? Infinity;
+  for (const cwd of bases) {
+    if (token.isCancellationRequested || files.size >= limit) break;
+    for await (const path of fs.glob(pattern, { cwd, exclude })) {
+      if (token.isCancellationRequested) break;
+      const absolute = resolve(cwd, path);
+      if (!files.has(absolute) && (await fs.stat(absolute).catch(() => null))?.isFile()) files.add(absolute);
+      if (files.size >= limit) break;
+    }
   }
-  return files;
+  return Array.from(files, path => URI.file(path));
 }
 
 const extensionError = (id, error) => report(new Error(`${id.value}: ${error.message}`));
@@ -179,7 +184,7 @@ const services = {
   ...createAccounts({ ext, activate, request }),
   MainThreadTreeViews: trees.service,
   MainThreadConfiguration: settings.service,
-  MainThreadFileSystemEventService: createWatchers({ workspace, ext, log }),
+  MainThreadFileSystemEventService: createWatchers({ folders: init.workspace.folders, ext, log }),
   MainThreadCustomEditors: custom.service,
   ...notebooks.services,
   MainThreadStorage: storage,
@@ -263,9 +268,7 @@ await themes.initialize();
 const profile = { profileName: 'Default', path: process.env.SHELL || '/bin/sh', isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
-await ext.ExtHostWorkspace.$initializeWorkspace({
-  ...init.workspace, folders: [{ uri: URI.file(workspace), index: 0, name: init.workspace.name }],
-}, 1, true);
+await ext.ExtHostWorkspace.$initializeWorkspace(init.workspace, 1, true);
 send({ type: 'ready', extensions: info, languages: [...languages] });
 menus.refresh();
 themes.publish();

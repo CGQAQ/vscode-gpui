@@ -2,6 +2,8 @@
 //! full workspace in background tasks with their own ignore rules.
 
 pub mod operations;
+mod project;
+pub use project::Project;
 pub mod search;
 
 use ignore::WalkBuilder;
@@ -22,6 +24,7 @@ pub struct Entry {
 
 pub struct Workspace {
     pub root: PathBuf,
+    pub project: Project,
     expanded: HashSet<PathBuf>,
     rows: Vec<Entry>,
 }
@@ -31,10 +34,20 @@ fn excluded(name: &OsStr) -> bool {
 }
 
 impl Workspace {
+    #[cfg(test)]
     pub fn new(root: PathBuf) -> Self {
+        Self::from_project(Project::single(absolute(&root).unwrap_or(root)))
+    }
+
+    pub fn from_project(project: Project) -> Self {
         let mut workspace = Self {
-            root: absolute(&root).unwrap_or(root),
-            expanded: HashSet::new(),
+            root: project.folders[0].path.clone(),
+            expanded: if project.multi() {
+                project.folders.iter().map(|f| f.path.clone()).collect()
+            } else {
+                HashSet::new()
+            },
+            project,
             rows: Vec::new(),
         };
         workspace.refresh();
@@ -47,7 +60,30 @@ impl Workspace {
 
     pub fn refresh(&mut self) {
         self.rows.clear();
-        read_children(&self.root, &self.root, 0, &self.expanded, &mut self.rows);
+        let multi = self.project.multi();
+        for folder in &self.project.folders {
+            let root = &folder.path;
+            if multi {
+                let expanded = self.expanded.contains(root);
+                self.rows.push(Entry {
+                    path: root.clone(),
+                    depth: 0,
+                    is_dir: true,
+                    expanded,
+                });
+                if !expanded {
+                    continue;
+                }
+            }
+            read_children(
+                &self.project,
+                root,
+                root,
+                usize::from(multi),
+                &self.expanded,
+                &mut self.rows,
+            );
+        }
     }
 
     pub fn expand(&mut self, folder: &Path) {
@@ -90,7 +126,15 @@ impl Workspace {
         if row.expanded {
             self.expanded.insert(path.to_owned());
             let mut children = Vec::new();
-            read_children(&self.root, path, depth + 1, &self.expanded, &mut children);
+            let root = &self.project.folder(path).unwrap().path;
+            read_children(
+                &self.project,
+                root,
+                path,
+                depth + 1,
+                &self.expanded,
+                &mut children,
+            );
             self.rows.splice(index + 1..index + 1, children);
         } else {
             // Keep nested expansion state when collapsing a parent.
@@ -105,16 +149,19 @@ impl Workspace {
     }
 
     pub fn reveal(&mut self, path: &Path) {
-        let Ok(relative) = path.strip_prefix(&self.root) else {
+        let Some(folder) = self.project.folder(path) else {
             return;
         };
+        let relative = path.strip_prefix(&folder.path).unwrap();
         if relative.as_os_str().is_empty()
             || relative.components().any(|c| c == Component::ParentDir)
             || self.rows.iter().any(|row| row.path == path)
         {
             return;
         }
-        for parent in path.ancestors().skip(1).take_while(|p| *p != self.root) {
+        for parent in path.ancestors().skip(1).take_while(|p| {
+            p.starts_with(&folder.path) && (self.project.multi() || *p != folder.path)
+        }) {
             self.expanded.insert(parent.to_owned());
         }
         self.refresh();
@@ -140,6 +187,7 @@ fn expandable_link(root: &Path, path: &Path) -> bool {
 }
 
 fn read_children(
+    project: &Project,
     root: &Path,
     path: &Path,
     depth: usize,
@@ -153,6 +201,9 @@ fn read_children(
             continue;
         }
         let path = entry.path();
+        if project.is_root(&path) {
+            continue;
+        }
         let is_dir = entry
             .file_type()
             .is_ok_and(|t| t.is_dir() || t.is_symlink() && expandable_link(root, &path));
@@ -175,24 +226,31 @@ fn read_children(
         let child = entry.expanded.then(|| entry.path.clone());
         rows.push(entry);
         if let Some(child) = child {
-            read_children(root, &child, depth + 1, expanded, rows);
+            read_children(project, root, &child, depth + 1, expanded, rows);
         }
     }
 }
 
-fn files(root: &Path, limit: Option<u64>) -> impl Iterator<Item = PathBuf> {
+fn files(project: &Project, root: &Path, limit: Option<u64>) -> impl Iterator<Item = PathBuf> {
+    let nested: HashSet<_> = project
+        .folders
+        .iter()
+        .filter(|f| f.path != root && f.path.starts_with(root))
+        .map(|f| f.path.clone())
+        .collect();
     WalkBuilder::new(absolute(root).unwrap_or_else(|_| root.to_owned()))
         .hidden(false)
         .require_git(false)
         .max_filesize(limit)
         .sort_by_file_name(OsStr::cmp)
-        .filter_entry(|entry| {
+        .filter_entry(move |entry| {
             let generated = entry.file_type().is_some_and(|t| t.is_dir())
                 && matches!(
                     entry.file_name().to_str(),
                     Some("node_modules" | "target" | ".venv" | "__pycache__")
                 );
-            entry.depth() == 0 || !(excluded(entry.file_name()) || generated)
+            entry.depth() == 0
+                || !(excluded(entry.file_name()) || generated || nested.contains(entry.path()))
         })
         .build()
         .flatten()
@@ -200,8 +258,12 @@ fn files(root: &Path, limit: Option<u64>) -> impl Iterator<Item = PathBuf> {
         .map(|entry| entry.into_path())
 }
 
-pub fn list_files(root: &Path) -> Vec<PathBuf> {
-    files(root, None).collect()
+pub fn list_files(project: &Project) -> Vec<PathBuf> {
+    project
+        .folders
+        .iter()
+        .flat_map(|f| files(project, &f.path, None))
+        .collect()
 }
 
 #[cfg(test)]
@@ -332,7 +394,7 @@ mod tests {
         for name in ["ignored", ".git", "target", "node_modules", ".config"] {
             write(root, &format!("{name}/file"), "hello");
         }
-        let files = list_files(root);
+        let files = list_files(&Project::single(root.to_owned()));
         assert_eq!(files, [root.join(".config/file"), root.join(".gitignore")]);
         let hits = search(root, "hello");
         assert_eq!(hits.len(), 1);

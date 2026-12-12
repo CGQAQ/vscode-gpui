@@ -161,8 +161,7 @@ impl Workbench {
                             .filter_map(|ix| {
                                 let hit = app.search.matches.get(ix)?;
                                 let path = hit.path.clone();
-                                let relative =
-                                    path.strip_prefix(&app.workspace.root).unwrap_or(&path);
+                                let relative = app.workspace.project.relative(&path);
                                 let start = hit.start;
                                 let end = hit.end;
                                 let mut code = StyledText::new(hit.text.clone());

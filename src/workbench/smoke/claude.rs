@@ -19,7 +19,7 @@ const CHECK: &str = r#"(() => {
 pub(super) fn run(project: tempfile::TempDir, root: PathBuf, vsix: PathBuf, cx: &mut App) {
     let launch = Launch {
         disable_extensions: false,
-        root,
+        project: crate::workspace::Project::single(root.clone()),
         files: vec![],
         extensions: vec![vsix],
     };
