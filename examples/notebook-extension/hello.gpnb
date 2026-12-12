@@ -1,0 +1,6 @@
+{
+  "cells": [
+    { "language": "markdown", "text": "# Text notebook\nEdit the next cell, then choose Run to convert its text to uppercase." },
+    { "language": "plaintext", "text": "Hello from a VS Code notebook!" }
+  ]
+}

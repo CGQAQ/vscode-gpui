@@ -31,9 +31,9 @@ impl Workbench {
         }
     }
 
-    pub(super) fn start_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_host(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.extension_paths.is_empty() {
-            return;
+            return false;
         }
         if self
             .tabs
@@ -45,14 +45,21 @@ impl Workbench {
                 "Save or close edited binary files before restarting extensions.",
                 cx,
             );
-            return;
+            return false;
+        }
+        if self.tabs.iter().any(|tab| matches!(tab, Tab::Notebook(_))) {
+            self.message(
+                "warn",
+                "Close the open notebooks before restarting the extension host.",
+                cx,
+            );
+            return false;
         }
         let (host, events) = match Host::start(&self.workspace.root, &self.extension_paths) {
             Ok(pair) => pair,
             Err(err) => {
                 self.message("error", format!("{err:#}"), cx);
-                self.extension_paths.pop();
-                return;
+                return false;
             }
         };
         self.host_task = None;
@@ -80,11 +87,13 @@ impl Workbench {
                 }
             }
         }));
+        true
     }
 
     fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.host = None;
         self.language = Default::default();
+        self.disconnect_notebooks();
         self.extensions.clear();
         self.problems.clear();
         self.sync_diagnostics(cx);
@@ -184,6 +193,7 @@ impl Workbench {
                 })
                 .detach();
             }
+            Event::Notebook { event } => self.notebook_event(event, window, cx),
             Event::Ready { extensions } => {
                 self.log(format!(
                     "Extension host started with {} extension(s).",

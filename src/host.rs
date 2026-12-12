@@ -1,4 +1,5 @@
 //! The native side of the Code - OSS bridge. Never block GPUI on an extension.
+pub mod notebook;
 mod queue;
 pub mod secrets;
 
@@ -209,6 +210,9 @@ pub enum Event {
         path: PathBuf,
         version: u64,
         items: Vec<Completion>,
+    },
+    Notebook {
+        event: notebook::NotebookEvent,
     },
     Stopped,
 }

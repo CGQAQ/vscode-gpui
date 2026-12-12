@@ -1,0 +1,16 @@
+{
+  "publisher": "code-gpui",
+  "name": "text-notebook",
+  "displayName": "Text Notebook",
+  "description": "An example notebook serializer and uppercase text kernel.",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./extension.js",
+  "contributes": {
+    "notebooks": [{
+      "type": "gpui.text-notebook",
+      "displayName": "Text Notebook",
+      "selector": [{ "filenamePattern": "*.gpnb" }]
+    }]
+  }
+}

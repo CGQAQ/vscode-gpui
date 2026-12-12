@@ -17,6 +17,7 @@ import { setup } from './extensions.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createTrees } from './trees.mjs';
 import { createCustomEditors } from './custom-editors.mjs';
+import { createNotebooks } from './notebooks.mjs';
 import { createUI } from './ui.mjs';
 
 // The upstream console forwarder replaces both stream.write methods. Preserve
@@ -72,6 +73,10 @@ const trees = createTrees({ ext, views, send, execute });
 const custom = createCustomEditors({
   ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors,
 });
+const notebooks = createNotebooks({
+  ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
+});
+
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
@@ -117,6 +122,7 @@ const services = {
   MainThreadConfiguration: settings.service,
   MainThreadFileSystemEventService: createWatchers({ workspace, ext, log }),
   MainThreadCustomEditors: custom.service,
+  ...notebooks.services,
   MainThreadStorage: storage,
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
@@ -195,6 +201,7 @@ const events = {
     dispatch(trees.focus(event.tree));
     return ui.events.panelFocus(event);
   },
+  notebook: notebooks.handle,
   // A contributed view retains the text editor context just as it would
   // when opened in a sidebar. A standalone webview panel takes it over.
   blur() { if (!ui.isViewFocused()) return docs.events.blur(); },

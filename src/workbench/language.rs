@@ -218,7 +218,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.open_file(&target.path, None, window, cx) {
+        if self.open_file(&target.path, Some(target.start), window, cx)
+            && self.active_path() == Some(target.path.as_path())
+        {
             self.set_selection(self.active, target.start, target.end, cx);
         }
     }
@@ -236,6 +238,7 @@ impl Workbench {
         for change in changes {
             if change.text.contains('\0')
                 || change.text.len() > 16 * 1024 * 1024
+                || self.notebook_index(&change.path).is_some()
                 || !paths.insert(change.path.clone())
             {
                 return false;

@@ -43,6 +43,9 @@ function loadExtension(root) {
   const customEditors = many(contributes.customEditors).filter(editor => editor?.viewType)
     .map(editor => ({ ...editor, displayName: label(editor.displayName) || editor.viewType }));
   for (const editor of customEditors) events.add('onCustomEditor:' + editor.viewType);
+  for (const notebook of many(contributes.notebooks)) {
+    if (notebook.type) events.add('onNotebookSerializer:' + notebook.type);
+  }
   const views = new Map();
   for (const view of Object.values(contributes.views ?? {}).flat()) {
     if (!view.id) continue;

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.7.0
+
+Added native notebook cells, serializer-based opening and saving, kernel selection, explicit execution and text output. Try the [sample notebook](docs/notebooks.md) with its local controller. Close notebooks before restarting the host.
+
 ## 0.6.0
 
 Added custom text and binary editors hosted in WKWebView, file selectors and Reopen Editor With. The checklist example shares the normal text buffer and its undo history. The hex editor uses extension-managed binary edits, undo, redo and saves.

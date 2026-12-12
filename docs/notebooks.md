@@ -1,0 +1,23 @@
+# Native notebooks
+
+The [Text Notebook extension](../examples/notebook-extension) contributes a `.gpnb` serializer and an uppercase text controller using the public VS Code APIs. Its controller transforms text without evaluating it.
+
+Build the host first, then open a scratch copy.
+
+```sh
+scratch=$(mktemp -d)
+cp examples/notebook-extension/hello.gpnb "$scratch/notes.gpnb"
+cargo run --locked -- "$scratch" "$scratch/notes.gpnb" --extension examples/notebook-extension
+```
+
+1. Run **Notebook: Reopen Active File as Notebook** in the command palette. For a binary format, use **Notebook: Open Notebook…** instead of opening it as text.
+2. Edit the code cell and press **Shift+Enter** or click **Run**. If more than one compatible controller is available, select a kernel. **Stop** forwards cancellation to the controller.
+3. Use **+ Code** or **+ Markdown** to insert a cell below the current cell. **Delete** removes a cell. **⌘S** saves through the extension serializer. The editor checks for external modifications before replacing the file.
+
+Only run code with a kernel and workspace you trust. The app does not execute cells when you open a notebook.
+
+## Coverage
+
+GPUI owns the tab, cell editors, selection and output previews. Code - OSS supplies notebook documents, cell text documents, change events, serializers, kernel associations and execution events. Native edits go to the host in order. A late save response cannot clear new edits. The host retains metadata and binary output items for serialization and respects transient fields.
+
+This implementation handles local files up to 16 MiB, using the first matching contributed filename selector. Previews show plain text, streams, error and JSON output up to 64 KiB per cell. Other MIME types show a placeholder. Markdown is editable source. Save As, rich renderers, extension-driven notebook workspace edits, and complete Jupyter compatibility are outside this implementation. Close notebook tabs before changing loaded extensions, since that restarts the host.

@@ -4,6 +4,7 @@ mod diagnostics;
 mod files;
 mod icons;
 mod language;
+mod notebook;
 mod picker;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
@@ -77,6 +78,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("renameSymbol", "Rename Symbol", "f2"),
     ("codeAction", "Quick Fix…", "cmd-."),
     ("format", "Format Document", "alt-shift-f"),
+    ("openNotebook", "Notebook: Open Notebook…", ""),
+    ("asNotebook", "Notebook: Reopen Active File as Notebook", ""),
+    ("runCell", "Notebook: Run Cell", ""),
+    ("addCode", "Notebook: Insert Code Cell Below", ""),
+    ("addMarkdown", "Notebook: Insert Markdown Cell Below", ""),
+    ("deleteCell", "Notebook: Delete Cell", ""),
     ("quit", "File: Close Window", "cmd-q"),
 ];
 
@@ -108,24 +115,28 @@ enum Tab {
     Doc(Box<Document>),
     Web(WebPane),
     Custom(Box<custom::CustomEditor>),
+    Notebook(Box<notebook::Notebook>),
 }
 impl Tab {
     fn doc(&self) -> Option<&Document> {
         match self {
             Self::Doc(doc) => Some(doc),
             Self::Custom(editor) => editor.document.as_deref(),
-            Self::Web(_) => None,
+            Self::Web(_) | Self::Notebook(_) => None,
         }
     }
     fn title(&self) -> &str {
         match self {
             Self::Doc(doc) => &doc.title,
             Self::Web(view) => &view.title,
+            Self::Notebook(book) => &book.title,
             Self::Custom(editor) => &editor.pane.title,
         }
     }
     fn dirty(&self) -> bool {
-        self.doc().is_some_and(Document::dirty) || self.binary().is_some_and(|editor| editor.dirty)
+        self.doc().is_some_and(Document::dirty)
+            || self.binary().is_some_and(|editor| editor.dirty)
+            || matches!(self, Self::Notebook(book) if book.dirty)
     }
 }
 
@@ -346,6 +357,8 @@ impl Workbench {
             "quick" => self.quick_open(window, cx),
             "line" => self.pick(Picker::Line, window, cx),
             "new" => self.new_file(window, cx),
+            "openNotebook" | "asNotebook" | "runCell" | "addCode" | "addMarkdown"
+            | "deleteCell" => self.notebook_command(cmd.0, window, cx),
             "open" | "folder" | "load" | "vsix" => self.prompt(cmd.0, window, cx),
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),

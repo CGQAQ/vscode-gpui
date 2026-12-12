@@ -25,7 +25,7 @@ fn sample_archive(path: &Path) {
 
 pub(crate) fn run(cx: &mut App) {
     std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(30));
+        std::thread::sleep(Duration::from_secs(75));
         eprintln!("Workbench smoke test timed out");
         std::process::exit(1);
     });
@@ -46,6 +46,7 @@ pub(crate) fn run(cx: &mut App) {
             vsix,
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/language-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/notebook-extension"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
         ],
     };
@@ -224,6 +225,48 @@ async fn exercise(
         })
         .unwrap();
     draw(cx, "welcome");
+    let notebook = root.join("notes.gpnb");
+    fs::write(
+        &notebook,
+        include_str!("../../examples/notebook-extension/hello.gpnb"),
+    )
+    .unwrap();
+    view.downgrade()
+        .update_in(cx, |app, window, cx| {
+            app.open_file(&notebook, None, window, cx);
+            app.command(&Cmd("asNotebook"), window, cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.notebook_index(&notebook).is_some());
+    view.downgrade()
+        .update_in(cx, |app, window, cx| {
+            app.command(&Cmd("addMarkdown"), window, cx);
+            app.command(&Cmd("deleteCell"), window, cx);
+            app.command(&Cmd("addCode"), window, cx);
+        })
+        .unwrap();
+    key(cx, "a");
+    key(cx, "b");
+    key(cx, "shift-enter");
+    wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.get(a.active),
+        Some(Tab::Notebook(book)) if book.has_output("AB")));
+    draw(cx, "notebook");
+    key(cx, "cmd-s");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+    let data: Value = serde_json::from_slice(&fs::read(&notebook).unwrap()).unwrap();
+    assert_eq!(data["cells"].as_array().unwrap().len(), 3);
+    assert!(
+        data["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cell| cell["text"] == "ab" && cell["outputs"][0][0]["base64"] == "QUI=")
+    );
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.is_empty());
+    println!(
+        "Verified notebook reopen, cell insertion, removal, keyboard input, controller output, save and close."
+    );
     let list = root.join("notes.checklist");
     let bytes = root.join("sample.bytegrid");
     fs::write(&list, "- [ ] Start\r\n").unwrap();

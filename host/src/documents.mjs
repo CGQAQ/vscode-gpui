@@ -30,7 +30,7 @@ function selection({ anchor = start, activePosition = anchor }) {
 
 // Both APIs use UTF-16. Keep CRLF and surrogate pairs intact when deriving
 // the changed span from two full snapshots.
-function change(before, after) {
+export function change(before, after) {
   let left = 0;
   let right = 0;
   const n = Math.min(before.length, after.length);

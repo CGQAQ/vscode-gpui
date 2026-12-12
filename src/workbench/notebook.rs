@@ -1,0 +1,482 @@
+//! The native tab owns text input and unsaved state. The extension host owns
+//! serializer data, binary outputs, and the association with the controller.
+mod view;
+
+use super::*;
+use crate::host::notebook::{Action, Cell as CellData, NotebookEvent};
+use gpui::{ScrollHandle, Subscription};
+
+struct Cell {
+    handle: u64,
+    markup: bool,
+    language: String,
+    editor: Entity<EditorState>,
+    output: String,
+    running: bool,
+    success: Option<bool>,
+    _subscriptions: [Subscription; 2],
+}
+
+pub(super) struct Notebook {
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) dirty: bool,
+    path: PathBuf,
+    view_type: String,
+    language: String,
+    cells: Vec<Cell>,
+    next_handle: u64,
+    selected: usize,
+    scroll: ScrollHandle,
+    revision: u64,
+    saving: Option<bool>, // whether to close after a successful save
+    disconnected: bool,
+}
+
+impl Notebook {
+    pub(super) fn focus(
+        &self,
+        fallback: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) {
+        if let Some(cell) = self.cells.get(self.selected) {
+            window.focus(&cell.editor.focus_handle(cx), cx);
+        } else {
+            window.focus(fallback, cx);
+        }
+    }
+
+    fn changed(&mut self) {
+        self.dirty = true;
+        self.revision += 1;
+    }
+
+    fn saved(&mut self, revision: u64, clean: bool) -> bool {
+        let close = self.saving.take().unwrap_or(false);
+        if !clean || self.revision != revision {
+            return false;
+        }
+        self.dirty = false;
+        close
+    }
+}
+
+impl Workbench {
+    pub(super) fn notebook_index(&self, path: &Path) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|t| matches!(t, Tab::Notebook(b) if b.path == path))
+    }
+
+    fn notebook_by_id(&self, id: &str) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|t| matches!(t, Tab::Notebook(b) if b.id == id))
+    }
+
+    pub(super) fn disconnect_notebooks(&mut self) {
+        for tab in &mut self.tabs {
+            if let Tab::Notebook(book) = tab {
+                book.disconnected = true;
+                book.saving = None;
+                for cell in &mut book.cells {
+                    cell.running = false;
+                }
+            }
+        }
+    }
+
+    pub(super) fn sync_notebook_focus(&self) {
+        if self.tabs.iter().any(|t| matches!(t, Tab::Notebook(_))) {
+            let id = match self.tabs.get(self.active) {
+                Some(Tab::Notebook(book)) => Some(&book.id),
+                _ => None,
+            };
+            self.send(json!({"type":"notebook","op":"focus","id":id}));
+        }
+    }
+
+    pub(super) fn open_notebook(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        if let Some(ix) = self.notebook_index(&path) {
+            self.activate(ix, false, window, cx);
+        } else if self.host.is_none() {
+            self.message("info", "Load a notebook extension first.", cx);
+        } else if self.index(&path).is_some_and(|i| self.tabs[i].dirty()) {
+            self.message(
+                "warn",
+                "Save the file before reopening it as a notebook.",
+                cx,
+            );
+        } else {
+            self.send(json!({"type":"notebook","op":"open","path":path}));
+        }
+    }
+
+    fn make_cell(data: CellData, window: &mut Window, cx: &mut Context<Self>) -> Cell {
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(data.language.clone())
+                .line_number(false)
+                .soft_wrap(data.markup)
+                .default_value(data.text)
+        });
+        let change = cx.subscribe_in(
+            &editor,
+            window,
+            |this, editor, event: &InputEvent, window, cx| {
+                if !matches!(event, InputEvent::Change) {
+                    return;
+                }
+                for tab in &mut this.tabs {
+                    let Tab::Notebook(book) = tab else { continue };
+                    let Some(handle) = book
+                        .cells
+                        .iter()
+                        .find(|c| c.editor == *editor)
+                        .map(|c| c.handle)
+                    else {
+                        continue;
+                    };
+                    book.changed();
+                    let event = json!({"type":"notebook","op":"text","id":book.id,"handle":handle,
+                                   "text":editor.read(cx).value().as_ref()});
+                    this.send(event);
+                    this.title(window);
+                    cx.notify();
+                    break;
+                }
+            },
+        );
+        let handle = data.handle;
+        let focus = cx.on_focus(&editor.focus_handle(cx), window, move |this, _, cx| {
+            if let Some(Tab::Notebook(book)) = this.tabs.get_mut(this.active)
+                && let Some(index) = book.cells.iter().position(|cell| cell.handle == handle)
+                && book.selected != index
+            {
+                book.selected = index;
+                let event = json!({"type":"notebook","op":"select","id":book.id,"index":index});
+                this.send(event);
+                cx.notify();
+            }
+        });
+        Cell {
+            handle,
+            markup: data.markup,
+            language: data.language,
+            editor,
+            output: data.output,
+            running: false,
+            success: None,
+            _subscriptions: [change, focus],
+        }
+    }
+
+    pub(super) fn notebook_command(
+        &mut self,
+        command: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            "openNotebook" if self.host.is_none() => {
+                self.message("info", "Load a notebook extension first.", cx)
+            }
+            "openNotebook" => self.prompt(command, window, cx),
+            "asNotebook" => {
+                if let Some(path) = self.active_path().map(Path::to_owned) {
+                    self.open_notebook(&path, window, cx);
+                } else {
+                    self.message("info", "Select a saved file first.", cx);
+                }
+            }
+            _ => self.cell_action(command, None, window, cx),
+        }
+    }
+
+    fn cell_action(
+        &mut self,
+        command: &str,
+        index: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
+            self.message("info", "Open a notebook first.", cx);
+            return;
+        };
+        if book.disconnected {
+            self.message("error", "The notebook extension host has stopped.", cx);
+            return;
+        }
+        let index = index.unwrap_or(book.selected);
+        let event = match command {
+            "addCode" | "addMarkdown" => {
+                let index = (index + 1).min(book.cells.len());
+                let markup = command == "addMarkdown";
+                let language = if markup {
+                    "markdown".into()
+                } else {
+                    book.language.clone()
+                };
+                let handle = book.next_handle;
+                book.next_handle += 1;
+                let event = json!({"type":"notebook","op":"insert","id":book.id,"index":index,
+                                   "handle":handle,"markup":markup,"language":language});
+                book.cells.insert(
+                    index,
+                    Self::make_cell(
+                        CellData {
+                            handle,
+                            language,
+                            markup,
+                            text: String::new(),
+                            output: String::new(),
+                        },
+                        window,
+                        cx,
+                    ),
+                );
+                book.changed();
+                book.selected = index;
+                event
+            }
+            "deleteCell" if index < book.cells.len() => {
+                if book.cells[index].running {
+                    self.message("warn", "Stop the cell before deleting it.", cx);
+                    return;
+                }
+                let cell = book.cells.remove(index);
+                book.changed();
+                book.selected = index.min(book.cells.len().saturating_sub(1));
+                json!({"type":"notebook","op":"remove","id":book.id,"handle":cell.handle})
+            }
+            "runCell" if book.cells.get(index).is_some_and(|c| !c.markup) => {
+                let cell = &book.cells[index];
+                let op = if cell.running { "cancel" } else { "run" };
+                book.selected = index;
+                json!({"type":"notebook","op":op,"id":book.id,"handle":cell.handle})
+            }
+            _ => {
+                self.message("info", "Select a code cell first.", cx);
+                return;
+            }
+        };
+        book.focus(&self.focus, window, cx);
+        book.scroll.scroll_to_item(book.selected);
+        let selection = (!book.cells.is_empty()).then(|| {
+            json!({
+                "type":"notebook","op":"select","id":book.id,"index":book.selected
+            })
+        });
+        // Execute with the clicked cell already selected in activeNotebookEditor.
+        if command == "runCell" {
+            if let Some(selection) = selection {
+                self.send(selection);
+            }
+            self.send(event);
+        } else {
+            self.send(event);
+            if let Some(selection) = selection {
+                self.send(selection);
+            }
+        }
+        self.title(window);
+        cx.notify();
+    }
+
+    pub(super) fn save_notebook(&mut self, ix: usize, close: bool) -> anyhow::Result<()> {
+        let Tab::Notebook(book) = &mut self.tabs[ix] else {
+            unreachable!()
+        };
+        anyhow::ensure!(
+            !book.disconnected,
+            "The notebook extension host has stopped. Copy the changed cells before closing."
+        );
+        if book.saving.is_some() {
+            anyhow::bail!("This notebook is already being saved.");
+        }
+        book.saving = Some(close);
+        let event = json!({"type":"notebook","op":"save","id":book.id});
+        self.send(event);
+        Ok(())
+    }
+
+    pub(super) fn close_notebook(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Tab::Notebook(book) = &self.tabs[ix] else {
+            return;
+        };
+        if book.saving.is_some() {
+            self.message("info", "Wait for the notebook save to finish.", cx);
+            return;
+        }
+        if !book.dirty {
+            self.remove(ix, window, cx);
+            return;
+        }
+        let id = book.id.clone();
+        let ask = window.prompt(
+            PromptLevel::Warning,
+            &format!("Save changes to {}?", book.title),
+            Some("Unsaved cells and results will be lost."),
+            &["Save", "Cancel", "Don't Save"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = ask.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(ix) = this.notebook_by_id(&id) else {
+                    return;
+                };
+                match answer {
+                    Ok(0) => {
+                        if let Err(e) = this.save_notebook(ix, true) {
+                            this.message("error", e.to_string(), cx);
+                        }
+                    }
+                    Ok(2) => this.remove(ix, window, cx),
+                    _ => {}
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn notebook_event(
+        &mut self,
+        event: NotebookEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let NotebookEvent { id, action } = event;
+        if let Action::Opened {
+            path,
+            view_type,
+            language,
+            cells,
+        } = action
+        {
+            if let Some(ix) = self.index(&path) {
+                // Deserialization is asynchronous. The user may have started editing meanwhile.
+                if self.tabs[ix].dirty() {
+                    self.send(json!({"type":"notebook","op":"close","id":id}));
+                    self.message("warn", "Save your changes before opening the notebook.", cx);
+                    return;
+                }
+                self.remove(ix, window, cx);
+            }
+            let next_handle = cells.len() as u64;
+            let cells = cells
+                .into_iter()
+                .map(|data| Self::make_cell(data, window, cx))
+                .collect();
+            self.workspace.reveal(&path);
+            self.tabs.push(Tab::Notebook(Box::new(Notebook {
+                id,
+                title: name(&path),
+                path,
+                view_type,
+                language,
+                cells,
+                next_handle,
+                selected: 0,
+                scroll: ScrollHandle::default(),
+                revision: 0,
+                dirty: false,
+                saving: None,
+                disconnected: false,
+            })));
+            self.activate(self.tabs.len() - 1, false, window, cx);
+            return;
+        }
+        let Some(ix) = self.notebook_by_id(&id) else {
+            return;
+        };
+        let Tab::Notebook(book) = &mut self.tabs[ix] else {
+            return;
+        };
+        match action {
+            Action::Opened { .. } => unreachable!(),
+            Action::Reveal => self.activate(ix, false, window, cx),
+            Action::Output {
+                handle,
+                output,
+                running,
+                success,
+                dirty,
+            } => {
+                if let Some(cell) = book.cells.iter_mut().find(|c| c.handle == handle) {
+                    cell.output = output;
+                    cell.running = running;
+                    cell.success = success;
+                    book.dirty |= dirty;
+                }
+            }
+            Action::Saved { clean, revision } => {
+                if book.saved(revision, clean) {
+                    self.remove(ix, window, cx);
+                }
+                self.refresh_git(cx);
+            }
+            Action::Failed { message } => {
+                book.saving = None;
+                self.message("error", message, cx);
+            }
+        }
+        self.title(window);
+        cx.notify();
+    }
+}
+
+#[cfg(feature = "smoke")]
+impl Notebook {
+    pub(super) fn has_output(&self, text: &str) -> bool {
+        self.cells
+            .iter()
+            .any(|cell| cell.success == Some(true) && cell.output == text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_late_save_reply_never_clears_new_changes_or_closes_the_tab() {
+        let mut book = Notebook {
+            id: "book".into(),
+            title: "notes".into(),
+            path: "notes.gpnb".into(),
+            view_type: "test".into(),
+            language: "plaintext".into(),
+            cells: vec![],
+            next_handle: 0,
+            selected: 0,
+            scroll: ScrollHandle::default(),
+            revision: 1,
+            dirty: true,
+            saving: Some(true),
+            disconnected: false,
+        };
+        book.changed();
+        assert!(!book.saved(1, true));
+        assert!(book.dirty);
+        book.saving = Some(true);
+        assert!(!book.saved(2, false));
+        assert!(book.dirty);
+        book.saving = Some(true);
+        assert!(book.saved(2, true));
+        assert!(!book.dirty);
+    }
+}

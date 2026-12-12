@@ -1,0 +1,178 @@
+use super::*;
+use gpui::{Div, Stateful, div, px, rgb};
+use gpui_kit::component::input::{Editor, Enter, RopeExt};
+
+fn row() -> Div {
+    div().flex().items_center()
+}
+
+fn action(
+    command: &'static str,
+    index: Option<usize>,
+    label: &'static str,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    row()
+        .id((command, index.unwrap_or(usize::MAX)))
+        .h(px(24.))
+        .px(px(7.))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(0x343434)).text_color(rgb(0xffffff)))
+        .child(label)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            this.cell_action(command, index, window, cx);
+        }))
+}
+
+impl Notebook {
+    pub(in crate::workbench) fn render(&self, cx: &mut Context<Workbench>) -> Div {
+        let status = if self.disconnected {
+            "Extension host disconnected".to_string()
+        } else if self.saving.is_some() {
+            "Saving…".to_string()
+        } else {
+            format!("{}   ·   {} cells", self.view_type, self.cells.len())
+        };
+        let toolbar = row()
+            .flex_shrink_0()
+            .h(px(36.))
+            .px(px(12.))
+            .gap(px(4.))
+            .border_b_1()
+            .border_color(rgb(0x303030))
+            .child(action("addCode", None, "+ Code", cx))
+            .child(action("addMarkdown", None, "+ Markdown", cx))
+            .child(div().flex_1())
+            .child(div().truncate().text_color(rgb(0x9d9d9d)).child(status));
+        let list = div()
+            .id(SharedString::from(self.id.clone()))
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(20.))
+            .py(px(12.))
+            .when(self.cells.is_empty(), |list| {
+                list.child(
+                    div()
+                        .py(px(20.))
+                        .text_color(rgb(0x9d9d9d))
+                        .child("Add a code or Markdown cell to start this notebook."),
+                )
+            })
+            .children(self.cells.iter().enumerate().map(|(ix, cell)| {
+                let active = self.selected == ix;
+                let color = if active { 0x0078d4 } else { 0x393939 };
+                let lines = cell.editor.read(cx).text().lines_len().clamp(2, 18);
+                let caption = if cell.markup {
+                    "Markdown"
+                } else {
+                    &cell.language
+                };
+                let tools = row()
+                    .text_size(px(12.))
+                    .h(px(31.))
+                    .gap(px(6.))
+                    .text_color(rgb(0xaaaaaa))
+                    .child(format!("[{}]", ix + 1))
+                    .when(!cell.markup, |row| {
+                        row.child(
+                            action(
+                                "runCell",
+                                Some(ix),
+                                if cell.running {
+                                    "■  Stop"
+                                } else {
+                                    "▶  Run"
+                                },
+                                cx,
+                            )
+                            .text_color(rgb(if cell.running {
+                                0xf48771
+                            } else {
+                                0x89d185
+                            })),
+                        )
+                    })
+                    .when(!cell.running && cell.success.is_some(), |row| {
+                        let ok = cell.success == Some(true);
+                        row.child(
+                            div()
+                                .text_color(rgb(if ok { 0x89d185 } else { 0xf48771 }))
+                                .child(if ok { "✓ Completed" } else { "Failed" }),
+                        )
+                    })
+                    .child(div().flex_1())
+                    .child(div().truncate().child(caption.to_owned()))
+                    .child(action("deleteCell", Some(ix), "Delete", cx));
+                div()
+                    .id(("cell", cell.handle))
+                    .mb(px(14.))
+                    .border_l_2()
+                    .border_color(rgb(color))
+                    .pl(px(12.))
+                    .child(tools)
+                    .child(
+                        div()
+                            .h(px(20. * lines as f32 + 14.))
+                            .border_1()
+                            .rounded(px(4.))
+                            .border_color(rgb(color))
+                            .bg(rgb(0x181818))
+                            .overflow_hidden()
+                            .p(px(6.))
+                            .child(
+                                Editor::new(&cell.editor)
+                                    .appearance(false)
+                                    .bordered(false)
+                                    .size_full()
+                                    .text_size(px(13.))
+                                    .line_height(px(20.))
+                                    .text_color(rgb(0xd4d4d4)),
+                            ),
+                    )
+                    .when(!cell.output.is_empty(), |row| {
+                        row.child(
+                            div()
+                                .id(("output", cell.handle))
+                                .max_h(px(300.))
+                                .overflow_y_scroll()
+                                .px(px(11.))
+                                .py(px(9.))
+                                .font_family(if cfg!(target_os = "macos") {
+                                    "Menlo"
+                                } else {
+                                    "monospace"
+                                })
+                                .text_size(px(13.))
+                                .line_height(px(19.))
+                                .text_color(rgb(if cell.success == Some(false) {
+                                    0xf48771
+                                } else {
+                                    0xd4d4d4
+                                }))
+                                .child(cell.output.clone()),
+                        )
+                    })
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .text_size(px(13.))
+            .capture_action(cx.listener(|app, action: &Enter, window, cx| {
+                if action.shift {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    app.cell_action("runCell", None, window, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .child(toolbar)
+            .child(list)
+    }
+}

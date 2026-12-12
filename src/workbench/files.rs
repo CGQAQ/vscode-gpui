@@ -17,6 +17,8 @@ impl Workbench {
         }
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
             window.focus(&doc.editor.focus_handle(cx), cx)
+        } else if let Some(Tab::Notebook(book)) = self.tabs.get(self.active) {
+            book.focus(&self.focus, window, cx)
         } else {
             window.focus(&self.focus, cx)
         }
@@ -30,6 +32,7 @@ impl Workbench {
     ) {
         self.active = ix.min(self.tabs.len().saturating_sub(1));
         self.sync_panels();
+        self.sync_notebook_focus();
         if !self.tabs.is_empty() {
             self.tab_scroll.scroll_to_item(self.active);
         }
@@ -119,6 +122,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        if let Some(ix) = self.notebook_index(&path) {
+            self.activate(ix, true, window, cx);
+            return true;
+        }
         let existing = self.index(&path);
         let try_custom = auto && existing.is_none() && self.host.is_some();
         let ix = if let Some(ix) = existing {
@@ -278,6 +285,10 @@ impl Workbench {
             self.binary_action(ix, "save", false);
             return Ok(());
         }
+        if matches!(self.tabs.get(ix), Some(Tab::Notebook(_))) {
+            ensure!(destination.is_none(), "Notebook Save As is unavailable");
+            return self.save_notebook(ix, false);
+        }
         let doc = self
             .tabs
             .get(ix)
@@ -290,7 +301,7 @@ impl Workbench {
         let path = target.canonicalize().unwrap_or_else(|_| target.into());
         let renamed = Some(&path) != doc.path.as_ref();
         ensure!(
-            !renamed || self.index(&path).is_none(),
+            !renamed || (self.index(&path).is_none() && self.notebook_index(&path).is_none()),
             "The destination is open in another tab"
         );
         let saved = document::save(&path, &doc.text, &doc.saved, renamed)?;
@@ -344,6 +355,18 @@ impl Workbench {
             }
             return;
         }
+        if matches!(self.tabs.get(self.active), Some(Tab::Notebook(_))) {
+            if save_as {
+                self.message(
+                    "info",
+                    "Notebook Save As is unavailable. Use Save to update the original.",
+                    cx,
+                );
+            } else if let Err(e) = self.save_notebook(self.active, false) {
+                self.message("error", e.to_string(), cx);
+            }
+            return;
+        }
         let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
             return;
         };
@@ -381,7 +404,7 @@ impl Workbench {
     }
 
     pub(super) fn prompt(&self, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        let files = matches!(kind, "open" | "vsix");
+        let files = matches!(kind, "open" | "vsix" | "openNotebook");
         let pick = cx.prompt_for_paths(PathPromptOptions {
             files,
             directories: !files,
@@ -406,11 +429,13 @@ impl Workbench {
                 }
                 let _=this.update_in(cx,|this,window,cx| match kind {
                     "open"=>{this.open_file(&path,None,window,cx);}
+                    "openNotebook"=>this.open_notebook(&path,window,cx),
                     "folder"=>crate::open(Launch{root:path,files:vec![],extensions:vec![]},cx),
                     _=>{
                         let path=path.canonicalize().unwrap_or(path);
-                        if !this.extension_paths.contains(&path){this.extension_paths.push(path);}
-                        this.start_host(window,cx);
+                        let count = this.extension_paths.len();
+                        if !this.extension_paths.contains(&path) { this.extension_paths.push(path); }
+                        if !this.start_host(window,cx) { this.extension_paths.truncate(count); }
                         this.show_side(Sidebar::Extensions,window,cx);
                     }
                 });
@@ -439,6 +464,10 @@ impl Workbench {
     }
     pub(super) fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(ix) else { return };
+        if let Tab::Notebook(_) = tab {
+            self.close_notebook(ix, window, cx);
+            return;
+        }
         if tab.binary().is_some() && tab.dirty() {
             self.close_binary(ix, window, cx);
         } else if let Some(doc) = tab.doc().filter(|d| d.dirty()) {
@@ -475,6 +504,9 @@ impl Workbench {
         }
     }
     pub(super) fn remove(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Tab::Notebook(book) = &self.tabs[ix] {
+            self.send(json!({"type":"notebook", "op":"close", "id":book.id}));
+        }
         let tab = self.tabs.remove(ix);
         if let Some(view) = tab.pane() {
             self.send(json!({"type":"dispose","id":view.id}));

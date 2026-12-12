@@ -1,0 +1,326 @@
+// The extension host owns serializer and kernel implementations. Keep binary
+// output and metadata on this side of the pipe, including formats GPUI cannot draw.
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import { basename, dirname, join, matchesGlob } from 'node:path';
+import { VSBuffer } from 'vs/base/common/buffer.js';
+import { CancellationToken } from 'vs/base/common/cancellation.js';
+import { URI } from 'vs/base/common/uri.js';
+import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
+import { CellKind, CellUri, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
+import { CellExecutionUpdateType as Update } from 'vs/workbench/contrib/notebook/common/notebookExecutionService.js';
+import { change, filePath } from './documents.mjs';
+
+const limit = 16 * 1024 * 1024;
+const token = CancellationToken.None;
+const maxPreview = 64 * 1024;
+const clean = (metadata, transient) => Object.fromEntries(
+  Object.entries(metadata ?? {}).filter(([key]) => !transient?.[key]));
+
+async function read(path) {
+  const stat = await fs.stat(path);
+  if (!stat.isFile() || stat.size > limit) throw new Error('Expected a notebook file up to 16 MiB');
+  return fs.readFile(path);
+}
+
+// Write a sibling first. Reject external modifications and preserve permissions.
+async function persist(book, data) {
+  const path = book.path;
+  const stat = await fs.lstat(path);
+  if (!stat.isFile() || !(stat.mode & 0o222)) throw new Error('Notebook is read-only');
+  if (data.length > limit) throw new Error('Serialized notebook exceeds 16 MiB');
+  const tmp = join(dirname(path), '.notebook-' + randomUUID());
+  const out = await fs.open(tmp, 'wx', 0o600);
+  try {
+    try {
+      await out.writeFile(data);
+      await out.chmod(stat.mode & 0o777);
+      await out.sync();
+    } finally { await out.close(); }
+    if (!(await read(path)).equals(book.saved)) throw new Error('Notebook changed on disk. Save cancelled.');
+    if (book.closed) throw new Error('Notebook closed during save');
+    await fs.rename(tmp, path);
+    book.saved = data;
+  } finally { await fs.rm(tmp, { force: true }); }
+}
+
+function preview(outputs) {
+  let text = '';
+  for (const { items } of outputs) {
+    const plain = items.find(i => i.mime === 'text/plain');
+    const streams = items.filter(i => /^(application\/vnd\.code\.notebook\.(stdout|stderr|error)|application\/json)$/.test(i.mime));
+    const readable = plain ? [plain] : streams;
+    if (!readable.length && items.length) text += '[' + items[0].mime + ']';
+    for (const { valueBytes } of readable) {
+      text += Buffer.from(valueBytes.buffer.subarray(0, maxPreview + 1)).toString('utf8');
+      if (text.length > maxPreview) return text.slice(0, maxPreview) + '…';
+    }
+    if (text && !text.endsWith('\n')) text += '\n';
+  }
+  return text.trimEnd();
+}
+
+function toModel(book, cell) {
+  return { ...cell, uri: CellUri.generate(book.uri, cell.handle),
+    source: cell.source.split(/\r\n|\r|\n/), eol: cell.source.includes('\r\n') ? '\r\n' : '\n' };
+}
+
+export function createNotebooks({ ext, activate, send, request, report, dispatch, extensions }) {
+  const serializers = new Map();
+  const kernels = new Map();
+  const executions = new Map();
+  const books = new Map();
+  const opening = new Map();
+  const types = extensions.flatMap(e => e.contributes?.notebooks ?? []);
+  const api = ext.ExtHostNotebook;
+  const documents = ext.ExtHostNotebookDocuments;
+  const controllers = ext.ExtHostNotebookKernels;
+  const notify = (book, op, fields = {}) => send({ type: 'notebook', event: { id: book.id, op, ...fields } });
+  const delta = data => api.$acceptDocumentAndEditorsDelta(new Envelope(data));
+  const byPath = path => [...books.values()].find(book => book.path === path);
+  let active;
+
+  async function focus(book) {
+    if (active === book) return;
+    active = book;
+    await delta({ newActiveEditor: book?.id ?? null, visibleEditors: book ? [book.id] : [] });
+  }
+
+  async function open(path) {
+    path = await fs.realpath(path);
+    const existing = byPath(path);
+    if (existing) {
+      notify(existing, 'reveal');
+      return existing;
+    }
+    if (opening.has(path)) return opening.get(path);
+    const task = load(path);
+    opening.set(path, task);
+    try { return await task; } finally { opening.delete(path); }
+  }
+
+  async function load(path) {
+    const matches = pattern => typeof pattern === 'string' &&
+      (matchesGlob(basename(path), pattern) || matchesGlob(path, pattern));
+    const viewType = types.find(type => type.selector?.some(s =>
+      matches(s.filenamePattern) && !matches(s.excludeFileNamePattern)))?.type;
+    if (!viewType) throw new Error('No contributed notebook type matches ' + basename(path));
+    await Promise.all(['onNotebookSerializer:' + viewType, 'onNotebook:' + viewType, 'onNotebook:*'].map(activate));
+    const serializer = serializers.get(viewType);
+    if (!serializer) throw new Error('No notebook serializer registered for ' + viewType);
+    const saved = await read(path);
+    const { value: data } = await api.$dataToNotebook(serializer.handle, VSBuffer.wrap(saved), token);
+    const book = {
+      id: randomUUID(), uri: URI.file(path), path, serializer, viewType, saved,
+      versionId: 1, revision: 0, dirty: false, metadata: data.metadata,
+      cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })),
+    };
+    const { id, uri, cells, metadata, versionId } = book;
+    await delta({
+      addedDocuments: [{ uri, versionId, viewType, metadata, cells: cells.map(c => toModel(book, c)) }],
+      addedEditors: [{ id, documentUri: uri, viewType, viewColumn: 0,
+        selections: [{ start: 0, end: Math.min(1, cells.length) }], visibleRanges: [{ start: 0, end: cells.length }] }],
+    });
+    books.set(id, book);
+    const controller = [...kernels.values()].find(k => k.notebookType === viewType);
+    const language = cells.find(c => c.cellKind === CellKind.Code)?.language ?? controller?.supportedLanguages?.[0] ?? 'plaintext';
+    notify(book, 'opened', { path, viewType, language, cells: cells.map(cell => ({
+      handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
+      text: cell.source.replace(/\r\n|\r/g, '\n'), output: preview(cell.outputs),
+    })) });
+    return book;
+  }
+
+  async function save(book) {
+    if (book.saving) throw new Error('A notebook save is already in progress');
+    book.saving = true;
+    // Only user edits increment revision. Kernel updates increment versionId
+    // as well, including updates that arrive while the serializer is running.
+    const { versionId, revision } = book;
+    const { handle, options } = book.serializer;
+    try {
+      const data = {
+        metadata: clean(book.metadata, options.transientDocumentMetadata),
+        cells: book.cells.map(cell => ({
+          ...cell, metadata: clean(cell.metadata, options.transientCellMetadata),
+          outputs: options.transientOutputs ? [] : cell.outputs,
+        })),
+      };
+      const serialized = await api.$notebookToData(handle, new Envelope(data), token);
+      await persist(book, Buffer.from(serialized.buffer));
+      if (book.versionId === versionId) {
+        book.dirty = false;
+        await documents.$acceptDirtyStateChanged(book.uri, false);
+      }
+      await documents.$acceptModelSaved(book.uri);
+      return { clean: !book.dirty, revision };
+    } finally { book.saving = false; }
+  }
+
+  async function changeModel(book, rawEvents, dirty = true) {
+    book.dirty ||= dirty;
+    await documents.$acceptModelChanged(book.uri,
+      new Envelope({ rawEvents, versionId: ++book.versionId }), book.dirty);
+  }
+
+  async function edit(book, event) {
+    const { handle, op, text, language, markup } = event;
+    book.revision++;
+    const index = book.cells.findIndex(c => c.handle === handle);
+    if (op === 'insert') {
+      if (index !== -1) throw new Error('Duplicate notebook cell');
+      const cell = { handle, cellKind: markup ? CellKind.Markup : CellKind.Code,
+        language, source: '', outputs: [], version: 1 };
+      book.cells.splice(event.index, 0, cell);
+      return changeModel(book, [{ kind: Change.ModelChange, changes: [[event.index, 0, [toModel(book, cell)]]] }]);
+    }
+    if (index === -1) throw new Error('Unknown notebook cell');
+    if (op === 'remove') {
+      book.cells.splice(index, 1);
+      return changeModel(book, [{ kind: Change.ModelChange, changes: [[index, 1, []]] }]);
+    }
+    const cell = book.cells[index];
+    const model = toModel(book, cell);
+    const next = text.replace(/\r\n|\r|\n/g, model.eol);
+    const changes = [change(cell.source, next)];
+    cell.source = next;
+    await ext.ExtHostDocuments.$acceptModelChanged(model.uri,
+      { versionId: ++cell.version, changes, eol: model.eol }, true);
+    return changeModel(book, [{ kind: Change.ChangeCellContent, index }]);
+  }
+
+  async function run(book, handle) {
+    const cell = book.cells.find(c => c.handle === handle);
+    if (!cell || cell.cellKind !== CellKind.Code) throw new Error('Select a code cell to run');
+    const choices = [...kernels.entries()].filter(([, k]) => k.notebookType === book.viewType &&
+      (!k.supportedLanguages?.length || k.supportedLanguages.includes(cell.language)));
+    if (!choices.length) throw new Error('No compatible notebook kernel for ' + cell.language);
+    let selected = choices[0][0];
+    if (choices.length > 1) {
+      const result = await request({ type: 'pick', title: 'Select Kernel',
+        items: choices.map(([handle, k]) => ({ handle, label: k.label, description: k.id })) });
+      if (!result.ok) return;
+      selected = result.value;
+    }
+    if (book.closed || !book.cells.includes(cell)) return;
+    if (book.kernel !== selected) {
+      if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
+      await controllers.$acceptNotebookAssociation(selected, book.uri, true);
+      book.kernel = selected;
+    }
+    await controllers.$executeCells(selected, book.uri, [handle]);
+  }
+
+  function executionUpdate({ book, cell }, updates) {
+    if (book.closed || !book.cells.includes(cell)) return;
+    const rawEvents = [];
+    const changed = new Set();
+    for (const update of updates) {
+      if (update.editType === Update.Output) {
+        const target = book.cells.find(c => c.handle === update.cellHandle);
+        if (!target) continue;
+        target.outputs = update.append ? target.outputs.concat(update.outputs) : update.outputs;
+        changed.add(target);
+      } else if (update.editType === Update.OutputItems) {
+        const output = cell.outputs.find(o => o.outputId === update.outputId);
+        if (!output) continue;
+        output.items = update.append ? output.items.concat(update.items) : update.items;
+        changed.add(cell);
+      } else {
+        const { editType, ...metadata } = update;
+        cell.internalMetadata = { ...cell.internalMetadata, ...metadata };
+        rawEvents.push({ kind: Change.ChangeCellInternalMetadata, index: book.cells.indexOf(cell),
+          internalMetadata: cell.internalMetadata });
+      }
+    }
+    for (const target of changed) {
+      rawEvents.push({ kind: Change.Output, index: book.cells.indexOf(target), outputs: target.outputs });
+    }
+    const dirty = !book.serializer.options.transientOutputs;
+    if (rawEvents.length) changeModel(book, rawEvents, dirty).catch(report);
+    changed.add(cell);
+    for (const target of changed) notify(book, 'output', {
+      handle: target.handle, output: preview(target.outputs), running: !!target.running,
+      success: target.internalMetadata?.lastRunSuccess, dirty,
+    });
+  }
+
+  async function close(book) {
+    book.closed = true;
+    if (active === book) await focus(undefined);
+    if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
+    for (const [key, value] of executions) if (value.book === book) executions.delete(key);
+    books.delete(book.id);
+    await delta({ removedEditors: [book.id], removedDocuments: [book.uri] });
+  }
+
+  return {
+    async handle(event) {
+      if (event.op === 'open') return dispatch(open(event.path));
+      const book = books.get(event.id);
+      if (event.op === 'focus') return focus(book);
+      if (!book) return;
+      switch (event.op) {
+        case 'select':
+          return ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, {
+            selections: { selections: [{ start: event.index, end: event.index + 1 }] },
+          });
+        case 'insert': case 'remove': case 'text': return edit(book, event);
+        case 'run': return dispatch(run(book, event.handle));
+        case 'cancel':
+          if (book.kernel != null) dispatch(controllers.$cancelCells(book.kernel, book.uri, [event.handle]));
+          return;
+        case 'save':
+          return dispatch(save(book).then(result => notify(book, 'saved', result),
+            error => notify(book, 'failed', { message: error.message })));
+        case 'close': return close(book);
+      }
+    },
+    services: {
+      MainThreadNotebook: {
+        $registerNotebookSerializer(handle, _extension, type, options) { serializers.set(type, { handle, options }); },
+        $unregisterNotebookSerializer(handle) {
+          for (const [type, serializer] of serializers) if (serializer.handle === handle) serializers.delete(type);
+        },
+      },
+      MainThreadNotebookDocuments: {
+        async $tryOpenNotebook(uri) { return (await open(filePath(uri))).uri; },
+        async $trySaveNotebook(uri) {
+          const book = byPath(filePath(uri));
+          if (!book) return false;
+          const result = await save(book);
+          notify(book, 'saved', result);
+          return result.clean;
+        },
+      },
+      MainThreadNotebookEditors: {
+        async $tryShowNotebookDocument(uri) { return (await open(filePath(uri))).id; },
+      },
+      MainThreadNotebookKernels: {
+        $addKernel(handle, data) { kernels.set(handle, data); },
+        $updateKernel(handle, data) { Object.assign(kernels.get(handle) ?? {}, data); },
+        $removeKernel(handle) { kernels.delete(handle); },
+        $updateNotebookPriority() {},
+        $createExecution(handle, _controllerId, uri, cellHandle) {
+          const book = byPath(filePath(uri));
+          const cell = book?.cells.find(c => c.handle === cellHandle);
+          if (!cell) return;
+          cell.running = true;
+          executions.set(handle, { book, cell });
+          notify(book, 'output', { handle: cellHandle, output: preview(cell.outputs), running: true, dirty: false });
+        },
+        $updateExecution(handle, { value }) {
+          const execution = executions.get(handle);
+          if (execution) executionUpdate(execution, value);
+        },
+        $completeExecution(handle, { value }) {
+          const execution = executions.get(handle);
+          if (!execution) return;
+          executions.delete(handle);
+          execution.cell.running = false;
+          executionUpdate(execution, [value]);
+        },
+      },
+    },
+  };
+}
