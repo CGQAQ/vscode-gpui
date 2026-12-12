@@ -83,10 +83,13 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
       if (!launch || token.isCancellationRequested) return false;
       const { preLaunchTask, postDebugTask } = launch.config;
       const context = { folderUri: launch.folderUri, file: event.file };
-      if (preLaunchTask != null && !await runDebugTask({
+      const pre = preLaunchTask == null || await runDebugTask({
         ...context, phase: 'preLaunchTask', ref: preLaunchTask, token,
-      })) return false;
-      if (token.isCancellationRequested || disconnected) return false;
+      });
+      if (!pre || token.isCancellationRequested || disconnected) {
+        await pre?.cleanup?.();
+        return false;
+      }
       const session = new Session({
         api, handle: ++counter, ...launch, publish,
         configure: () => Promise.all([...new Set([...breakpoints.values()].map(bp => bp.path))].map(sync)),
@@ -96,11 +99,18 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
           notifyPoints();
           // A rejected launch never owned a running debuggee. On shutdown
           // there is no workbench left to approve a new task.
-          if (!launched || disconnected || postDebugTask == null) return;
+          const runPost = launched && !disconnected && postDebugTask != null;
+          if (!runPost && !pre.cleanup) return;
           const post = pending = new CancellationTokenSource();
-          dispatch(runDebugTask({
-            ...context, phase: 'postDebugTask', ref: postDebugTask, token: post.token,
-          }).finally(() => release(post)));
+          // Reap any pre-launch watchers before the next review takes
+          // ownership of the native Tasks panel, including on failed launch.
+          const finish = async () => {
+            await pre.cleanup?.();
+            if (runPost) await runDebugTask({
+              ...context, phase: 'postDebugTask', ref: postDebugTask, token: post.token,
+            });
+          };
+          dispatch(finish().finally(() => release(post)));
         },
       });
       active = session;

@@ -195,3 +195,89 @@ test('stopping during the review chain withdraws approvals and forgets late resp
   await h.stop();
   assert.deepEqual(lines(), []);
 });
+
+const watch = (script, problemMatcher = { base: '$gcc', background: {
+  beginsPattern: { regexp: '^building$' }, endsPattern: '^ready$',
+} }) => command('watch', script, { isBackground: true, problemMatcher });
+
+test('a dependency waits for a full watcher cycle and keeps the process alive through its consumer', async t => {
+  const watcher = watch(`
+    fs.writeFileSync('pid', String(process.pid));
+    console.log('ready'); // An end marker without a start must not unlock the build.
+    setTimeout(() => {
+      console.log('building');
+      process.stdout.write('\\x1b[32mrea');
+      setTimeout(() => { fs.writeFileSync('compiled',''); console.log('dy\\x1b[0m') }, 150);
+    }, 180);
+    setTimeout(() => process.exit(9), 8000);`);
+  const consumer = command('build', `
+    if (!fs.existsSync('compiled')) process.exit(1);
+    process.kill(Number(fs.readFileSync('pid')), 0);`, { ...build('watch'), hide: false });
+  const { h, lines, choose, approve, result } = await setup(t, [watcher, consumer]);
+  await choose();
+  await approve(['watch', 'build']);
+  const end = await result();
+  assert.equal(end.code, 0, JSON.stringify(end));
+  assert.equal(end.cancelled, false);
+  assert.deepEqual(lines(), ['watch', 'build']);
+  await h.stop();
+});
+
+test('clean exit before watcher readiness is a failed dependency', async t => {
+  const { h, choose, lines, approve, result } = await setup(t, [
+    watch("console.log('building')"), command('build', '', { ...build('watch'), hide: false }),
+  ]);
+  await choose();
+  await approve(['watch', 'build']);
+  assert.match((await result()).error, /Exited before signaling readiness/);
+  assert.deepEqual(lines(), ['watch']);
+  await h.stop();
+});
+
+test('termination before a watcher is ready prevents pending commands', async t => {
+  const { h, lines, choose, approve, result } = await setup(t, [
+    watch("console.log('building'); setTimeout(() => {}, 8000)"),
+    command('build', '', { ...build('watch'), hide: false }),
+  ]);
+  await choose();
+  await approve(['watch', 'build']);
+  while (!(await h.next('task')).event.text?.includes('building')) {}
+  h.send({ type: 'task', op: 'stop' });
+  assert.equal((await result()).cancelled, true);
+  assert.deepEqual(lines(), ['watch']);
+  await h.stop();
+});
+
+test('a malformed watcher fails before any task review', async t => {
+  const { h, choose, lines } = await setup(t, [
+    watch('', { background: { beginsPattern: 'start', endsPattern: '[' } }), build('watch'),
+  ]);
+  await choose();
+  assert.match((await h.next('error')).text, /regular expression/i);
+  assert.deepEqual(lines(), []);
+});
+
+test('a failed watcher exit cannot unlock a dependency while final output is flushed', async t => {
+  const { h, choose, approve, result, lines } = await setup(t, [
+    watch("process.stdout.write('building\\nready'); process.exitCode = 7"),
+    command('build', '', { ...build('watch'), hide: false }),
+  ]);
+  await choose();
+  await approve(['watch', 'build']);
+  assert.equal((await result()).code, 7);
+  assert.deepEqual(lines(), ['watch']);
+  await h.stop();
+});
+
+test('a large batch of watcher output cannot drop readiness transitions', async t => {
+  const { h, choose, approve, result, lines } = await setup(t, [
+    watch("console.log('building'); console.log('log\\n'.repeat(900)); console.log('ready'); setTimeout(()=>{},8000)"),
+    command('build', '', { ...build('watch'), hide: false }),
+  ]);
+  await choose();
+  await approve(['watch', 'build']);
+  const end = await result();
+  assert.equal(end.code, 0, end.error);
+  assert.deepEqual(lines(), ['watch', 'build']);
+  await h.stop();
+});

@@ -10,7 +10,26 @@ On Windows, shell tasks default to Windows PowerShell without a startup profile.
 
 ## Debug tasks
 
-In `.vscode/launch.json`, set `preLaunchTask` to a task label such as `Build`, a task definition, or `${defaultBuildTask}`. Use `postDebugTask` for a task to offer when the session finishes. Both go through command review, including their dependencies. A declined or cancelled prerequisite, nonzero exit, or error from a problem matcher stops the launch. Background watchers require readiness detection and cannot be used for these hooks yet.
+In `.vscode/launch.json`, set `preLaunchTask` to a task label such as `Build`, a task definition, or `${defaultBuildTask}`. Use `postDebugTask` for a task to offer when the session finishes. Both go through command review, including their dependencies. A declined or cancelled prerequisite, nonzero exit, or error from a problem matcher stops the launch.
+
+### Wait for a background build
+
+Add this task to the `tasks` array in `.vscode/tasks.json` and set `"preLaunchTask": "Watch"` in your launch configuration.
+
+```json
+{
+  "label": "Watch",
+  "type": "process",
+  "command": "tsc",
+  "args": ["--watch"],
+  "isBackground": true,
+  "problemMatcher": "$tsc-watch"
+}
+```
+
+The debugger waits for the initial compilation to finish. It keeps the watcher running during the session and stops it before the post-debug task. When you run the watcher on its own, use **Stop** to finish it.
+
+For another compiler, use a problem matcher with a `background` section. Set `beginsPattern` and `endsPattern` to regular expressions that identify the start and end of a build. Set `activeOnStart` to true if the first build starts without a message.
 
 ## Multiple folders
 
@@ -56,7 +75,7 @@ Add a compound task to the `tasks` array to combine existing task labels.
 
 The workbench asks you to review every executable before starting any of them. Use **Approve & Continue**, then **Run All**. Cancelling any review skips the entire group. Dependencies run in parallel by default. Set `dependsOrder` to `sequence` for ordered work. A parent with its own command runs that command after its dependencies succeed. Shared prerequisites run once. The panel combines their logs. A failed step stops its siblings and skips dependent commands.
 
-References can use a label or a task definition. A task marked `"hide": true` can be a dependency without appearing in the picker. A group can contain up to 64 tasks. Circular, ambiguous, missing and background dependencies are rejected before execution.
+References can use a label or a task definition. A task marked `"hide": true` can be a dependency without appearing in the picker. A group can contain up to 64 tasks. The runner rejects circular, ambiguous or missing dependencies. A background dependency or debug hook requires a readiness matcher.
 
 ## Show compiler errors in Problems
 
@@ -68,7 +87,7 @@ Running the task again clears its previous findings and leaves unrelated diagnos
 
 - Local JSONC tasks use version 2.0.0, including process and shell tasks, group selection, platform overrides, environment, working directory, shell choice and common workspace, environment and active-file variables. Shell command lines are evaluated by the configured shell. Process arguments are passed directly.
 - The host uses the Code - OSS task APIs for provider activation, discovery, resolution, execution, task start and end, process start and end, and termination. It supports `ProcessExecution`, `ShellExecution` and `CustomExecution`. Custom executions use extension pseudoterminals. The panel runs one task or group at a time and shows combined plain-text output, with a bounded tail of 2,000 lines. High-volume output may be truncated.
-- Task input, custom multiline problem matchers, variable commands, interactive input variables and background readiness are unavailable. Use a terminal for interactive commands.
+- Task input, custom multiline problem matchers, variable commands and interactive input variables are unavailable. Use a terminal for interactive commands.
 - Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host. Contributed profiles, links in extension terminals and session-scoped environment collections are supported. Advanced shell integration and split locations remain unavailable.
 
 Only load trusted extensions. Task approval applies to the tasks API. Extensions can also start their own processes and terminals with your account's permissions. Closing the workbench or restarting its host ends the current task and extension terminals.

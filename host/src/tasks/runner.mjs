@@ -72,7 +72,7 @@ export async function run(job, api, send, terminals) {
   const { execution, plan } = job;
   const { id, task } = execution;
   const buffer = outputBuffer(send);
-  const problems = job.matchers(task, plan.cwd);
+  const problems = job.matcher.start(job.watch);
   function output(chunk, stream = 0) {
     buffer.append(chunk);
     problems?.append(chunk, stream);
@@ -98,6 +98,7 @@ export async function run(job, api, send, terminals) {
     const closed = new Promise(resolve => {
       child.once('error', err => { error = err.message; });
       child.once('close', (exit, signal) => {
+        job.exitFailed = !!signal || !!exit;
         job.closed = true;
         clearTimeout(job.escalation);
         code = exit ?? undefined;
@@ -117,6 +118,7 @@ export async function run(job, api, send, terminals) {
   } finally {
     if (job.terminal) await job.terminal.stop().catch(err => { error ??= err.message; });
     buffer.flush();
+    job.exitFailed = !!error || !!code;
     job.hasErrors = problems?.finish();
     try { await api.$OnDidEndTask(execution); }
     finally { send({ op: 'ended', code, error, cancelled: !!job.cancelled }); }

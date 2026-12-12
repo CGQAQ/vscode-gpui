@@ -23,21 +23,24 @@ export function matchTask(tasks, ref, phase) {
 
 // Validate and expand the complete graph before requesting any approvals.
 // A shared vertex appears in the review list once, in dependency-first order.
-export function prepareGroup(root, catalog, workspace, file, fingerprint) {
+export function prepareGroup(root, catalog, workspace, file, fingerprint, matchers, phase) {
   const visiting = new Set(), jobs = new Map(), reviews = [];
   function visit(task) {
     if (visiting.has(task)) throw new Error('Circular task dependency at ' + task.name);
     if (jobs.has(task)) return jobs.get(task);
     if (jobs.size >= 64) throw new Error('Task graph exceeds 64 tasks');
     if (task.dependencies?.length > 64) throw new Error('Task exceeds 64 direct dependencies');
-    if (task !== root && task.isBackground) throw new Error('Background task dependencies require a readiness matcher');
     if (task.dependencies && !['sequence', 'parallel'].includes(task.order)) {
       throw new Error('Invalid dependsOrder on ' + task.name);
     }
     const prepared = task.compound ? undefined : plan(task, workspace, file);
+    const matcher = prepared && matchers(task, prepared.cwd);
+    if (task.isBackground && !matcher?.watching && (phase || task !== root)) {
+      throw new Error((phase ?? 'Task dependency') + ' requires a foreground task or a background task with a readiness matcher');
+    }
     // CustomExecution callbacks are stored upstream under the $createTaskId key.
     const id = prepared?.custom ? (task._id ?? fingerprint(task)) : randomUUID();
-    const job = { execution: { id, task }, plan: prepared };
+    const job = { execution: { id, task }, plan: prepared, matcher };
     jobs.set(task, job);
     visiting.add(task);
     // A sibling folder can contain a task with exactly the same label or
@@ -54,11 +57,20 @@ export function prepareGroup(root, catalog, workspace, file, fingerprint) {
   }
   const job = visit(root);
   const ids = new Set([...jobs.values()].map(j => j.execution.id));
-  return { root: job, execution: job.execution, reviews, ids, active: new Set(), consent: new CancellationTokenSource() };
+  const session = phase === 'preLaunchTask' && reviews.some(job => job.matcher?.watching)
+    ? Promise.withResolvers() : undefined;
+  return { root: job, execution: job.execution, reviews, ids, phase, session, active: new Set(), consent: new CancellationTokenSource() };
 }
 
 async function halt(group, force) {
   await Promise.all([...group.active].map(job => stop(job, force)));
+}
+
+// Watchers belong to the task graph that approved them. Stopping them once
+// the consumer finishes is a normal completion, distinct from a user Stop.
+export async function finishWatchers(group) {
+  group.finishing = true;
+  await halt(group, false);
 }
 
 export async function stopGroup(group, force = false) {
@@ -76,14 +88,14 @@ export async function runGroup(group, api, emit, terminals) {
     emit({ op: 'ended', cancelled: true });
     return api.$OnDidEndTask(root.execution);
   }
-  if (!root.children.length) {
+  if (!root.children.length && !root.matcher?.watching) {
     active.add(root);
     return run(root, api, emit, terminals);
   }
-  const busy = new Map();
+  const busy = new Map(), watchers = [];
   let failed;
   emit({ op: 'started', name: root.execution.task.name });
-  const skipped = () => group.cancelled || !!failed;
+  const skipped = () => group.cancelled || group.finishing || !!failed;
   const log = text => emit({ op: 'output', text });
 
   async function fail(job, reason, code) {
@@ -92,7 +104,30 @@ export async function runGroup(group, api, emit, terminals) {
     await halt(group, false);
   }
   function start(job) {
-    if (!busy.has(job)) busy.set(job, perform(job));
+    if (busy.has(job)) return busy.get(job);
+    if (!job.matcher?.watching) {
+      busy.set(job, perform(job));
+    } else {
+      // A dependency awaits the first completed build. Keep the actual
+      // process live and cancellable until its consumer has finished.
+      const signal = Promise.withResolvers();
+      job.watch = {
+        ready(errors) {
+          // Final output can be flushed after a failed process has exited.
+          // In that case let perform() propagate the exit failure first.
+          if (job.cancelled || job.exitFailed) return;
+          const required = group.phase || job !== root;
+          signal.resolve(required && errors ? 'Errors reported by a problem matcher.' : undefined);
+        },
+        failure: signal.resolve,
+      };
+      watchers.push(perform(job).finally(() => signal.resolve('Exited before signaling readiness.')));
+      busy.set(job, signal.promise.then(reason => {
+        if (skipped()) return;
+        if (reason) return fail(job, reason);
+        log('\n✓ ' + job.execution.task.name + ' ready. Watching for changes.\n');
+      }));
+    }
     return busy.get(job);
   }
   async function perform(job) {
@@ -136,6 +171,15 @@ export async function runGroup(group, api, emit, terminals) {
   }
   try {
     await start(root);
+    if (watchers.length) {
+      if (!skipped() && group.session) {
+        if (group.reviews.some(job => job.hasErrors)) await fail(root, 'Errors reported by a problem matcher.');
+        else group.session.resolve();
+      } else if (!skipped() && (group.phase || root.plan && !root.watch)) {
+        await finishWatchers(group);
+      }
+      await Promise.all(watchers);
+    }
   } finally {
     emit({ op: 'ended', code: 0, ...failed, cancelled: !!group.cancelled });
   }

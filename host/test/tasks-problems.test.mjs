@@ -113,3 +113,49 @@ test('Live task results respect openDocuments and leave extension diagnostics in
   await end();
   await h.stop();
 });
+
+test('a standalone tsc watcher clears diagnostics on the next build without stopping on initial errors', async t => {
+  const { h, start, end, diagnostics } = await setup(t, [{
+    ...task('Watch', '$tsc-watch', `
+      console.log('a.ts(4,5): error TS101: first error');
+      console.log('[12:00:00] Found 1 error. Watching for file changes.');
+      setTimeout(() => {
+        console.log('[12:00:01] File change detected. Starting incremental compilation...');
+        console.log('[12:00:02] Found 0 errors. Watching for file changes.');
+      },450);
+      setTimeout(() => process.exit(1),8000);`), isBackground: true,
+  }]);
+  await start();
+  assert.equal((await diagnostics())[0].message, 'first error');
+  assert.deepEqual(await diagnostics(), []);
+  h.send({ type: 'task', op: 'stop' });
+  assert.equal((await end()).cancelled, true);
+  await h.stop();
+});
+
+test('a named contributed watcher can reference a contributed problem pattern', async t => {
+  const p = project(t);
+  const fixture = join(p.dir, 'matcher');
+  mkdirSync(fixture);
+  writeFileSync(join(fixture, 'package.json'), JSON.stringify({
+    name: 'checker', publisher: 'test', version: '1.0.0', engines: { vscode: '^1.80.0' },
+    contributes: {
+      problemPatterns: [{ name: 'line', regexp: '^(.+):(\\d+):(\\d+) (.+)$' }],
+      problemMatchers: [{ name: 'checker', pattern: '$line', owner: 'checker', severity: 'warning',
+        background: { beginsPattern: '^begin$', endsPattern: '^done$' } }],
+    },
+  }));
+  const { h, start, end, diagnostics } = await setup(t, [{
+    ...task('Watch', { base: '$checker' }, "console.log('begin\\ntest.js:1:2 warning\\ndone'); setTimeout(()=>{},8000)"),
+    isBackground: true,
+  }], fixture);
+  await start();
+  const [marker] = await diagnostics();
+  assert.equal(marker.source, 'checker');
+  assert.equal(marker.message, 'warning');
+  assert.equal(marker.severity, 'warn');
+  while (!(await h.next('task')).event.text?.includes('Watching for changes')) {}
+  h.send({ type: 'task', op: 'stop' });
+  assert.equal((await end()).cancelled, true);
+  await h.stop();
+});

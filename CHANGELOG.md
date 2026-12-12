@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.76.0
+
+Background tasks can signal readiness to dependent tasks and the debugger. The task runner recognizes `$tsc-watch` and custom or extension-provided watch patterns, keeps pre-launch watchers alive while debugging and stops them when the session ends.
+
 ## 0.75.0
 
 Display custom notebook output with standalone extension renderers in the system webview. Renderer messages are scoped to the notebook and live output. Unsupported output keeps its native fallback.

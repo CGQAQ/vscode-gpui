@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createProblemMatchers } from './problems.mjs';
 import { taskFolder, workspaceTasks } from './configuration.mjs';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
-import { matchTask, prepareGroup, runGroup, stopGroup } from './dependencies.mjs';
+import { finishWatchers, matchTask, prepareGroup, runGroup, stopGroup } from './dependencies.mjs';
 
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -15,7 +15,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
   const definitions = extensions.flatMap(e => e.contributes?.taskDefinitions ?? []);
   const emit = event => send({ type: 'task', event });
   const warn = error => send({ type: 'message', level: 'warn', text: error.message });
-  const matchers = createProblemMatchers({ workspace, diagnostics, isOpen, warn });
+  const matchers = createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn });
   const multi = !!workspace.configuration || workspace.folders.length > 1;
   function sourceLabel(task, label) {
     const folder = multi && taskFolder(task, workspace);
@@ -77,7 +77,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
     if (current) throw new Error('A task is already running or awaiting review');
     const task = value.definition ? value : known.get(value.id);
     if (!task) throw new Error('Task is no longer available. Refresh the task list.');
-    const group = prepareGroup(task, catalogs.get(task), workspace, debug ? debug.file : activeFile(), fingerprint);
+    const group = prepareGroup(task, catalogs.get(task), workspace, debug ? debug.file : activeFile(), fingerprint, matchers, debug?.phase);
     group.cancel = debug?.token.onCancellationRequested(() => stopGroup(group).catch(report));
     group.key = fingerprint(value);
     current = group;
@@ -112,7 +112,6 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
       throw new Error('Task execution was not approved');
     }
     job.started = true;
-    for (const step of job.reviews) step.matchers = matchers;
     let outcome;
     const done = runGroup(job, api, event => {
       if (event.op === 'ended') outcome = event;
@@ -142,9 +141,20 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
       ? taskFolder(task, workspace)?.uri.toString() === folderUri.toString()
       : task.source.scope === TaskScope.Workspace) : tasks;
     const task = matchTask(candidates, ref, phase);
-    if (task.isBackground) throw new Error(phase + ' requires a foreground task. Background readiness is unavailable.');
     if (!await prepare(task, { phase, file, token })) return false;
     const { job, done } = begin(task);
+    if (job.session) {
+      const ready = await Promise.race([job.session.promise.then(() => true), done.then(() => false)]);
+      if (ready) {
+        const cleanup = async () => {
+          await finishWatchers(job);
+          await done;
+        };
+        if (!disconnected && !job.cancelled && !token.isCancellationRequested) return { cleanup };
+        await cleanup();
+        return false;
+      }
+    }
     const result = await done;
     if (!result || result.cancelled || disconnected || token.isCancellationRequested) return false;
     if (result.error || (result.code != null && result.code !== 0) || job.reviews.some(step => step.hasErrors)) {

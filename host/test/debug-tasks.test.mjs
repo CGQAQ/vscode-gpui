@@ -174,3 +174,63 @@ test('adapter termination also requires a fresh cleanup approval', async t => {
   h.result(review, false, false);
   await h.stop();
 });
+
+test('a background preLaunchTask gates debugging and is reaped before postDebugTask review', async t => {
+  const { h, start, waitState, finish } = await fixture(t, {
+    preLaunchTask: 'Watch', postDebugTask: 'Cleanup',
+  }, [task('Watch', {
+    isBackground: true,
+    problemMatcher: { background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: { regexp: '^ready$' } } },
+    args: ['-e', "console.log('pid',process.pid); console.log('ready'); setTimeout(() => process.exit(4),8000)"],
+  }), task('Cleanup')]);
+  await start();
+  h.result(await h.next('taskConfirm'), true);
+  assert.deepEqual(await h.message(), { started: true, active: true });
+  let pid;
+  while (!pid) {
+    const { event } = await h.next('task');
+    assert.notEqual(event.op, 'ended');
+    pid = Number(/pid (\d+)/.exec(event.text)?.[1]);
+  }
+  process.kill(pid, 0);
+  h.send({ type: 'debug', action: 'stop' });
+  await waitState('idle');
+  const review = await h.next('taskConfirm');
+  assert.equal(review.name, 'Cleanup');
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  assert.equal((await finish()).code, 0);
+  h.result(review, true);
+  assert.equal((await finish()).code, 0);
+  await h.stop();
+});
+
+test('debug launch fails on first-cycle diagnostics even while a watcher is still alive', async t => {
+  const { h, start, finish } = await fixture(t, { preLaunchTask: 'Watch' }, [task('Watch', {
+    isBackground: true, problemMatcher: '$tsc-watch',
+    args: ['-e', `console.log('a.ts(1,2): error TS100: expected value');
+      console.log('[10:30:12] Found 1 error. Watching for file changes.');
+      setTimeout(() => process.exit(4),8000)`],
+  })]);
+  await start();
+  h.result(await h.next('taskConfirm'), true);
+  assert.match((await finish()).error, /problem matcher/);
+  assert.match((await h.next('message')).text, /preLaunchTask/);
+  assert.deepEqual(await h.message(), { started: false, active: false });
+  await h.stop();
+});
+
+test('Stop Debugging cancels a watcher still waiting for its first ready signal', async t => {
+  const { h, start, finish } = await fixture(t, { preLaunchTask: 'Watch' }, [task('Watch', {
+    isBackground: true, problemMatcher: '$tsc-watch',
+    args: ['-e', "console.log('Waiting',process.pid); setTimeout(()=>{},8000)"],
+  })]);
+  await start();
+  h.result(await h.next('taskConfirm'), true);
+  let pid;
+  while (!pid) pid = Number(/Waiting (\d+)/.exec((await h.next('task')).event.text)?.[1]);
+  h.send({ type: 'debug', action: 'stop' });
+  assert.equal((await finish()).cancelled, true);
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  assert.deepEqual(await h.message(), { started: false, active: false });
+  await h.stop();
+});
