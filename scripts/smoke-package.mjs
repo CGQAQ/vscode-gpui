@@ -20,6 +20,8 @@ const child = spawn(join(contents, 'MacOS/node'), [
   join(repo, 'host/test/document-symbol-fixture'), join(repo, 'host/test/workspace-symbol-fixture'),
   join(repo, 'host/test/formatting-fixture'), join(repo, 'host/test/selection-range-fixture'),
   join(repo, 'host/test/inlay-fixture'), join(repo, 'host/test/highlights-fixture'),
+  join(repo, 'host/test/color-fixture'), join(repo, 'host/test/semantic-fixture'),
+  join(repo, 'host/test/lens-fixture'),
 ], {
   cwd: dir, env: { HOME: dir, PATH: '', CODE_GPUI_DATA_DIR: join(dir, 'state') },
   stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
@@ -37,6 +39,7 @@ const js = (name, text = 'pair()', from = 5, to = from) => {
     anchor: { line: 0, character: from }, activePosition: { line: 0, character: to } });
   return path;
 };
+let lensSelected = false;
 let edited = false, expanded = false, signature = false, queried = false, formatted = false, highlighted = false;
 try {
   for await (const line of createInterface({ input: child.stdout })) {
@@ -107,6 +110,26 @@ try {
     } else if (msg.type === 'documentHighlights') {
       assert.deepEqual(msg.items.map(i => i.kind), [3, 3, 2]);
       highlighted = true;
+      const path = js('colors', 'const palette = ["#ff6633", "#33bbff"];\n');
+      send({ type: 'documentColors', session: 6, path, version: 1 });
+    } else if (msg.type === 'documentColors') {
+      assert.deepEqual(msg.items.map(i => i.range.start.character), [18, 29]);
+      assert.equal(msg.items[0].color.red, 1);
+      const path = js('tokens', 'const value = scale(42);\n');
+      send({ type: 'semanticTokens', session: 7, path, version: 1,
+        start: { line: 0, character: 0 }, end: { line: 1, character: 0 } });
+    } else if (msg.type === 'semanticTokens') {
+      assert.deepEqual(msg.legend, ['string', 'comment']);
+      assert.deepEqual(msg.data, [0, 6, 5, 0, 1, 0, 8, 5, 1, 0]);
+      const path = js('lenses', 'function greet() {}\n');
+      send({ type: 'codeLenses', session: 8, path, version: 1 });
+    } else if (msg.type === 'codeLenses') {
+      assert.deepEqual(msg.items.map(i => i.title), ['Select greet', 'Go to end']);
+      send({ type: 'runCodeLens', session: msg.session, index: 0 });
+    } else if (msg.type === 'selection' && msg.path === join(dir, 'lenses.js')) {
+      assert.equal(msg.anchor.character, 9);
+      assert.equal(msg.activePosition.character, 14);
+      lensSelected = true;
       child.stdin.end();
     }
   }
@@ -114,8 +137,8 @@ try {
   assert.equal(code, 0);
   assert.ok(edited);
   assert.ok(expanded);
-  assert.ok(signature && queried && formatted && highlighted);
-  console.log('Bundled Node verified edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints and highlights.');
+  assert.ok(signature && queried && formatted && highlighted && lensSelected);
+  console.log('Bundled Node verified edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens and CodeLens.');
 } finally {
   if (child.exitCode === null) child.kill();
   rmSync(dir, { force: true, recursive: true });

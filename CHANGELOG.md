@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.40.0
+
+Click extension CodeLens actions above the line they refer to. Commands keep their original arguments and refresh on provider changes and edits. Added `editor.codeLens` and `vscode.executeCodeLensProvider`.
+
 ## 0.39.0
 
 Semantic highlighting layers extension-provided colors over native syntax highlighting. Full-document and range providers can update an open file without editing it. Added all four public token and legend commands.

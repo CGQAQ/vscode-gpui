@@ -32,6 +32,13 @@ pub struct Lookup {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct CodeLens {
+    pub line: usize,
+    pub title: String,
+    pub tooltip: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Highlight {
     pub kind: u8,
     pub start: Pos,
@@ -438,6 +445,15 @@ pub enum Event {
         path: PathBuf,
         version: u64,
         items: Vec<Highlight>,
+    },
+    RefreshCodeLenses {
+        enabled: bool,
+    },
+    CodeLenses {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Vec<CodeLens>,
     },
     RefreshSemanticTokens {
         enabled: bool,

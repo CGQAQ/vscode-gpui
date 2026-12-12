@@ -166,6 +166,8 @@ Language extensions can mark **color values** in the editor with their actual ba
 
 **Semantic highlighting** uses language extensions to color identifiers more precisely. Standard token types map to the current theme. Set `"editor.semanticHighlighting.enabled": false` to keep syntax coloring only.
 
+Click **CodeLens** links above a function or declaration to run commands provided by your extensions. Multiple actions share a row. Set `"editor.codeLens": false` to hide them.
+
 Extensions can display **inlay hints** such as parameter names and inferred types directly in a saved document. The labels are read-only and stay out of copied or saved text. Set `"editor.inlayHints.enabled": "off"` in settings to hide them, including per-language overrides.
 
 Use **Selection → Expand Selection** repeatedly to select a word and its enclosing expressions. **Shrink Selection** retraces those steps to your original selection. Moving the caret or editing starts a new chain. Language extensions can supply syntax-aware ranges for saved documents. Without an extension host, word, line and document selection still work.

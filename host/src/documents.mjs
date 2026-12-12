@@ -9,6 +9,7 @@ import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
 import { createSemanticTokens } from './semantic-tokens.mjs';
+import { createCodeLenses } from './code-lenses.mjs';
 import { createInlayHints } from './inlay-hints.mjs';
 import { createSelectionRanges } from './selection-ranges.mjs';
 import { createDocumentSymbols } from './document-symbols.mjs';
@@ -110,6 +111,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const selectionRanges = createSelectionRanges(context);
   const documentColors = createDocumentColors({ ...context, configuration });
   const semanticTokens = createSemanticTokens({ ...context, configuration });
+  const codeLenses = createCodeLenses({ ...context, configuration, execute });
   const inlayHints = createInlayHints({ ...context, configuration });
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);
@@ -117,6 +119,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     ...context, request, execute, snippetFiles,
   });
   const background = {
+    codeLenses,
     semanticTokens,
     documentColors,
     completion: completions, signature: signatures, documentSymbols, selectionRanges, inlayHints, documentHighlights,
@@ -354,6 +357,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     format: formatting.format, save, open, completions, signatures, documentSymbols, workspaceSymbols,
     documentColors,
     semanticTokens,
+    codeLenses,
     selectionRanges, inlayHints, documentHighlights, insertSnippet, language, api, runApi,
     cancelQueries() {
       for (const query of queries) query.cancel();
@@ -442,6 +446,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...selectionRanges.services,
         ...documentColors.services,
         ...semanticTokens.services,
+        ...codeLenses.services,
         ...inlayHints.services,
         ...documentHighlights.services,
         ...workspaceSymbols.services,

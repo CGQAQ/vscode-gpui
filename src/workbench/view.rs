@@ -1022,6 +1022,7 @@ impl Workbench {
                         .flex_1()
                         .min_h_0()
                         .pl(px(10.))
+                        .relative()
                         .capture_any_mouse_down(cx.listener(Self::gutter_down))
                         .overflow_hidden()
                         .child(
@@ -1044,7 +1045,8 @@ impl Workbench {
                                         .with_line_number_color(rgb(colors.line_number).into())
                                         .with_active_line_number_color(rgb(colors.text).into()),
                                 ),
-                        ),
+                        )
+                        .children(self.lens_layer(doc, cx)),
                 )
             }
         }
@@ -1587,6 +1589,7 @@ impl Workbench {
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
+        self.sync_lenses(cx);
         let size = window.viewport_size();
         self.bottom_height = self
             .bottom_height

@@ -18,6 +18,7 @@ mod icons;
 mod installs;
 mod language;
 mod layers;
+mod lenses;
 mod menus;
 mod notebook;
 mod picker;
@@ -307,6 +308,7 @@ pub struct Workbench {
     signatures: signatures::Signatures,
     smart_select: smart_select::SmartSelect,
     layers: layers::Layers,
+    lenses: lenses::Lenses,
     highlights: highlights::Highlights,
     picker: Option<Picker>,
     symbol_session: u64,
@@ -417,6 +419,7 @@ impl Workbench {
             signatures: Default::default(),
             smart_select: Default::default(),
             layers: Default::default(),
+            lenses: Default::default(),
             highlights: Default::default(),
             picker: None,
             symbol_session: 0,

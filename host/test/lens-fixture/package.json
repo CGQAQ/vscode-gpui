@@ -1,0 +1,15 @@
+{
+  "publisher": "gpui",
+  "name": "lens-test",
+  "displayName": "CodeLens Provider Test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"],
+  "contributes": {
+    "commands": [
+      { "command": "test.changeLenses", "title": "Change Test CodeLens Titles" },
+      { "command": "test.removeLenses", "title": "Remove Test CodeLens Provider" }
+    ]
+  }
+}

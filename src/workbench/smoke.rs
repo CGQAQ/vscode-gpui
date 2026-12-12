@@ -104,6 +104,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/selection-range-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inlay-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/highlights-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/lens-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/semantic-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/color-fixture"),
         ],
@@ -1288,6 +1289,59 @@ async fn exercise(
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!("Verified native semantic colors, provider refresh and syntax restoration.");
+
+    let lenses = root.join("lenses.js");
+    let source = "function greet() {}\n";
+    fs::write(&lenses, source).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&lenses, Some(column(0)), w, cx));
+        })
+        .unwrap();
+    draw(cx, "");
+    wait_for!(|a: &Workbench, _: &App| a.lenses.has_title("Select greet"));
+    draw(cx, "code-lenses");
+    let (x, y) = view.read_with(cx, |a, cx| {
+        let editor = a.tabs[a.active].doc().unwrap().editor.read(cx);
+        assert!(editor.display_map().is_spacer_row(0));
+        assert!(!editor.display_map().is_spacer_row(1));
+        let pos = editor.range_to_bounds(&(0..0)).unwrap();
+        (
+            f32::from(pos.left()),
+            f32::from(pos.top() - editor.line_height().unwrap() / 2.),
+        )
+    });
+    click(cx, x + 20., y);
+    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (column(9), column(14)));
+    click(cx, x + 92., y);
+    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (column(19), column(19)));
+    view.read_with(cx, |a, _| a.execute("test.changeLenses"));
+    for _ in 0..60 {
+        draw(cx, "");
+        if view.read_with(cx, |a, _| a.lenses.has_title("Select function name")) {
+            break;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(40))
+            .await;
+    }
+    view.read_with(cx, |a, _| {
+        assert!(a.lenses.has_title("Select function name"));
+        a.execute("test.removeLenses");
+    });
+    wait_for!(|a: &Workbench, _: &App| !a.lenses.has_title("Select function name"));
+    draw(cx, "");
+    view.read_with(cx, |a, cx| {
+        let doc = a.tabs[a.active].doc().unwrap();
+        assert!(!doc.editor.read(cx).display_map().is_spacer_row(0));
+        assert_eq!(doc.text.as_ref(), source);
+        assert!(!doc.dirty());
+    });
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified clickable CodeLens actions, command arguments, shared rows, refresh and removal."
+    );
 
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.
