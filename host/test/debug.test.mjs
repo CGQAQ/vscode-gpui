@@ -296,3 +296,109 @@ test('frame changes discard stale evaluations and use evaluateName with setExpre
   await until('state', u => u.status === 'idle');
   await h.stop();
 });
+
+test('restored function breakpoint survives file remaps, verifies live edits and stops at a matching hit', async t => {
+  const { h, path, action, until } = await setup(t);
+  const bp = { id: 'restored', functionName: 'missing', enabled: true, condition: 'count > 1', hitCondition: '2' };
+  action('restoreFunctions', { functions: [bp] });
+  assert.deepEqual((await until('points')).functions, [bp]);
+  action('sync', { points: [{ path, line: 2, enabled: false }] });
+  assert.deepEqual((await until('points')).functions, [bp]);
+  action('start');
+  h.result(await h.next('pick'), 0);
+  await until('stack');
+  await until('points', u => u.functions[0].message === 'Unknown counter function');
+  const edit = (field, value) => action('function', { id: bp.id, field, value });
+  edit('functionName', ' print ');
+  const updated = await until('points', u => u.functions[0].verified);
+  assert.deepEqual(updated.functions[0], { ...bp, functionName: 'print', verified: true });
+  action('continue');
+  await until('state', u => u.reason === 'function breakpoint');
+  assert.equal((await until('stack')).frames[0].line, 5);
+  edit('hitCondition', '');
+  await until('points', u => u.functions[0].verified && !u.functions[0].hitCondition);
+  edit('enabled');
+  await until('points', u => !u.functions[0].enabled);
+  edit('enabled');
+  await until('points', u => u.functions[0].verified && !u.functions[0].hitCondition);
+  edit('remove');
+  await until('points', u => u.functions.length === 0 && u.points.length === 1);
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  await h.stop();
+});
+
+test('extension function breakpoints honor adapter capabilities, binding events and stable identities', async t => {
+  const p = project(t);
+  const h = await launch(t, p, resolve('test/inline-debug'));
+  async function until(kind, matches) {
+    for (;;) {
+      const { update } = await h.next('debug');
+      if (update.kind === kind && matches(update)) return update;
+    }
+  }
+  const inspect = async () => {
+    h.command('inline.functions');
+    return h.message();
+  };
+  h.send({ type: 'debug', action: 'start', file: p.path });
+  h.result(await h.next('pick'), 0);
+  await until('state', u => u.status === 'running');
+  h.command('inline.addFunctions');
+  const { functions } = await until('points', u =>
+    u.functions.length === 4 && u.functions.every(bp => bp.verified === false && /function breakpoints/.test(bp.message)));
+  assert.deepEqual((await inspect()).requests, []);
+  h.command('inline.enableFunctions');
+  const enabled = await until('points', u => u.functions[0]?.verified);
+  assert.match(enabled.functions[1].message, /conditional/);
+  assert.match(enabled.functions[2].message, /hit counts/);
+  assert.match(enabled.functions[3].message, /logpoints/);
+  const id = functions[0].id;
+  h.send({ type: 'debug', action: 'function', id, field: 'functionName', value: 'updated' });
+  await until('points', u => u.functions[0]?.verified && u.functions[0].functionName === 'updated');
+  assert.deepEqual(await inspect(), {
+    names: ['updated', 'conditional', 'counted', 'logged'], changed: true,
+    requests: [[{ name: 'entry' }], [{ name: 'updated' }]], protocol: { id: 0, verified: true },
+  });
+  h.command('inline.unbindFunction');
+  await until('points', u => u.functions[0].message === 'Symbol unloaded');
+  assert.equal((await inspect()).protocol.verified, false);
+  h.command('inline.removeFunctions');
+  await until('points', u => !u.functions.length && u.points.length === 1);
+  assert.deepEqual((await inspect()).requests.at(-1), []);
+  h.send({ type: 'debug', action: 'function', field: 'functionName', value: 'native' });
+  await until('points', u => u.functions[0]?.verified);
+  assert.deepEqual((await inspect()).names, ['native']);
+  await h.stop();
+});
+
+test('function breakpoint errors stay visible and late responses cannot invalidate a newer binding', async t => {
+  const p = project(t);
+  const h = await launch(t, p, resolve('test/inline-debug'));
+  async function until(kind, matches) {
+    for (;;) {
+      const { update } = await h.next('debug');
+      if (update.kind === kind && matches(update)) return update;
+    }
+  }
+  const names = [
+    { id: 'a', functionName: 'keep', enabled: true },
+    { id: 'b', functionName: 'rejected', enabled: true },
+  ];
+  h.send({ type: 'debug', action: 'restoreFunctions', functions: names });
+  h.send({ type: 'debug', action: 'start', file: p.path });
+  h.result(await h.next('pick'), 0);
+  await until('state', u => u.status === 'running');
+  h.command('inline.enableFunctions');
+  await until('points', u => u.functions.every(bp => !bp.verified && bp.message === 'Invalid symbol'));
+  const rename = value => h.send({ type: 'debug', action: 'function', id: 'b', field: 'functionName', value });
+  rename('delayed');
+  await until('output', u => u.text === 'Waiting for symbols');
+  rename('bound');
+  await until('points', u => u.functions.every(bp => bp.verified));
+  h.command('inline.functions');
+  const status = await h.message();
+  assert.deepEqual(status.names, ['keep', 'bound']);
+  assert.equal(status.protocol.verified, true);
+  await h.stop();
+});

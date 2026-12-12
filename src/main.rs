@@ -265,6 +265,7 @@ fn main() -> Result<()> {
                     item("Step Out", "debug.stepOut"),
                     MenuItem::separator(),
                     item("Toggle Breakpoint", "debug.toggle"),
+                    item("Add Function Breakpoint…", "debug.functionAdd"),
                     item("Run and Debug", "debug.view"),
                     item("Debug Console", "debug.console"),
                     item("Add Watch Expression…", "debug.watchAdd"),

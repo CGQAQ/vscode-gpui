@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::debug::{FunctionEdit, FunctionField, function_menu};
 use host::debug::Status;
 
 // Run and Debug activity mark drawn with the same 24-point grid as the rail.
@@ -198,7 +199,25 @@ impl Workbench {
                     })),
             );
         }
-        body = body.child(section(2, "BREAKPOINTS", points_closed, cx));
+        body = body.child(
+            section(2, "BREAKPOINTS", points_closed, cx)
+                .child(spacer())
+                .pr(px(5.))
+                .child(
+                    tool_button("debug.functionAdd", "Add Function Breakpoint", cx)
+                        .size(px(19.))
+                        .child(icon(icons::ADD, 14., colors.sidebar_text))
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.command(&Cmd("debug.functionAdd"), w, cx);
+                        })),
+                ),
+        );
+        if !points_closed {
+            for (index, point) in self.debug.functions.iter().enumerate() {
+                body = body.child(Self::function_row(index, point, cx));
+            }
+        }
         let points: &[_] = if points_closed {
             &[]
         } else {
@@ -302,6 +321,93 @@ impl Workbench {
                     ))
                 }),
         )
+    }
+
+    fn function_row(
+        index: usize,
+        point: &host::debug::FunctionBreakpoint,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        use std::sync::LazyLock;
+        static FUNCTION: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb88}').unwrap());
+        static UNVERIFIED: LazyLock<Vec<u8>> =
+            LazyLock::new(|| icons::codicon('\u{eb87}').unwrap());
+        let colors = theme::palette(cx);
+        let (glyph, color) = match (point.enabled, point.verified) {
+            (false, _) => (&*FUNCTION, colors.dim),
+            (true, Some(false)) => (&*UNVERIFIED, colors.dim),
+            _ => (&*FUNCTION, 0xf14c4c),
+        };
+        let summary = point.summary();
+        let help = format!("Function: {}\n{summary}", point.function_name)
+            .trim_end()
+            .to_owned();
+        let menu_id = point.id.clone();
+        let edit = FunctionEdit::at(&point.id, FunctionField::FunctionName);
+        let toggle = FunctionEdit::at(&point.id, FunctionField::Enabled);
+        let remove = FunctionEdit::at(&point.id, FunctionField::Remove);
+        row()
+            .id(("function-breakpoint", index))
+            .w_full()
+            .flex_shrink_0()
+            .min_h(px(23.))
+            .px(px(9.))
+            .gap(px(4.))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(colors.hover)))
+            .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
+            .on_click(cx.listener(move |app, _, w, cx| app.edit_function(&edit, w, cx)))
+            .child(
+                tool_button(
+                    ("enable-function", index),
+                    if point.enabled {
+                        "Disable Breakpoint"
+                    } else {
+                        "Enable Breakpoint"
+                    },
+                    cx,
+                )
+                .size(px(18.))
+                .child(icon(glyph, 16., color))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.edit_function(&toggle, w, cx);
+                })),
+            )
+            .child(
+                col()
+                    .flex_1()
+                    .min_w_0()
+                    .when(!point.enabled, |s| s.text_color(rgb(colors.dim)))
+                    .child(div().truncate().child(point.function_name.clone()))
+                    .when(!summary.is_empty(), |s| {
+                        s.child(
+                            div()
+                                .text_size(px(11.))
+                                .truncate()
+                                .text_color(rgb(colors.dim))
+                                .child(summary),
+                        )
+                    }),
+            )
+            .child(
+                tool_button(("edit-function", index), "Edit Function Breakpoint", cx)
+                    .size(px(18.))
+                    .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
+                    .on_click(move |_, w, cx| {
+                        cx.stop_propagation();
+                        function_menu(&menu_id).show(w.mouse_position(), w, cx);
+                    }),
+            )
+            .child(
+                tool_button(("remove-function", index), "Remove Function Breakpoint", cx)
+                    .size(px(18.))
+                    .child(icon(icons::CLOSE, 14., colors.sidebar_text))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.edit_function(&remove, w, cx);
+                    })),
+            )
     }
 
     fn variable_rows(

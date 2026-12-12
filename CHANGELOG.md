@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.98.0
+
+Set function breakpoints in Run and Debug or from an extension. The workbench remembers them across restarts, sends conditions and hit counts to supporting adapters, and reports rejected or unverified breakpoints.
+
 ## 0.97.0
 
 Short-lived terminal processes can finish before the workbench starts reading. The reader now starts before the last terminal descriptor closes, preserving queued output on macOS. Recent history, session recovery and extension installation also release profile locks explicitly during concurrent process startup.

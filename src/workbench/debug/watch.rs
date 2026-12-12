@@ -4,6 +4,7 @@ use super::*;
 
 pub(in crate::workbench) enum DebugInput {
     Watch(Option<String>),
+    Function(FunctionEdit),
     Set {
         context: String,
         parent: Option<i64>,
@@ -14,6 +15,7 @@ pub(in crate::workbench) enum DebugInput {
 impl DebugInput {
     pub(in crate::workbench) fn title(&self) -> String {
         match self {
+            Self::Function(action) => action.title(),
             Self::Watch(Some(_)) => "Edit Watch Expression".into(),
             Self::Watch(None) => "Add Watch Expression".into(),
             Self::Set { name, .. } => format!("Set Value · {name}"),
@@ -22,6 +24,7 @@ impl DebugInput {
 
     pub(in crate::workbench) fn prompt(&self) -> &'static str {
         match self {
+            Self::Function(action) => action.prompt(),
             Self::Watch(_) => "Expression to evaluate when paused",
             Self::Set { .. } => "New value in the selected stack frame",
         }
@@ -141,6 +144,7 @@ impl Workbench {
             return;
         }
         match input {
+            DebugInput::Function(action) => self.change_function(&action, query, cx),
             DebugInput::Watch(previous) => {
                 let expression = query.trim();
                 if expression.is_empty()

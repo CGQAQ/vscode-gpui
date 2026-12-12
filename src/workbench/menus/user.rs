@@ -447,6 +447,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.debug.stepInto" => "debug.stepIn",
         "workbench.action.debug.stepOut" => "debug.stepOut",
         "editor.debug.action.toggleBreakpoint" => "debug.toggle",
+        "workbench.debug.viewlet.action.addFunctionBreakpointAction" => "debug.functionAdd",
         "editor.action.toggleWordWrap" => "wrap",
         "editor.action.goToDeclaration" | "editor.action.revealDeclaration" => "declaration",
         "editor.action.goToTypeDefinition" => "typeDefinition",

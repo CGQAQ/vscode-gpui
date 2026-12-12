@@ -4,7 +4,8 @@ const { debug, commands, window } = vscode;
 // Emits initialized early, then defers the launch response until configurationDone.
 function adapter() {
   const emitter = new vscode.EventEmitter();
-  let seq = 0, launch, delayedWatch, value = 'original';
+  const functionRequests = [];
+  let seq = 0, launch, delayedWatch, delayedFunctions, value = 'original';
   const send = message => emitter.fire({ seq: ++seq, ...message });
   const respond = (request, body) => send({
     type: 'response', request_seq: request.seq, command: request.command, success: true, body,
@@ -19,6 +20,32 @@ function adapter() {
         case 'launch':
           launch = message;
           return;
+        case 'setFunctionBreakpoints':
+          functionRequests.push(message.arguments.breakpoints);
+          if (message.arguments.breakpoints.some(bp => bp.name === 'rejected')) {
+            return send({ type: 'response', request_seq: message.seq, command: message.command,
+              success: false, message: 'Invalid symbol' });
+          }
+          if (message.arguments.breakpoints.some(bp => bp.name === 'delayed')) {
+            delayedFunctions = message;
+            return send({ type: 'event', event: 'output', body: { output: 'Waiting for symbols' } });
+          }
+          respond(message, { breakpoints: message.arguments.breakpoints.map((_, id) => ({ id, verified: true })) });
+          if (delayedFunctions) {
+            respond(delayedFunctions, { breakpoints: delayedFunctions.arguments.breakpoints.map(() => ({ verified: false })) });
+            delayedFunctions = undefined;
+          }
+          return;
+        case 'functions':
+          return respond(message, { requests: functionRequests });
+        case 'enableFunctions':
+          send({ type: 'event', event: 'capabilities', body: { capabilities: { supportsFunctionBreakpoints: true } } });
+          return respond(message, {});
+        case 'unbindFunction':
+          send({ type: 'event', event: 'breakpoint', body: {
+            reason: 'changed', breakpoint: { id: 0, verified: false, message: 'Symbol unloaded' },
+          } });
+          return respond(message, {});
         case 'setBreakpoints':
           return respond(message, { breakpoints: message.arguments.breakpoints.map(bp => ({ ...bp, verified: true })) });
         case 'configurationDone':
@@ -87,6 +114,25 @@ exports.activate = context => {
       const session = debug.activeDebugSession;
       return window.showInformationMessage(JSON.stringify({
         folder: session.workspaceFolder?.name ?? null, ...session.configuration,
+      }));
+    }),
+    commands.registerCommand('inline.addFunctions', () => debug.addBreakpoints([
+      new vscode.FunctionBreakpoint('entry'),
+      new vscode.FunctionBreakpoint('conditional', true, 'ok'),
+      new vscode.FunctionBreakpoint('counted', true, undefined, '3'),
+      new vscode.FunctionBreakpoint('logged', true, undefined, undefined, 'log'),
+    ])),
+    commands.registerCommand('inline.removeFunctions', () =>
+      debug.removeBreakpoints(debug.breakpoints.filter(bp => bp instanceof vscode.FunctionBreakpoint))),
+    commands.registerCommand('inline.enableFunctions', () => debug.activeDebugSession.customRequest('enableFunctions')),
+    commands.registerCommand('inline.unbindFunction', () => debug.activeDebugSession.customRequest('unbindFunction')),
+    commands.registerCommand('inline.functions', async () => {
+      const session = debug.activeDebugSession;
+      const points = debug.breakpoints.filter(bp => bp instanceof vscode.FunctionBreakpoint);
+      return window.showInformationMessage(JSON.stringify({
+        ...await session.customRequest('functions'), names: points.map(bp => bp.functionName),
+        changed: !!changed && changed === points[0],
+        protocol: points.length ? await session.getDebugProtocolBreakpoint(points[0]) : undefined,
       }));
     }),
     commands.registerCommand('inline.changes', () => window.showInformationMessage(JSON.stringify({

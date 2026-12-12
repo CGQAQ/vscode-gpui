@@ -36,21 +36,46 @@ impl Breakpoint {
     }
 
     pub(in crate::workbench) fn summary(&self) -> String {
-        let mut entries = vec![];
-        if let Some(message) = &self.message {
-            entries.push(message.to_owned());
-        }
-        if let Some(value) = &self.condition {
-            entries.push(format!("Condition: {value}"));
-        }
-        if let Some(value) = &self.hit_condition {
-            entries.push(format!("Hit count: {value}"));
-        }
-        if let Some(value) = &self.log_message {
-            entries.push(format!("Log: {value}"));
-        }
-        entries.join(" · ")
+        summary(
+            &self.message,
+            &self.condition,
+            &self.hit_condition,
+            &self.log_message,
+        )
     }
+}
+
+impl FunctionBreakpoint {
+    pub(in crate::workbench) fn summary(&self) -> String {
+        summary(
+            &self.message,
+            &self.condition,
+            &self.hit_condition,
+            &self.log_message,
+        )
+    }
+}
+
+fn summary(
+    message: &Option<String>,
+    condition: &Option<String>,
+    hit_condition: &Option<String>,
+    log_message: &Option<String>,
+) -> String {
+    let mut entries = vec![];
+    if let Some(message) = message {
+        entries.push(message.to_owned());
+    }
+    if let Some(value) = condition {
+        entries.push(format!("Condition: {value}"));
+    }
+    if let Some(value) = hit_condition {
+        entries.push(format!("Hit count: {value}"));
+    }
+    if let Some(value) = log_message {
+        entries.push(format!("Log: {value}"));
+    }
+    entries.join(" · ")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]

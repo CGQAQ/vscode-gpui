@@ -10,6 +10,7 @@ const event = (event, body) => send({ type: 'event', event, body });
 
 let config, lines, line = 1, count = 0, timer;
 const points = new Map();
+const functions = [];
 // This sample interprets only its own tiny language, never JavaScript.
 const comparisons = {
   '==': n => count === n, '!=': n => count !== n, '>': n => count > n,
@@ -33,9 +34,18 @@ function run(step, skipCurrent = false) {
     event('terminated');
     return;
   }
-  if (!skipCurrent && checkPoint(points.get(line))) return stop('breakpoint');
-  const instruction = lines[line++ - 1].trim();
+  const instruction = lines[line - 1].trim();
   const op = /^(add|sub) (-?\d+)$/.exec(instruction);
+  const name = op?.[1] ?? (instruction === 'print' ? 'print' : undefined);
+  if (!skipCurrent) {
+    const sourceStop = checkPoint(points.get(line));
+    let functionStop = false;
+    for (const bp of functions) {
+      if (bp.name === name && checkPoint(bp)) functionStop = true;
+    }
+    if (sourceStop || functionStop) return stop(sourceStop ? 'breakpoint' : 'function breakpoint');
+  }
+  line++;
   if (op) count += (op[1] === 'sub' ? -1 : 1) * Number(op[2]);
   if (instruction === 'print') {
     event('output', { category: 'stdout', output: String(count) + '\n' });
@@ -53,7 +63,7 @@ function handle({ seq: request_seq, command, arguments: args }) {
     switch (command) {
       case 'initialize': return respond({
         supportsConfigurationDoneRequest: true, supportsConditionalBreakpoints: true,
-        supportsHitConditionalBreakpoints: true, supportsLogPoints: true,
+        supportsHitConditionalBreakpoints: true, supportsLogPoints: true, supportsFunctionBreakpoints: true,
         supportsSetVariable: true, supportsSetExpression: true,
       });
       case 'launch':
@@ -62,18 +72,25 @@ function handle({ seq: request_seq, command, arguments: args }) {
         count = config.initialValue;
         respond();
         return event('initialized');
+      case 'setFunctionBreakpoints':
       case 'setBreakpoints': {
-        if (args.source.path === config.program) points.clear();
-        return respond({ breakpoints: args.breakpoints.map(bp => {
+        const byName = command === 'setFunctionBreakpoints';
+        if (byName) functions.length = 0;
+        else if (args.source.path === config.program) points.clear();
+        return respond({ breakpoints: args.breakpoints.map((bp, index) => {
           const { line, condition, hitCondition } = bp;
           const match = /^count\s*(==|!=|>=|<=|>|<)\s*(-?\d+)$/.exec(condition?.trim());
           let message;
-          if (args.source.path !== config.program || line > lines.length) message = 'Outside the program';
+          if (byName && !['add', 'sub', 'print'].includes(bp.name)) message = 'Unknown counter function';
+          else if (!byName && (args.source.path !== config.program || line > lines.length)) message = 'Outside the program';
           else if (condition && !match) message = 'Compare count to an integer, e.g. count >= 2';
           else if (hitCondition && !/^[1-9]\d*$/.test(hitCondition)) message = 'Enter a positive hit count';
-          if (!message) points.set(line, { ...bp, hits: 0,
-            test: match && (() => comparisons[match[1]](Number(match[2]))) });
-          return { verified: !message, line, id: line, message };
+          if (!message) {
+            const point = { ...bp, hits: 0, test: match && (() => comparisons[match[1]](Number(match[2]))) };
+            if (byName) functions.push(point);
+            else points.set(line, point);
+          }
+          return { verified: !message, line, id: byName ? lines.length + 1 + index : line, message };
         }) });
       }
       case 'configurationDone':

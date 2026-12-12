@@ -729,6 +729,96 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_FUNCTION_BREAKPOINTS_PROBE").is_some() {
+        use super::debug::{DebugInput, FunctionEdit, FunctionField};
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug");
+        let program = root.join("demo.counter");
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::copy(
+            sample.join(".vscode/launch.json"),
+            root.join(".vscode/launch.json"),
+        )
+        .unwrap();
+        fs::copy(sample.join("demo.counter"), &program).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.toast = None;
+                app.open_file(&program, None, w, cx);
+                app.command(&Cmd("debug.functionAdd"), w, cx);
+                assert!(matches!(
+                    app.picker,
+                    Some(Picker::Debug(DebugInput::Function(_)))
+                ));
+            })
+            .unwrap();
+        for ch in ["p", "r", "i", "n", "t", "enter"] {
+            key(cx, ch);
+        }
+        wait_for!(|app: &Workbench, _: &App| app
+            .debug
+            .functions
+            .first()
+            .is_some_and(|bp| bp.function_name == "print"));
+        let id = view.read_with(cx, |app, _| app.debug.functions[0].id.clone());
+        let edit = |cx: &mut gpui::AsyncApp, field, value: Option<&'static str>| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    app.edit_function(&FunctionEdit::at(&id, field), w, cx);
+                    if let Some(value) = value {
+                        assert!(matches!(
+                            app.picker,
+                            Some(Picker::Debug(DebugInput::Function(_)))
+                        ));
+                        app.query.update(cx, |q, cx| q.set_value(value, w, cx));
+                    }
+                })
+                .unwrap();
+            if value.is_some() {
+                key(cx, "enter");
+            }
+        };
+        edit(cx, FunctionField::Condition, Some("count > 1"));
+        wait_for!(
+            |app: &Workbench, _: &App| app.debug.functions[0].condition.as_deref()
+                == Some("count > 1")
+        );
+        edit(cx, FunctionField::Enabled, None);
+        wait_for!(|app: &Workbench, _: &App| !app.debug.functions[0].enabled);
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+            && app.choices.iter().any(|item| item.title == "Debug Counter"));
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app
+            .debug
+            .frames
+            .first()
+            .is_some_and(|frame| frame.line == 1));
+        edit(cx, FunctionField::Enabled, None);
+        wait_for!(|app: &Workbench, _: &App| app.debug.functions[0].verified == Some(true));
+        edit(cx, FunctionField::HitCondition, Some("2"));
+        wait_for!(
+            |app: &Workbench, _: &App| app.debug.functions[0].hit_condition.as_deref() == Some("2")
+                && app.debug.functions[0].verified == Some(true)
+        );
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, _: &App| app.debug.reason.as_deref()
+            == Some("function breakpoint")
+            && app
+                .debug
+                .frames
+                .first()
+                .is_some_and(|frame| frame.line == 5));
+        draw(cx, "function-breakpoints");
+        edit(cx, FunctionField::Remove, None);
+        wait_for!(|app: &Workbench, _: &App| app.debug.functions.is_empty());
+        key(cx, "shift-f5");
+        wait_for!(|app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle);
+        println!(
+            "Verified adding, editing, enabling, hitting and removing native function breakpoints."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_DEBUG_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         super::debug_smoke::exercise(handle, &view, &root, cx).await;

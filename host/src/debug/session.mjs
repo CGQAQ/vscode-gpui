@@ -32,17 +32,28 @@ export class Session {
   }
 
 
+  get supportsFunctions() { return !!this.#capabilities.supportsFunctionBreakpoints; }
+
   unsupported(point) {
+    if (point.type === 'function') {
+      if (!this.supportsFunctions) return 'function breakpoints';
+      // DAP FunctionBreakpoint has no logMessage or mode. Never turn such
+      // an extension breakpoint into an unconditional stop.
+      if (point.logMessage) return 'function logpoints';
+      if (point.mode) return 'function breakpoint modes';
+      if (!point.functionName?.trim()) return 'empty function names';
+    }
     if (point.condition && !this.#capabilities.supportsConditionalBreakpoints) return 'conditional breakpoints';
     if (point.hitCondition && !this.#capabilities.supportsHitConditionalBreakpoints) return 'hit counts';
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, handle, config, folderUri, publish, configure, ended }) {
+  constructor({ api, handle, config, folderUri, publish, configure, breakpointEvent, ended }) {
     this.api = api;
     this.handle = handle;
     this.publish = publish;
     this.configure = configure;
+    this.breakpointEvent = breakpointEvent;
     this.ended = ended;
     this.dto = {
       id: randomUUID(), type: config.type, name: config.name || config.type,
@@ -136,7 +147,15 @@ export class Session {
       case 'process':
       case 'loadedSource':
       case 'module': break;
-      case 'capabilities': Object.assign(this.#capabilities, body.capabilities); break;
+      case 'breakpoint': return this.breakpointEvent(body);
+      case 'capabilities': {
+        const changed = ['supportsFunctionBreakpoints', 'supportsConditionalBreakpoints',
+          'supportsHitConditionalBreakpoints', 'supportsLogPoints'].some(key =>
+          body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
+        Object.assign(this.#capabilities, body.capabilities);
+        if (changed && this.configured) return this.configure();
+        break;
+      }
       default: await this.api.$acceptDebugSessionCustomEvent(this.id, message);
     }
   }

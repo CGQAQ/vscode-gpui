@@ -115,6 +115,9 @@ impl Workbench {
         self.host_task = None;
         self.clear_host(window, cx);
         self.host = Some(host);
+        if !self.debug.functions.is_empty() {
+            self.send(json!({"type":"debug","action":"restoreFunctions","functions":self.debug.functions}));
+        }
         self.refresh_file_icons(cx);
         for (ix, tab) in self.tabs.iter().enumerate() {
             if let Some(doc) = tab.doc()

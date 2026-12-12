@@ -1,11 +1,13 @@
+mod functions;
 mod points;
 mod watch;
 use super::*;
+pub(super) use functions::{FunctionEdit, FunctionField, function_menu};
 use gpui::{App, AssetSource, MouseButton, MouseDownEvent, rgb};
 use gpui_kit::component::input::{
     GutterColumn, InputHitArea, LineDecoration, LineDecorationProvider,
 };
-use host::debug::{Breakpoint, Frame, Status, Update, Variable};
+use host::debug::{Breakpoint, Frame, FunctionBreakpoint, Status, Update, Variable};
 pub(super) use points::{BreakpointEdit, point_menu};
 use std::{borrow::Cow, ops::Range, rc::Rc};
 pub(super) use watch::DebugInput;
@@ -36,6 +38,7 @@ pub(super) struct Debugger {
     pub name: String,
     pub reason: Option<String>,
     pub points: Vec<Breakpoint>,
+    pub functions: Vec<FunctionBreakpoint>,
     pub frames: Vec<Frame>,
     pub selected: Option<i64>,
     pub variables: BTreeMap<i64, Vec<Variable>>,
@@ -98,6 +101,10 @@ impl Debugger {
     pub(super) fn reset(&mut self) {
         self.status = Status::Idle;
         self.clear_stack();
+        for point in &mut self.functions {
+            point.verified = None;
+            point.message = None;
+        }
         for point in &mut self.points {
             point.verified = None;
             point.message = None;
@@ -120,7 +127,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match event {
-            Update::Points { points } => self.debug.points = points,
+            Update::Points { points, functions } => {
+                self.debug.points = points;
+                self.debug.functions = functions;
+            }
             Update::State {
                 name,
                 status,
@@ -238,6 +248,7 @@ impl Workbench {
     ) {
         match action {
             "view" => self.show_side(Sidebar::Debug, window, cx),
+            "functionAdd" => self.edit_function(&FunctionEdit::add(), window, cx),
             "watchAdd" => self.edit_watch(None, window, cx),
             "watchRefresh" => self.refresh_watches(),
             "watchClear" => {

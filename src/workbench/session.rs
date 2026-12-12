@@ -44,6 +44,8 @@ struct Snapshot {
     #[serde(default)]
     watches: Vec<String>,
     #[serde(default)]
+    function_breakpoints: Vec<host::debug::FunctionBreakpoint>,
+    #[serde(default)]
     closed_editors: reopen::History,
     sidebar: bool,
     primary_width: f32,
@@ -163,6 +165,7 @@ impl Workbench {
             split,
             stacked,
             closed_editors: self.closed_editors.snapshot(),
+            function_breakpoints: self.debug.functions.clone(),
             watches: self
                 .debug
                 .watches
@@ -180,6 +183,7 @@ impl Workbench {
     fn restore_session(&mut self, state: Snapshot, w: &mut Window, cx: &mut Context<Self>) {
         self.wrap = state.wrap;
         self.debug.restore_watches(state.watches);
+        self.debug.restore_functions(state.function_breakpoints);
         self.closed_editors = state.closed_editors;
         self.sidebar_visible = state.sidebar;
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
@@ -436,6 +440,14 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         app.sidebar_width = 290.;
         app.groups.layout.resize(1, 0.6);
         app.debug.restore_watches(vec!["count".into()]);
+        app.debug.functions.push(host::debug::FunctionBreakpoint {
+            id: "saved".into(),
+            function_name: "print".into(),
+            enabled: true,
+            verified: Some(true),
+            hit_condition: Some("2".into()),
+            ..Default::default()
+        });
         app.pin_tab(1, true, cx);
         for (ix, text) in ["changed\n", "draft 😀", "third draft"]
             .into_iter()
@@ -461,6 +473,9 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         assert_eq!(app.sidebar_width, 290.);
         assert_eq!(app.groups.layout.root(), (true, 0.6));
         assert_eq!(app.debug.watches[0].name, "count");
+        assert_eq!(app.debug.functions[0].function_name, "print");
+        assert_eq!(app.debug.functions[0].hit_condition.as_deref(), Some("2"));
+        assert_eq!(app.debug.functions[0].verified, None);
         assert!(app.groups.is_pinned(1) && !app.groups.is_pinned(0));
         assert!(app.tabs.iter().all(Tab::dirty));
         assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "changed\n");
@@ -551,6 +566,7 @@ mod tests {
             split: 0.6,
             stacked: false,
             watches: vec![],
+            function_breakpoints: vec![],
             closed_editors: Default::default(),
             sidebar: true,
             primary_width: 280.,
