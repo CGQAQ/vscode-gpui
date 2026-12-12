@@ -21,7 +21,7 @@ From this directory, launch the bundled app with a saved Rust file and the [exam
 
 Launch with a folder alone to use the editor without a Node process. In the Extensions view, choose **Load Extension Directory…** or **Load from VSIX…**. Each command-line `--extension` takes one extension root or local VSIX. Load dependencies explicitly. Extensions are enabled for this session. Loading another extension in the UI restarts the host and closes extension panels.
 
-**Trust matters.** The host reports the workspace as trusted. Extensions can read files and run commands as your user. Only load extensions you trust in a workspace you trust. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
+**Trust matters.** The host reports the workspace as trusted. Extensions can read files and run commands as your user. Only load extensions you trust in a workspace you trust. Browser-only bundles also run with local user privileges. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
 
 ## Build from source
 
@@ -77,7 +77,7 @@ Language commands require a loaded extension that provides the feature for the c
 - [Native notebooks](docs/notebooks.md) use extension serializers and controllers. Use **Notebook: Open Notebook…** or **Notebook: Reopen Active File as Notebook**, then **Shift+Enter** to run the selected cell. Close notebooks before changing extensions.
 - [Custom editors](examples/custom-editors) support file selectors, Reopen Editor With, shared text documents and extension-owned binary models.
 - [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON messages, session state and theme variables. Native webviews currently require macOS.
-- Full parity still requires more workbench services, including debugger and task integration, rich notebook outputs, OAuth callbacks, remote and browser hosts, extension-contributed menus and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
+- Full parity still requires more workbench services, including debugger and task integration, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, extension-contributed menus and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
 
 ## Releases
 

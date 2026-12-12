@@ -25,7 +25,6 @@ function loadExtension(root) {
   if (!engines?.vscode || !isEngineValid(engines.vscode, CODE_OSS_VERSION)) {
     throw new Error(`${id} requires VS Code ${engines?.vscode} (host ${CODE_OSS_VERSION})`);
   }
-  if (!manifest.main && manifest.browser) throw new Error(`${id} requires a web worker host`);
   const nlsPath = join(root, 'package.nls.json');
   const nls = existsSync(nlsPath) ? read(nlsPath) : {};
   const label = value => {

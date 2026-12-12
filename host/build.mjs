@@ -48,6 +48,9 @@ await build({
   plugins: [{
     name: 'native-workbench-adapters',
     setup(context) {
+      context.onResolve({ filter: /^\.\/extHostExtensionService\.js$/ }, ({ importer }) => {
+        if (importer.endsWith('extHost.node.services.ts')) return { path: resolve('src/browser.mjs') };
+      });
       // Forward logs/output channels through RPC in place of Electron's native spdlog addon.
       context.onResolve({ filter: /^\.\/extHostLoggerService\.js$/ }, ({ importer }) => {
         if (importer.endsWith('extHost.node.services.ts')) {

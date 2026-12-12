@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.8.0
+
+Enabled bundled CommonJS browser extensions alongside desktop extensions. Added worker globals, extension-local resource fetch and classic worker messaging in Node. All extensions still require trust.
+
 ## 0.7.0
 
 Added native notebook cells, serializer-based opening and saving, kernel selection, explicit execution and text output. Try the [sample notebook](docs/notebooks.md) with its local controller. Close notebooks before restarting the host.

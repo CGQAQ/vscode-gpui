@@ -19,21 +19,21 @@ Open a saved file and run **GPUI: Inspect Active Document** from the Command Pal
 
 The first build fetches the pinned GitHub source archive and verifies its SHA-256. Subsequent builds use `host/.cache`. The generated `host/dist/host.mjs` includes the [Microsoft MIT notice](CODE-OSS-LICENSE.txt). Keep the production npm dependencies next to `dist` when packaging. See [macOS packaging](../scripts/README.md). Use `CODE_GPUI_NODE` to select a Node executable in development. Storage defaults to `~/.code-gpui` and can be relocated with `CODE_GPUI_DATA_DIR`.
 
-The local tests launch the real process with temporary workspaces and isolated state. A separate optional network test downloads checksum-pinned manifests and TypeScript entry points from [Microsoft's extension samples](https://github.com/microsoft/vscode-extension-samples/tree/ea85cf9019d7d777b666445e6988a712096e0cd9), compiles them with esbuild and runs them unmodified in one host.
+The local tests launch the real process with temporary workspaces and isolated state. A separate optional network test caches a checksum-pinned source archive and verifies individual manifests and TypeScript entry points from [Microsoft's extension samples](https://github.com/microsoft/vscode-extension-samples/tree/ea85cf9019d7d777b666445e6988a712096e0cd9), compiles them with esbuild and runs them unmodified in one host.
 
 ```sh
 npm run test:upstream --prefix host
 ```
 
-It checks Hello World, completion suggestions, Cat Coding webview messages and Calico Colors view activation plus editor edits. This test exercises the host protocol. Rendering and resource loading require a native webview.
+It checks both desktop and web Hello World samples, completion suggestions, Cat Coding webview messages and Calico Colors view activation plus editor edits. This test exercises the host protocol. Rendering and resource loading require a native webview.
 
 ## Compatibility
 
-The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extensionHostMain.ts) with a second upstream RPC endpoint in the same process. Both sides share one version of the [private protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Two build adapters route output to the workbench and generate `vscode-resource://local/…` URLs for native webviews. The upstream API surface is broader than the services implemented by this workbench.
+The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extensionHostMain.ts) with a second upstream RPC endpoint in the same process. Both sides share one version of the [private protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Build adapters select the browser entry loader, route output to the workbench and generate `vscode-resource://local/…` URLs for native webviews. The upstream API surface is broader than the services implemented by this workbench.
 
 | Area | Implemented scope |
 | --- | --- |
-| Activation | CommonJS and ES modules, manifest commands, startup, language events, webview views and explicitly supplied dependencies |
+| Activation | Desktop CommonJS and ES modules, bundled CommonJS browser entries, manifest commands, startup, language events, webview views and explicitly supplied dependencies |
 | Workspace | One local folder, local filesystem, basic glob search, configuration defaults, JSONC updates, settings and file change events, workspace and global extension state |
 | Editor | Saved file tabs, changes, active document and selection, open and save requests, multi-buffer text edits, basic snippets and diagnostics |
 | Language providers | Manual completions and formatting, Markdown hovers, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
@@ -52,7 +52,9 @@ The [language adapter](src/language.mjs) routes provider registrations and reque
 
 Text-only workspace edits check every open buffer version and compare staged disk snapshots for closed targets before changing any buffer. The editor opens affected files as dirty tabs and leaves saving to the user. Undo applies per editor. File operations, edits requiring confirmation, snippet edits in workspace transactions, and non-file resources are rejected as a unit.
 
-Other gaps include browser-only extensions, remote hosts, extension menus and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, extension-controlled terminals, debugging, notebook renderers, theming and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+For [web extensions](https://code.visualstudio.com/api/extension-guides/web-extensions), the loader selects `main` when both entry points are present. Browser-only CommonJS bundles receive `require('vscode')`, worker-style globals, local asset fetch and file-based classic workers in Node threads. An extension entry runs in a Node VM context with the same privileges as other trusted extensions. This is not a security sandbox. Browser storage APIs, module workers, DOM APIs and a separate web host are unavailable.
+
+Other gaps include remote hosts, extension menus and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, extension-controlled terminals, debugging, notebook renderers, theming and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
 ## GPUI protocol
 
