@@ -48,6 +48,7 @@ impl Browser {
         let panel = Panel::new(window, cx, &html(), true, vec![], move |event| {
             let _ = send.try_send(event);
         })?;
+        Workbench::watch_panel_activity(&panel, cx);
         #[cfg(target_os = "macos")]
         panel.native().reserve_action::<Cmd>();
         #[cfg(windows)]

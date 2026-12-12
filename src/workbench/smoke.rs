@@ -269,6 +269,10 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_WINDOW_STATE_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/window-state-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_FILE_DECORATIONS_PROBE").is_some() {
         launch.extensions = vec![
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/file-decoration-fixture"),
@@ -732,6 +736,32 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_WINDOW_STATE_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.window-state-test"));
+        view.read_with(cx, |app, _| app.execute("state.read"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"["read","#) && line.ends_with(",true]")));
+        let changes = |app: &Workbench, suffix: &str| {
+            app.output
+                .iter()
+                .filter(|line| line.contains(r#"["change","#) && line.ends_with(suffix))
+                .count()
+        };
+        view.update(cx, |app, _| app.simulate_idle());
+        wait_for!(|app: &Workbench, _: &App| changes(app, ",false]") == 1);
+        key(cx, "x");
+        wait_for!(|app: &Workbench, _: &App| changes(app, ",true]") == 1);
+        view.update(cx, |app, _| app.simulate_idle());
+        wait_for!(|app: &Workbench, _: &App| changes(app, ",false]") == 2);
+        click(cx, 503., 125.);
+        wait_for!(|app: &Workbench, _: &App| changes(app, ",true]") == 2);
+        println!(
+            "Verified window state at activation and command delivery on idle, keyboard and mouse activity."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_FILE_DECORATIONS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.file-decoration-test"));
         view.read_with(cx, |app, _| app.execute("decoration.start"));

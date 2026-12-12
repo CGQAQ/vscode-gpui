@@ -67,6 +67,7 @@ pub struct Panel {
 
 #[derive(Default)]
 struct Page {
+    activity: Option<async_channel::Sender<()>>,
     state: Option<gpui::SharedString>,
     roots: Arc<[PathBuf]>,
     revision: u64,
@@ -141,6 +142,11 @@ impl Panel {
         on_message: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {
         Self::new_with_state(window, cx, html, enable_scripts, roots, None, on_message)
+    }
+
+    #[allow(dead_code)] // Standalone webview example.
+    pub fn set_activity_sender(&self, sender: async_channel::Sender<()>) {
+        self.page.borrow_mut().activity = Some(sender);
     }
 
     #[allow(dead_code)] // Only the workbench checkpoints open panels.
@@ -225,6 +231,15 @@ impl Panel {
                         if request.uri() != page.borrow().url.as_str()
                             || request.body().len() > MAX_MESSAGE_BYTES
                         {
+                            return;
+                        }
+                        if let Some(url) = request.body().strip_prefix("activity:") {
+                            let page = page.borrow();
+                            if url == page.url
+                                && let Some(tx) = &page.activity
+                            {
+                                let _ = tx.try_send(());
+                            }
                             return;
                         }
                         if let Some(payload) = request.body().strip_prefix("state:") {

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.146.0
+
+Extensions now receive window focus and activity changes independently. Keyboard, pointer and scripted webview interactions resume activity after an idle period without passing input contents to the host.
+
 ## 0.145.0
 
 Extensions can decorate local files in Explorer and editor tabs with badges, theme colors and tooltips. Propagated changes mark containing folders, and disposed providers and late responses are cleared.

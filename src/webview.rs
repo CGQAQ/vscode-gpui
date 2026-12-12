@@ -28,6 +28,10 @@ pub enum Panel {}
 #[cfg(not(any(target_os = "macos", windows)))]
 #[allow(dead_code)]
 impl Panel {
+    pub fn set_activity_sender(&self, _: async_channel::Sender<()>) {
+        match *self {}
+    }
+
     pub fn new(
         _: &mut Window,
         _: &mut App,

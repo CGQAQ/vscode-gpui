@@ -140,6 +140,8 @@ impl Workbench {
             &paths,
             &disabled,
             self.builtin_typescript(),
+            window.is_window_active(),
+            self.activity.active(),
         ) {
             Ok(pair) => pair,
             Err(err) => {
@@ -1089,6 +1091,7 @@ impl Workbench {
                             );
                         },
                     )?;
+                    Self::watch_panel_activity(&panel, cx);
                     #[cfg(target_os = "macos")]
                     if secondary {
                         panel.native().reserve_action::<Cmd>();

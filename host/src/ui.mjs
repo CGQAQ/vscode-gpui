@@ -116,6 +116,22 @@ export function createUI({ ext, request, send, log, workspace, execute, dispatch
   const panels = createPanels({ ext, send, workspace });
   const status = statusBar({ send, execute, dispatch });
   const handlers = new Map();
+  const state = {
+    isFocused: process.env.CODE_GPUI_WINDOW_FOCUSED !== '0',
+    isActive: process.env.CODE_GPUI_WINDOW_ACTIVE !== '0',
+  };
+  delete process.env.CODE_GPUI_WINDOW_FOCUSED;
+  delete process.env.CODE_GPUI_WINDOW_ACTIVE;
+  function windowState({ focused, active }) {
+    if (typeof focused === 'boolean' && state.isFocused !== focused) {
+      state.isFocused = focused;
+      ext.ExtHostWindow.$onDidChangeWindowFocus(focused);
+    }
+    if (typeof active === 'boolean' && state.isActive !== active) {
+      state.isActive = active;
+      ext.ExtHostWindow.$onDidChangeWindowActive(active);
+    }
+  }
   async function openExternal(resource, original) {
     if (resource.scheme !== 'https' || !resource.authority) return false;
     const url = original || URI.revive(resource).toString();
@@ -125,13 +141,13 @@ export function createUI({ ext, request, send, log, workspace, execute, dispatch
   }
   return {
     panels, openExternal,
-    events: { ...quick.events, ...panels.events, ...native.events, ...output.events, statusClick: status.click },
+    events: { ...quick.events, ...panels.events, ...native.events, ...output.events, statusClick: status.click, windowState },
     showView: panels.showView,
     isViewFocused: panels.isViewFocused,
     services: {
       ...panels.services, ...native.services,
       MainThreadWindow: {
-        $getInitialState: () => ({ isFocused: true, isActive: true }),
+        $getInitialState: () => ({ ...state }),
         $asExternalUri: uri => uri,
         $openUri: openExternal,
       },

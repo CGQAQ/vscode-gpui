@@ -3,6 +3,15 @@
     // WebView2 injects initialization scripts into subframes too.
     if (window !== window.top) return;
     const documentURL = window.location.href;
+    let lastActivity = -Infinity;
+    const active = event => {
+        if (!event.isTrusted || performance.now() - lastActivity < 1000) return;
+        lastActivity = performance.now();
+        window.ipc.postMessage("activity:" + documentURL);
+    };
+    for (const name of ["keydown", "mousedown", "touchstart"]) {
+        window.addEventListener(name, active, { capture: true, passive: true });
+    }
     window.addEventListener("load", () => window.ipc.postMessage(documentURL), { once: true });
     const key = "vscode.webview.state";
     let acquired = false;

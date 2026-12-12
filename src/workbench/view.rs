@@ -2626,7 +2626,11 @@ impl Render for Workbench {
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),
             )
             .on_action(cx.listener(Self::explorer_action))
-            .capture_key_down(cx.listener(Self::capture))
+            .capture_any_mouse_down(cx.listener(|app, _, _, cx| app.note_activity(cx)))
+            .capture_key_down(cx.listener(|app, event, window, cx| {
+                app.note_activity(cx);
+                app.capture(event, window, cx);
+            }))
             .on_modifiers_changed(
                 cx.listener(|app, event: &gpui::ModifiersChangedEvent, w, cx| {
                     if !event.modifiers.control {

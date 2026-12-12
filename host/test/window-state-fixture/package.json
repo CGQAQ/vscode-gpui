@@ -1,0 +1,8 @@
+{
+  "name": "window-state-test",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.cjs",
+  "contributes": { "commands": [{ "command": "state.read", "title": "Read Window State" }] }
+}

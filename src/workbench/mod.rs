@@ -1,3 +1,4 @@
+mod activity;
 mod bridge;
 mod completions;
 mod custom;
@@ -686,6 +687,7 @@ struct StatusItem {
 }
 
 pub struct Workbench {
+    activity: activity::Activity,
     focus: FocusHandle,
     workspace: Workspace,
     tabs: Vec<Tab>,
@@ -808,6 +810,7 @@ impl Workbench {
         })
         .detach();
         let mut this = Self {
+            activity: Default::default(),
             focus,
             workspace: Workspace::from_project(launch.project),
             tabs: vec![],
@@ -893,6 +896,7 @@ impl Workbench {
             toast: None,
             toast_task: None,
         };
+        this.watch_window(window, cx);
         this.init_trust(window, cx);
         this.watch_settings(window, cx);
         this.watch_files(window, cx);
