@@ -1,7 +1,7 @@
 //! Inspect local packages without extracting or activating them.
 use crate::registry::{
     Listing,
-    details::{Details, ICON_LIMIT, small_png},
+    details::{Details, ICON_LIMIT, related_ids, small_png},
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -220,6 +220,8 @@ fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
             .or_else(|| manifest["license"]["type"].as_str())
             .map(str::to_owned),
         repository,
+        dependencies: related_ids(&manifest["extensionDependencies"]),
+        members: related_ids(&manifest["extensionPack"]),
         categories: manifest["categories"]
             .as_array()
             .into_iter()
@@ -260,6 +262,23 @@ mod tests {
         assert_eq!(listing.version, "1.2.3");
         assert_eq!(details.readme.as_deref(), Some("Overview"));
         Ok(details.icon)
+    }
+
+    #[test]
+    fn previews_package_relationships_without_loading_members() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(
+            dir.path().join("package.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "publisher":"test", "name":"pack", "version":"1.0.0",
+                "extensionPack":["test.Member","test.member","test.bad.id",42],
+                "extensionDependencies":["test.required","https://example.org"]
+            }))?,
+        )?;
+        let (_, info) = fetch("test.pack", &[dir.path().into()])?;
+        assert_eq!(info.dependencies, ["test.required"]);
+        assert_eq!(info.members, ["test.Member"]);
+        Ok(())
     }
 
     #[test]

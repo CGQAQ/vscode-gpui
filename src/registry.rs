@@ -73,7 +73,7 @@ struct Files {
     public_key: Option<String>,
 }
 
-fn split(id: &str) -> Option<(&str, &str)> {
+pub(crate) fn split(id: &str) -> Option<(&str, &str)> {
     id.split_once('.')
         .filter(|(publisher, name)| installed::valid(publisher) && installed::valid(name))
 }

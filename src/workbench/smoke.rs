@@ -257,6 +257,9 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
+        launch.extensions.clear();
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_COLORS_PROBE").is_some() {
         fs::create_dir_all(root.join(".vscode")).unwrap();
         fs::write(
@@ -688,6 +691,83 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
+        use crate::installed::{self, plan::Plan};
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("code-gpui.workbench-extension"));
+        let dir = installed::for_workspace(&root).unwrap();
+        let stage = |manifest: Value| {
+            let path = root.join("fixture.vsix");
+            let mut zip = ZipWriter::new(fs::File::create(&path).unwrap());
+            zip.start_file("extension/package.json", SimpleFileOptions::default())
+                .unwrap();
+            serde_json::to_writer(&mut zip, &manifest).unwrap();
+            zip.finish().unwrap();
+            installed::stage(&path, &dir).unwrap()
+        };
+        let pack = stage(json!({
+            "publisher":"test", "name":"toolkit", "displayName":"Project Toolkit",
+            "version":"1.0.0", "engines":{"vscode":"*"},
+            "description":"Developer tools for the current workspace.",
+            "extensionPack":["test.helper", "TEST.Helper"],
+            "extensionDependencies":["code-gpui.workbench-extension"]
+        }));
+        let mut plan = Plan::new(
+            &dir,
+            &installed::list(&dir).unwrap(),
+            Default::default(),
+            pack,
+            "local".into(),
+        )
+        .unwrap();
+        assert!(plan.missing().unwrap().is_empty());
+        let offer = plan.optional_members().unwrap();
+        assert_eq!(offer, ["test.helper"]);
+        plan.download_with(&offer, |id, _| {
+            assert_eq!(id, "test.helper");
+            Ok((stage(json!({
+                "publisher":"test", "name":"helper", "version":"1.0.0", "engines":{"vscode":"*"},
+                "extensionDependencies":["test.toolkit"],"extensionPack":["test.more"]
+            })), "fixture".into()))
+        }).unwrap();
+        assert!(plan.missing().unwrap().is_empty());
+        assert_eq!(plan.optional_members().unwrap(), ["test.more"]);
+        // Skip the nested offer. Only the approved package and member may load.
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.test_install(plan, w, cx).unwrap())
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| app.gallery.pending_install.is_none()
+                && app.is_loaded("test.helper")
+        );
+        assert_eq!(installed::list(&dir).unwrap().len(), 3);
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.is_installed("test.toolkit") && !app.is_installed("test.more"));
+                app.preview_local("test.toolkit", w, cx);
+                let Tab::Extension(page) = &mut app.tabs[app.active] else {
+                    unreachable!()
+                };
+                page.info = true;
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| matches!(&app.tabs[app.active],
+            Tab::Extension(page) if matches!(&page.state, details::PageState::Ready{metadata,..} if metadata.members == ["test.helper"] && metadata.dependencies == ["code-gpui.workbench-extension"])));
+        draw(cx, "extension-pack");
+        #[cfg(target_os = "macos")]
+        {
+            click(cx, 375., 548.);
+            wait_for!(
+                |app: &Workbench, _: &App| app.previewing("test.helper", true)
+                    && matches!(&app.tabs[app.active], Tab::Extension(page) if matches!(&page.state,
+                    details::PageState::Ready{metadata,..} if metadata.members == ["test.more"]))
+            );
+            view.read_with(cx, |app, cx| assert!(app.gallery.term(cx).is_empty()));
+        }
+        println!(
+            "Verified a reviewed pack, member registration, skipped nested pack and local Extension Info."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_ENABLEMENT_PROBE").is_some() {
         use crate::installed::{self, enablement, plan::Plan};
         let id = "code-gpui.workbench-extension";

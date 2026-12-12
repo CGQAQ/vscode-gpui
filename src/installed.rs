@@ -20,6 +20,7 @@ pub struct Staged {
     pub id: String,
     pub version: String,
     dependencies: Vec<String>,
+    members: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -30,6 +31,8 @@ struct Manifest {
     engines: Engines,
     #[serde(default, rename = "extensionDependencies")]
     dependencies: Vec<String>,
+    #[serde(default, rename = "extensionPack")]
+    members: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -141,6 +144,7 @@ pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
         id,
         version: manifest.version,
         dependencies: manifest.dependencies,
+        members: manifest.members,
     })
 }
 

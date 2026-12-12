@@ -52,6 +52,22 @@ impl Gallery {
 }
 
 impl Workbench {
+    pub(super) fn lookup_extension(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disable_extensions || registry::split(id).is_none() || id.len() > 200 {
+            return;
+        }
+        self.show_side(Sidebar::Extensions, window, cx);
+        self.gallery.query.update(cx, |input, cx| {
+            input.set_value(format!("@id:{id}"), window, cx)
+        });
+        self.search_extensions(cx);
+    }
+
     pub(super) fn search_extensions(&mut self, cx: &mut Context<Self>) {
         // Dropping the old task cancels its debounce and ignores any in-flight response.
         self.gallery.task = None;

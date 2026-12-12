@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.133.0
+
+Review optional extension pack members separately from required dependencies. Include nested packs or skip them, then approve all staged packages together. Extension Info lists related extensions and opens their local details or an exact Open VSX search.
+
 ## 0.132.0
 
 Enable or disable installed extensions for a workspace from the Extensions list or details tab. An update keeps the extension disabled. Extensions that depend on it stop loading until you enable it again. The workbench checks for changes from other windows before saving a preference.

@@ -138,24 +138,41 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             let result: Result<Option<Plan>> = async {
                 let (mut plan, mut missing) = scan.await?;
-                while !missing.is_empty() {
-                    let details = format!(
-                        "{} requires these extensions. Their IDs will be sent to Open VSX. \
-                         You can review the complete set before installation.\n\n{}",
-                        plan.root().id,
-                        missing.join("\n")
-                    );
-                    let prompt = cx.update(|w, cx| {
-                        w.prompt(
-                            PromptLevel::Warning,
+                loop {
+                    // Settle required dependencies first. The next offer may
+                    // contain members of a pack we just downloaded.
+                    let optional = missing.is_empty();
+                    let (title, details, buttons): (_, _, &[&str]) = if optional {
+                        match plan.optional_members() {
+                            Ok(members) if members.is_empty() => break,
+                            Ok(members) => {
+                                missing = members;
+                                (
+                                    "Include optional extension pack members?",
+                                    format!("Only these additional IDs will be sent to Open VSX. Review their dependencies and the complete set before installation.\n\n{}", missing.join("\n")),
+                                    &["Cancel", "Skip Members", "Download for Review"],
+                                )
+                            }
+                            Err(error) => (
+                                "Continue without optional pack members?",
+                                format!("{error:#}"),
+                                &["Cancel", "Skip Members"],
+                            ),
+                        }
+                    } else {
+                        (
                             "Download required extensions from Open VSX?",
-                            Some(&details),
+                            format!("These extensions are required for this installation. Their IDs will be sent to Open VSX. Review the complete set before installation.\n\n{}", missing.join("\n")),
                             &["Cancel", "Download for Review"],
-                            cx,
                         )
+                    };
+                    let prompt = cx.update(|w, cx| {
+                        w.prompt(PromptLevel::Warning, title, Some(&details), buttons, cx)
                     })?;
-                    if !matches!(prompt.await, Ok(1)) {
-                        return Ok(None);
+                    match (optional, prompt.await) {
+                        (true, Ok(1)) => break,
+                        (false, Ok(1)) | (true, Ok(2)) if !missing.is_empty() => {}
+                        _ => return Ok(None),
                     }
                     (plan, missing) = cx
                         .background_spawn(async move {

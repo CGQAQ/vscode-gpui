@@ -327,7 +327,7 @@ impl Workbench {
                 metadata, readme, ..
             } => {
                 if page.info {
-                    content.child(self.extension_info(page, metadata, colors))
+                    content.child(self.extension_info(page, metadata, colors, cx))
                 } else if let Some(readme) = readme {
                     content.child(TextView::new(readme).size_full().scrollable(true).selectable(true)
                         // GPUI parses formatting tags natively. Block image loads,
@@ -352,7 +352,7 @@ impl Workbench {
                             .child(retry()),
                     )
                 } else {
-                    content.child(self.extension_info(page, metadata, colors))
+                    content.child(self.extension_info(page, metadata, colors, cx))
                 }
             }
         };
@@ -372,6 +372,7 @@ impl Workbench {
         page: &ExtensionPage,
         metadata: &Details,
         colors: theme::Palette,
+        cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let item = &page.listing;
         let source = if page.local {
@@ -426,6 +427,64 @@ impl Workbench {
                                 .child(key),
                         )
                         .child(div().min_w_0().flex_1().child(value)),
+                );
+            }
+        }
+        for (title, ids) in [
+            ("Dependencies", &metadata.dependencies),
+            ("Extension Pack", &metadata.members),
+        ] {
+            if ids.is_empty() {
+                continue;
+            }
+            info = info.child(
+                div()
+                    .mt(px(16.))
+                    .mb(px(4.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("{title} ({})", ids.len())),
+            );
+            for (index, id) in ids.iter().enumerate() {
+                let local = self.is_installed(id) || self.local_info(id).is_some();
+                let available = local || !self.disable_extensions;
+                let id = id.clone();
+                let label = if self.disabled_reason(&id).is_some() {
+                    "Disabled"
+                } else if self.is_installed(&id) {
+                    "Installed"
+                } else if local {
+                    "Loaded for Session"
+                } else if available {
+                    "Search Open VSX"
+                } else {
+                    "Not Installed"
+                };
+                info = info.child(
+                    row()
+                        .id((title, index))
+                        .py(px(5.))
+                        .gap(px(12.))
+                        .border_b_1()
+                        .border_color(rgb(colors.border))
+                        .child(div().flex_1().min_w_0().truncate().child(id.clone()))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(px(12.))
+                                .text_color(rgb(if available { colors.link } else { colors.dim }))
+                                .child(label),
+                        )
+                        .when(available, |s| {
+                            s.cursor_pointer()
+                                .hover(|s| s.text_color(rgb(colors.link)))
+                                .on_click(cx.listener(move |app, _, window, cx| {
+                                    if local {
+                                        app.preview_local(&id, window, cx);
+                                    } else {
+                                        app.lookup_extension(&id, window, cx);
+                                    }
+                                }))
+                        }),
                 );
             }
         }

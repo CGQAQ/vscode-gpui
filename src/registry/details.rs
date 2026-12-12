@@ -19,6 +19,8 @@ pub struct Details {
     pub license: Option<String>,
     pub repository: Option<String>,
     pub categories: Vec<String>,
+    pub dependencies: Vec<String>,
+    pub members: Vec<String>,
     pub updated: Option<String>,
     pub rating: Option<f64>,
     pub engines: Option<String>,
@@ -29,6 +31,33 @@ pub struct Details {
 
 fn text(value: &Value) -> Option<&str> {
     value.as_str().map(str::trim).filter(|s| !s.is_empty())
+}
+
+// Local manifests use strings, while the registry lists namespace/extension
+// objects. Never follow a URL from a package relationship.
+pub(crate) fn related_ids(values: &Value) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    values
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(256)
+        .filter_map(|item| {
+            let id = if let Some(id) = item.as_str() {
+                id.to_owned()
+            } else {
+                format!(
+                    "{}.{}",
+                    item["namespace"].as_str()?,
+                    item["extension"].as_str()?
+                )
+            };
+            if id.len() > 200 || split(&id).is_none() || !seen.insert(id.to_ascii_lowercase()) {
+                return None;
+            }
+            Some(id)
+        })
+        .collect()
 }
 
 // Returned for an explicit browser action only. No DNS or HTTP lookup here.
@@ -134,6 +163,8 @@ fn fetch_with(
         icon,
         license: text(&data["license"]).map(str::to_owned),
         repository: text(&data["repository"]).and_then(https_link),
+        dependencies: related_ids(&data["dependencies"]),
+        members: related_ids(&data["bundledExtensions"]),
         categories: data["categories"]
             .as_array()
             .into_iter()
@@ -177,6 +208,12 @@ mod tests {
                         "namespace":"pub", "name":"name", "version":"1.2.3",
                         "repository":"https://github.com/pub/name.git", "engines":{"vscode":"^1.75.0"},
                         "averageRating":5, "categories":["Formatters"], "preRelease":true,
+                        "dependencies":[{"namespace":"Sample","extension":"required"}],
+                        "bundledExtensions":[
+                            {"namespace":"sample","extension":"extra","url":"https://example.org/untrusted"},
+                            {"namespace":"Sample","extension":"EXTRA"},
+                            {"namespace":"../bad","extension":"extra"}
+                        ],
                         "files":{"readme":format!("{URL}/file/readme.md"),"icon":format!("{URL}/file/icon.png")}
                     }))?
                 }
@@ -196,6 +233,8 @@ mod tests {
         assert_eq!(details.icon.as_deref(), Some(TEST_PNG));
         assert_eq!(details.rating, Some(5.));
         assert_eq!(details.categories, ["Formatters"]);
+        assert_eq!(details.members, ["sample.extra"]);
+        assert_eq!(details.dependencies, ["Sample.required"]);
         assert_eq!(details.engines.as_deref(), Some("^1.75.0"));
         assert!(details.pre_release && details.repository.is_some());
         Ok(())

@@ -180,13 +180,40 @@ impl Plan {
     pub fn missing(&mut self) -> Result<Vec<String>> {
         let mut missing = BTreeSet::new();
         let mut done = BTreeSet::new();
-        self.visit(
-            &self.root().id.clone(),
-            &mut vec![],
-            &mut done,
-            &mut missing,
-        )?;
+        // Each approved pack member is another root, not a dependency of
+        // its pack. Only required edges participate in cycle detection.
+        for index in 0..self.packages.len() {
+            let id = self.packages[index].staged.id.clone();
+            self.visit(&id, &mut vec![], &mut done, &mut missing)?;
+        }
         Ok(missing.into_iter().collect())
+    }
+
+    // Only a newly staged manifest can offer more packages. An already
+    // installed dependency must not silently re-offer a removed member.
+    pub fn optional_members(&self) -> Result<Vec<String>> {
+        let mut ids = BTreeSet::new();
+        for package in &self.packages {
+            let members = &package.staged.members;
+            ensure!(
+                members.len() <= MAX_GRAPH,
+                "Too many extension pack entries"
+            );
+            for member in members {
+                let id = identity(member).context("Invalid extension pack member")?;
+                if !self.graph.contains_key(&id)
+                    && !self.originals.contains_key(&self.path(&id))
+                    && !self.session.contains(&id)
+                {
+                    ids.insert(id);
+                }
+            }
+        }
+        ensure!(
+            ids.len() + self.packages.len() <= MAX_PACKAGES,
+            "This pack exceeds the {MAX_PACKAGES}-package install limit. Install members individually from Extension Info."
+        );
+        Ok(ids.into_iter().collect())
     }
 
     fn visit(
@@ -242,18 +269,33 @@ impl Plan {
     }
 
     pub fn download(&mut self, ids: &[String]) -> Result<()> {
-        for id in ids {
+        self.download_with(ids, |id, dir| {
             let item = crate::registry::search(id, 0)?
                 .items
                 .into_iter()
                 .next()
-                .context("No matching dependency")?;
+                .context("No matching extension")?;
             ensure!(
                 item.id.eq_ignore_ascii_case(id),
-                "Open VSX returned a different dependency"
+                "Open VSX returned a different extension"
             );
-            let (package, source) = crate::registry::download(&item, &self.dir)
-                .with_context(|| format!("Cannot download {id}"))?;
+            crate::registry::download(&item, dir)
+        })
+    }
+
+    pub(crate) fn download_with(
+        &mut self,
+        ids: &[String],
+        mut fetch: impl FnMut(&str, &Path) -> Result<(Staged, String)>,
+    ) -> Result<()> {
+        for id in ids {
+            let (package, source) =
+                fetch(id, &self.dir).with_context(|| format!("Cannot download {id}"))?;
+            ensure!(
+                package.id.eq_ignore_ascii_case(id),
+                "Expected {id}, received {}",
+                package.id
+            );
             self.add(package, source)?;
         }
         Ok(())
@@ -329,6 +371,15 @@ mod tests {
     use super::*;
     use zip::{ZipWriter, write::SimpleFileOptions};
     fn stage(dir: &Path, name: &str, version: &str, deps: &[&str]) -> Result<Staged> {
+        pack(dir, name, version, deps, &[])
+    }
+    fn pack(
+        dir: &Path,
+        name: &str,
+        version: &str,
+        deps: &[&str],
+        members: &[&str],
+    ) -> Result<Staged> {
         let mut temp = NamedTempFile::new_in(dir)?;
         let mut zip = ZipWriter::new(temp.as_file_mut());
         zip.start_file("extension/package.json", SimpleFileOptions::default())?;
@@ -337,6 +388,7 @@ mod tests {
             &serde_json::json!({
                 "publisher":"Local","name":name,"version":version,"engines":{"vscode":"*"},
                 "extensionDependencies":deps,
+                "extensionPack":members,
             }),
         )?;
         zip.finish()?;
@@ -395,6 +447,141 @@ mod tests {
         assert_eq!(list(dir)?, all);
         assert_eq!(all.len(), 5);
         assert_eq!(details::manifest(&old)?.version, "2.0.0");
+        Ok(())
+    }
+
+    #[test]
+    fn nested_packs_are_optional_but_accepted_members_require_their_dependencies() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let installed = pack(dir, "prior", "1.0.0", &[], &["local.removed"])?.install()?;
+        let start = || {
+            Plan::new(
+                dir,
+                std::slice::from_ref(&installed),
+                BTreeSet::from(["local.session".into()]),
+                pack(
+                    dir,
+                    "root",
+                    "1.0.0",
+                    &["local.prior"],
+                    &[
+                        "Local.Root",
+                        "local.session",
+                        "local.prior",
+                        "local.Member",
+                        "LOCAL.member",
+                    ],
+                )?,
+                "local".into(),
+            )
+        };
+        let mut skipped = start()?;
+        assert!(skipped.missing()?.is_empty());
+        assert_eq!(skipped.optional_members()?, ["local.member"]);
+        assert_eq!(skipped.testing_paths()?.len(), 2);
+        drop(skipped);
+        for outcome in ["wrong-id", "reject", "success"] {
+            let mut plan = start()?;
+            assert!(plan.missing()?.is_empty());
+            let offer = plan.optional_members()?;
+            if outcome == "wrong-id" {
+                assert!(
+                    plan.download_with(&offer, |_, dir| Ok((
+                        stage(dir, "other", "1.0.0", &[])?,
+                        "local".into()
+                    )))
+                    .is_err()
+                );
+                continue;
+            }
+            plan.download_with(&offer, |_, dir| {
+                Ok((
+                    pack(
+                        dir,
+                        "member",
+                        "1.0.0",
+                        &["local.shared", "local.root"],
+                        &["local.nested", "local.root", "local.shared"],
+                    )?,
+                    "verified".into(),
+                ))
+            })?;
+            assert_eq!(plan.missing()?, ["local.shared"]);
+            assert!(plan.testing_paths().is_err());
+            plan.add(stage(dir, "shared", "1.0.0", &[])?, "verified".into())?;
+            assert!(plan.missing()?.is_empty());
+            assert_eq!(plan.optional_members()?, ["local.nested"]);
+            plan.add(
+                pack(dir, "nested", "1.0.0", &[], &["local.member"])?,
+                "verified".into(),
+            )?;
+            assert!(plan.optional_members()?.is_empty());
+            assert_eq!(plan.testing_paths()?.len(), 5);
+            if outcome == "reject" {
+                assert!(plan.commit(|id, _| id != "local.nested").is_err());
+                assert_eq!(list(dir)?.as_slice(), std::slice::from_ref(&installed));
+            } else {
+                assert_eq!(plan.commit(|_, _| true)?.len(), 5);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_or_oversized_pack_offers_do_not_prevent_skipping_members() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let names = (0..MAX_PACKAGES)
+            .map(|i| format!("local.member{i}"))
+            .collect::<Vec<_>>();
+        for ids in [
+            vec!["local.ok", "../bad"],
+            names.iter().map(String::as_str).collect(),
+        ] {
+            let mut plan = Plan::new(
+                dir,
+                &[],
+                Default::default(),
+                pack(dir, "root", "1.0.0", &[], &ids)?,
+                "local".into(),
+            )?;
+            assert!(plan.optional_members().is_err());
+            assert_eq!(plan.testing_paths()?.len(), 1);
+        }
+        assert!(list(dir)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "uses the public Open VSX registry"]
+    fn live_open_vsx_pack() -> Result<()> {
+        let item = &crate::registry::search("vscjava.vscode-java-pack", 0)?.items[0];
+        let info = crate::registry::details::fetch(item)?;
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let (root, source) = crate::registry::download(item, dir)?;
+        let mut plan = Plan::new(dir, &[], Default::default(), root, source)?;
+        assert!(plan.missing()?.is_empty());
+        let ids = plan.optional_members()?;
+        assert!(ids.contains(&"redhat.java".to_owned()));
+        assert_eq!(
+            ids,
+            info.members
+                .iter()
+                .map(|id| id.to_ascii_lowercase())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+        );
+        println!(
+            "{} {} offers {} optional members",
+            item.id,
+            item.version,
+            ids.len()
+        );
+        assert_eq!(plan.testing_paths()?.len(), 1);
+        assert!(list(dir)?.is_empty());
         Ok(())
     }
 
