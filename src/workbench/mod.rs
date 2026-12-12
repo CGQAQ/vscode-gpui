@@ -7,6 +7,7 @@ pub(crate) use debug::EditorAssets;
 mod diagnostics;
 mod files;
 mod icons;
+mod installs;
 mod language;
 mod menus;
 mod notebook;
@@ -83,6 +84,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("next", "View: Open Next Editor", "ctrl-tab"),
     ("previous", "View: Open Previous Editor", "ctrl-shift-tab"),
     ("load", "Extensions: Load Extension Directory…", ""),
+    ("install", "Extensions: Install VSIX for Workspace…", ""),
     ("vsix", "Extensions: Load from VSIX…", ""),
     ("complete", "Trigger Suggest", "ctrl-space"),
     ("languageMode", "Change Language Mode", "cmd-k m"),
@@ -218,6 +220,8 @@ pub struct Workbench {
     host: Option<Host>,
     host_task: Option<Task<()>>,
     extension_paths: Vec<PathBuf>,
+    installed: Vec<PathBuf>,
+    disable_extensions: bool,
     contributions: menus::Contributions,
     themes: Vec<theme::ColorTheme>,
     extensions: Vec<host::Extension>,
@@ -307,6 +311,8 @@ impl Workbench {
             host: None,
             host_task: None,
             extension_paths: launch.extensions,
+            installed: vec![],
+            disable_extensions: launch.disable_extensions,
             contributions: menus::Contributions::new(window, cx),
             themes: theme::builtins(),
             extensions: vec![],
@@ -319,7 +325,19 @@ impl Workbench {
         };
         this.watch_files(window, cx);
         this.refresh_git(cx);
-        if !this.extension_paths.is_empty() {
+        if !this.disable_extensions {
+            match crate::installed::for_workspace(&this.workspace.root)
+                .and_then(|dir| crate::installed::list(&dir))
+            {
+                Ok(paths) => this.installed = paths,
+                Err(err) => this.message(
+                    "error",
+                    format!("Cannot read installed extensions. {err}"),
+                    cx,
+                ),
+            }
+        }
+        if !this.extension_paths.is_empty() || !this.installed.is_empty() {
             this.start_host(window, cx);
         }
         this.title(window);
@@ -416,7 +434,7 @@ impl Workbench {
             "new" => self.new_file(window, cx),
             "openNotebook" | "asNotebook" | "runCell" | "addCode" | "addMarkdown"
             | "deleteCell" => self.notebook_command(cmd.0, window, cx),
-            "open" | "folder" | "load" | "vsix" => self.prompt(cmd.0, window, cx),
+            "open" | "folder" | "load" | "vsix" | "install" => self.prompt(cmd.0, window, cx),
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),

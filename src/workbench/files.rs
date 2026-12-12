@@ -413,8 +413,21 @@ impl Workbench {
         .detach()
     }
 
-    pub(super) fn prompt(&self, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        let files = matches!(kind, "open" | "vsix" | "openNotebook");
+    pub(super) fn prompt(
+        &mut self,
+        kind: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disable_extensions && matches!(kind, "load" | "vsix" | "install") {
+            self.message(
+                "info",
+                "Reopen without --disable-extensions to load extensions.",
+                cx,
+            );
+            return;
+        }
+        let files = matches!(kind, "open" | "vsix" | "openNotebook" | "install");
         let pick = cx.prompt_for_paths(PathPromptOptions {
             files,
             directories: !files,
@@ -440,7 +453,8 @@ impl Workbench {
                 let _=this.update_in(cx,|this,window,cx| match kind {
                     "open"=>{this.open_file(&path,None,window,cx);}
                     "openNotebook"=>this.open_notebook(&path,window,cx),
-                    "folder"=>crate::open(Launch{root:path,files:vec![],extensions:vec![]},cx),
+                    "folder"=>crate::open(Launch{root:path,files:vec![],extensions:vec![],disable_extensions:this.disable_extensions},cx),
+                    "install"=>this.install_vsix(path,window,cx),
                     _=>{
                         let path=path.canonicalize().unwrap_or(path);
                         let count = this.extension_paths.len();

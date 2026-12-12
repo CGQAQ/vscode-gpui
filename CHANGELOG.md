@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.15.0
+
+Added explicit, workspace-specific VSIX installation and removal. The app stages a private copy, asks for trust and reloads installed packages on startup. Session-only loading remains available. Use `--disable-extensions` for recovery.
+
 ## 0.14.0
 
 Added an application-wide color theme picker, built-in dark and light themes and local extension themes. Theme switches update GPUI editor colors, extension events and CSS in running scripted webviews. Try the [Paper theme](examples/paper-theme).

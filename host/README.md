@@ -1,6 +1,6 @@
 # Node extension host
 
-This workbench loads explicitly selected desktop extensions in a Node.js child process. The [Code - OSS 1.150.0 extension host](https://github.com/microsoft/vscode/tree/1.150.0/src/vs/workbench/api) provides the actual `vscode` module, activation, API objects and extension lifecycle. GPUI owns the workbench and buffers. Native webviews render extension HTML.
+This workbench loads explicitly selected or workspace-installed extensions in a Node.js child process. The [Code - OSS 1.150.0 extension host](https://github.com/microsoft/vscode/tree/1.150.0/src/vs/workbench/api) provides the actual `vscode` module, activation, API objects and extension lifecycle. GPUI owns the workbench and buffers. Native webviews render extension HTML.
 
 **Trust both the extension and the workspace before launching.** Extensions can read files, start processes and use the network with your account's privileges. The child process isolates the UI from extension failures but provides no security sandbox. The workspace is reported as trusted. There is no automatic scan of your VS Code profile, workspace extension recommendations or marketplace.
 
@@ -15,7 +15,7 @@ npm test --prefix host
 cargo run -- . --extension examples/workbench-extension
 ```
 
-Open a saved file and run **GPUI: Inspect Active Document** from the Command Palette. Pass `--extension` again for other trusted extension directories or VSIX files. A directory must contain the manifest, compiled entry point and any runtime dependencies. The Rust launcher extracts VSIX files for the session. The host never runs an extension's install scripts.
+Open a saved file and run **GPUI: Inspect Active Document** from the Command Palette. Pass `--extension` again for other trusted extension directories or VSIX files. A directory must contain the manifest, compiled entry point and any runtime dependencies. The Rust launcher extracts VSIX files for the session. **Install VSIX for Workspace** saves a private copy in the application profile, associated with this local workspace. Session-only loads remain available. The host never runs an extension's install scripts.
 
 The first build fetches the pinned GitHub source archive and verifies its SHA-256. Subsequent builds use `host/.cache`. The generated `host/dist/host.mjs` includes the [Microsoft MIT notice](CODE-OSS-LICENSE.txt). Keep the production npm dependencies next to `dist` when packaging. See [macOS packaging](../scripts/README.md). Use `CODE_GPUI_NODE` to select a Node executable in development. Storage defaults to `~/.code-gpui` and can be relocated with `CODE_GPUI_DATA_DIR`.
 

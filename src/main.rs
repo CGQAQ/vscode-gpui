@@ -1,5 +1,6 @@
 mod document;
 mod host;
+mod installed;
 mod terminal;
 mod theme;
 mod vsix;
@@ -20,12 +21,14 @@ struct Launch {
     root: PathBuf,
     files: Vec<PathBuf>,
     extensions: Vec<PathBuf>,
+    disable_extensions: bool,
 }
 
 impl Launch {
     fn parse() -> Result<Self> {
         let mut args = env::args_os().skip(1);
         let mut root = None;
+        let mut disable_extensions = false;
         let mut files = vec![];
         let mut extensions = vec![];
         while let Some(arg) = args.next() {
@@ -35,9 +38,13 @@ impl Launch {
             }
             if arg == "--help" || arg == "-h" {
                 println!(
-                    "code-gpui [folder] [files...] [--extension <trusted-extension-directory-or-vsix>]...\nExtensions run as your user. Only load trusted code in trusted workspaces."
+                    "code-gpui [folder] [files...] [--disable-extensions] [--extension <trusted-extension-directory-or-vsix>]...\nExtensions run as your user. Only load trusted code in trusted workspaces."
                 );
                 std::process::exit(0);
+            }
+            if arg == "--disable-extensions" {
+                disable_extensions = true;
+                continue;
             }
             if arg == "--extension" {
                 extensions.push(
@@ -56,6 +63,10 @@ impl Launch {
                 files.push(path);
             }
         }
+        ensure!(
+            !disable_extensions || extensions.is_empty(),
+            "Choose either --extension or --disable-extensions"
+        );
         let root = root
             .or_else(|| files.first()?.parent().map(PathBuf::from))
             .unwrap_or(env::current_dir()?);
@@ -63,6 +74,7 @@ impl Launch {
             root,
             files,
             extensions,
+            disable_extensions,
         })
     }
 }

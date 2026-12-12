@@ -19,7 +19,13 @@ From this directory, launch the bundled app with a saved Rust file and the [exam
 3. Run **Show Open Documents** to try a native tree view. Click a row to switch to its document.
 4. Open a saved `.txt` file. Type `TO` and run **Trigger Suggest** to complete `TODO: `. **Format Document** trims trailing whitespace in plain text files.
 
-Launching with a folder alone leaves Node stopped until a task or extension needs it. In the Extensions view, choose **Load Extension Directory…** or **Load from VSIX…**. Each command-line `--extension` takes one extension root or local VSIX. Load dependencies explicitly. Extensions are enabled for this session. Loading another extension in the UI restarts the host and closes extension panels.
+## Load or install an extension
+
+Open **Extensions** with **⇧⌘X**. Choose **Load Extension Directory…** or **Load from VSIX…** for this session. Each `--extension` argument also loads one trusted directory or VSIX for the session. Load dependencies explicitly.
+
+Use **Install VSIX for Workspace…** to keep a copy in the Code GPUI profile and load it automatically when this folder reopens. Review the package identity and workspace in the trust dialog. To remove the copy, click **Uninstall** in the Extensions view. Uninstall before switching package versions. Start with `--disable-extensions` to skip installed extensions. Moving a workspace or replacing its directory may require reinstalling.
+
+Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save dirty binary editors and stop tasks or debugging before changing extensions. If no extensions are loaded, the host stays off until needed for a task.
 
 **Trust matters.** The host reports the workspace as trusted. Extensions can read files and run commands as your user. Only load extensions you trust in a workspace you trust. Browser-only bundles also run with local user privileges. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
 

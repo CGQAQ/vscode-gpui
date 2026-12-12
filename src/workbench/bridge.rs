@@ -31,7 +31,15 @@ impl Workbench {
         }
     }
 
-    pub(super) fn start_host(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn can_restart_host(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.tasks.busy() || self.debug.status != host::debug::Status::Idle {
+            self.message(
+                "warn",
+                "Stop active tasks and debugging before changing loaded extensions.",
+                cx,
+            );
+            return false;
+        }
         if self
             .tabs
             .iter()
@@ -52,7 +60,20 @@ impl Workbench {
             );
             return false;
         }
-        let (host, events) = match Host::start(&self.workspace.root, &self.extension_paths) {
+        true
+    }
+
+    pub(super) fn start_host(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.can_restart_host(cx) {
+            return false;
+        }
+        let paths = self
+            .extension_paths
+            .iter()
+            .chain(&self.installed)
+            .cloned()
+            .collect::<Vec<_>>();
+        let (host, events) = match Host::start(&self.workspace.root, &paths) {
             Ok(pair) => pair,
             Err(err) => {
                 self.message("error", format!("{err:#}"), cx);

@@ -39,11 +39,17 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
     let vsix = project.path().join("inspector.vsix");
     sample_archive(&vsix);
+    let installed = crate::installed::for_workspace(&root).unwrap();
+    crate::installed::stage(&vsix, &installed)
+        .unwrap()
+        .install()
+        .unwrap();
+    fs::remove_file(vsix).unwrap();
     let launch = Launch {
+        disable_extensions: false,
         root: root.clone(),
         files: vec![file.clone()],
         extensions: vec![
-            vsix,
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/theme-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/language-fixture"),
@@ -128,7 +134,10 @@ async fn exercise(
         }};
     }
     draw(cx, "");
-    wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
+    wait_for!(|a: &Workbench, _: &App| a.installed.len() == 1
+        && a.extensions
+            .iter()
+            .any(|ext| ext.id == "code-gpui.workbench-extension"));
     key(cx, "cmd-shift-p");
     wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Commands)));
     draw(cx, "palette");

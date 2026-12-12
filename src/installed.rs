@@ -1,0 +1,185 @@
+//! Only explicitly installed VSIX copies in Code GPUI's own profile persist.
+//! A project cannot opt itself in by supplying a .vscode directory.
+use crate::vsix;
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io::{self, Read},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+pub struct Staged {
+    file: NamedTempFile,
+    pub id: String,
+    pub version: String,
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    publisher: String,
+    name: String,
+    version: String,
+    engines: Engines,
+}
+
+#[derive(Deserialize)]
+struct Engines {
+    vscode: String,
+}
+
+fn valid(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+}
+
+fn directory(root: &Path, profile: &Path) -> Result<PathBuf> {
+    let mut key = Sha256::new();
+    key.update(root.canonicalize()?.as_os_str().as_encoded_bytes());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = root.metadata()?;
+        key.update(meta.dev().to_le_bytes());
+        key.update(meta.ino().to_le_bytes());
+    }
+    Ok(profile
+        .join("installed")
+        .join(format!("{:x}", key.finalize())))
+}
+
+pub fn for_workspace(root: &Path) -> Result<PathBuf> {
+    #[cfg(feature = "smoke")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--smoke-test")
+    {
+        return directory(root, &root.with_file_name("smoke-state"));
+    }
+    let profile = std::env::var_os("CODE_GPUI_DATA_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|p| p.join(".code-gpui")))
+        .context("Missing profile directory")?;
+    directory(root, &profile)
+}
+
+pub fn list(dir: &Path) -> Result<Vec<PathBuf>> {
+    if !dir.try_exists()? {
+        return Ok(vec![]);
+    }
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_file()
+            && path.extension().is_some_and(|value| value == "vsix")
+            && let Some((publisher, name)) = path
+                .file_stem()
+                .and_then(|v| v.to_str())
+                .and_then(|s| s.split_once('.'))
+            && valid(publisher)
+            && valid(name)
+        {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    Ok(paths)
+}
+
+// Copy before showing the consent dialog. A later change to the source
+// archive cannot replace the bytes the user was asked to approve.
+pub fn stage(source: &Path, dir: &Path) -> Result<Staged> {
+    let source = File::open(source)?;
+    ensure!(source.metadata()?.is_file(), "Expected a local VSIX file");
+    fs::create_dir_all(dir)?;
+    let mut file = NamedTempFile::new_in(dir)?;
+    let copied = io::copy(&mut source.take(vsix::MAX_ARCHIVE + 1), &mut file)?;
+    ensure!(copied <= vsix::MAX_ARCHIVE, "VSIX exceeds 512 MiB");
+    file.as_file().sync_all()?;
+    let extracted = vsix::extract(file.path())?;
+    let raw = fs::read_to_string(extracted.path().join("package.json"))?;
+    let manifest: Manifest = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
+    ensure!(
+        valid(&manifest.publisher)
+            && valid(&manifest.name)
+            && !manifest.engines.vscode.is_empty()
+            && !manifest.version.is_empty()
+            && !manifest.version.contains(char::is_control),
+        "Invalid VSIX identity"
+    );
+    let id = format!("{}.{}", manifest.publisher, manifest.name).to_ascii_lowercase();
+    Ok(Staged {
+        file,
+        id,
+        version: manifest.version,
+    })
+}
+
+impl Staged {
+    pub fn install(self) -> Result<PathBuf> {
+        let path = self.file.path().with_file_name(format!("{}.vsix", self.id));
+        self.file
+            .persist_noclobber(&path)
+            .context("Cannot install VSIX. Uninstall an existing version first.")?;
+        Ok(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    fn sample(path: &Path, name: &str) -> Result<()> {
+        let mut zip = ZipWriter::new(File::create(path)?);
+        zip.start_file("extension/package.json", SimpleFileOptions::default())?;
+        write!(
+            zip,
+            "{}",
+            serde_json::json!({"publisher":"Local","name":name,"version":"1.0.0","engines":{"vscode":"*"}})
+        )?;
+        zip.finish()?;
+        Ok(())
+    }
+
+    #[test]
+    fn installs_only_the_approved_copy_and_scopes_it_to_one_workspace() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("workspace");
+        let profile = temp.path().join("profile");
+        fs::create_dir(&root)?;
+        let dir = directory(&root, &profile)?;
+        let source = root.join("demo.vsix");
+        sample(&source, "Demo")?;
+        let bytes = fs::read(&source)?;
+        let candidate = stage(&source, &dir)?;
+        assert!(list(&dir)?.is_empty());
+        sample(&source, "other")?;
+        let installed = candidate.install()?;
+        assert_eq!(fs::read(&installed)?, bytes);
+        assert_eq!(list(&dir)?.as_slice(), std::slice::from_ref(&installed));
+        assert!(stage(&installed, &dir)?.install().is_err());
+        fs::rename(&root, temp.path().join("old"))?;
+        fs::create_dir(&root)?;
+        assert!(list(&directory(&root, &profile)?)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_paths_in_extension_names_and_discards_cancelled_installs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("source.vsix");
+        sample(&path, "../bad")?;
+        assert!(stage(&path, dir.path()).is_err());
+        sample(&path, "valid")?;
+        drop(stage(&path, dir.path())?);
+        assert!(list(dir.path())?.is_empty());
+        Ok(())
+    }
+}

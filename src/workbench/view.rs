@@ -642,13 +642,43 @@ impl Workbench {
             .pt(px(4.))
             .child(button("load", "Load Extension Directory…", cx))
             .child(button("vsix", "Load from VSIX…", cx))
+            .when(!self.disable_extensions, |s| {
+                s.child(button("install", "Install VSIX for Workspace…", cx))
+            })
             .child(
                 div()
                     .text_size(px(12.))
                     .text_color(rgb(colors.dim))
                     .child("Only load trusted extensions. They can run code as your user."),
             )
-            .child(label(format!("LOADED   {}", self.extensions.len())).mt(px(10.)));
+            .when(!self.installed.is_empty(), |s| {
+                s.child(label("INSTALLED FOR WORKSPACE").mt(px(10.)))
+            });
+        for (ix, path) in self.installed.iter().enumerate() {
+            let package = path.clone();
+            let id = path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            view = view.child(
+                row()
+                    .gap(px(6.))
+                    .child(div().flex_1().truncate().child(id))
+                    .child(
+                        div()
+                            .id(("uninstall", ix))
+                            .cursor_pointer()
+                            .text_size(px(11.))
+                            .text_color(rgb(colors.link))
+                            .child("Uninstall")
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.uninstall_vsix(package.clone(), w, cx)
+                            })),
+                    ),
+            );
+        }
+        view = view.child(label(format!("LOADED   {}", self.extensions.len())).mt(px(10.)));
         for ext in &self.extensions {
             view = view.child(
                 row()

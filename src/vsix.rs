@@ -12,7 +12,7 @@ use std::{
 use tempfile::TempDir;
 use zip::ZipArchive;
 
-const MAX_ARCHIVE: u64 = 512 * 1024 * 1024;
+pub const MAX_ARCHIVE: u64 = 512 * 1024 * 1024;
 const MAX_CONTENTS: u64 = 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 65_536;
 
