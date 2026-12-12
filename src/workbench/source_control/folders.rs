@@ -1,0 +1,151 @@
+//! Select a workspace folder explicitly. Two folders under the same worktree
+//! remain distinct scopes, so a selection never expands a status request.
+use super::*;
+
+#[derive(Default)]
+pub(in crate::workbench) struct GitFolders {
+    pub selected: usize,
+    // Keep separate input entities so undo and redo cannot leak between drafts.
+    drafts: BTreeMap<usize, CommitBox>,
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn git_root(&self) -> &Path {
+        &self.workspace.project.folders[self.git_folders.selected].path
+    }
+
+    pub(in crate::workbench) fn git_folder_name(&self) -> &str {
+        &self.workspace.project.folders[self.git_folders.selected].name
+    }
+
+    fn can_select_repository(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.workspace.project.folders.len() <= 1 || !self.require_trust(cx) {
+            return false;
+        }
+        if self.git_update.is_some()
+            || self.git_commit.running
+            || self.git_commit.input.read(cx).is_composing()
+        {
+            self.message(
+                "info",
+                "Finish the current Git operation before switching repositories.",
+                cx,
+            );
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn pick_repository(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_select_repository(cx) {
+            return;
+        }
+        let candidates = Repository::candidates(&self.workspace.project);
+        if candidates.is_empty() {
+            return self.message(
+                "info",
+                "No Git repositories found in the workspace folders.",
+                cx,
+            );
+        }
+        self.pick(Picker::Repositories(candidates), w, cx);
+    }
+
+    pub(in crate::workbench) fn select_repository(
+        &mut self,
+        index: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_select_repository(cx) || index >= self.workspace.project.folders.len() {
+            return;
+        }
+        if self.git_folders.selected != index {
+            self.git_task = None;
+            self.git_diff = None;
+            self.git = Repository::default();
+            self.git_collapsed = [false; 2];
+            let next = self
+                .git_folders
+                .drafts
+                .remove(&index)
+                .unwrap_or_else(|| CommitBox::new(w, cx));
+            let previous = std::mem::replace(&mut self.git_commit, next);
+            self.git_folders
+                .drafts
+                .insert(self.git_folders.selected, previous);
+            self.git_folders.selected = index;
+        }
+        self.show_side(Sidebar::Git, w, cx);
+    }
+}
+
+#[cfg(feature = "smoke")]
+pub(in crate::workbench) fn exercise_selection(w: &mut Window, cx: &mut gpui::App) {
+    let sandbox = tempfile::tempdir().unwrap();
+    let mut folders = Vec::new();
+    for name in ["client", "docs", "server"] {
+        let path = sandbox.path().join(name);
+        std::fs::create_dir(&path).unwrap();
+        if name != "docs" {
+            Repository::init_fixture(&path);
+            std::fs::write(path.join("change.txt"), name).unwrap();
+        }
+        folders.push(path);
+    }
+    let project = workspace::Project::open(folders).unwrap();
+    let view = cx.new(|cx| {
+        Workbench::new(
+            Launch {
+                project,
+                files: vec![],
+                extensions: vec![],
+                disable_extensions: true,
+            },
+            w,
+            cx,
+        )
+    });
+    view.update(cx, |app, cx| {
+        app.git = Repository::load(app.git_root());
+        let stale = app.git.changes[0].clone();
+        app.git_commit
+            .input
+            .update(cx, |input, cx| input.set_value("Client draft", w, cx));
+        app.command(&Cmd("git.selectRepository"), w, cx);
+        assert_eq!(app.choices.len(), 2);
+        app.query
+            .update(cx, |input, cx| input.set_value("server", w, cx));
+        app.filter(cx);
+        assert_eq!(app.choices[0].index, 2);
+        app.choose(0, w, cx);
+        assert_eq!(app.git_folder_name(), "server");
+        assert!(app.git.changes.is_empty());
+        assert!(app.git_commit.input.read(cx).value().is_empty());
+        app.git = Repository::load(app.git_root());
+        app.update_index(stale, w, cx);
+        assert!(app.git_update.is_none());
+        app.git_commit
+            .input
+            .update(cx, |input, cx| input.set_value("Server draft", w, cx));
+        app.git_commit.running = true;
+        app.select_repository(0, w, cx);
+        assert_eq!(app.git_folder_name(), "server");
+        app.git_commit.running = false;
+        app.select_repository(0, w, cx);
+        assert_eq!(
+            app.git_commit.input.read(cx).value().as_ref(),
+            "Client draft"
+        );
+        app.select_repository(2, w, cx);
+        assert_eq!(
+            app.git_commit.input.read(cx).value().as_ref(),
+            "Server draft"
+        );
+        app.git_task = None;
+        app.finish_session(true).unwrap();
+    });
+    println!(
+        "Verified multi-root repository selection, stale row rejection and isolated commit drafts."
+    );
+}

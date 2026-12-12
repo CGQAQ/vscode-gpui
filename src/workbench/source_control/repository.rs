@@ -212,9 +212,27 @@ impl Repository {
         })
     }
 
+    #[cfg(feature = "smoke")]
+    pub(super) fn init_fixture(path: &Path) {
+        output(git(path).args(["init", "--template=", "-b", "main"]), 4096).unwrap();
+    }
+
+    pub(super) fn candidates(project: &crate::workspace::Project) -> Vec<usize> {
+        project
+            .folders
+            .iter()
+            .enumerate()
+            .filter_map(|(index, folder)| Self::worktree(&folder.path).map(|_| index))
+            .collect()
+    }
+
+    fn worktree(root: &Path) -> Option<&Path> {
+        root.ancestors().find(|dir| dir.join(".git").exists())
+    }
+
     fn discover(root: &Path) -> Result<Self> {
         let root = root.canonicalize()?;
-        let Some(repo) = root.ancestors().find(|dir| dir.join(".git").exists()) else {
+        let Some(repo) = Self::worktree(&root) else {
             return Ok(Self::default());
         };
         let relative = root.strip_prefix(repo)?;
@@ -524,6 +542,59 @@ mod tests {
             self.run(&["add", "-A"]);
             self.run(&["commit", "-qm", message]);
         }
+    }
+
+    #[test]
+    fn multi_root_candidates_preserve_workspace_indices_and_nested_scope() -> Result<()> {
+        let a = Fixture::new();
+        let b = Fixture::new();
+        let plain = tempfile::tempdir()?;
+        let inner = b.root.join("inner");
+        fs::create_dir(&inner)?;
+        b.write("outside", "excluded");
+        b.write("inner/file", "inside");
+        let project = crate::workspace::Project::open(vec![
+            a.root.clone(),
+            plain.path().to_owned(),
+            inner.clone(),
+            b.root.clone(),
+        ])?;
+        let candidates = Repository::candidates(&project);
+        assert_eq!(candidates, [0, 2, 3]);
+        let selected = &project.folders[candidates[1]].path;
+        let repo = Repository::load(selected);
+        assert_eq!(repo.changes.len(), 1);
+        assert_eq!(repo.changes[0].path, inner.join("file"));
+        assert_eq!(Branches::load(selected)?.root, b.root);
+        Ok(())
+    }
+
+    #[test]
+    fn multi_root_staging_branch_and_commit_are_isolated() -> Result<()> {
+        let a = Fixture::new();
+        let b = Fixture::new();
+        for repo in [&a, &b] {
+            repo.write("same.txt", "base");
+            repo.commit("initial");
+            repo.write("same.txt", "changed");
+        }
+        b.run(&["config", "user.name", "Fixture"]);
+        b.run(&["config", "user.email", "fixture@example.invalid"]);
+        let project = crate::workspace::Project::open(vec![a.root.clone(), b.root.clone()])?;
+        let selected = &project.folders[Repository::candidates(&project)[1]].path;
+        let first = a.load();
+        let change = Repository::load(selected).changes.remove(0);
+        assert!(!first.changes.contains(&change));
+        change.stage(true)?;
+        assert_eq!(a.load(), first);
+        let plan = Repository::load(selected).prepare_commit("second only".into())?;
+        assert_eq!(plan.root.as_ref(), selected);
+        plan.run()?;
+        Branches::load(selected)?.switch("second-branch", true)?;
+        assert_eq!(b.load().branch, "second-branch");
+        assert!(b.load().changes.is_empty());
+        assert_eq!(a.load(), first);
+        Ok(())
     }
 
     #[test]

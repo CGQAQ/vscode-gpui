@@ -11,6 +11,37 @@ impl Workbench {
         let empty = col()
             .flex_1()
             .min_h_0()
+            .when(self.workspace.project.folders.len() > 1, |s| {
+                let tip = format!("Select Repository — {}", self.git_root().display());
+                s.child(
+                    row()
+                        .id("git.selectRepository")
+                        .h(px(30.))
+                        .mx(px(12.))
+                        .mb(px(6.))
+                        .px(px(6.))
+                        .flex_shrink_0()
+                        .gap(px(6.))
+                        .rounded(px(3.))
+                        .text_size(px(12.))
+                        .bg(rgb(colors.input))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(colors.hover)))
+                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .child(icon(icons::SOURCE_CONTROL, 14., colors.sidebar_text))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(self.git_folder_name().to_owned()),
+                        )
+                        .child(icon(icons::CHEVRON_DOWN, 14., colors.sidebar_text))
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            app.git_command("git.selectRepository", w, cx)
+                        })),
+                )
+            })
             .when(!self.git.branch.is_empty(), |s| {
                 s.child(self.commit_controls(cx))
             });
@@ -145,7 +176,7 @@ impl Workbench {
         let path = &change.path;
         let current = matches!(self.tabs.get(self.active),Some(Tab::Diff(editor,_))
             if editor.git.as_ref().is_some_and(|(file,staged)|file==path && *staged==change.staged));
-        let relative = path.strip_prefix(&self.workspace.root).unwrap_or(path);
+        let relative = path.strip_prefix(self.git_root()).unwrap_or(path);
         let dir = relative
             .parent()
             .map_or_else(String::new, |p| p.to_string_lossy().into_owned());

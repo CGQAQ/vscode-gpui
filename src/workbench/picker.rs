@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 
 pub(super) enum Picker {
     Commands,
+    Repositories(Vec<usize>),
     Branches {
         list: Option<source_control::Branches>,
         _load: Task<()>,
@@ -70,6 +71,7 @@ impl Picker {
             Self::Modes(_) => "Select Language Mode",
             Self::Themes => "Select Color Theme",
             Self::IconThemes { .. } => "Select File Icon Theme",
+            Self::Repositories(_) => "Select a Git repository",
             Self::Branches { .. } => "Select a local branch to switch to",
             Self::NewBranch(_) => "Enter a new branch name",
             Self::Commands => "Type the name of a command to run",
@@ -208,6 +210,21 @@ impl Workbench {
             }
         };
         match picker {
+            Picker::Repositories(candidates) => {
+                for &index in candidates {
+                    let folder = &self.workspace.project.folders[index];
+                    let mark = if index == self.git_folders.selected {
+                        "✓ "
+                    } else {
+                        ""
+                    };
+                    add(
+                        index,
+                        &folder.name,
+                        &format!("{mark}{}", folder.path.display()),
+                    );
+                }
+            }
             Picker::Branches {
                 list: Some(list), ..
             } => {
@@ -289,6 +306,9 @@ impl Workbench {
                         "navigate.next" if diff => "Go to Next Change",
                         "navigate.prev" if diff => "Go to Previous Change",
                         "highlight.trigger" if diff => continue,
+                        "git.selectRepository" if self.workspace.project.folders.len() <= 1 => {
+                            continue;
+                        }
                         _ => title,
                     };
                     let shortcut = self.palette_shortcut(id, key, cx);
@@ -471,6 +491,11 @@ impl Workbench {
             Picker::Files => {
                 if let Some(path) = item.and_then(|ix| self.quick_files.get(ix)).cloned() {
                     self.open_file(&path, None, window, cx);
+                }
+            }
+            Picker::Repositories(_) => {
+                if let Some(index) = item {
+                    self.select_repository(index, window, cx);
                 }
             }
             Picker::Branches {

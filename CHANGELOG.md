@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.67.0
+
+Select a repository in a multi-folder workspace from Source Control. Branch operations, staging and commit reviews use the selected folder. Each folder retains its own commit draft while the window stays open.
+
 ## 0.66.0
 
 Run and Debug lists launch configurations by folder and from the workspace file. Folder-aware providers, working directories and named variables use the selected scope.

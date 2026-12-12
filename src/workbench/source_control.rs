@@ -1,9 +1,13 @@
 //! Git status, immutable comparisons, single-path index operations and staged commits.
 mod branches;
 mod commit;
+mod folders;
 mod repository;
 use super::*;
 pub(super) use commit::CommitBox;
+pub(super) use folders::GitFolders;
+#[cfg(feature = "smoke")]
+pub(super) use folders::exercise_selection;
 pub(super) use repository::{Branches, Change, Repository};
 
 impl Workbench {
@@ -30,14 +34,22 @@ impl Workbench {
     }
 
     pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
-        if !self.trust.trusted || !self.require_trust(cx) {
+        if self.git_update.is_some()
+            || self.git_commit.running
+            || !self.trust.trusted
+            || !self.require_trust(cx)
+        {
             return;
         }
-        let root = self.workspace.root.clone();
+        let root = self.git_root().to_owned();
+        let selected = self.git_folders.selected;
         let load = cx.background_spawn(async move { Repository::load(&root) });
         self.git_task = Some(cx.spawn(async move |this, cx| {
             let git = load.await;
             let _ = this.update(cx, |this, cx| {
+                if selected != this.git_folders.selected || !this.trust.trusted {
+                    return;
+                }
                 this.git_task = None;
                 if this.git != git {
                     this.git = git;
@@ -50,6 +62,9 @@ impl Workbench {
     pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
         if !self.require_trust(cx) {
             return;
+        }
+        if command == "git.selectRepository" {
+            return self.pick_repository(w, cx);
         }
         if matches!(command, "git.checkout" | "git.branch") {
             return self.pick_branch(command == "git.branch", w, cx);
@@ -105,6 +120,9 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
+        if !self.git.changes.contains(&change) {
+            return;
+        }
         let dirty = self
             .index(&change.path)
             .and_then(|ix| self.tabs[ix].doc())
@@ -156,7 +174,12 @@ impl Workbench {
         if self.git_update.is_some() || self.git_commit.running {
             return;
         }
+        if !self.git.changes.contains(&change) {
+            return;
+        }
         if change.conflict {
+            self.git_update = Some(change.path.clone());
+            self.git_task = None;
             let prompt = w.prompt(
                 PromptLevel::Warning,
                 &format!("Mark {} as resolved?", name(&change.path)),
@@ -165,9 +188,14 @@ impl Workbench {
                 cx,
             );
             cx.spawn(async move |this, cx| {
-                if matches!(prompt.await, Ok(0)) {
-                    let _ = this.update(cx, |app, cx| app.stage_change(change, cx));
-                }
+                let approved = matches!(prompt.await, Ok(0));
+                let _ = this.update(cx, |app, cx| {
+                    app.git_update = None;
+                    if approved {
+                        app.stage_change(change, cx);
+                    }
+                    cx.notify();
+                });
             })
             .detach();
         } else {
@@ -196,7 +224,7 @@ impl Workbench {
         }
         self.git_update = Some(change.path.clone());
         self.git_task = None;
-        let root = self.workspace.root.clone();
+        let root = self.git_root().to_owned();
         let task = cx.background_spawn(async move {
             let result = change.stage(!change.staged);
             (result, Repository::load(&root))

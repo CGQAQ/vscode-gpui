@@ -148,6 +148,8 @@ Press **⌘1** or **⌘2** to focus a group. Drag the divider to resize it and d
 
 ## Review changes in Git
 
+In a multi-folder workspace, use the dropdown at the top of Source Control or run **Git: Select Repository…**. It starts on the first folder. Switching repositories keeps separate commit drafts for the life of the window.
+
 Click the branch in the status bar or run **Git: Checkout to…** to see local branches. Choose **Create new branch…** to start from the current HEAD. Review the repository and destination before confirming. The switch covers the entire checkout, including when you opened a subfolder. Git can run configured hooks and filters. The editor keeps unsaved buffers and reports disk conflicts.
 
 Press **⌃⇧G** to open Source Control. Click an entry under **Staged Changes** to compare HEAD with the Git index. Under **Changes**, the comparison shows the index against the working file, including unsaved text when the file is open. A partially staged file appears in both sections. Use the open-file icon on a row to edit the file. Click a row again to refresh its comparison.

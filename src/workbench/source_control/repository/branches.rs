@@ -12,9 +12,7 @@ pub(in crate::workbench) struct Branches {
 impl Branches {
     pub(in crate::workbench) fn load(workspace: &Path) -> Result<Self> {
         let root = workspace.canonicalize()?;
-        let root = root
-            .ancestors()
-            .find(|dir| dir.join(".git").exists())
+        let root = Repository::worktree(&root)
             .context("Open a Git repository first.")?
             .to_owned();
         let status = Repository::status(&root, Path::new("."))?;

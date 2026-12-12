@@ -1393,13 +1393,18 @@ impl Workbench {
                 )
             })
             .when(!self.git.branch.is_empty(), |s| {
+                let label = if self.workspace.project.folders.len() > 1 {
+                    format!("{} • {}", self.git_folder_name(), self.git.branch)
+                } else {
+                    self.git.branch.clone()
+                };
                 s.child(
                     row()
                         .id("branch")
                         .cursor_pointer()
                         .gap(px(4.))
                         .child(icon(icons::GIT_BRANCH, 14., colors.status_text))
-                        .child(self.git.branch.clone())
+                        .child(div().max_w(px(225.)).truncate().child(label))
                         .tooltip(|w, cx| Tooltip::new("Switch Branch").build(w, cx))
                         .on_click(
                             cx.listener(|this, _, w, cx| this.git_command("git.checkout", w, cx)),

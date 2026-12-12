@@ -71,9 +71,11 @@ impl Workbench {
         );
         self.git_commit.running = true;
         self.git_task = None;
-        let workspace = self.workspace.root.clone();
+        let workspace = self.git_root().to_owned();
         cx.spawn_in(w, async move |this, cx| {
-            if !matches!(prompt.await, Ok(0)) {
+            if !matches!(prompt.await, Ok(0))
+                || !matches!(this.update(cx, |app, cx| app.require_trust(cx)), Ok(true))
+            {
                 let _ = this.update(cx, |app, cx| {
                     app.git_commit.running = false;
                     cx.notify();

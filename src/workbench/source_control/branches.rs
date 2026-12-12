@@ -10,7 +10,7 @@ impl Workbench {
         if self.git_update.is_some() || self.git_commit.running {
             return;
         }
-        let root = self.workspace.root.clone();
+        let root = self.git_root().to_owned();
         let load = cx.background_spawn(async move { Branches::load(&root) });
         let task = cx.spawn_in(w, async move |this, cx| {
             let list = load.await;
@@ -89,7 +89,7 @@ impl Workbench {
         );
         self.git_update = Some(branches.root.clone());
         self.git_task = None;
-        let root = self.workspace.root.clone();
+        let root = self.git_root().to_owned();
         cx.spawn_in(w, async move |this, cx| {
             let approved = matches!(prompt.await, Ok(0));
             let ready = this.update(cx, |app, cx| {

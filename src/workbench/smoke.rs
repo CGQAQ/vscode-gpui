@@ -158,6 +158,7 @@ pub(crate) fn run(cx: &mut App) {
     let opened = gpui_kit::open_window(options, cx, |w, cx| {
         super::session::exercise_restore(w, cx);
         super::trust::exercise(w, cx);
+        super::source_control::exercise_selection(w, cx);
         cx.new(|cx| Workbench::new(launch, w, cx))
     });
     cx.spawn(async move |cx| {
