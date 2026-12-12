@@ -13,6 +13,9 @@ cargo run --locked -- "$scratch" "$scratch/notes.gpnb" --extension examples/note
 1. Run **Notebook: Reopen Active File as Notebook** in the command palette. For a binary format, use **Notebook: Open Notebook…** instead of opening it as text.
 2. Edit the code cell and press **Shift+Enter** or click **Run**. If more than one compatible controller is available, select a kernel. **Stop** forwards cancellation to the controller.
 3. Use **+ Code** or **+ Markdown** to insert a cell below the current cell. **Delete** removes a cell. **⌘S** saves through the extension serializer. The editor checks for external modifications before replacing the file.
+4. Choose **File → Save As…** and give the copy a new name matching the same notebook type, such as `results.gpnb`. The copy takes the original tab’s place and keeps the selected cell. Subsequent saves update the copy. The original file remains unchanged.
+
+Finish running cells before using Save As. Choose an existing folder on a filesystem that supports hard links. This lets the host publish the complete file without overwriting a destination created while the serializer was running. If the notebook changes while saving, the original stays open.
 
 Only run code with a kernel and workspace you trust. The app does not execute cells when you open a notebook.
 
@@ -32,4 +35,4 @@ Static notebook preloads and scripts from the selected controller run before ren
 
 Each notebook can display up to eight webview outputs at once. A custom item and its metadata must fit in 1 MiB. Larger or unsupported outputs fall back to a native preview.
 
-Save As, extension-driven notebook workspace edits, and complete Jupyter compatibility are outside this implementation. Close notebook tabs before changing loaded extensions, since that restarts the host.
+Extension-driven notebook workspace edits and complete Jupyter compatibility are outside this implementation. Close notebook tabs before changing loaded extensions, since that restarts the host.

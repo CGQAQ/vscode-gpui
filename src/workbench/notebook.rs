@@ -35,6 +35,7 @@ pub(super) struct Notebook {
     pub(super) selected: usize,
     scroll: ScrollHandle,
     revision: u64,
+    saving_as: Option<PathBuf>,
     saving: Option<bool>, // whether to close after a successful save
     disconnected: bool,
 }
@@ -89,6 +90,7 @@ impl Workbench {
         for tab in &mut self.tabs {
             if let Tab::Notebook(book) = tab {
                 book.disconnected = true;
+                book.saving_as = None;
                 book.saving = None;
                 for cell in &mut book.cells {
                     cell.running = false;
@@ -237,6 +239,14 @@ impl Workbench {
             self.message("error", "The notebook extension host has stopped.", cx);
             return;
         }
+        if command == "runCell" && book.saving_as.is_some() {
+            self.message(
+                "info",
+                "Wait for Save As to finish before starting a cell.",
+                cx,
+            );
+            return;
+        }
         let index = index.unwrap_or(book.selected);
         let event = match command {
             "addCode" | "addMarkdown" => {
@@ -316,6 +326,67 @@ impl Workbench {
         cx.notify();
     }
 
+    pub(super) fn prompt_notebook_as(
+        &self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Notebook(book)) = self.tabs.get(ix) else {
+            return;
+        };
+        let id = book.id.clone();
+        let folder = book.path.parent().unwrap_or(&self.workspace.root);
+        let prompt = cx.prompt_for_new_path(folder, Some(&format!("Copy of {}", book.title)));
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(path))) = prompt.await {
+                let _ = this.update_in(cx, |app, _, cx| {
+                    if let Some(ix) = app.notebook_by_id(&id)
+                        && let Err(error) = app.save_notebook_as(ix, path)
+                    {
+                        app.message("error", error.to_string(), cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn save_notebook_as(&mut self, ix: usize, path: PathBuf) -> anyhow::Result<()> {
+        let parent = path
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("Missing destination folder"))?;
+        let name = path
+            .file_name()
+            .ok_or_else(|| anyhow::anyhow!("Missing notebook name"))?;
+        let path = workspace::canonicalize(parent)?.join(name);
+        anyhow::ensure!(
+            self.index(&path).is_none() && self.notebook_index(&path).is_none(),
+            "The destination is open in another tab"
+        );
+        anyhow::ensure!(
+            !path.try_exists()?,
+            "Destination already exists. Choose a new notebook name."
+        );
+        let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
+            anyhow::bail!("Notebook closed")
+        };
+        anyhow::ensure!(
+            !book.disconnected && self.host.is_some(),
+            "Notebook extension host disconnected"
+        );
+        anyhow::ensure!(
+            !book.saving() && !book.cells.iter().any(|cell| cell.running),
+            "Wait for the notebook save or execution to finish."
+        );
+        book.saving = Some(false);
+        book.saving_as = Some(path.clone());
+        let event =
+            json!({"type":"notebook","op":"saveAs","path":path,"id":book.id,"cell":book.selected});
+        self.send(event);
+        Ok(())
+    }
+
     pub(super) fn save_notebook(&mut self, ix: usize, close: bool) -> anyhow::Result<()> {
         let Tab::Notebook(book) = &mut self.tabs[ix] else {
             unreachable!()
@@ -387,6 +458,7 @@ impl Workbench {
         let NotebookEvent { id, action } = event;
         if let Action::Opened {
             path,
+            source,
             reopen,
             cell,
             view_type,
@@ -394,6 +466,37 @@ impl Workbench {
             cells,
         } = action
         {
+            let mut replace = None;
+            if let Some(source) = source {
+                let index = self.notebook_by_id(&source.id);
+                let collision = self.index(&path).is_some() || self.notebook_index(&path).is_some();
+                if let Some(ix) = index
+                    && let Tab::Notebook(book) = &mut self.tabs[ix]
+                    && book.saving_as.as_ref() == Some(&path)
+                {
+                    book.saving = None;
+                    book.saving_as = None;
+                    if source.unchanged
+                        && book.revision == source.revision
+                        && !collision
+                        && !book
+                            .cells
+                            .iter()
+                            .any(|cell| cell.running || cell.editor.read(cx).is_composing())
+                    {
+                        replace = Some(ix);
+                    }
+                }
+                self.workspace.refresh();
+                self.refresh_git(cx);
+                self.record_recent(recent::Entry::File(path.clone()), cx);
+                if replace.is_none() {
+                    self.send(json!({"type":"notebook","op":"close","id":id}));
+                    self.message("warn", format!("Saved a copy at {}. The original editor was kept because the notebook or destination changed.",path.display()),cx);
+                    return;
+                }
+                self.send(json!({"type":"notebook","op":"close","id":source.id}));
+            }
             if let Some(ix) = self.index(&path) {
                 if reopen.is_some() {
                     self.send(json!({"type":"notebook","op":"close","id":id}));
@@ -418,7 +521,7 @@ impl Workbench {
             self.workspace.reveal(&path);
             let scroll = ScrollHandle::default();
             scroll.scroll_to_item(selected);
-            self.tabs.push(Tab::Notebook(Box::new(Notebook {
+            let tab = Tab::Notebook(Box::new(Notebook {
                 id,
                 title: name(&path),
                 path,
@@ -432,8 +535,20 @@ impl Workbench {
                 revision: 0,
                 dirty: false,
                 saving: None,
+                saving_as: None,
                 disconnected: false,
-            })));
+            }));
+            if let Some(ix) = replace {
+                self.tabs[ix] = tab;
+                if self.active == ix {
+                    self.activate(ix, false, window, cx);
+                } else {
+                    self.sync_tabs();
+                    self.sync_notebook_focus();
+                }
+                return;
+            }
+            self.tabs.push(tab);
             self.activate(self.tabs.len() - 1, false, window, cx);
             if let Some(slot) = reopen {
                 self.place_reopened(self.active, slot);
@@ -483,6 +598,7 @@ impl Workbench {
                 self.refresh_git(cx);
             }
             Action::Failed { message } => {
+                book.saving_as = None;
                 book.saving = None;
                 self.message("error", message, cx);
             }
@@ -534,6 +650,7 @@ mod tests {
             revision: 1,
             dirty: true,
             saving: Some(true),
+            saving_as: None,
             disconnected: false,
         };
         book.changed();

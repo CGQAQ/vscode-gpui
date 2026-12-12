@@ -161,6 +161,10 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_AS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/notebook-extension")];
+    }
     if std::env::var_os("CODE_GPUI_TASK_INPUTS_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/input-fixture")];
@@ -2103,6 +2107,43 @@ async fn exercise(
         draw(cx, "reopen-editor");
         eprintln!(
             "Verified Reopen Closed Editor, pinned groups, UTF-16 selections, batches and already-open guards."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_AS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let path = root.join("source.gpnb");
+        let target = root.join("copy.gpnb");
+        let original = r#"{"cells":[{"language":"plaintext","text":"hello"}]}"#;
+        fs::write(&path, original).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.open_notebook(&path, w, cx))
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.notebook_index(&path) == Some(app.active));
+        let slot = view
+            .downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("addCode"), w, cx);
+                assert!(app.tabs[app.active].dirty());
+                assert!(app.save(app.active, Some(file.clone()), w, cx).is_err());
+                app.save(app.active, Some(target.clone()), w, cx).unwrap();
+                app.active
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.notebook_index(&target) == Some(slot));
+        view.downgrade().update_in(cx, |app,w,cx| {
+            assert_eq!(app.active,slot);
+            assert!(app.notebook_index(&path).is_none());
+            assert!(matches!(&app.tabs[slot],Tab::Notebook(book) if !book.dirty && book.selected == 1));
+            app.command(&Cmd("addMarkdown"),w,cx);
+            app.command(&Cmd("save"),w,cx);
+        }).unwrap();
+        wait_for!(|app: &Workbench, _: &App| !app.tabs[slot].dirty());
+        let copy: Value = serde_json::from_slice(&fs::read(&target).unwrap()).unwrap();
+        assert_eq!(copy["cells"].as_array().unwrap().len(), 3);
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        println!(
+            "Verified notebook Save As, selected cell, destination collision guard and subsequent Save."
         );
         return;
     }

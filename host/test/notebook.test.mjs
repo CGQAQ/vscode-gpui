@@ -134,3 +134,84 @@ test('Notebook preview budgets apply across cells without dropping subsequent te
   assert.equal(event.cells[2].output, '[image/jpeg]\ncaption');
   await h.stop();
 });
+
+test('Save As round-trips provider data and targets future saves at a new notebook', async t => {
+  const p = project(t);
+  const path = join(p.root, 'original.gpnb');
+  const target = join(p.root, 'new notebook.gpnb');
+  const original = JSON.stringify({ metadata: { opaque: 14 }, cells: [
+    { language: 'markdown', text: '# Header', outputs: [[{ mime: 'image/png', base64: 'AAH/' }]] },
+    { language: 'plaintext', text: 'initial' },
+  ] });
+  writeFileSync(path, original);
+  const h = await launch(t, p, extension);
+  const next = async op => {
+    const { event } = await h.next('notebook');
+    assert.equal(event.op, op);
+    return event;
+  };
+  h.send({ type: 'notebook', op: 'open', path });
+  const { id } = await next('opened');
+  const send = (op, args) => h.send({ type: 'notebook', id, op, ...args });
+  send('text', { handle: 1, text: 'edited 😀' });
+  send('saveAs', { path });
+  assert.match((await next('failed')).message, /already open/);
+  send('saveAs', { path: p.path });
+  assert.match((await next('failed')).message, /No contributed notebook/);
+  send('saveAs', { path: target, cell: 1 });
+  const copy = await next('opened');
+  assert.notEqual(copy.id, id);
+  assert.equal(copy.cell, 1);
+  assert.deepEqual(copy.source, { id, revision: 1, unchanged: true });
+  assert.equal(copy.path, target);
+  assert.equal(copy.cells[1].text, 'edited 😀');
+  assert.equal(JSON.parse(readFileSync(target)).metadata.opaque, 14);
+  assert.equal(JSON.parse(readFileSync(target)).cells[0].outputs[0][0].base64, 'AAH/');
+  send('close');
+  send('text', { id: copy.id, handle: 1, text: 'second edit' });
+  send('save', { id: copy.id });
+  assert.equal((await next('saved')).clean, true);
+  assert.equal(JSON.parse(readFileSync(target)).cells[1].text, 'second edit');
+  assert.equal(readFileSync(path, 'utf8'), original);
+  assert.equal(readFileSync(p.path, 'utf8'), 'source');
+  await h.stop();
+});
+
+test('Save As detects concurrent edits and never overwrites a racing destination', async t => {
+  const p = project(t);
+  const path = join(p.root, 'original.slow');
+  const target = join(p.root, 'copy.slow');
+  writeFileSync(path, 'original');
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'slow', publisher: 'test', version: '1.0.0', main: './index.cjs', engines: { vscode: '^1.90.0' },
+    contributes: { notebooks: [{ type: 'test.slow', selector: [{ filenamePattern: '*.slow' }] }] },
+  }));
+  writeFileSync(join(p.dir, 'index.cjs'), `
+    const v = require('vscode');
+    exports.activate = () => v.workspace.registerNotebookSerializer('test.slow', {
+      deserializeNotebook: data => new v.NotebookData([new v.NotebookCellData(2, Buffer.from(data).toString(), 'plaintext')]),
+      async serializeNotebook(data) {
+        await v.window.showQuickPick(['Continue']);
+        return Buffer.from(data.cells[0].value);
+      },
+    });
+  `);
+  const h = await launch(t, p, p.dir);
+  h.send({ type: 'notebook', op: 'open', path });
+  const { event: { id } } = await h.next('notebook');
+  const save = () => h.send({ type: 'notebook', op: 'saveAs', id, path: target });
+  save();
+  const pending = await h.next('pick');
+  h.send({ type: 'notebook', op: 'text', id, handle: 0, text: 'newer' });
+  h.result(pending, 0);
+  assert.match((await h.next('notebook')).event.message, /changed during Save As/);
+  assert.throws(() => readFileSync(target), { code: 'ENOENT' });
+  save();
+  const racing = await h.next('pick');
+  writeFileSync(target, 'created externally');
+  h.result(racing, 0);
+  assert.match((await h.next('notebook')).event.message, /already exists/);
+  assert.equal(readFileSync(target, 'utf8'), 'created externally');
+  assert.equal(readFileSync(path, 'utf8'), 'original');
+  await h.stop();
+});

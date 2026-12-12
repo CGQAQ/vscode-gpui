@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.118.0
+
+Save As creates a new notebook through its registered serializer and keeps the current cell selected. The original file stays untouched. If the notebook changes while saving, the original editor stays open with those edits.
+
 ## 0.117.0
 
 Use Save As in binary custom editors to write a new file through the extension, including when the original file changed externally. The new editor takes the original tab’s position and pin. If another edit arrives while saving, the original stays open with the new changes.

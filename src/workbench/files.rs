@@ -468,7 +468,9 @@ impl Workbench {
             return Ok(());
         }
         if matches!(self.tabs.get(ix), Some(Tab::Notebook(_))) {
-            ensure!(destination.is_none(), "Notebook Save As is unavailable");
+            if let Some(path) = destination {
+                return self.save_notebook_as(ix, path);
+            }
             return self.save_notebook(ix, false);
         }
         let doc = self
@@ -558,11 +560,7 @@ impl Workbench {
         }
         if matches!(self.tabs.get(self.active), Some(Tab::Notebook(_))) {
             if save_as {
-                self.message(
-                    "info",
-                    "Notebook Save As is unavailable. Use Save to update the original.",
-                    cx,
-                );
+                self.prompt_notebook_as(self.active, window, cx);
             } else if let Err(e) = self.save_notebook(self.active, false) {
                 self.message("error", e.to_string(), cx);
             }

@@ -51,6 +51,13 @@ pub struct Cell {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct SaveAsSource {
+    pub id: String,
+    pub revision: u64,
+    pub unchanged: bool,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct NotebookEvent {
     pub id: String,
     #[serde(flatten)]
@@ -62,6 +69,7 @@ pub struct NotebookEvent {
 pub enum Action {
     Opened {
         path: PathBuf,
+        source: Option<SaveAsSource>,
         reopen: Option<crate::workbench::reopen::Slot>,
         cell: Option<usize>,
         view_type: String,

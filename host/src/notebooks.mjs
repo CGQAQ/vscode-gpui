@@ -3,7 +3,7 @@
 import { createRenderers } from './notebook-renderers.mjs';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { basename, dirname, join, matchesGlob } from 'node:path';
+import { basename, dirname, isAbsolute, join, matchesGlob } from 'node:path';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
@@ -43,6 +43,30 @@ async function persist(book, data) {
     if (book.closed) throw new Error('Notebook closed during save');
     await fs.rename(tmp, path);
     book.saved = data;
+  } finally { await fs.rm(tmp, { force: true }); }
+}
+
+// Save As always creates a new file. Linking a complete, synced sibling
+// publishes the bytes only if the target is still absent at commit time.
+async function publishCopy(path, { book, bytes, versionId, revision }) {
+  const parent = dirname(path);
+  if (!isAbsolute(path) || URI.file(await fs.realpath(parent)).fsPath !== parent) {
+    throw new Error('Choose a destination in an existing local folder.');
+  }
+  const tmp = join(parent, '.notebook-' + randomUUID());
+  const out = await fs.open(tmp, 'wx', 0o600);
+  try {
+    try {
+      await out.writeFile(bytes);
+      await out.sync();
+    } finally { await out.close(); }
+    if (book.closed || versionId !== book.versionId || revision !== book.revision) {
+      throw new Error('Notebook changed during Save As. Try again.');
+    }
+    await fs.link(tmp, path).catch(error => {
+      if (error.code === 'EEXIST') throw new Error('Destination already exists. Choose a new notebook name.');
+      throw error;
+    });
   } finally { await fs.rm(tmp, { force: true }); }
 }
 
@@ -155,7 +179,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     try { return await task; } finally { opening.delete(path); }
   }
 
-  async function load(path, reopen, cell) {
+  async function load(path, reopen, cell, copy) {
     const matches = pattern => typeof pattern === 'string' &&
       (matchesGlob(basename(path), pattern) || matchesGlob(path, pattern));
     const viewType = types.find(type => type.selector?.some(s =>
@@ -164,8 +188,12 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     await Promise.all(['onNotebookSerializer:' + viewType, 'onNotebook:' + viewType, 'onNotebook:*'].map(activate));
     const serializer = serializers.get(viewType);
     if (!serializer) throw new Error('No notebook serializer registered for ' + viewType);
-    const saved = await read(path);
+    if (copy && copy.book.serializer !== serializer) {
+      throw new Error('Choose a file matching the current notebook type.');
+    }
+    const saved = copy?.bytes ?? await read(path);
     const { value: data } = await api.$dataToNotebook(serializer.handle, VSBuffer.wrap(saved), token);
+    if (copy) await publishCopy(path, copy);
     const book = {
       id: randomUUID(), uri: URI.file(path), path, serializer, viewType, saved, renderers: new Map(),
       versionId: 1, revision: 0, dirty: false, metadata: data.metadata,
@@ -187,14 +215,20 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     }
     const language = cells.find(c => c.cellKind === CellKind.Code)?.language ?? controller?.supportedLanguages?.[0] ?? 'plaintext';
     const budget = { bytes: richBudget };
-    notify(book, 'opened', { path, viewType, language, reopen, cell: reopen ? index : undefined, cells: cells.map(cell => ({
+    if (copy) await documents.$acceptModelSaved(book.uri);
+    // Deserialization, model registration and save listeners can all race
+    // further edits or an external replacement of the destination.
+    const intact = copy && await read(path).then(data => data.equals(saved), () => false);
+    const source = copy && { id: copy.book.id, revision: copy.revision,
+      unchanged: intact && copy.book.versionId === copy.versionId && !copy.book.closed };
+    notify(book, 'opened', { path, viewType, language, reopen, source, cell: reopen || copy ? index : undefined, cells: cells.map(cell => ({
       handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
       text: cell.source.replace(/\r\n|\r/g, '\n'), ...cellPreview(book, cell, budget),
     })) });
     return book;
   }
 
-  async function save(book) {
+  async function save(book, target) {
     if (book.saving) throw new Error('A notebook save is already in progress');
     book.saving = true;
     // Only user edits increment revision. Kernel updates increment versionId
@@ -210,7 +244,17 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         })),
       };
       const serialized = await api.$notebookToData(handle, new Envelope(data), token);
-      await persist(book, Buffer.from(serialized.buffer));
+      const bytes = Buffer.from(serialized.buffer);
+      if (target) {
+        const { path, cell } = target;
+        if (bytes.length > limit) throw new Error('Serialized notebook exceeds 16 MiB');
+        if (byPath(path) || opening.has(path)) throw new Error('The destination notebook is already open.');
+        const task = load(path, undefined, cell, { book, bytes, versionId, revision });
+        opening.set(path, task);
+        try { await task; } finally { opening.delete(path); }
+        return;
+      }
+      await persist(book, bytes);
       if (book.versionId === versionId) {
         book.dirty = false;
         await documents.$acceptDirtyStateChanged(book.uri, false);
@@ -338,6 +382,8 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         case 'cancel':
           if (book.kernel != null) dispatch(controllers.$cancelCells(book.kernel, book.uri, [event.handle]));
           return;
+        case 'saveAs':
+          return dispatch(save(book, event).catch(error => notify(book, 'failed', { message: error.message })));
         case 'save':
           return dispatch(save(book).then(result => notify(book, 'saved', result),
             error => notify(book, 'failed', { message: error.message })));
