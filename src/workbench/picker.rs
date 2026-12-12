@@ -17,6 +17,7 @@ pub(super) enum Picker {
     TerminalFolder,
     Themes,
     IconThemes {
+        kind: file_icons::Kind,
         items: Vec<file_icons::Entry>,
         _load: Task<()>,
     },
@@ -76,6 +77,10 @@ impl Picker {
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalFolder => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
+            Self::IconThemes {
+                kind: file_icons::Kind::Product,
+                ..
+            } => "Select Product Icon Theme",
             Self::IconThemes { .. } => "Select File Icon Theme",
             Self::Repositories(_) => "Select a Git repository",
             Self::Branches { .. } => "Select a local branch to switch to",
@@ -355,8 +360,8 @@ impl Workbench {
                     );
                 }
             }
-            Picker::IconThemes { items, .. } => {
-                let active = self.active_file_icons();
+            Picker::IconThemes { kind, items, .. } => {
+                let active = self.active_icon_theme(*kind);
                 for (i, item) in items.iter().enumerate() {
                     let mark = if item.id.as_deref() == active {
                         "✓ "
@@ -526,9 +531,9 @@ impl Workbench {
                     }
                 }
             }
-            Picker::IconThemes { items, .. } => {
+            Picker::IconThemes { kind, items, .. } => {
                 if let Some(choice) = item.and_then(|i| items.get(i)) {
-                    self.select_file_icons(choice, cx);
+                    self.select_icon_theme(kind, choice, cx);
                 }
             }
             Picker::Themes => {

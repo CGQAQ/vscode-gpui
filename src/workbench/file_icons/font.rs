@@ -8,7 +8,7 @@ type Images = BTreeMap<String, Arc<Image>>;
 const MAX_FONT: usize = 4 * 1024 * 1024;
 const MAX_COMMANDS: usize = 8192;
 
-fn character(value: &str) -> Option<char> {
+pub(super) fn character(value: &str) -> Option<char> {
     if let Some(escaped) = value.strip_prefix('\\') {
         let code = escaped.trim_end();
         if code.len() > 6 || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -109,29 +109,19 @@ fn draw(face: &Face<'_>, ch: char, pixels: f32, [r, g, b, a]: [u8; 4]) -> Option
     Some(surface)
 }
 
-pub(super) fn load(
+// Read at most one valid face per CSS font, trying alternative sources in order.
+// Keep the original index so a missing primary face never promotes a fallback.
+pub(super) fn visit(
     root: &Path,
     dir: &Path,
-    rules: &Value,
+    fonts: &[Value],
     budget: &mut usize,
-    icons: &mut Images,
-) -> Images {
-    let mut light = Images::new();
-    let (Some(fonts), Some(definitions)) = (
-        rules["fonts"].as_array(),
-        rules["iconDefinitions"].as_object(),
-    ) else {
-        return light;
-    };
-    let default_size = fonts
-        .first()
-        .and_then(|font| size(&font["size"]))
-        .unwrap_or(19.5);
+    mut apply: impl FnMut(usize, &str, &Value, &Face<'_>),
+) {
     for (index, font) in fonts.iter().take(16).enumerate() {
         let (Some(id), Some(sources)) = (font["id"].as_str(), font["src"].as_array()) else {
             continue;
         };
-        let default_size = size(&font["size"]).unwrap_or(default_size);
         for src in sources.iter().take(8) {
             let Some(file) = src["path"].as_str().and_then(|path| local(root, dir, path)) else {
                 continue;
@@ -153,38 +143,62 @@ pub(super) fn load(
             let Some(face) = face else {
                 continue;
             };
-            let mut cache = BTreeMap::new();
-            for (key, value) in definitions.iter().take(2048) {
-                if value["iconPath"].is_string()
-                    || value["fontId"]
-                        .as_str()
-                        .map_or(index != 0, |name| name != id)
-                {
-                    continue;
-                }
-                let Some(ch) = value["fontCharacter"].as_str().and_then(character) else {
-                    continue;
-                };
-                let pixels = size(&value["fontSize"]).unwrap_or(default_size);
-                let mut render = |rgba| {
-                    cache
-                        .entry((ch, pixels.to_bits(), rgba))
-                        .or_insert_with(|| png(draw(&face, ch, pixels, rgba)?))
-                        .clone()
-                };
-                let rgba = value["fontColor"].as_str().and_then(color);
-                if let Some(image) = render(rgba.unwrap_or([204, 204, 204, 255])) {
-                    icons.insert(key.clone(), image);
-                }
-                if rgba.is_none()
-                    && let Some(image) = render([59, 59, 59, 255])
-                {
-                    light.insert(key.clone(), image);
-                }
-            }
+            apply(index, id, font, &face);
             break;
         }
     }
+}
+
+pub(super) fn load(
+    root: &Path,
+    dir: &Path,
+    rules: &Value,
+    budget: &mut usize,
+    icons: &mut Images,
+) -> Images {
+    let mut light = Images::new();
+    let (Some(fonts), Some(definitions)) = (
+        rules["fonts"].as_array(),
+        rules["iconDefinitions"].as_object(),
+    ) else {
+        return light;
+    };
+    let default_size = fonts
+        .first()
+        .and_then(|font| size(&font["size"]))
+        .unwrap_or(19.5);
+    visit(root, dir, fonts, budget, |index, id, font, face| {
+        let default_size = size(&font["size"]).unwrap_or(default_size);
+        let mut cache = BTreeMap::new();
+        for (key, value) in definitions.iter().take(2048) {
+            if value["iconPath"].is_string()
+                || value["fontId"]
+                    .as_str()
+                    .map_or(index != 0, |name| name != id)
+            {
+                continue;
+            }
+            let Some(ch) = value["fontCharacter"].as_str().and_then(character) else {
+                continue;
+            };
+            let pixels = size(&value["fontSize"]).unwrap_or(default_size);
+            let mut render = |rgba| {
+                cache
+                    .entry((ch, pixels.to_bits(), rgba))
+                    .or_insert_with(|| png(draw(face, ch, pixels, rgba)?))
+                    .clone()
+            };
+            let rgba = value["fontColor"].as_str().and_then(color);
+            if let Some(image) = render(rgba.unwrap_or([204, 204, 204, 255])) {
+                icons.insert(key.clone(), image);
+            }
+            if rgba.is_none()
+                && let Some(image) = render([59, 59, 59, 255])
+            {
+                light.insert(key.clone(), image);
+            }
+        }
+    });
     light
 }
 

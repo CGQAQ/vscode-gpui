@@ -1,27 +1,42 @@
-//! Native file icon themes. The host owns the extracted extension directories.
-//! Load one selected theme off-thread and only keep local raster icons in the UI.
+//! Native file and product icon themes from the host’s extracted extensions.
+//! Discover themes and decode selected artwork off the UI thread.
 use super::*;
 use gpui::{AnyElement, App, Image, Img, img, px};
 use resvg::{tiny_skia, usvg};
 use std::{fs, io::Read, sync::Arc};
 
 mod font;
+mod product;
 mod woff;
+pub(super) use product::ProductIcons;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    File,
+    Product,
+}
+
+const PRODUCT_SETTING: &str = "workbench.productIconTheme";
+const DEFAULT_PRODUCT: &str = "Default";
 const SETTING: &str = "workbench.iconTheme";
+
 pub(super) struct Entry {
     pub id: Option<String>,
     pub label: String,
     pub detail: String,
 }
 
-fn contributions(root: &Path) -> Vec<(Entry, PathBuf)> {
+fn contributions(root: &Path, kind: Kind) -> Vec<(Entry, PathBuf)> {
     let Some(package) =
         local(root, root, "package.json").and_then(|p| settings::read(&p, Value::Null).ok())
     else {
         return vec![];
     };
-    let Some(entries) = package["contributes"]["iconThemes"].as_array() else {
+    let key = match kind {
+        Kind::File => "iconThemes",
+        Kind::Product => "productIconThemes",
+    };
+    let Some(entries) = package["contributes"][key].as_array() else {
         return vec![];
     };
     let messages = local(root, root, "package.nls.json")
@@ -33,7 +48,8 @@ fn contributions(root: &Path) -> Vec<(Entry, PathBuf)> {
         .filter_map(|item| {
             let id = item["id"].as_str()?.trim();
             let path = local(root, root, item["path"].as_str()?)?;
-            if id.is_empty() || !path.is_file() {
+            if id.is_empty() || (kind == Kind::Product && id == DEFAULT_PRODUCT) || !path.is_file()
+            {
                 return None;
             }
             let label = item["label"]
@@ -74,7 +90,12 @@ pub(super) struct FileIcons {
 }
 
 impl Workbench {
-    pub(super) fn pick_file_icons(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_icon_theme(
+        &mut self,
+        kind: Kind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let roots = self
             .host
             .as_ref()
@@ -85,7 +106,7 @@ impl Workbench {
             let mut entries: Vec<_> = roots
                 .iter()
                 .filter_map(|root| root.canonicalize().ok())
-                .flat_map(|root| contributions(&root))
+                .flat_map(|root| contributions(&root, kind))
                 .filter_map(|(entry, _)| seen.insert(entry.id.clone()).then_some(entry))
                 .collect();
             entries.sort_by_cached_key(|item| item.label.to_lowercase());
@@ -100,19 +121,34 @@ impl Workbench {
                 }
             });
         });
-        let items = vec![
-            Entry {
-                id: Some(String::new()),
+        let items = match kind {
+            Kind::Product => vec![Entry {
+                id: Some(DEFAULT_PRODUCT.into()),
                 label: "Default".into(),
-                detail: "Built-in file icons".into(),
+                detail: "Built-in product icons".into(),
+            }],
+            Kind::File => vec![
+                Entry {
+                    id: Some(String::new()),
+                    label: "Default".into(),
+                    detail: "Built-in file icons".into(),
+                },
+                Entry {
+                    id: None,
+                    label: "None".into(),
+                    detail: "Hide file icons".into(),
+                },
+            ],
+        };
+        self.pick(
+            Picker::IconThemes {
+                kind,
+                items,
+                _load: task,
             },
-            Entry {
-                id: None,
-                label: "None".into(),
-                detail: "Hide file icons".into(),
-            },
-        ];
-        self.pick(Picker::IconThemes { items, _load: task }, window, cx);
+            window,
+            cx,
+        );
     }
 
     pub(super) fn active_file_icons(&self) -> Option<&str> {
@@ -128,14 +164,34 @@ impl Workbench {
         }
     }
 
-    pub(super) fn select_file_icons(&mut self, entry: &Entry, cx: &mut Context<Self>) {
+    pub(super) fn active_icon_theme(&self, kind: Kind) -> Option<&str> {
+        match kind {
+            Kind::File => self.active_file_icons(),
+            Kind::Product => Some(
+                self.settings
+                    .workspace
+                    .get(PRODUCT_SETTING)
+                    .or_else(|| self.settings.user.get(PRODUCT_SETTING))
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                    .unwrap_or(DEFAULT_PRODUCT),
+            ),
+        }
+    }
+
+    pub(super) fn select_icon_theme(&mut self, kind: Kind, entry: &Entry, cx: &mut Context<Self>) {
         // Change an existing workspace override where it is defined. Otherwise
         // retain the user's choice across workspaces.
-        let workspace = self.settings.workspace.get(SETTING).is_some();
-        self.set_preference(workspace, SETTING, json!(entry.id), cx);
+        let key = match kind {
+            Kind::File => SETTING,
+            Kind::Product => PRODUCT_SETTING,
+        };
+        let workspace = self.settings.workspace.get(key).is_some();
+        self.set_preference(workspace, key, json!(entry.id), cx);
     }
 
     pub(super) fn refresh_file_icons(&mut self, cx: &mut Context<Self>) {
+        self.refresh_product_icons(cx);
         self.file_icons.hidden = self.active_file_icons().is_none();
         let selected = self
             .active_file_icons()
@@ -215,7 +271,7 @@ fn local(root: &Path, dir: &Path, relative: &str) -> Option<PathBuf> {
 impl Theme {
     fn load(root: &Path, id: &str) -> Option<Self> {
         let root = root.canonicalize().ok()?;
-        let (_, path) = contributions(&root)
+        let (_, path) = contributions(&root, Kind::File)
             .into_iter()
             .find(|(entry, _)| entry.id.as_deref() == Some(id))?;
         let rules = settings::read(&path, Value::Null).ok()?;

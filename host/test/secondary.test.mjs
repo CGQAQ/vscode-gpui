@@ -57,8 +57,8 @@ test('Secondary manifests, extension focus commands, toolbar actions and context
   assert.deepEqual((await h.next('secondaryViews')).views, [view]);
   h.command('test.openSidebar');
   const actions = [
-    { id: 'test.sidebarHistory', title: 'Session History', icon: '\uea82' },
-    { id: 'test.sidebarAction', title: 'New Session', icon: '\uea60' },
+    { id: 'test.sidebarHistory', title: 'Session History', iconId: 'history', icon: '\uea82' },
+    { id: 'test.sidebarAction', title: 'New Session', iconId: 'add', icon: '\uea60' },
   ];
   assert.deepEqual((await h.next('secondaryViews')).views, [{ ...view, actions }]);
   const panel = await h.next('panel');

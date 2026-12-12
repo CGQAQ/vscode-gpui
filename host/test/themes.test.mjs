@@ -57,3 +57,20 @@ test('reads JSONC, short colors and tmTheme tokens, rejects escaping and cyclic 
   assert.equal(items[0].tokens.keyword, '#ff0000');
   await host.stop();
 });
+
+test('product icon command and configuration are visible to extensions', async t => {
+  const projectRoot = project(t);
+  for (const value of ['Default', 'sample-icons']) {
+    if (value !== 'Default') {
+      writeFileSync(join(projectRoot.dir, 'state', 'settings.json'), JSON.stringify({ 'workbench.productIconTheme': value }));
+    }
+    const host = await launch(t, projectRoot, resolve('test/theme-fixture'));
+    host.command('test.theme');
+    await host.next('message');
+    host.command('test.productIcons');
+    assert.deepEqual(JSON.parse((await host.next('message')).text), { value, available: true });
+    host.command('workbench.action.selectProductIconTheme');
+    await host.next('selectProductIconTheme');
+    await host.stop();
+  }
+});

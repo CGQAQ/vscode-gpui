@@ -23,6 +23,8 @@ pub struct Provider {
 pub struct StatusCommand {
     pub text: String,
     pub icon: Option<char>,
+    #[serde(rename = "iconId")]
+    pub icon_id: Option<String>,
     pub tooltip: Option<String>,
 }
 

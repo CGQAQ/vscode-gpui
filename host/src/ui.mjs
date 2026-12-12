@@ -12,7 +12,7 @@ export function statusLabel(text, name) {
   // modifiers and leave literal, escaped markers to Code - OSS's label parser.
   const leading = /^\s*\$\(([A-Za-z0-9-]+)(?:~[A-Za-z]+)?\)/.exec(text);
   const icon = leading ? codicon('$(' + leading[1] + ')') : undefined;
-  return { icon, text: plain.trim() || (icon ? '' : name) };
+  return { ...icon, text: plain.trim() || (icon ? '' : name) };
 }
 
 function quickOpen({ request, ext, send }) {

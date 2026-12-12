@@ -446,6 +446,7 @@ impl Workbench {
                 .detach();
             }
             Event::Notebook { event } => self.notebook_event(event, window, cx),
+            Event::SelectProductIconTheme =>self.pick_icon_theme(file_icons::Kind::Product,window,cx),
             Event::SelectTheme => self.pick(Picker::Themes, window, cx),
             Event::Themes { items, selected } => {
                 self.contributed_themes = items;
@@ -528,6 +529,7 @@ impl Workbench {
                 text,
                 command,
                 icon,
+                icon_id,
                 tooltip,
             } => {
                 let icon = icon.and_then(icons::codicon);
@@ -540,6 +542,7 @@ impl Workbench {
                             text,
                             command,
                             icon,
+                            icon_id,
                             tooltip,
                         },
                     );

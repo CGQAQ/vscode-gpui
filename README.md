@@ -266,6 +266,10 @@ The terminal follows theme changes without restarting the shell. Themes can set 
 
 ![Paper color theme applied to the native editor](docs/paper.png)
 
+## Product icon themes
+
+Run **Preferences: Product Icon Theme** to change the activity bar, toolbar, status bar and other workbench controls. The picker lists loaded extensions that contribute product icons. Choose **Default** to restore the built-in icons. Code GPUI saves the selection in `workbench.productIconTheme`. Missing icons keep their built-in artwork. File icons have their own picker.
+
 ## File icon themes
 
 Install or load an extension with a file icon theme. Open **Preferences: File Icon Theme** from the Command Palette and choose the theme, **Default** for the built-in icons or **None** to hide icons. Code GPUI saves the choice in `workbench.iconTheme` in your user profile, or in the workspace if it already overrides that setting.
@@ -356,7 +360,7 @@ Extensions can create, move and delete files alongside text edits. File operatio
 - [Webviews](src/webview/panel.rs) share script permissions, local resource roots, JSON and binary messages, session state and theme variables. The [Windows integration](src/webview/windows.rs) positions WebView2 inside the GPUI window and routes workbench shortcuts. Each panel gets its own temporary browser profile.
 - [Run and Debug](examples/counter-debug) works with a trusted local debugger extension. Select a configuration with **F5** to start a session with source breakpoints, conditions, hit counts, logpoints, stepping, stack frames, variables, Watch expressions and expression evaluation. Hover over an editable variable or watch while paused and click **…** to set its value. Right-click the gutter or use **…** under **Breakpoints** to change a condition, hit count or log message. Clear a field by submitting it empty. Choose **Run → Add Function Breakpoint…** and enter a function name. In **Breakpoints**, click its name to rename it, click its marker to toggle it or use **…** for a condition or hit count. While paused, right-click a variable or Watch expression and choose **Add Data Breakpoint…** to stop on reads, writes or both when supported by the adapter. Debug configurations can refer to `preLaunchTask` and `postDebugTask`. Review each task in the Tasks panel. Failed or declined prerequisites prevent launch. [Background tasks](docs/tasks.md) such as `tsc --watch` can signal when the debugger should start.
 - Selecting a paused stack frame can open source supplied by the debugger, including generated code with no file on disk. The read-only tab shows the execution line and closes when the session ends. Breakpoints in these generated tabs and browsing unloaded sources are still unsupported.
-- Full parity still requires more workbench services, including advanced debugging, advanced task features, remote workspaces, full browser worker compatibility, additional menu locations, product icon themes and broader language features. Large extensions may fail to activate or call unsupported services.
+- Full parity still requires more workbench services, including advanced debugging, advanced task features, remote workspaces, full browser worker compatibility, additional menu locations, more product icon aliases and broader language features. Large extensions may fail to activate or call unsupported services.
 
 ![Local Counter debugging session with breakpoints, stack, variables and console](docs/debug.png)
 

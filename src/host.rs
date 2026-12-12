@@ -178,6 +178,8 @@ pub struct Diff {
 #[derive(Debug, Deserialize)]
 pub struct MenuEntry {
     pub icon: Option<char>,
+    #[serde(rename = "iconId")]
+    pub icon_id: Option<String>,
     pub id: Option<String>,
     pub title: String,
     pub group: String,
@@ -214,6 +216,8 @@ pub struct Contribution {
     pub id: String,
     pub title: String,
     pub icon: Option<char>,
+    #[serde(rename = "iconId")]
+    pub icon_id: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -453,6 +457,7 @@ pub enum Event {
         selected: Option<String>,
     },
     SelectTheme,
+    SelectProductIconTheme,
     Ready {
         extensions: Vec<Extension>,
         languages: Vec<String>,
@@ -494,6 +499,8 @@ pub enum Event {
         text: String,
         command: Option<String>,
         icon: Option<char>,
+        #[serde(rename = "iconId")]
+        icon_id: Option<String>,
         tooltip: Option<String>,
     },
     Lookup(Lookup),

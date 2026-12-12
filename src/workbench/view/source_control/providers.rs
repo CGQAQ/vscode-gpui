@@ -24,7 +24,12 @@ impl Workbench {
                     .hover(|s| s.bg(rgb(colors.hover)))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                     .when_some(item.icon.and_then(icons::codicon), |s, glyph| {
-                        s.child(icon(&glyph, 14., colors.status_text))
+                        s.child(icon(
+                            self.product_icons
+                                .get(item.icon_id.as_deref().unwrap_or_default(), &glyph),
+                            14.,
+                            colors.status_text,
+                        ))
                     })
                     .child(div().truncate().child(item.text.clone()))
                     .on_click(cx.listener(move |app, _, _, cx| {

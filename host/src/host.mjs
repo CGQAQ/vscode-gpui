@@ -174,6 +174,7 @@ async function execute(id, args = []) {
   if (id === 'workbench.action.reopenClosedEditor') return send({ type: 'reopenClosedEditor' });
   if (id === 'workbench.action.showAllSymbols') return send({ type: 'showAllSymbols' });
   if (id === 'workbench.action.gotoSymbol') return send({ type: 'gotoSymbol' });
+  if (id === 'workbench.action.selectProductIconTheme') return send({ type: 'selectProductIconTheme' });
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
   if (id === 'workbench.action.toggleAuxiliaryBar') return send({ type: 'secondaryBar' });
@@ -253,6 +254,7 @@ const services = {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...inlineActions.keys(), ...acceptSuggestion.keys(),
+      'workbench.action.selectProductIconTheme',
       ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',

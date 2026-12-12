@@ -8,6 +8,13 @@ pub const DIFF: &[u8] = include_bytes!("../../assets/codicons/diff.svg");
 pub fn codicon(ch: char) -> Option<Vec<u8>> {
     let face =
         ttf_parser::Face::parse(include_bytes!("../../assets/codicons/codicon.ttf"), 0).ok()?;
+    glyph(&face, ch)
+}
+
+// Keep malformed or disproportionately large extension glyphs out of GPUI.
+// The SVG contains only numbers obtained from the parsed font outline.
+const MAX_SVG: usize = 64 * 1024;
+pub(super) fn glyph(face: &ttf_parser::Face<'_>, ch: char) -> Option<Vec<u8>> {
     let glyph = face.glyph_index(ch)?;
     let size = face.units_per_em();
     let top = face.ascender();
@@ -16,25 +23,39 @@ pub fn codicon(ch: char) -> Option<Vec<u8>> {
     ));
     face.outline_glyph(glyph, &mut svg)?;
     svg.0.push_str(r#""/></svg>"#);
-    Some(svg.0.into_bytes())
+    (svg.0.len() <= MAX_SVG).then(|| svg.0.into_bytes())
 }
 
 struct Outline(String);
 impl ttf_parser::OutlineBuilder for Outline {
     fn move_to(&mut self, x: f32, y: f32) {
+        if self.0.len() > MAX_SVG {
+            return;
+        }
         write!(self.0, "M{x} {y}").unwrap();
     }
     fn line_to(&mut self, x: f32, y: f32) {
+        if self.0.len() > MAX_SVG {
+            return;
+        }
         write!(self.0, "L{x} {y}").unwrap();
     }
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        if self.0.len() > MAX_SVG {
+            return;
+        }
         write!(self.0, "Q{x1} {y1} {x} {y}").unwrap();
     }
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        if self.0.len() > MAX_SVG {
+            return;
+        }
         write!(self.0, "C{x1} {y1} {x2} {y2} {x} {y}").unwrap();
     }
     fn close(&mut self) {
-        self.0.push('Z');
+        if self.0.len() <= MAX_SVG {
+            self.0.push('Z');
+        }
     }
 }
 

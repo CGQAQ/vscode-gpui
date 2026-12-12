@@ -102,14 +102,23 @@ impl Workbench {
                         action.title.clone(),
                         cx,
                     )
-                    .child(icon(svg, 16., colors.text))
+                    .child(icon(
+                        self.product_icons
+                            .get(action.icon_id.as_deref().unwrap_or_default(), svg),
+                        16.,
+                        colors.text,
+                    ))
                     .on_click(cx.listener(move |app, _, _, _| app.execute(&id))),
                 );
             }
             if !overflow.is_empty() {
                 actions = actions.child(
                     tool_button("secondary-more", "More Actions", cx)
-                        .child(icon(icons::ELLIPSIS, 16., colors.text))
+                        .child(icon(
+                            self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                            16.,
+                            colors.text,
+                        ))
                         .on_click(move |_, w, cx| {
                             let mut menu = NativeMenu::new();
                             for (title, id) in &overflow {
@@ -131,7 +140,7 @@ impl Workbench {
             .child(tabs)
             .child(actions.child(tool(
                 "secondary",
-                icons::CLOSE,
+                self.product_icons.get("close", icons::CLOSE),
                 "Hide Secondary Side Bar",
                 cx,
             )));

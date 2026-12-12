@@ -52,7 +52,12 @@ impl Workbench {
             row = row.child(
                 tool_button(("scm-action", index), item.title.clone(), cx)
                     .size(px(18.))
-                    .child(icon(&svg, 15., colors.sidebar_text))
+                    .child(icon(
+                        self.product_icons
+                            .get(item.icon_id.as_deref().unwrap_or_default(), &svg),
+                        15.,
+                        colors.sidebar_text,
+                    ))
                     .when(!title, |s| {
                         s.invisible().group_hover("scm-actions", |s| s.visible())
                     })

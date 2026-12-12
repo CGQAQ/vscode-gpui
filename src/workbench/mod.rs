@@ -105,6 +105,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Preferences: File Icon Theme",
         "",
     ),
+    (
+        "workbench.action.selectProductIconTheme",
+        "Preferences: Product Icon Theme",
+        "",
+    ),
     ("workbench.trust.manage", "Manage Workspace Trust", ""),
     ("line", "Go to Line/Column…", "ctrl-g"),
     (
@@ -654,6 +659,7 @@ struct StatusItem {
     text: String,
     command: Option<String>,
     icon: Option<Vec<u8>>,
+    icon_id: Option<String>,
     tooltip: Option<String>,
 }
 
@@ -731,6 +737,7 @@ pub struct Workbench {
     contributed_themes: Vec<theme::ColorTheme>,
     themes: Vec<theme::ColorTheme>,
     file_icons: file_icons::FileIcons,
+    product_icons: file_icons::ProductIcons,
     extensions: Vec<host::Extension>,
     modes: Vec<String>,
     problems: Vec<host::Problem>,
@@ -849,6 +856,7 @@ impl Workbench {
             contributed_themes: Vec::new(),
             themes: theme::builtins(),
             file_icons: Default::default(),
+            product_icons: Default::default(),
             extensions: vec![],
             modes: Default::default(),
             problems: vec![],
@@ -1010,7 +1018,12 @@ impl Workbench {
                 self.open_preference_file(cmd.0, window, cx)
             }
             "theme" => self.pick(Picker::Themes, window, cx),
-            "workbench.action.selectIconTheme" => self.pick_file_icons(window, cx),
+            "workbench.action.selectIconTheme" => {
+                self.pick_icon_theme(file_icons::Kind::File, window, cx)
+            }
+            "workbench.action.selectProductIconTheme" => {
+                self.pick_icon_theme(file_icons::Kind::Product, window, cx)
+            }
             "quick" => self.quick_open("", window, cx),
             "recent" => self.choose_recent(window, cx),
             "clearRecent" => self.clear_recent(window, cx),

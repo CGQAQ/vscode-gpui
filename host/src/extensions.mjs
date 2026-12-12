@@ -16,12 +16,13 @@ const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const hash = value => createHash('sha256').update(value).digest('hex');
 const read = path => JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
 
-// Only built-in Codicon glyphs can be rendered in the native toolbar.
+// Preserve the icon id for product themes, including aliases of the same glyph.
 export function codicon(value) {
   const icon = typeof value === 'string' && ThemeIcon.fromString(value);
   if (!icon) return;
-  const code = getCodiconFontCharacters()[icon.id];
-  if (code !== undefined) return String.fromCodePoint(code);
+  const iconId = icon.id.split('~')[0];
+  const code = getCodiconFontCharacters()[iconId];
+  if (Number.isInteger(code)) return { iconId, icon: String.fromCodePoint(code) };
 }
 
 // Only explicit roots enter this registry. Neither workspace files nor the
@@ -49,7 +50,7 @@ function loadExtension(root) {
   const commands = many(contributes.commands).map(({ command, title, shortTitle, category, icon }) => {
     const full = label(title) || command;
     const plain = label(shortTitle) || full;
-    viewActions.set(command, { title: typeof plain === 'string' ? plain : command, icon: codicon(icon) });
+    viewActions.set(command, { title: typeof plain === 'string' ? plain : command, ...codicon(icon) });
     return { id: command, title: [label(category), full].filter(Boolean).join(': ') };
   });
   for (const theme of many(contributes.themes)) {
@@ -116,6 +117,7 @@ export function setup(workspace, roots, report) {
     }
   }
   const defaults = Object.create(null);
+  defaults['workbench.productIconTheme'] = 'Default';
   defaults['editor.tabSize'] = 4;
   defaults['editor.insertSpaces'] = true;
   const resourceKeys = new Set(['editor.tabSize', 'editor.insertSpaces']);

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.121.0
+
+Select a product icon theme to change activity bar, toolbar, status and other native icons. Local font glyphs follow the current foreground color. The picker remembers the theme and falls back to the built-in artwork where an icon is missing.
+
 ## 0.120.0
 
 The color picker saves the selection even when extensions are disabled. Customize workbench colors and syntax groups globally or by theme ID. User and trusted workspace overrides reload when settings change.

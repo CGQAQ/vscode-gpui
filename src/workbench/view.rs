@@ -224,14 +224,24 @@ impl Workbench {
                 row()
                     .gap(px(1.))
                     .child(
-                        tool("back", icons::ARROW_LEFT, "Go Back", cx)
-                            .when(self.history_index == 0, |s| s.opacity(0.35)),
+                        tool(
+                            "back",
+                            self.product_icons.get("arrow-left", icons::ARROW_LEFT),
+                            "Go Back",
+                            cx,
+                        )
+                        .when(self.history_index == 0, |s| s.opacity(0.35)),
                     )
                     .child(
-                        tool("forward", icons::ARROW_RIGHT, "Go Forward", cx)
-                            .when(self.history_index + 1 >= self.history.len(), |s| {
-                                s.opacity(0.35)
-                            }),
+                        tool(
+                            "forward",
+                            self.product_icons.get("arrow-right", icons::ARROW_RIGHT),
+                            "Go Forward",
+                            cx,
+                        )
+                        .when(self.history_index + 1 >= self.history.len(), |s| {
+                            s.opacity(0.35)
+                        }),
                     ),
             )
             .child(
@@ -250,7 +260,11 @@ impl Workbench {
                     .text_size(px(12.))
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(colors.hover)).border_color(rgb(colors.dim)))
-                    .child(icon(icons::SEARCH, 14., colors.text))
+                    .child(icon(
+                        self.product_icons.get("search", icons::SEARCH),
+                        14.,
+                        colors.text,
+                    ))
                     .child(div().truncate().child(self.workspace.project.name()))
                     .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("quick"), w, cx))),
             )
@@ -261,15 +275,22 @@ impl Workbench {
                     .mr(px(9.))
                     .child(tool(
                         "sidebar",
-                        icons::LAYOUT_SIDEBAR_LEFT,
+                        self.product_icons
+                            .get("layout-sidebar-left", icons::LAYOUT_SIDEBAR_LEFT),
                         "Toggle Primary Side Bar",
                         cx,
                     ))
-                    .child(tool("panel", icons::LAYOUT_PANEL, "Toggle Panel", cx))
+                    .child(tool(
+                        "panel",
+                        self.product_icons.get("layout-panel", icons::LAYOUT_PANEL),
+                        "Toggle Panel",
+                        cx,
+                    ))
                     .child(
                         tool(
                             "secondary",
-                            secondary::ICON,
+                            self.product_icons
+                                .get("layout-sidebar-right", secondary::ICON),
                             "Toggle Secondary Side Bar",
                             cx,
                         )
@@ -299,23 +320,59 @@ impl Workbench {
             .bg(rgb(colors.activity))
             .border_color(rgb(colors.border));
         for (id, glyph, title, side) in [
-            ("explorer", icons::FILES, "Explorer", Sidebar::Explorer),
-            ("search", icons::SEARCH, "Search", Sidebar::Search),
-            ("scm", icons::SOURCE_CONTROL, "Source Control", Sidebar::Git),
-            ("debug.view", debug::ICON, "Run and Debug", Sidebar::Debug),
+            (
+                "explorer",
+                self.product_icons.get("files", icons::FILES),
+                "Explorer",
+                Sidebar::Explorer,
+            ),
+            (
+                "search",
+                self.product_icons.get("search", icons::SEARCH),
+                "Search",
+                Sidebar::Search,
+            ),
+            (
+                "scm",
+                self.product_icons
+                    .get("source-control", icons::SOURCE_CONTROL),
+                "Source Control",
+                Sidebar::Git,
+            ),
+            (
+                "debug.view",
+                self.product_icons.get("debug-alt", debug::ICON),
+                "Run and Debug",
+                Sidebar::Debug,
+            ),
             (
                 "extensions",
-                icons::EXTENSIONS,
+                self.product_icons.get("extensions", icons::EXTENSIONS),
                 "Extensions",
                 Sidebar::Extensions,
             ),
             (
                 "workbench.view.testing",
-                testing::ICON,
+                self.product_icons.get("beaker", testing::ICON),
                 "Testing",
                 Sidebar::Testing,
             ),
         ] {
+            let role = match side {
+                Sidebar::Explorer => "explorer-view-icon",
+                Sidebar::Search => "search-view-icon",
+                Sidebar::Git => "source-control-view-icon",
+                Sidebar::Debug => "run-view-icon",
+                Sidebar::Extensions => "extensions-view-icon",
+                Sidebar::Testing => "test-view-icon",
+                _ => "",
+            };
+            let glyph = if side == Sidebar::Search {
+                self.product_icons.get("search-large", glyph)
+            } else {
+                glyph
+            };
+            let glyph = self.product_icons.get(role, glyph);
             let active = self.sidebar_visible && self.sidebar == side;
             rail = rail.child(
                 row()
@@ -374,7 +431,7 @@ impl Workbench {
                 (
                     Sidebar::Contributed(ix),
                     view_tooltip(view.title.clone(), view),
-                    icons::PREVIEW,
+                    self.product_icons.get("preview", icons::PREVIEW),
                     view.badge.as_ref().map(|badge| badge.value),
                 )
             });
@@ -382,7 +439,8 @@ impl Workbench {
             (
                 Sidebar::Tree(ix),
                 tree.title.clone(),
-                icons::FOLDER_OPENED,
+                self.product_icons
+                    .get("folder-opened", icons::FOLDER_OPENED),
                 None,
             )
         });
@@ -396,6 +454,21 @@ impl Workbench {
         });
         for (ix, (side, title, glyph, badge)) in webviews.chain(trees).chain(hierarchy).enumerate()
         {
+            let role = match side {
+                Sidebar::Explorer => "explorer-view-icon",
+                Sidebar::Search => "search-view-icon",
+                Sidebar::Git => "source-control-view-icon",
+                Sidebar::Debug => "run-view-icon",
+                Sidebar::Extensions => "extensions-view-icon",
+                Sidebar::Testing => "test-view-icon",
+                _ => "",
+            };
+            let glyph = if side == Sidebar::Search {
+                self.product_icons.get("search-large", glyph)
+            } else {
+                glyph
+            };
+            let glyph = self.product_icons.get(role, glyph);
             let active = self.sidebar_visible && self.sidebar == side;
             rail = rail.child(
                 row()
@@ -447,7 +520,12 @@ impl Workbench {
                 .text_color(rgb(colors.activity_dim))
                 .cursor_pointer()
                 .hover(|s| s.text_color(rgb(colors.activity_text)))
-                .child(icon(icons::SETTINGS_GEAR, 24., colors.activity_dim))
+                .child(icon(
+                    self.product_icons
+                        .get("settings-gear", icons::SETTINGS_GEAR),
+                    24.,
+                    colors.activity_dim,
+                ))
                 .tooltip(|w, cx| Tooltip::new("Settings").build(w, cx))
                 .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("settings"), w, cx))),
         )
@@ -513,11 +591,16 @@ impl Workbench {
                             "editor.closeTypeHierarchy"
                         };
                         s.when(page.back, |s| {
-                            s.child(tool("hierarchy.back", icons::ARROW_LEFT, "Go Back", cx))
+                            s.child(tool(
+                                "hierarchy.back",
+                                self.product_icons.get("arrow-left", icons::ARROW_LEFT),
+                                "Go Back",
+                                cx,
+                            ))
                         })
                         .child(tool(
                             close,
-                            icons::CLOSE,
+                            self.product_icons.get("close", icons::CLOSE),
                             "Close Hierarchy",
                             cx,
                         ))
@@ -526,7 +609,7 @@ impl Workbench {
                         let s = s.when(self.testing.history_size > 0, |s| {
                             s.child(tool(
                                 "testing.showHistory",
-                                icons::HISTORY,
+                                self.product_icons.get("history", icons::HISTORY),
                                 "Test Run History",
                                 cx,
                             ))
@@ -544,7 +627,7 @@ impl Workbench {
                         } else {
                             s.child(tool(
                                 "testing.refreshTests",
-                                icons::REFRESH,
+                                self.product_icons.get("refresh", icons::REFRESH),
                                 "Refresh Tests",
                                 cx,
                             ))
@@ -557,32 +640,51 @@ impl Workbench {
                         }
                     })
                     .when(self.sidebar == Sidebar::Explorer, |s| {
-                        s.child(tool("explorer.file", icons::NEW_FILE, "New File…", cx))
-                            .child(tool(
-                                "explorer.folder",
-                                icons::NEW_FOLDER,
-                                "New Folder…",
-                                cx,
-                            ))
+                        s.child(tool(
+                            "explorer.file",
+                            self.product_icons.get("new-file", icons::NEW_FILE),
+                            "New File…",
+                            cx,
+                        ))
+                        .child(tool(
+                            "explorer.folder",
+                            self.product_icons.get("new-folder", icons::NEW_FOLDER),
+                            "New Folder…",
+                            cx,
+                        ))
                     })
                     .when(
                         matches!(
                             self.sidebar,
                             Sidebar::Explorer | Sidebar::Search | Sidebar::Git | Sidebar::Tree(_)
                         ),
-                        |s| s.child(tool("refresh", icons::REFRESH, "Refresh", cx)),
+                        |s| {
+                            s.child(tool(
+                                "refresh",
+                                self.product_icons.get("refresh", icons::REFRESH),
+                                "Refresh",
+                                cx,
+                            ))
+                        },
                     )
                     .when(self.sidebar == Sidebar::Explorer, |s| {
                         s.child(tool(
                             "explorer.collapse",
-                            icons::COLLAPSE,
+                            self.product_icons.get("collapse-all", icons::COLLAPSE),
                             "Collapse Folders",
                             cx,
                         ))
                     })
                     .when(
                         self.sidebar == Sidebar::Extensions && !self.disable_extensions,
-                        |s| s.child(tool("load", icons::ADD, "Load Extension Directory", cx)),
+                        |s| {
+                            s.child(tool(
+                                "load",
+                                self.product_icons.get("add", icons::ADD),
+                                "Load Extension Directory",
+                                cx,
+                            ))
+                        },
                     ),
             )
             .child(body)
@@ -626,7 +728,7 @@ impl Workbench {
                         list_row(row, tree.selected.as_ref() == Some(&item.handle), colors)
                             .pl(px(8. + 12. * item.depth as f32))
                             .child(div().id(("branch",row)).w(px(16.)).flex_shrink_0().when(item.branch, |s| {
-                                s.child(icon(if item.expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 16., colors.sidebar_text))
+                                s.child(icon(if item.expanded { this.product_icons.get("chevron-down",icons::CHEVRON_DOWN) } else { this.product_icons.get("chevron-right",icons::CHEVRON_RIGHT) }, 16., colors.sidebar_text))
                                 .on_click(cx.listener(move |this,_,_,cx| {
                                     cx.stop_propagation();
                                     this.send(toggle.clone());
@@ -671,9 +773,10 @@ impl Workbench {
                     .cursor_pointer()
                     .child(icon(
                         if self.expanded {
-                            icons::CHEVRON_DOWN
+                            self.product_icons.get("chevron-down", icons::CHEVRON_DOWN)
                         } else {
-                            icons::CHEVRON_RIGHT
+                            self.product_icons
+                                .get("chevron-right", icons::CHEVRON_RIGHT)
                         },
                         16.,
                         colors.sidebar_text,
@@ -724,9 +827,10 @@ impl Workbench {
                                             .pl(px(10. + 12. * depth as f32))
                                             .child(div().ml(px(12.)).child(icon(
                                                 if folder {
-                                                    icons::FOLDER_OPENED
+                                                    this.product_icons
+                                                        .get("folder-opened", icons::FOLDER_OPENED)
                                                 } else {
-                                                    icons::FILE
+                                                    this.product_icons.get("file", icons::FILE)
                                                 },
                                                 16.,
                                                 colors.dim,
@@ -776,9 +880,11 @@ impl Workbench {
                                         .when(dir, |s| {
                                             s.child(icon(
                                                 if entry.expanded {
-                                                    icons::CHEVRON_DOWN
+                                                    this.product_icons
+                                                        .get("chevron-down", icons::CHEVRON_DOWN)
                                                 } else {
-                                                    icons::CHEVRON_RIGHT
+                                                    this.product_icons
+                                                        .get("chevron-right", icons::CHEVRON_RIGHT)
                                                 },
                                                 16.,
                                                 colors.sidebar_text,
@@ -858,17 +964,49 @@ impl Workbench {
     fn tab_icon(&self, tab: &Tab, cx: &gpui::App) -> gpui::AnyElement {
         let colors = theme::palette(cx);
         match tab {
-            Tab::Diff(..) => icon(icons::DIFF, 16., colors.link).into_any_element(),
-            Tab::Settings(_) => icon(icons::SETTINGS_GEAR, 16., colors.link).into_any_element(),
-            Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link).into_any_element(),
-            Tab::Virtual(doc) if doc.debug_session.is_some() => {
-                icon(debug::ICON, 16., 0xcca700).into_any_element()
-            }
-            Tab::Virtual(_) => icon(icons::PREVIEW, 16., colors.link).into_any_element(),
-            Tab::Notebook(_) => icon(icons::CODE, 16., colors.added).into_any_element(),
-            Tab::Web(_) | Tab::Custom(_) => {
-                icon(icons::PREVIEW, 16., colors.link).into_any_element()
-            }
+            Tab::Diff(..) => icon(
+                self.product_icons.get("diff", icons::DIFF),
+                16.,
+                colors.link,
+            )
+            .into_any_element(),
+            Tab::Settings(_) => icon(
+                self.product_icons
+                    .get("settings-gear", icons::SETTINGS_GEAR),
+                16.,
+                colors.link,
+            )
+            .into_any_element(),
+            Tab::Extension(_) => icon(
+                self.product_icons.get("extensions", icons::EXTENSIONS),
+                16.,
+                colors.link,
+            )
+            .into_any_element(),
+            Tab::Virtual(doc) if doc.debug_session.is_some() => icon(
+                self.product_icons.get("debug-alt", debug::ICON),
+                16.,
+                0xcca700,
+            )
+            .into_any_element(),
+            Tab::Virtual(_) => icon(
+                self.product_icons.get("preview", icons::PREVIEW),
+                16.,
+                colors.link,
+            )
+            .into_any_element(),
+            Tab::Notebook(_) => icon(
+                self.product_icons.get("code", icons::CODE),
+                16.,
+                colors.added,
+            )
+            .into_any_element(),
+            Tab::Web(_) | Tab::Custom(_) => icon(
+                self.product_icons.get("preview", icons::PREVIEW),
+                16.,
+                colors.link,
+            )
+            .into_any_element(),
             Tab::Doc(doc) => self.file_icons.file(
                 doc.path.as_deref().unwrap_or(Path::new("")),
                 doc.language(),
@@ -980,9 +1118,10 @@ impl Workbench {
                                 if pinned {
                                     icons::pinned(dirty)
                                 } else if dirty {
-                                    icons::CIRCLE_FILLED
+                                    self.product_icons
+                                        .get("circle-filled", icons::CIRCLE_FILLED)
                                 } else {
-                                    icons::CLOSE
+                                    self.product_icons.get("close", icons::CLOSE)
                                 },
                                 if dirty && !pinned { 11. } else { 15. },
                                 colors.tab_text,
@@ -1025,20 +1164,40 @@ impl Workbench {
                 };
                 tools = tools.child(
                     tool_button(("review", index), item.title.clone(), cx)
-                        .child(icon(&svg, 16., colors.text))
+                        .child(icon(
+                            self.product_icons
+                                .get(item.icon_id.as_deref().unwrap_or_default(), &svg),
+                            16.,
+                            colors.text,
+                        ))
                         .on_click(cx.listener(move |this, _, w, cx| this.run_menu(&action, w, cx))),
                 );
             }
         } else {
-            tools = tools.child(tool("new", icons::ADD, "New Text File", cx));
-            tools = tools.child(tool("split", icons::SPLIT, "Split Editor Right", cx));
+            tools = tools.child(tool(
+                "new",
+                self.product_icons.get("add", icons::ADD),
+                "New Text File",
+                cx,
+            ));
+            tools = tools.child(tool(
+                "split",
+                self.product_icons.get("split-horizontal", icons::SPLIT),
+                "Split Editor Right",
+                cx,
+            ));
         }
         row()
             .h(px(35.))
             .flex_shrink_0()
             .bg(rgb(colors.chrome))
             .child(tabs)
-            .child(tools.child(tool("more", icons::ELLIPSIS, "More Actions", cx)))
+            .child(tools.child(tool(
+                "more",
+                self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                "More Actions",
+                cx,
+            )))
     }
     fn editor_view(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         if !self.groups.split() {
@@ -1291,7 +1450,12 @@ impl Workbench {
                         for part in dir.iter() {
                             crumbs = crumbs
                                 .child(part.to_string_lossy().into_owned())
-                                .child(icon(icons::CHEVRON_RIGHT, 14., colors.dim));
+                                .child(icon(
+                                    self.product_icons
+                                        .get("chevron-right", icons::CHEVRON_RIGHT),
+                                    14.,
+                                    colors.dim,
+                                ));
                         }
                     }
                     crumbs = crumbs.child(self.file_icons.file(path, doc.language(), cx));
@@ -1339,12 +1503,37 @@ impl Workbench {
             .w(px(260.))
             .child(div().text_size(px(18.)).mb(px(8.)).child("Start"));
         for (id, symbol, text) in [
-            ("new", icons::NEW_FILE, "New File…"),
-            ("open", icons::FILE, "Open File…"),
-            ("folder", icons::FOLDER_OPENED, "Open Folder…"),
-            ("recent", icons::HISTORY, "Open Recent…"),
-            ("quick", icons::GO_TO_FILE, "Go to File…"),
-            ("extensions", icons::EXTENSIONS, "Extensions…"),
+            (
+                "new",
+                self.product_icons.get("new-file", icons::NEW_FILE),
+                "New File…",
+            ),
+            (
+                "open",
+                self.product_icons.get("file", icons::FILE),
+                "Open File…",
+            ),
+            (
+                "folder",
+                self.product_icons
+                    .get("folder-opened", icons::FOLDER_OPENED),
+                "Open Folder…",
+            ),
+            (
+                "recent",
+                self.product_icons.get("history", icons::HISTORY),
+                "Open Recent…",
+            ),
+            (
+                "quick",
+                self.product_icons.get("go-to-file", icons::GO_TO_FILE),
+                "Go to File…",
+            ),
+            (
+                "extensions",
+                self.product_icons.get("extensions", icons::EXTENSIONS),
+                "Extensions…",
+            ),
         ] {
             start = start.child(
                 row()
@@ -1535,16 +1724,21 @@ impl Workbench {
             .child(spacer())
             .when(self.bottom == Bottom::Terminal, |s| {
                 s.child(self.terminal_tabs(cx))
-                    .child(tool("terminalNew", icons::ADD, "Create New Terminal", cx))
+                    .child(tool(
+                        "terminalNew",
+                        self.product_icons.get("add", icons::ADD),
+                        "Create New Terminal",
+                        cx,
+                    ))
                     .child(tool(
                         "terminalProfile",
-                        icons::CHEVRON_DOWN,
+                        self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
                         "Create New Terminal (With Profile)",
                         cx,
                     ))
                     .child(tool(
                         "workbench.action.terminal.split",
-                        icons::SPLIT,
+                        self.product_icons.get("split-horizontal", icons::SPLIT),
                         "Split Terminal",
                         cx,
                     ))
@@ -1553,13 +1747,22 @@ impl Workbench {
                             .id("kill")
                             .cursor_pointer()
                             .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
-                            .child(icon(icons::TRASH, 15., colors.text))
+                            .child(icon(
+                                self.product_icons.get("trash", icons::TRASH),
+                                15.,
+                                colors.text,
+                            ))
                             .on_click(cx.listener(|this, _, w, cx| {
                                 this.close_terminal(w, cx);
                             })),
                     )
             })
-            .child(tool("panel", icons::CLOSE, "Close Panel", cx));
+            .child(tool(
+                "panel",
+                self.product_icons.get("close", icons::CLOSE),
+                "Close Panel",
+                cx,
+            ));
         let body = match self.bottom {
             Bottom::Terminal => self.terminal_view(cx).into_any_element(),
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),
@@ -1691,7 +1894,11 @@ impl Workbench {
                     .bg(rgb(colors.accent))
                     .justify_center()
                     .cursor_pointer()
-                    .child(icon(icons::REMOTE, 15., colors.button_text))
+                    .child(icon(
+                        self.product_icons.get("remote", icons::REMOTE),
+                        15.,
+                        colors.button_text,
+                    ))
                     .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("commands"), w, cx))),
             )
             .when(!self.trust.trusted, |s| {
@@ -1700,7 +1907,11 @@ impl Workbench {
                         .id("trust-status")
                         .cursor_pointer()
                         .gap(px(4.))
-                        .child(icon(icons::WARNING, 14., colors.status_text))
+                        .child(icon(
+                            self.product_icons.get("warning", icons::WARNING),
+                            14.,
+                            colors.status_text,
+                        ))
                         .child("Restricted Mode")
                         .tooltip(|w, cx| Tooltip::new("Manage Workspace Trust").build(w, cx))
                         .on_click(cx.listener(|app, _, w, cx| app.manage_trust(w, cx))),
@@ -1719,7 +1930,11 @@ impl Workbench {
                             .id("branch")
                             .cursor_pointer()
                             .gap(px(4.))
-                            .child(icon(icons::GIT_BRANCH, 14., colors.status_text))
+                            .child(icon(
+                                self.product_icons.get("git-branch", icons::GIT_BRANCH),
+                                14.,
+                                colors.status_text,
+                            ))
                             .child(div().max_w(px(225.)).truncate().child(label))
                             .tooltip(|w, cx| Tooltip::new("Switch Branch").build(w, cx))
                             .on_click(cx.listener(|this, _, w, cx| {
@@ -1734,9 +1949,17 @@ impl Workbench {
                     .id("problem-count")
                     .gap(px(4.))
                     .cursor_pointer()
-                    .child(icon(icons::ERROR, 14., colors.status_text))
+                    .child(icon(
+                        self.product_icons.get("error", icons::ERROR),
+                        14.,
+                        colors.status_text,
+                    ))
                     .child(count("error"))
-                    .child(icon(icons::WARNING, 14., colors.status_text))
+                    .child(icon(
+                        self.product_icons.get("warning", icons::WARNING),
+                        14.,
+                        colors.status_text,
+                    ))
                     .child(count("warn"))
                     .on_click(
                         cx.listener(|this, _, w, cx| this.show_bottom(Bottom::Problems, w, cx)),
@@ -1757,7 +1980,11 @@ impl Workbench {
                     .gap(px(5.))
                     .min_w_0()
                     .max_w(px(300.))
-                    .child(icon(icons::REFRESH, 13., colors.status_text))
+                    .child(icon(
+                        self.product_icons.get("refresh", icons::REFRESH),
+                        13.,
+                        colors.status_text,
+                    ))
                     .child(
                         div()
                             .id(("progress", id as usize))
@@ -1769,7 +1996,11 @@ impl Workbench {
                         s.child(
                             tool_button(("cancel-progress", id as usize), "Cancel", cx)
                                 .size(px(16.))
-                                .child(icon(icons::CLOSE, 13., colors.status_text))
+                                .child(icon(
+                                    self.product_icons.get("close", icons::CLOSE),
+                                    13.,
+                                    colors.status_text,
+                                ))
                                 .on_click(cx.listener(move |app, _, _, _| {
                                     app.send(json!({"type":"cancelProgress","id":id}))
                                 })),
@@ -1784,7 +2015,12 @@ impl Workbench {
                     .gap(px(4.))
                     .max_w(px(200.))
                     .when_some(item.icon.as_deref(), |s, glyph| {
-                        s.child(icon(glyph, 14., colors.status_text))
+                        s.child(icon(
+                            self.product_icons
+                                .get(item.icon_id.as_deref().unwrap_or_default(), glyph),
+                            14.,
+                            colors.status_text,
+                        ))
                     })
                     .child(div().truncate().child(item.text.clone()))
                     .when_some(item.tooltip.clone(), |s, text| {
@@ -1823,7 +2059,11 @@ impl Workbench {
                         .id("language-mode")
                         .cursor_pointer()
                         .gap(px(4.))
-                        .child(icon(icons::JSON, 14., colors.status_text))
+                        .child(icon(
+                            self.product_icons.get("json", icons::JSON),
+                            14.,
+                            colors.status_text,
+                        ))
                         .child(lang)
                         .on_click(cx.listener(|this, _, w, cx| this.choose_mode(w, cx))),
                 );
@@ -1832,7 +2072,11 @@ impl Workbench {
             row()
                 .id("notifications")
                 .cursor_pointer()
-                .child(icon(icons::BELL, 14., colors.status_text))
+                .child(icon(
+                    self.product_icons.get("bell", icons::BELL),
+                    14.,
+                    colors.status_text,
+                ))
                 .on_click(cx.listener(|this, _, w, cx| this.show_bottom(Bottom::Output, w, cx))),
         )
     }
@@ -2029,7 +2273,11 @@ impl Workbench {
                         .child(div().flex_1().truncate().child("Space to toggle"))
                         .child(
                             tool_button("picker-cancel", "Cancel (Escape)", cx)
-                                .child(icon(icons::CLOSE, 16., colors.text))
+                                .child(icon(
+                                    self.product_icons.get("close", icons::CLOSE),
+                                    16.,
+                                    colors.text,
+                                ))
                                 .on_click(cx.listener(|this, _, w, cx| this.dismiss(w, cx))),
                         )
                         .child(button_base("picker-accept", "OK", cx).on_click(
@@ -2204,7 +2452,11 @@ impl Render for Workbench {
                             row()
                                 .id("dismiss")
                                 .cursor_pointer()
-                                .child(icon(icons::CLOSE, 16., colors.text))
+                                .child(icon(
+                                    self.product_icons.get("close", icons::CLOSE),
+                                    16.,
+                                    colors.text,
+                                ))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.toast = None;
                                     cx.notify();

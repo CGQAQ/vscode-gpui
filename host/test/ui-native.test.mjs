@@ -185,6 +185,7 @@ test('status items use the leading Codicon, preserve plain text and dispose icon
     assert.equal(status.id, id);
     assert.equal(status.text, text, source);
     assert.equal(status.icon, icon, source);
+    assert.equal(status.iconId, icon ? source.match(/\$\(([\w-]+)/)[1] : undefined, source);
     assert.equal(status.tooltip, 'Open status');
     assert.equal(status.command, 'uiTest.status');
   }

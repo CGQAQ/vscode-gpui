@@ -223,7 +223,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
           && (mask(entry.when, viewId) & mask(enablement.get(entry.command), viewId) & visible))
         .map(entry => ({ id: entry.command, title: commands.get(entry.command),
           ...viewActions.get(entry.command), ...parseGroup(entry.group) }))
-        .sort(compare).map(({ id, title, icon }) => ({ id, title, icon }));
+        .sort(compare).map(({ id, title, icon, iconId }) => ({ id, title, icon, iconId }));
       secondary.push({ viewId, title, extensionId, actions: actions.length ? actions : undefined });
     }
     const serialized = JSON.stringify(secondary);

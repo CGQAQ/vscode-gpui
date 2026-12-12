@@ -38,6 +38,12 @@ pub(super) fn sample_archive(path: &Path) {
     manifest["contributes"]["iconThemes"] = json!([{
         "id":"smoke-inspector", "label":"Inspector Icons", "path":"./art/icons.json"
     }]);
+    let product = std::env::var_os("CODE_GPUI_PRODUCT_ICONS_PROBE").is_some();
+    if product {
+        manifest["contributes"]["productIconThemes"] = json!([{
+            "id":"smoke-product", "label":"Vector Icons", "path":"./art/product.json"
+        }]);
+    }
     let readme = r#"# Document Inspector
 
 <img src="https://images.invalid/overview.gif" width="880" alt="Review changes to your active document.">
@@ -59,6 +65,17 @@ The code span `<sub>` stays literal.
     };
     put("package.json", &serde_json::to_vec(&manifest).unwrap());
     put("art/icon.png", crate::registry::details::TEST_PNG);
+    if product {
+        put(
+            "art/font.ttf",
+            include_bytes!("../../assets/codicons/codicon.ttf"),
+        );
+        put("art/product.json",br#"{
+            "fonts":[{"id":"base","src":[{"path":"font.ttf","format":"truetype"}]}],
+            "iconDefinitions":{"files":{"fontCharacter":"\\ea60"},"search":{"fontId":"base","fontCharacter":"\\ea82"},
+                "new-file":{"fontCharacter":"\\ea82"}, "error":{"fontCharacter":"\\ea60"}}
+        }"#);
+    }
     put(
         "art/icons.json",
         br#"{"iconDefinitions":{"sample":{"iconPath":"sample.svg"}},"file":"sample"}"#,
@@ -1834,6 +1851,90 @@ async fn exercise(
         assert_eq!(fs::read(&file).unwrap(), original);
         println!(
             "Verified read-only snapshots and writable providers, editor and workspace edits, native typing, save, UTF-16, reload and local file isolation."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PRODUCT_ICONS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.update(cx, |app, cx| {
+            app.set_preference(true, "workbench.productIconTheme", json!("Default"), cx)
+        });
+        let open = |cx: &mut gpui::AsyncApp| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    assert!(
+                        app.settings
+                            .workspace
+                            .get("workbench.productIconTheme")
+                            .is_some()
+                    );
+                    app.command(&Cmd("workbench.action.selectProductIconTheme"), w, cx);
+                })
+                .unwrap();
+        };
+        let icon_pixels = |cx: &mut gpui::AsyncApp| {
+            handle
+                .update(cx, |_, w, cx| {
+                    w.draw(cx).clear(cx);
+                    let scale = w.scale_factor();
+                    let frame = w.render_to_image().unwrap();
+                    let mut areas = [vec![], vec![], vec![]];
+                    for (x, y, pixel) in frame.enumerate_pixels() {
+                        let (x, y) = (x as f32 / scale, y as f32 / scale);
+                        if (10.0..38.0).contains(&x) && (45.0..73.0).contains(&y) {
+                            areas[0].push(pixel.0);
+                        } else if (193.0..219.0).contains(&x) && (35.0..69.0).contains(&y) {
+                            areas[1].push(pixel.0);
+                        } else if (42.0..65.0).contains(&x) && y > 739.0 {
+                            areas[2].push(pixel.0);
+                        }
+                    }
+                    areas
+                })
+                .unwrap()
+        };
+        let before = icon_pixels(cx);
+        open(cx);
+        wait_for!(|app: &Workbench, _: &App| app
+            .choices
+            .iter()
+            .any(|item| item.title == "Vector Icons"));
+        for ch in ["v", "e", "c", "enter"] {
+            key(cx, ch);
+        }
+        wait_for!(|app: &Workbench, _: &App| app.product_icons.lookup("files").is_some());
+        draw(cx, "product-icons");
+        let selected = icon_pixels(cx);
+        for (i, surface) in ["Explorer", "toolbar", "status bar"]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(
+                before[i]
+                    .iter()
+                    .zip(&selected[i])
+                    .filter(|(a, b)| a != b)
+                    .count()
+                    > 15,
+                "{surface} glyph did not change"
+            );
+        }
+        assert_eq!(
+            settings::Settings::load(&workspace::Project::single(root.clone()), true)
+                .unwrap()
+                .workspace["workbench.productIconTheme"],
+            "smoke-product"
+        );
+        open(cx);
+        wait_for!(|app: &Workbench, _: &App| app
+            .choices
+            .iter()
+            .any(|item| item.title == "Vector Icons" && item.detail.starts_with('✓')));
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.product_icons.lookup("files").is_none());
+        assert!(before == icon_pixels(cx), "Product icons did not reset");
+        println!(
+            "Verified product icon picker, native activity bar glyphs, persistence and reset."
         );
         return;
     }
