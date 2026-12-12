@@ -8,6 +8,7 @@ mod preferences;
 mod search;
 mod secondary;
 mod source_control;
+mod status;
 mod suggestions;
 mod tab_drag;
 mod testing;
@@ -2008,66 +2009,7 @@ impl Workbench {
                     }),
             );
         }
-        for (ix, item) in self.status.values().enumerate() {
-            status = status.child(
-                row()
-                    .id(("status", ix))
-                    .gap(px(4.))
-                    .max_w(px(200.))
-                    .when_some(item.icon.as_deref(), |s, glyph| {
-                        s.child(icon(
-                            self.product_icons
-                                .get(item.icon_id.as_deref().unwrap_or_default(), glyph),
-                            14.,
-                            colors.status_text,
-                        ))
-                    })
-                    .child(div().truncate().child(item.text.clone()))
-                    .when_some(item.tooltip.clone(), |s, text| {
-                        s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
-                    })
-                    .when_some(item.command.clone(), |s, cmd| {
-                        s.cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, _| this.execute(&cmd)))
-                    }),
-            );
-        }
-        status = status.child(spacer());
-        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
-            let pos = doc.selection.1;
-            let lang = picker::mode_name(doc.language());
-            status = status
-                .child(
-                    div()
-                        .id("cursor")
-                        .cursor_pointer()
-                        .child(format!("Ln {}, Col {}", pos.line + 1, pos.character + 1))
-                        .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("line"), w, cx))),
-                )
-                .child({
-                    let tab = self.settings.tab_size(doc.path.as_deref(), doc.language());
-                    format!(
-                        "{}: {}",
-                        if tab.hard_tabs { "Tab Size" } else { "Spaces" },
-                        tab.tab_size
-                    )
-                })
-                .child(doc.saved.encoding.label(doc.saved.bom))
-                .child(if doc.saved.crlf { "CRLF" } else { "LF" })
-                .child(
-                    row()
-                        .id("language-mode")
-                        .cursor_pointer()
-                        .gap(px(4.))
-                        .child(icon(
-                            self.product_icons.get("json", icons::JSON),
-                            14.,
-                            colors.status_text,
-                        ))
-                        .child(lang)
-                        .on_click(cx.listener(|this, _, w, cx| this.choose_mode(w, cx))),
-                );
-        }
+        status = self.status_items(status, cx);
         status.child(
             row()
                 .id("notifications")

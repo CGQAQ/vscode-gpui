@@ -530,30 +530,7 @@ impl Workbench {
             Event::Terminal { event } => self.terminal_event(event, window, cx)?,
             Event::Output { text } => self.log(text),
             Event::Message { level, text } => self.message(&level, text, cx),
-            Event::Status {
-                id,
-                text,
-                command,
-                icon,
-                icon_id,
-                tooltip,
-            } => {
-                let icon = icon.and_then(icons::codicon);
-                if text.is_empty() && icon.is_none() {
-                    self.status.remove(&id);
-                } else {
-                    self.status.insert(
-                        id,
-                        StatusItem {
-                            text,
-                            command,
-                            icon,
-                            icon_id,
-                            tooltip,
-                        },
-                    );
-                }
-            }
+            Event::Status(entry) => self.update_status(*entry),
             Event::Diagnostics { items } => {
                 self.problems = items;
                 self.sync_diagnostics(cx);

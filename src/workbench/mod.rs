@@ -657,11 +657,8 @@ impl Tab {
 }
 
 struct StatusItem {
-    text: String,
-    command: Option<String>,
-    icon: Option<Vec<u8>>,
-    icon_id: Option<String>,
-    tooltip: Option<String>,
+    entry: host::StatusEntry,
+    glyphs: BTreeMap<char, Vec<u8>>,
 }
 
 pub struct Workbench {
@@ -742,7 +739,7 @@ pub struct Workbench {
     extensions: Vec<host::Extension>,
     modes: Vec<String>,
     problems: Vec<host::Problem>,
-    status: BTreeMap<String, StatusItem>,
+    status: Vec<StatusItem>,
     output: VecDeque<String>,
     toast: Option<(String, String)>,
     toast_task: Option<Task<()>>,

@@ -38,6 +38,10 @@ pub(super) fn sample_archive(path: &Path) {
     manifest["contributes"]["iconThemes"] = json!([{
         "id":"smoke-inspector", "label":"Inspector Icons", "path":"./art/icons.json"
     }]);
+    let status = std::env::var_os("CODE_GPUI_STATUS_PROBE").is_some();
+    if status {
+        manifest["main"] = json!("./status.cjs");
+    }
     let contributed = std::env::var_os("CODE_GPUI_CONTRIBUTED_ICONS_PROBE").is_some();
     if contributed {
         manifest["contributes"]["icons"] = json!({
@@ -73,6 +77,31 @@ The code span `<sub>` stays literal.
     };
     put("package.json", &serde_json::to_vec(&manifest).unwrap());
     put("art/icon.png", crate::registry::details::TEST_PNG);
+    if status {
+        put("status.cjs",br#"exports.activate=context=>{
+            const {commands,window,StatusBarAlignment,ThemeColor}=require('vscode');
+            const item=(side,priority,text,kind)=>{
+                const s=window.createStatusBarItem(StatusBarAlignment[side],priority);
+                s.text=text;
+                s.backgroundColor=new ThemeColor('statusBarItem.'+kind+'Background');
+                context.subscriptions.push(s);
+                return s;
+            };
+            const late=item('Right',-10,'Last','warning');
+            const first=item('Right',101.25,'$(check) Ready $(add)','error');
+            const left=item('Left',5,'Left','warning');
+            const token={};
+            token.self=token;
+            first.command={command:'gpui.statusClick',title:'Click',arguments:[token,42]};
+            context.subscriptions.push(
+                commands.registerCommand('gpui.inspectDocument',()=>{late.show();first.show();left.show();}),
+                commands.registerCommand('gpui.statusClick',(arg,n)=>{
+                    if(arg!==token||n!==42) throw new Error('Lost arguments');
+                    late.hide(); left.dispose(); first.text='Confirmed';
+                })
+            );
+        };"#);
+    }
     if contributed {
         put(
             "icon.cjs",
@@ -1952,6 +1981,57 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_STATUS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.read_with(cx, |app, _| app.execute("gpui.inspectDocument"));
+        wait_for!(|app: &Workbench, _: &App| app.status.len() == 3);
+        let (error, warning) = view.read_with(cx, |app, cx| {
+            let first = &app.status[0];
+            assert_eq!(first.entry.priority, 101.25);
+            assert!(!first.entry.left && app.status[1].entry.left && !app.status[2].entry.left);
+            assert_eq!(first.glyphs.len(), 2);
+            let bg = |item: &StatusItem| {
+                theme::status::style(cx, None, item.entry.background.as_deref()).background
+            };
+            (bg(first), bg(&app.status[1]))
+        });
+        draw(cx, "status-items");
+        // Locate the actual item in the rendered window, independently of
+        // display density or the font metrics of the editor indicators.
+        let x = handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                let frame = w.render_to_image().unwrap();
+                let scale = w.scale_factor();
+                let y = frame.height() - (3. * scale) as u32;
+                let xs = |color: u32| {
+                    (0..frame.width())
+                        .filter_map(|x| {
+                            let [r, g, b, _] = frame.get_pixel(x, y).0;
+                            (u32::from_be_bytes([0, r, g, b]) == color).then_some(x as f32 / scale)
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let red = xs(error);
+                let amber = xs(warning);
+                assert!(red.len() > 20 && amber.len() > 20, "missing item colors");
+                assert!(
+                    amber[0] < 300.
+                        && red[0] > 400.
+                        && red[0] < 1000.
+                        && *amber.last().unwrap() > 1080.
+                );
+                (red[0] + red.last().unwrap()) / 2.
+            })
+            .unwrap();
+        click(cx, x, 749.);
+        wait_for!(|app: &Workbench, _: &App| app.status.len() == 1
+            && app.status[0].entry.text == "Confirmed");
+        println!(
+            "Verified left and right status placement, inline icons, colored items, click arguments and disposal."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_CONTRIBUTED_ICONS_PROBE").is_some() {
         let select = |cx: &mut gpui::AsyncApp, id: &str| {
             view.update(cx, |app, cx| {
@@ -1962,10 +2042,12 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         view.read_with(cx, |app, _| app.execute("gpui.inspectDocument"));
         let history = icons::codicon('\u{ea82}').unwrap();
-        wait_for!(|app: &Workbench, _: &App| app
+        wait_for!(|app: &Workbench, _: &App| {
+            app
             .status
-            .values()
-            .any(|item| item.icon_id.as_deref() == Some("probe-alias")));
+            .iter()
+            .any(|item| item.entry.parts.iter().any(|part| matches!(part, host::StatusPart::Icon {icon_id,..} if icon_id == "probe-alias")))
+        });
         select(cx, "Default");
         wait_for!(
             |app: &Workbench, _: &App| app.product_icons.lookup("probe-alias")
@@ -2758,8 +2840,8 @@ async fn exercise(
             key(cx, "ctrl-alt-i");
             wait_for!(|a: &Workbench, _: &App| a
                 .status
-                .values()
-                .any(|item| item.text == "Document Inspector updated")
+                .iter()
+                .any(|item| item.entry.text == "Document Inspector updated")
                 && a.tabs
                     .get(a.active)
                     .and_then(Tab::pane)
@@ -3090,8 +3172,8 @@ async fn exercise(
     draw(cx, "");
     wait_for!(|a: &Workbench, _: &App| a
         .status
-        .values()
-        .any(|item| item.text == "Document Inspector updated"));
+        .iter()
+        .any(|item| item.entry.text == "Document Inspector updated"));
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             app.close(1, w, cx);

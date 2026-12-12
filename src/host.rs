@@ -398,6 +398,39 @@ pub struct Problem {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum StatusPart {
+    Text {
+        text: String,
+    },
+    Icon {
+        icon: char,
+        #[serde(rename = "iconId")]
+        icon_id: String,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StatusEntry {
+    pub id: String,
+    pub text: String,
+    #[serde(default)]
+    pub parts: Vec<StatusPart>,
+    pub command: Option<String>,
+    pub tooltip: Option<String>,
+    pub color: Option<crate::theme::status::Color>,
+    pub background: Option<String>,
+    #[serde(default)]
+    pub left: bool,
+    #[serde(default)]
+    pub priority: f64,
+    #[serde(default)]
+    pub secondary: i64,
+    #[serde(default)]
+    pub revision: u64,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -511,15 +544,7 @@ pub enum Event {
     Output {
         text: String,
     },
-    Status {
-        id: String,
-        text: String,
-        command: Option<String>,
-        icon: Option<char>,
-        #[serde(rename = "iconId")]
-        icon_id: Option<String>,
-        tooltip: Option<String>,
-    },
+    Status(Box<StatusEntry>),
     Lookup(Lookup),
     FileOperationReview {
         session: u64,

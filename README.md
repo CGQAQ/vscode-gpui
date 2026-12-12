@@ -266,6 +266,10 @@ The terminal follows theme changes without restarting the shell. Themes can set 
 
 ![Paper color theme applied to the native editor](docs/paper.png)
 
+## Extension status items
+
+Extensions can place clickable status items on either side of the status bar. Higher priorities appear farther left on each side. An item can combine text and multiple icons and use theme colors, including warning and error backgrounds. The extension host keeps command arguments until the item is updated or hidden.
+
 ## Product icon themes
 
 Run **Preferences: Product Icon Theme** to change the activity bar, toolbar, status bar and other workbench controls. The picker lists loaded extensions that contribute product icons. Choose **Default** to restore the built-in icons. Code GPUI saves the selection in `workbench.productIconTheme`. Missing icons keep their built-in artwork. File icons have their own picker.

@@ -183,6 +183,8 @@ test('status items use the leading Codicon, preserve plain text and dispose icon
     const status = await h.next('status');
     id ??= status.id;
     assert.equal(status.id, id);
+    assert.equal(status.left, true);
+    assert.equal(status.priority, 0);
     assert.equal(status.text, text, source);
     assert.equal(status.icon, icon, source);
     assert.equal(status.iconId, icon ? source.match(/\$\(([\w-]+)/)[1] : undefined, source);
@@ -191,5 +193,53 @@ test('status items use the leading Codicon, preserve plain text and dispose icon
   }
   run('status');
   assert.deepEqual(await h.next('status'), { type: 'status', id, text: '' });
+  await h.stop();
+});
+
+test('status placement, theme colors, inline glyphs and revision-bound action arguments', async t => {
+  const { h, run } = await setup(t);
+  const click = ({ id, revision }) => h.send({ type: 'statusClick', id, revision });
+  run('status', 'Left');
+  const left = await h.next('status');
+  run('statusAction', 'warning');
+  const right = await h.next('status');
+  assert.notEqual(left.id, right.id);
+  assert.equal(right.left, false);
+  assert.equal(right.priority, 101.25);
+  assert.equal(right.secondary, left.secondary);
+  assert.ok(Number.isInteger(right.secondary));
+  assert.equal(right.tooltip, '**Click** warning');
+  assert.deepEqual(right.color, { id: 'statusBarItem.warningForeground' });
+  assert.equal(right.background, 'statusBarItem.warningBackground');
+  assert.deepEqual(right.parts, [
+    { text: 'A ' }, { icon: '\ueab2', iconId: 'check' },
+    { text: ' B ' }, { icon: '\ueb37', iconId: 'refresh' },
+    { text: '$(add) ' }, { icon: '\ueab2', iconId: 'check' },
+  ]);
+  assert.ok(!JSON.stringify(right).includes('status argument'));
+  click(right);
+  assert.deepEqual(await h.message(), [[true, 'warning', 42]]);
+
+  run('statusAction', 'raw');
+  const updated = await h.next('status');
+  assert.equal(updated.id, right.id);
+  assert.equal(updated.color, '#123abc');
+  assert.equal(updated.background, undefined);
+  assert.ok(updated.revision > right.revision);
+  click(right);
+  click(updated);
+  assert.deepEqual(await h.message(), [[true, 'warning', 42], [true, 'raw', 42]]);
+
+  run('statusAction');
+  assert.deepEqual(await h.next('status'), { type: 'status', id: right.id, text: '' });
+  click(updated);
+  run('statusAction', 'custom');
+  const restored = await h.next('status');
+  assert.equal(restored.id, right.id);
+  assert.deepEqual(restored.color, { id: 'editor.foreground' });
+  assert.equal(restored.background, undefined);
+  click(updated);
+  click(restored);
+  assert.deepEqual(await h.message(), [[true, 'warning', 42], [true, 'raw', 42], [true, 'custom', 42]]);
   await h.stop();
 });

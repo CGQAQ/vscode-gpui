@@ -1,4 +1,4 @@
-const { commands, env, ProgressLocation, Uri, window } = require('vscode');
+const { commands, env, MarkdownString, ProgressLocation, StatusBarAlignment, ThemeColor, Uri, window } = require('vscode');
 
 exports.activate = context => {
   const status = window.createStatusBarItem('test-native');
@@ -10,6 +10,26 @@ exports.activate = context => {
     status.text = text;
     status.show();
   }));
+
+  const action = window.createStatusBarItem('status-action', StatusBarAlignment.Right, 101.25);
+  const opaque = { private: 'status argument' };
+  opaque.self = opaque;
+  const clicks = [];
+  context.subscriptions.push(action,
+    commands.registerCommand('uiTest.statusAction', mode => {
+      if (!mode) return action.hide();
+      action.text = 'A $(check) B $(refresh~spin)\\$(add) $(check)';
+      action.tooltip = new MarkdownString('**Click** ' + mode);
+      action.color = mode === 'raw' ? '#123abc' : new ThemeColor('editor.foreground');
+      action.backgroundColor = new ThemeColor('statusBarItem.' + mode + 'Background');
+      action.command = { command: 'uiTest.clicked', title: 'Click', arguments: [opaque, mode, 42] };
+      action.show();
+    }),
+    commands.registerCommand('uiTest.clicked', (value, mode, number) => {
+      clicks.push([value === opaque, mode, number]);
+      return window.showInformationMessage(JSON.stringify(clicks));
+    }),
+  );
 
   function register(name, action) {
     context.subscriptions.push(commands.registerCommand('uiTest.' + name, async (...args) => {

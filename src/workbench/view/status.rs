@@ -1,0 +1,182 @@
+use super::*;
+use host::{StatusEntry, StatusPart};
+
+fn update(items: &mut Vec<StatusItem>, entry: StatusEntry) {
+    let index = items.iter().position(|item| item.entry.id == entry.id);
+    if entry.text.is_empty() && entry.parts.is_empty() {
+        if let Some(index) = index {
+            items.remove(index);
+        }
+        return;
+    }
+    let mut glyphs = BTreeMap::new();
+    for part in &entry.parts {
+        if let StatusPart::Icon { icon, .. } = part
+            && !glyphs.contains_key(icon)
+            && let Some(glyph) = icons::codicon(*icon)
+        {
+            glyphs.insert(*icon, glyph);
+        }
+    }
+    let item = StatusItem { entry, glyphs };
+    if let Some(index) = index {
+        items[index] = item;
+    } else {
+        items.push(item);
+    }
+    // Order on both sides is left-to-right. Stable ties retain creation
+    // order, including when an extension updates a label in place.
+    items.sort_by(|a, b| {
+        b.entry
+            .priority
+            .total_cmp(&a.entry.priority)
+            .then_with(|| b.entry.secondary.cmp(&a.entry.secondary))
+    });
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn update_status(&mut self, entry: StatusEntry) {
+        update(&mut self.status, entry);
+    }
+
+    fn extension_status_item(&self, item: &StatusItem, cx: &mut Context<Self>) -> Stateful<Div> {
+        let entry = &item.entry;
+        let style = theme::status::style(cx, entry.color.as_ref(), entry.background.as_deref());
+        let mut label = row()
+            .id(SharedString::from(format!("status-{}", entry.id)))
+            .h_full()
+            .min_w_0()
+            .max_w(px(300.))
+            .overflow_hidden()
+            .text_color(rgb(style.foreground))
+            .when(entry.background.is_some(), |s| {
+                s.px(px(5.)).bg(rgb(style.background))
+            });
+        if entry.parts.is_empty() {
+            label = label.child(div().truncate().child(entry.text.clone()));
+        }
+        for part in &entry.parts {
+            match part {
+                StatusPart::Text { text } => {
+                    label = label.child(div().min_w_0().truncate().child(text.clone()))
+                }
+                StatusPart::Icon { icon: ch, icon_id } => {
+                    if let Some(svg) = self
+                        .product_icons
+                        .lookup(icon_id)
+                        .or_else(|| item.glyphs.get(ch).map(Vec::as_slice))
+                    {
+                        label = label.child(icon(svg, 14., style.foreground));
+                    }
+                }
+            }
+        }
+        label
+            .when_some(entry.tooltip.clone(), |s, text| {
+                s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+            })
+            .when(entry.command.is_some(), |s| {
+                let id = entry.id.clone();
+                let revision = entry.revision;
+                s.cursor_pointer()
+                    .hover(move |s| {
+                        s.bg(rgb(style.hover))
+                            .text_color(rgb(style.hover_foreground))
+                    })
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        this.send(json!({"type":"statusClick","id":id,"revision":revision}));
+                    }))
+            })
+    }
+
+    pub(super) fn status_items(&self, mut bar: Div, cx: &mut Context<Self>) -> Div {
+        let mut right = Vec::new();
+        for item in &self.status {
+            let label = self.extension_status_item(item, cx);
+            if item.entry.left {
+                bar = bar.child(label);
+            } else {
+                right.push((item.entry.priority, label.into_any_element()));
+            }
+        }
+        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
+            let pos = doc.selection.1;
+            let lang = picker::mode_name(doc.language());
+            let tab = self.settings.tab_size(doc.path.as_deref(), doc.language());
+            let indent = format!(
+                "{}: {}",
+                if tab.hard_tabs { "Tab Size" } else { "Spaces" },
+                tab.tab_size
+            );
+            // Editor indicators occupy the same priority range as in Code - OSS.
+            right.push((
+                100.5,
+                div()
+                    .id("cursor")
+                    .cursor_pointer()
+                    .child(format!("Ln {}, Col {}", pos.line + 1, pos.character + 1))
+                    .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("line"), w, cx)))
+                    .into_any_element(),
+            ));
+            right.push((100.4, indent.into_any_element()));
+            right.push((
+                100.3,
+                doc.saved.encoding.label(doc.saved.bom).into_any_element(),
+            ));
+            right.push((
+                100.2,
+                (if doc.saved.crlf { "CRLF" } else { "LF" }).into_any_element(),
+            ));
+            right.push((
+                100.1,
+                row()
+                    .id("language-mode")
+                    .cursor_pointer()
+                    .gap(px(4.))
+                    .child(icon(
+                        self.product_icons.get("json", icons::JSON),
+                        14.,
+                        theme::palette(cx).status_text,
+                    ))
+                    .child(lang)
+                    .on_click(cx.listener(|this, _, w, cx| this.choose_mode(w, cx)))
+                    .into_any_element(),
+            ));
+            right.sort_by(|a, b| b.0.total_cmp(&a.0));
+        }
+        bar.child(spacer())
+            .children(right.into_iter().map(|(_, element)| element))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn status_order_is_stable_across_updates_and_disposals() {
+        let mut items = Vec::new();
+        let entry = |id: &str, p: f64, s: i64| {
+            serde_json::from_value(json!({
+            "id":id,"text":"label","secondary":s,"priority":p,"parts":[{"icon":"\u{ea60}","iconId":"add"},{"text":" Hi"}]
+        })).unwrap()
+        };
+        for (id, p, s) in [
+            ("z", 1., 0),
+            ("a", 1., 0),
+            ("b", 1., 20),
+            ("c", 1.25, -3),
+            ("z", 1., 0),
+        ] {
+            update(&mut items, entry(id, p, s));
+        }
+        let ids =
+            |items: &[StatusItem]| items.iter().map(|i| i.entry.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&items), ["c", "b", "z", "a"]);
+        assert_eq!(items[0].glyphs.len(), 1);
+        update(
+            &mut items,
+            serde_json::from_value(json!({"id":"z","text":""})).unwrap(),
+        );
+        assert_eq!(ids(&items), ["c", "b", "a"]);
+    }
+}

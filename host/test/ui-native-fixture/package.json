@@ -12,7 +12,8 @@
       { "command": "uiTest.clipboard", "title": "Test Clipboard" },
       { "command": "uiTest.dialog", "title": "Test File Dialog" },
       { "command": "uiTest.progress", "title": "Test Progress" },
-      { "command": "uiTest.status", "title": "Test Status" }
+      { "command": "uiTest.status", "title": "Test Status" },
+      { "command": "uiTest.statusAction", "title": "Test Status Action" }
     ]
   }
 }

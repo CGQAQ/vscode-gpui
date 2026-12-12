@@ -1,6 +1,7 @@
 //! GPUI Kit shares its theme across application windows. Install workbench,
 //! editor and webview colors together so each window observes the same switch.
 mod custom;
+pub mod status;
 pub mod terminal;
 use crate::webview::WebTheme;
 use gpui::{App, Global, px, rgb};
@@ -315,6 +316,13 @@ impl ColorTheme {
             colors.entry(key).or_insert_with(|| format!("#{value:06x}"));
         }
         for (key, value) in [
+            ("statusBar.background", p.status),
+            ("statusBar.foreground", p.status_text),
+            ("errorForeground", if light { 0xa1260d } else { 0xf48771 }),
+            (
+                "editorWarning.foreground",
+                if light { 0x855f00 } else { 0xcca700 },
+            ),
             ("foreground", p.text),
             ("descriptionForeground", p.dim),
             ("focusBorder", p.accent),

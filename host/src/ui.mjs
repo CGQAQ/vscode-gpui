@@ -4,15 +4,78 @@ import { codicon } from './extensions.mjs';
 import { filePath } from './documents.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { stripIcons } from 'vs/base/common/iconLabels.js';
+import { hash } from 'vs/base/common/hash.js';
+import { ThemeIcon } from 'vs/base/common/themables.js';
 
 export function statusLabel(text, name) {
   const plain = stripIcons(text);
   if (plain === text) return { text };
-  // Native status items have one glyph slot. Keep the base icon for animated
-  // modifiers and leave literal, escaped markers to Code - OSS's label parser.
+  // Keep the single leading glyph for SCM commands and plain-label consumers.
   const leading = /^\s*\$\(([A-Za-z0-9-]+)(?:~[A-Za-z]+)?\)/.exec(text);
   const icon = leading ? codicon('$(' + leading[1] + ')') : undefined;
   return { ...icon, text: plain.trim() || (icon ? '' : name) };
+}
+
+// Mirror renderLabelWithIcons without importing the browser DOM renderer.
+const iconPattern = new RegExp('(\\\\)?\\$\\(' + ThemeIcon.iconNameExpression +
+  '(?:' + ThemeIcon.iconModifierExpression + ')?\\)', 'g');
+function statusParts(text, fallback) {
+  const parts = [];
+  let start = 0;
+  let literal = '';
+  for (const match of text.matchAll(iconPattern)) {
+    literal += text.slice(start, match.index);
+    start = match.index + match[0].length;
+    if (match[1]) {
+      literal += match[0].slice(1);
+      continue;
+    }
+    const icon = codicon(match[0]);
+    if (icon) {
+      if (literal) parts.push({ text: literal });
+      parts.push(icon);
+      literal = '';
+    }
+  }
+  literal += text.slice(start);
+  if (!parts.length && !literal.trim() && fallback) literal = fallback;
+  if (literal) parts.push({ text: literal });
+  return parts;
+}
+
+function statusBar({ send, execute, dispatch }) {
+  const entries = new Map();
+  let nextRevision = 0;
+  return {
+    click({ id, revision }) {
+      const entry = entries.get(id);
+      if (!entry || revision !== entry.revision || !entry.command?.id) return;
+      dispatch(execute(entry.command.id, entry.command.arguments ?? []));
+    },
+    service: {
+      $setEntry(entryId, statusId, extension, name, text, tooltip, _provider, command,
+        color, backgroundColor, alignLeft, priority) {
+        const id = String(entryId);
+        const placement = entries.get(id)?.placement ?? {
+          left: alignLeft, priority: priority ?? 0, secondary: hash(extension ?? statusId),
+        };
+        const revision = ++nextRevision;
+        // Commands with arguments can refer to private objects cached by
+        // ExtHostCommands. Keep their delegate and arguments in this process.
+        entries.set(id, { placement, revision, command: text ? command : undefined });
+        const label = statusLabel(text, name);
+        send({ type: 'status', id, ...label, parts: statusParts(text, label.text),
+          ...placement, revision, command: command?.id, tooltip: tooltip?.value ?? tooltip,
+          color: typeof color === 'string' ? color : color && { id: color.id },
+          background: backgroundColor?.id });
+      },
+      $disposeEntry(entryId) {
+        const id = String(entryId);
+        entries.delete(id);
+        send({ type: 'status', id, text: '' });
+      },
+    },
+  };
 }
 
 function quickOpen({ request, ext, send }) {
@@ -92,10 +155,11 @@ function diagnostics(send) {
   };
 }
 
-export function createUI({ ext, request, send, log, workspace }) {
+export function createUI({ ext, request, send, log, workspace, execute, dispatch }) {
   const channels = new Map();
   const native = createNativeUI({ ext, request, send });
   const panels = createPanels({ ext, send, workspace });
+  const status = statusBar({ send, execute, dispatch });
   const handlers = new Map();
   async function openExternal(resource, original) {
     if (resource.scheme !== 'https' || !resource.authority) return false;
@@ -106,7 +170,7 @@ export function createUI({ ext, request, send, log, workspace }) {
   }
   return {
     panels, openExternal,
-    events: { ...panels.events, ...native.events },
+    events: { ...panels.events, ...native.events, statusClick: status.click },
     showView: panels.showView,
     isViewFocused: panels.isViewFocused,
     services: {
@@ -136,13 +200,7 @@ export function createUI({ ext, request, send, log, workspace }) {
           send({ type: 'message', level: ['info', 'info', 'warn', 'error'][severity] || 'info', text });
         },
       },
-      MainThreadStatusBar: {
-        $setEntry(id, _statusId, _extension, name, text, tooltip, _provider, command) {
-          send({ type: 'status', id: String(id), ...statusLabel(text, name),
-            command: command?.id, tooltip: tooltip?.value ?? tooltip });
-        },
-        $disposeEntry: id => send({ type: 'status', id: String(id), text: '' }),
-      },
+      MainThreadStatusBar: status.service,
       MainThreadOutputService: {
         $register(label, resource) {
           channels.set(resource.path, label);

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.125.0
+
+Extension status items respect alignment and priority, show inline icons and follow theme colors. Clicking an item preserves its original command arguments. A stale click cannot run a replacement command.
+
 ## 0.124.0
 
 Extensions can supply their own product icons for status items and actions. Aliases can point to built-in icons or another loaded extension’s font. Switching product themes updates the icons and choosing Default restores the original artwork.
