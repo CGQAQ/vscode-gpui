@@ -215,3 +215,29 @@ test('three visible editors, explicit third column and closing an interior group
   assert.deepEqual((await live()).visible, [[1, left.title], [2, other.title]]);
   await h.stop();
 });
+
+test('sparse columns preserve actual editor positions and close empty groups via native layout', async t => {
+  const { h, left, right, tabs, document, live } = await setup(t);
+  tabs(0, [left, right], [0, 0, 1]);
+  document(left, true);
+  document(right, false);
+  h.send({ type: 'command', id: 'tabs.show', args: [right.title, 9, true] });
+  const req = await h.next('open');
+  assert.equal(req.column, 8);
+  tabs(0, [left, right], [0, 0], ...Array(7).fill([-1]), [1, 1]);
+  h.result(req);
+  assert.deepEqual(await h.message(), [9, 1]);
+  const state = await live();
+  assert.equal(state.groups.length, 9);
+  assert.deepEqual(state.groups[4], [5, false, null, []]);
+  assert.deepEqual(state.visible, [[1, left.title], [9, right.title]]);
+  h.send({ type: 'command', id: 'tabs.closeGroup', args: [4] });
+  const close = await h.next('closeTabs');
+  assert.deepEqual(close.emptyGroups, [4]);
+  assert.deepEqual(close.ids, []);
+  tabs(0, [left, right], [0, 0], ...Array(6).fill([-1]), [1, 1]);
+  h.result(close);
+  assert.equal(await h.message(), true);
+  assert.deepEqual((await live()).visible, [[1, left.title], [8, right.title]]);
+  await h.stop();
+});

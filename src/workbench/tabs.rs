@@ -198,14 +198,13 @@ impl Workbench {
         // pane. Keep a single editor and undo history for every open file.
         let mut previous = self.active;
         let mut had_editor = self.groups.selected(self.groups.focused()).is_some();
-        let target = match placement.column {
-            Some(-2) => Some(self.groups.focused() + 1),
-            Some(n @ 0..) => Some((n as usize).min(self.groups.len())),
-            _ => None,
-        };
         self.groups.sync(self.tabs.len(), previous);
-        if let Some(group) = target {
-            self.groups.move_to(ix, group);
+        if let Some(column) = placement.column {
+            let down = self
+                .settings
+                .at(None, "workbench.editor.openSideBySideDirection", "")
+                == "down";
+            self.groups.place_column(ix, column, down);
         }
         if placement.preview == Some(false) {
             self.groups.keep(ix);
@@ -271,6 +270,29 @@ impl Workbench {
         ix
     }
 
+    pub(super) fn new_in_group(&mut self, group: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.untitled += 1;
+        let ix = self.add_doc(None, Default::default(), w, cx);
+        self.place_tab(
+            ix,
+            host::Placement {
+                column: Some(group as i32),
+                ..Default::default()
+            },
+            true,
+            w,
+            cx,
+        );
+    }
+
+    pub(super) fn close_empty_group(&mut self, group: usize, cx: &mut Context<Self>) {
+        if self.groups.close_empty(group) {
+            self.sync_tabs();
+            self.sync_panels();
+            cx.notify();
+        }
+    }
+
     pub(super) fn group_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
         let focused = self.groups.focused();
         let count = self.groups.len();
@@ -279,12 +301,29 @@ impl Workbench {
             "group.second" => Some(1),
             "group.third" => Some(2),
             "group.fourth" => Some(3),
-            "group.next" => Some((focused + 1) % count),
-            "group.previous" => Some((focused + count - 1) % count),
+            "group.fifth" => Some(4),
+            "group.sixth" => Some(5),
+            "group.seventh" => Some(6),
+            "group.eighth" => Some(7),
+            "group.ninth" => Some(8),
+            "group.next" | "group.previous" => (1..=count)
+                .map(|step| {
+                    let offset = if command == "group.next" {
+                        step
+                    } else {
+                        count - step
+                    };
+                    (focused + offset) % count
+                })
+                .find(|&group| self.groups.selected(group).is_some()),
             _ => None,
         };
-        if let Some(ix) = target.and_then(|group| self.groups.selected(group)) {
-            self.activate(ix, false, w, cx);
+        if let Some(group) = target {
+            if let Some(ix) = self.groups.selected(group) {
+                self.activate(ix, false, w, cx);
+            } else {
+                self.new_in_group(group, w, cx);
+            }
             return;
         }
         match command {
@@ -356,6 +395,17 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.close_group_tabs(ids, &[], preserve_focus, w, cx)
+    }
+
+    pub(super) fn close_group_tabs(
+        &mut self,
+        ids: &[String],
+        empty_groups: &[usize],
+        preserve_focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         // Preflight the entire request. Never let an extension discard unsaved
         // work or close an unrelated tab after the user rearranges the strip.
         let mut indices = Vec::with_capacity(ids.len());
@@ -371,6 +421,22 @@ impl Workbench {
                 return false;
             }
             indices.push(ix);
+        }
+        if empty_groups
+            .iter()
+            .any(|&group| group >= self.groups.len() || !self.groups.indices(group).is_empty())
+        {
+            return false;
+        }
+        // Remove empty groups first, in descending order, while the original
+        // group indices still match the host's tab model.
+        for &group in empty_groups
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .rev()
+        {
+            self.close_empty_group(group, cx);
         }
         indices.sort_unstable();
         indices.dedup();

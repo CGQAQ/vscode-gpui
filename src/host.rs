@@ -648,6 +648,8 @@ pub enum Event {
     CloseTabs {
         request_id: u64,
         ids: Vec<String>,
+        #[serde(default)]
+        empty_groups: Vec<usize>,
         preserve_focus: bool,
     },
     Clipboard {

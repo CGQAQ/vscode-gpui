@@ -1355,7 +1355,48 @@ impl Workbench {
             .overflow_hidden()
             .bg(rgb(colors.editor));
         let Some(tab) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix)) else {
-            return area.child(self.welcome(cx));
+            if !self.groups.split() {
+                return area.child(self.welcome(cx));
+            }
+            // A sparse extension placement reserves real, empty editor
+            // groups. Give each one its own drop target and controls.
+            return area.child(
+                col()
+                    .id(("empty-group", group))
+                    .size_full()
+                    .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
+                        app.drop_tab(drag, group, 0, w, cx);
+                    }))
+                    .child(
+                        row()
+                            .h(px(35.))
+                            .bg(rgb(colors.chrome))
+                            .px(px(5.))
+                            .child(spacer())
+                            .child(
+                                tool_button(("empty-new", group), "New Text File", cx)
+                                    .child(icon(
+                                        self.product_icons.get("add", icons::ADD),
+                                        16.,
+                                        colors.text,
+                                    ))
+                                    .on_click(cx.listener(move |app, _, w, cx| {
+                                        app.new_in_group(group, w, cx)
+                                    })),
+                            )
+                            .child(
+                                tool_button(("empty-close", group), "Close Editor Group", cx)
+                                    .child(icon(
+                                        self.product_icons.get("close", icons::CLOSE),
+                                        16.,
+                                        colors.text,
+                                    ))
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        app.close_empty_group(group, cx)
+                                    })),
+                            ),
+                    ),
+            );
         };
         area = area.child(self.tabs_view(group, cx));
         let owner = cx.weak_entity();

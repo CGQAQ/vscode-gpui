@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.128.0
+
+Extensions can open documents, webviews and custom editors in columns one through nine. Empty groups accept dropped tabs and new documents. Opening beside the active editor follows the configured split direction.
+
 ## 0.127.0
 
 Choose which exceptions pause a debug session and set conditions when the adapter supports them. The workbench remembers explicit choices for each debugger type and shows verification results from the selected session.

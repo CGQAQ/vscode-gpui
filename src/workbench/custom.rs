@@ -161,6 +161,7 @@ impl Workbench {
         &mut self,
         pane: WebPane,
         custom: host::Custom,
+        placement: host::Placement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -201,7 +202,7 @@ impl Workbench {
             })),
         );
         if foreground {
-            self.activate(index, false, window, cx);
+            self.place_tab(index, placement, false, window, cx);
             if let Some(slot) = custom.reopen {
                 self.place_reopened(index, slot);
             }

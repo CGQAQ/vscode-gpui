@@ -6,6 +6,7 @@ import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cance
 import { match } from 'vs/base/common/glob.js';
 import { URI } from 'vs/base/common/uri.js';
 import { filePath } from './documents.mjs';
+import { placement } from './panels.mjs';
 import { containingFolder } from './workspace.mjs';
 import { localBackup, registerBackupWriter, retireRestored } from './custom-backups.mjs';
 
@@ -203,12 +204,14 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       if (readError) throw new Error(readError);
       return;
     }
+    const [position, opts] = Array.isArray(options) ? options : [options?.position, options];
+    const showOptions = { viewColumn: position, preserveFocus: opts?.preserveFocus };
+    const target = placement(showOptions);
     const current = editors.get(path);
-    if (current && (!viewType || current.viewType === viewType)) return panels.reveal(current.id);
+    if (current && (!viewType || current.viewType === viewType)) return panels.reveal(current.id, showOptions);
     if (current?.model?.dirty()) throw new Error('Save or discard changes before switching editors');
     const uri = URI.file(path);
     if (!viewType || viewType === 'default') {
-      const [position, opts] = Array.isArray(options) ? options : [undefined, options];
       return docs.open(uri, true, { ...opts, position, background: opts?.inactive });
     }
     if (opening.has(path)) return;
@@ -224,7 +227,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       }
       if (!restored && auto && !readError && !docs.has(path)) return;
       if (provider.binary && docs.isDirty(path)) throw new Error('Save changes before switching to a binary editor');
-      if (!provider.binary) await docs.open(uri);
+      if (!provider.binary) await docs.open(uri, false, { background: !!target });
       if (current) await panels.dispose(current.id, true);
       const entry = { viewType, id, path };
       if (provider.binary) {
@@ -251,7 +254,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       editors.set(path, entry);
       const title = basename(path);
       panels.create(id, {
-        title, viewType, options: {}, custom: { path, binary: provider.binary, restored: !!restored, auto: !!auto, reopen },
+        title, viewType, placement: target, options: {}, custom: { path, binary: provider.binary, restored: !!restored, auto: !!auto, reopen },
         dirty: entry.model?.dirty,
         dispose() {
           source.dispose(true);
@@ -261,8 +264,8 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       });
       try {
         await api.$resolveCustomEditor(uri, id, viewType, {
-          title, contentOptions: {}, options: provider.options, active: true,
-        }, 0, source.token);
+          title, contentOptions: {}, options: provider.options, active: !target?.preserveFocus,
+        }, target?.column >= 0 ? target.column : 0, source.token);
         if (restored && fileStamp(path) !== restored.stamp) {
           send({ type: 'message', level: 'warn', text: 'Restored ' + basename(path) + ' with a changed file on disk. Saving is blocked to protect both versions.' });
         }

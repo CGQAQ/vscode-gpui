@@ -7,7 +7,11 @@ const resource = path => isAbsolute(path) ? URI.file(path) : URI.parse(path, tru
 
 // Upstream converts numeric ViewColumn values to zero-based columns and
 // preserves the Beside sentinel. The default active group needs no hint.
-export const targetColumn = position => position === -2 || (Number.isSafeInteger(position) && position >= 0) ? position : undefined;
+export function targetColumn(position) {
+  if (!Number.isSafeInteger(position)) return;
+  if (position === -2 || position > 0x7fffffff) return -2;
+  if (position >= 0) return position;
+}
 
 function input({ kind, path, title, viewType, original, modified, uri }) {
   switch (kind) {
@@ -114,10 +118,11 @@ export function createTabs({ ext, request }) {
     }
   }
 
-  async function close(ids, preserveFocus) {
-    if (!ids.length) return true;
+  async function close(ids, preserveFocus, emptyGroups = []) {
+    if (!ids.length && !emptyGroups.length) return true;
     if (ids.some(id => !groups.some(group => group.tabs.some(tab => tab.id === id)))) return false;
-    const reply = await request({ type: 'closeTabs', ids: [...new Set(ids)], preserveFocus: !!preserveFocus });
+    const reply = await request({ type: 'closeTabs', ids: [...new Set(ids)], preserveFocus: !!preserveFocus,
+      emptyGroups: emptyGroups.length ? emptyGroups : undefined });
     return reply.ok;
   }
 
@@ -128,7 +133,9 @@ export function createTabs({ ext, request }) {
       $closeTab: close,
       $closeGroup(ids, preserveFocus) {
         if (ids.some(id => !groups.some(group => group.groupId === id))) return false;
-        return close(groups.filter(group => ids.includes(group.groupId)).flatMap(group => group.tabs.map(tab => tab.id)), preserveFocus);
+        const target = groups.filter(group => ids.includes(group.groupId));
+        return close(target.flatMap(group => group.tabs.map(tab => tab.id)), preserveFocus,
+          target.filter(group => !group.tabs.length).map(group => group.viewColumn));
       },
     },
   };

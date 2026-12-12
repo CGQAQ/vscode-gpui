@@ -304,9 +304,10 @@ impl Workbench {
             Event::CloseTabs {
                 request_id,
                 ids,
+                empty_groups,
                 preserve_focus,
             } => {
-                let closed = self.close_tabs(&ids, preserve_focus, window, cx);
+                let closed = self.close_group_tabs(&ids,&empty_groups, preserve_focus, window, cx);
                 self.reply(request_id, closed, json!(closed));
             }
             Event::Clipboard {
@@ -1051,7 +1052,7 @@ impl Workbench {
                             self.focus_editor(window, cx);
                         }
                     } else if let Some(custom) = custom {
-                        self.attach_custom(pane, custom, window, cx);
+                        self.attach_custom(pane, custom,placement, window, cx);
                     } else if view_id.is_some() {
                         self.views.push(pane);
                         self.reveal_view(self.views.len() - 1, window, cx);

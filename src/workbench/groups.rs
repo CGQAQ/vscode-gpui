@@ -68,6 +68,26 @@ impl Layout {
         }
     }
 
+    // Find the closest split on the requested axis with a following
+    // sibling. A group below the active group is not automatically to its
+    // right, even when it has the next numeric column.
+    fn neighbor(&self, index: usize, down: bool) -> Option<usize> {
+        let Self::Split {
+            stacked, children, ..
+        } = self
+        else {
+            return None;
+        };
+        let n = children[0].count();
+        if index < n {
+            children[0]
+                .neighbor(index, down)
+                .or_else(|| (*stacked == down).then_some(n))
+        } else {
+            children[1].neighbor(index - n, down).map(|group| group + n)
+        }
+    }
+
     pub fn divide(&mut self, index: usize, stacked: bool) {
         match self {
             Self::Leaf => {
@@ -308,6 +328,29 @@ impl Groups {
         }
     }
 
+    // Sparse ViewColumn requests can leave gaps. Trailing placeholders no
+    // longer serve a purpose once the last populated group to their right
+    // is closed. Keep interior group numbers stable until a real removal.
+    fn trim_empty_tail(&mut self) {
+        while self.split() && self.indices(self.len() - 1).is_empty() {
+            self.collapse_empty(self.len() - 1);
+        }
+        if self.selected(self.focused).is_none() {
+            self.focused = (0..self.len())
+                .filter(|&group| self.selected(group).is_some())
+                .min_by_key(|group| group.abs_diff(self.focused))
+                .unwrap_or(0);
+        }
+    }
+
+    pub(super) fn close_empty(&mut self, group: usize) -> bool {
+        if group >= self.len() || !self.split() || !self.indices(group).is_empty() {
+            return false;
+        }
+        self.collapse_empty(group);
+        true
+    }
+
     // Keep visit order independent from pinning, drag-and-drop and layout.
     // Only a foreground activation counts. Syncing a hidden model does not.
     pub(super) fn visited(&mut self, ix: usize) {
@@ -362,8 +405,49 @@ impl Groups {
                 }
             }
             self.collapse_empty(group);
+            self.trim_empty_tail();
         }
         self.selected(self.focused).unwrap_or(0)
+    }
+
+    // Extension columns are zero-based. Like Code - OSS, materialize gaps
+    // up to ViewColumn.Nine, and fall back to Beside for missing larger
+    // columns. Reuse a single model without collapsing a source pane that
+    // would renumber the requested target.
+    pub(super) fn place_column(&mut self, ix: usize, column: i32, down: bool) {
+        if self.locate(ix).is_none() {
+            return;
+        }
+        let target = match column {
+            0.. if (column as usize) < self.len().max(9) => {
+                let target = column as usize;
+                while self.len() <= target {
+                    self.layout.divide(self.len() - 1, down);
+                    self.panes.push(Pane::default());
+                }
+                target
+            }
+            -2 | 0.. => self.layout.neighbor(self.focused, down).unwrap_or_else(|| {
+                self.layout.divide(self.focused, down);
+                self.panes.insert(self.focused + 1, Pane::default());
+                self.focused + 1
+            }),
+            _ => return,
+        };
+        let (from, pos) = self.locate(ix).expect("placing an existing editor");
+        self.focused = target;
+        if from == target {
+            self.panes[from].selected = pos;
+            return;
+        }
+        let pinned = pos < self.panes[from].pinned;
+        self.panes[from].remove(pos);
+        let pane = &mut self.panes[target];
+        pane.selected = pane.insert(ix, pane.indices.len(), pinned);
+        if from > target {
+            self.collapse_empty(from);
+            self.trim_empty_tail();
+        }
     }
 
     pub(super) fn move_to(&mut self, ix: usize, group: usize) -> bool {
@@ -397,6 +481,7 @@ impl Groups {
         target.selected = target.insert(ix, destination, pinned);
         self.focused = group;
         self.collapse_empty(from);
+        self.trim_empty_tail();
         true
     }
 
@@ -506,6 +591,69 @@ mod tests {
         // The fourth tab was appended in the other group before focus changed.
         assert_eq!(g.editor_order(Group), [1, 2]);
         assert_eq!(g.editor_order(Recent), [1, 0, 2, 3]);
+    }
+
+    #[test]
+    fn absolute_columns_can_skip_groups_and_beside_tracks_the_active_editor() {
+        let mut groups = Groups::default();
+        groups.sync(4, 0);
+        groups.set_pinned(1, true);
+        groups.place_column(1, 3, false);
+        assert_eq!(groups.len(), 4);
+        assert_eq!(groups.snapshot()[2]["active"], -1);
+        assert_eq!(groups.selected(3), Some(1));
+        assert!(groups.is_pinned(1));
+        groups.place_column(2, -2, false);
+        assert_eq!(groups.selected(4), Some(2));
+        groups.sync(4, 0);
+        groups.place_column(3, -2, false);
+        assert_eq!(groups.selected(1), Some(3));
+        assert_eq!(groups.len(), 5);
+        assert!(!groups.close_empty(1));
+        assert!(groups.close_empty(2));
+        assert_eq!(groups.selected(2), Some(1));
+        assert_eq!(groups.layout.count(), 4);
+        groups.place_column(3, i32::MAX, false);
+        assert_eq!(groups.group_of(3), Some(2));
+        assert_eq!(groups.len(), 4);
+    }
+
+    #[test]
+    fn beside_follows_the_configured_axis_in_nested_groups() {
+        let mut g = Groups::default();
+        g.sync(4, 0);
+        g.place_column(1, 1, true);
+        g.sync(4, 0);
+        g.place_column(2, -2, false);
+        assert_eq!(g.len(), 3);
+        assert_eq!(g.group_of(1), Some(2));
+        assert_eq!(g.group_of(2), Some(1));
+        g.sync(4, 0);
+        g.place_column(3, -2, true);
+        assert_eq!(g.group_of(3), Some(2));
+        assert_eq!(g.len(), 3);
+    }
+
+    #[test]
+    fn sparse_moves_preserve_the_requested_column_and_clean_up_empty_groups() {
+        let mut g = Groups::default();
+        g.sync(1, 0);
+        g.place_column(0, 8, false);
+        assert_eq!(g.focused(), 8);
+        assert_eq!(g.len(), 9);
+        assert!(g.indices(0).is_empty());
+        g.place_column(0, 0, false);
+        assert_eq!(g.len(), 1);
+        assert_eq!(g.layout, Layout::Leaf);
+        g.sync(2, 0);
+        g.place_column(1, 5, false);
+        assert_eq!(g.removed(1), 0);
+        assert_eq!(g.focused(), 0);
+        assert_eq!(g.len(), 1);
+        g.place_column(0, 2, false);
+        assert_eq!(g.removed(0), 0);
+        assert_eq!(g.len(), 1);
+        assert_eq!(g.layout, Layout::Leaf);
     }
 
     #[test]

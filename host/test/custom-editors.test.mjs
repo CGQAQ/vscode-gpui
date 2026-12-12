@@ -360,3 +360,18 @@ test('local backup recovery refuses a symlink replacing an owned destination', a
   assert.deepEqual([...readFileSync(path)], [0, 255]);
   await second.stop();
 });
+
+test('custom text editors keep column and focus options on creation and subsequent reveals', async t => {
+  const { path, h } = await setup(t, 'column.checklist');
+  const show = (position, preserveFocus) => h.send({ type: 'openEditor', path, viewType: 'sample.checklist',
+    options: [position, { preserveFocus }] });
+  show(3, true);
+  const panel = await h.next('panel');
+  assert.equal(panel.column, 3);
+  assert.equal(panel.preserveFocus, true);
+  show(-2, false);
+  assert.deepEqual(await h.next('reveal'), { type: 'reveal', id: panel.id, column: -2, preserveFocus: false });
+  show(8, true);
+  assert.deepEqual(await h.next('reveal'), { type: 'reveal', id: panel.id, column: 8, preserveFocus: true });
+  await h.stop();
+});

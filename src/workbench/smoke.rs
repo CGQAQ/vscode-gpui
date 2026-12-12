@@ -38,6 +38,10 @@ pub(super) fn sample_archive(path: &Path) {
     manifest["contributes"]["iconThemes"] = json!([{
         "id":"smoke-inspector", "label":"Inspector Icons", "path":"./art/icons.json"
     }]);
+    let columns = std::env::var_os("CODE_GPUI_VIEW_COLUMNS_PROBE").is_some();
+    if columns {
+        manifest["main"] = json!("./columns.cjs");
+    }
     let status = std::env::var_os("CODE_GPUI_STATUS_PROBE").is_some();
     if status {
         manifest["main"] = json!("./status.cjs");
@@ -77,6 +81,35 @@ The code span `<sub>` stays literal.
     };
     put("package.json", &serde_json::to_vec(&manifest).unwrap());
     put("art/icon.png", crate::registry::details::TEST_PNG);
+    if columns {
+        put("columns.cjs",br#"exports.activate=context=>{
+            const {commands,window,workspace,Uri,ViewColumn}=require('vscode');
+            let panel;
+            const message = value=>window.showInformationMessage('Columns '+value);
+            context.subscriptions.push(
+                workspace.registerTextDocumentContentProvider('coltest',{provideTextDocumentContent:()=> 'Provider column'}),
+                commands.registerCommand('gpui.inspectDocument',async action=>{
+                    if(action==='file'){
+                        const uri=Uri.joinPath(workspace.workspaceFolders[0].uri,'Cargo.toml');
+                        const doc=await window.showTextDocument(uri,{viewColumn:ViewColumn.Four,preserveFocus:true});
+                        return message('file '+doc.viewColumn+' active '+window.activeTextEditor.viewColumn);
+                    }
+                    if(action==='provider'){
+                        const doc=await window.showTextDocument(Uri.parse('coltest:/example.txt'),{viewColumn:ViewColumn.Beside,preserveFocus:true});
+                        return message('provider '+doc.viewColumn+' active '+window.activeTextEditor.viewColumn);
+                    }
+                    if(action==='panel'){
+                        panel=window.createWebviewPanel('coltest','Columns',{viewColumn:ViewColumn.Nine,preserveFocus:true});
+                        panel.webview.html='<main>Column Nine</main>';
+                        context.subscriptions.push(panel);
+                    }
+                    if(action==='reveal') panel.reveal(ViewColumn.Beside,true);
+                    if(action==='check') return message('panel '+panel.viewColumn+' active '+window.tabGroups.activeTabGroup.viewColumn);
+                    if(action==='close') return message('close '+await window.tabGroups.close(window.tabGroups.all[1],true));
+                })
+            );
+        };"#);
+    }
     if status {
         put("status.cjs",br#"exports.activate=context=>{
             const {commands,window,StatusBarAlignment,ThemeColor}=require('vscode');
@@ -1414,6 +1447,64 @@ async fn exercise(
         wait_for!(|a: &Workbench, _: &App| a.active_path() == Some(&file));
         println!(
             "Verified editor order, filtered cross-group navigation, pinning and Ctrl+Tab release/cancel."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_VIEW_COLUMNS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let run = |cx: &mut gpui::AsyncApp, action: &str| {
+            view.read_with(cx, |app, _| {
+                app.send(json!({"type":"command","id":"gpui.inspectDocument","args":[action]}))
+            })
+        };
+        let reported =
+            |app: &Workbench, expected: &str| app.output.iter().any(|line| line.contains(expected));
+        run(cx, "file");
+        wait_for!(
+            |app: &Workbench, _: &App| reported(app, "Columns file 4 active 1")
+                && app.groups.len() == 4
+                && app.groups.focused() == 0
+                && app.groups.selected(3) == Some(1)
+                && app.groups.indices(1).is_empty()
+                && app.groups.indices(2).is_empty()
+        );
+        draw(cx, "view-columns");
+        key(cx, "cmd-4");
+        wait_for!(|app: &Workbench, _: &App| app.groups.focused() == 3);
+        run(cx, "provider");
+        wait_for!(
+            |app: &Workbench, _: &App| reported(app, "Columns provider 5 active 4")
+                && app.groups.len() == 5
+                && app.groups.focused() == 3
+                && app.groups.selected(4) == Some(2)
+        );
+        run(cx, "panel");
+        wait_for!(
+            |app: &Workbench, _: &App| app.groups.len() == 9 && app.groups.selected(8) == Some(3)
+        );
+        run(cx, "check");
+        wait_for!(|app: &Workbench, _: &App| reported(app, "Columns panel 9 active 4"));
+        run(cx, "reveal");
+        wait_for!(|app: &Workbench, _: &App| app.groups.len() == 5
+            && app.groups.selected(4) == Some(3)
+            && app.tabs.len() == 4);
+        run(cx, "check");
+        wait_for!(|app: &Workbench, _: &App| reported(app, "Columns panel 5 active 4"));
+        run(cx, "close");
+        wait_for!(
+            |app: &Workbench, _: &App| reported(app, "Columns close true")
+                && app.groups.len() == 4
+                && app.groups.focused() == 2
+        );
+        run(cx, "check");
+        wait_for!(|app: &Workbench, _: &App| reported(app, "Columns panel 4 active 3"));
+        key(cx, "cmd-2");
+        wait_for!(|app: &Workbench, _: &App| app.groups.focused() == 1
+            && app.tabs.len() == 5
+            && app.groups.len() == 4);
+        draw(cx, "view-columns-filled");
+        println!(
+            "Verified sparse editor columns through Nine, provider and webview Beside, active editor preservation, empty group closure and reuse."
         );
         return;
     }

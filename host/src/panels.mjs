@@ -15,7 +15,7 @@ function withinBudget(buffers, length) {
 }
 
 // Code - OSS converts ViewColumn to zero-based positions before the RPC.
-function placement({ viewColumn, preserveFocus } = {}) {
+export function placement({ viewColumn, preserveFocus } = {}) {
   const column = targetColumn(viewColumn);
   if (column !== undefined || preserveFocus) return { column, preserveFocus: !!preserveFocus };
 }
