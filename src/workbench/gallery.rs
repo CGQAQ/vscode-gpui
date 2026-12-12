@@ -15,11 +15,19 @@ impl Gallery {
     pub fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let query =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search by name, ID or link"));
-        cx.subscribe_in(&query, window, |app, _, event: &InputEvent, _, cx| {
-            if matches!(event, InputEvent::Change) {
-                app.search_extensions(cx);
-            }
-        })
+        cx.subscribe_in(
+            &query,
+            window,
+            |app, _, event: &InputEvent, w, cx| match event {
+                InputEvent::Change => app.search_extensions(cx),
+                InputEvent::PressEnter { .. } => {
+                    if let Some(item) = app.gallery.results.first().cloned() {
+                        app.preview_listing(item, w, cx);
+                    }
+                }
+                _ => {}
+            },
+        )
         .detach();
         Self {
             query,
@@ -99,7 +107,11 @@ impl Workbench {
     }
 
     pub(super) fn is_installed(&self, id: &str) -> bool {
-        self.installed.iter().any(|path| {
+        self.installed_package(id).is_some()
+    }
+
+    pub(super) fn installed_package(&self, id: &str) -> Option<&PathBuf> {
+        self.installed.iter().find(|path| {
             path.file_stem()
                 .and_then(|s| s.to_str())
                 .is_some_and(|name| name.eq_ignore_ascii_case(id))

@@ -21,15 +21,18 @@ From this directory, launch the bundled app with a saved Rust file and the [exam
 
 ## Load or install an extension
 
-1. Press **⇧⌘X** and search by name, type an exact ID such as `dracula-theme.theme-dracula`, or paste a Microsoft Marketplace extension link.
-2. Click **Install**. Check the publisher, version, source and workspace, then choose **Install for Workspace** if you trust the extension.
-3. Press **Esc** in the search box to see installed extensions. Click **Uninstall** to remove one. Uninstall before switching versions. Install any required extension dependencies separately.
+1. Press **⇧⌘X** to open the [Extensions sidebar](docs/gallery.png). Search by name, type an exact ID such as `dracula-theme.theme-dracula`, or paste a Microsoft Marketplace extension link.
+2. Click an extension row to preview it, or press **Enter** in the search field to preview the first result. **Details** shows the README. **Extension Info** lists the identifier, license, categories and VS Code engine requirement when available. Click another row to reuse the preview, or press **⌘W** to close it.
+3. Click **Install** in the list or the preview. Check the publisher, version, source and workspace, then choose **Install for Workspace** if you trust the extension.
+4. Press **Esc** in the search box to see installed extensions. Click **Uninstall** to remove one. Uninstall before switching versions. Install any required extension dependencies separately.
 
 The catalog is [Open VSX](https://open-vsx.org/). [Microsoft limits Marketplace access to its own products](https://code.visualstudio.com/docs/supporting/faq), so some extensions will be missing. Search terms go to Open VSX as you type. For a Marketplace listing link, Code GPUI extracts the extension ID locally and sends only that ID to Open VSX. Check the publisher on Open VSX even when the ID matches.
 
 The installer selects a package for this Mac or a universal package at the listed version. It checks the archive's SHA-256 digest and manifest, verifies the registry signature when provided and identifies unsigned or pre-release packages in the prompt. A valid signature does not establish that the extension is safe.
 
-![Open VSX search results in the Extensions sidebar](docs/gallery.png)
+![Native clangd extension preview with Open VSX search results](docs/extension-details.png)
+
+Opening a preview does not install or activate the extension. For search results, the app requests metadata, a README and a supported icon for the selected version from Open VSX. Installed and loaded rows use local files. README previews support Markdown up to 512 KiB. They omit embedded images, display raw HTML as text and allow external HTTPS links on click.
 
 **Local files** Choose **Install VSIX for Workspace…** to install from disk. **Load Extension Directory…**, **Load from VSIX…** and each `--extension` argument load extensions for this session only.
 
@@ -137,6 +140,6 @@ cargo run --locked --example webview_smoke
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
 ```
 
-The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests theme selection and restoration, editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search.
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests theme selection and restoration, editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search and an interactive preview of clangd.
 
 The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

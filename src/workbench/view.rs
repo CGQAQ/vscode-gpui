@@ -1,4 +1,5 @@
 mod debug;
+mod extension;
 mod gallery;
 use super::*;
 use gpui::{
@@ -650,6 +651,7 @@ impl Workbench {
         for (ix, tab) in self.tabs.iter().enumerate() {
             let active = self.active == ix;
             let glyph = match tab {
+                Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link),
                 Tab::Notebook(_) => icon(icons::CODE, 16., colors.added),
                 Tab::Web(_) | Tab::Custom(_) => icon(icons::PREVIEW, 16., colors.link),
                 Tab::Doc(doc) => file_icon(doc.path.as_deref().unwrap_or(Path::new(""))),
@@ -748,6 +750,7 @@ impl Workbench {
         area = area.child(self.tabs_view(cx));
         let owner = cx.weak_entity();
         match tab {
+            Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Custom(editor) => area.child(editor.view(cx)),
             Tab::Notebook(book) => area.child(book.render(cx)),
             Tab::Web(WebPane { panel, .. }) => {

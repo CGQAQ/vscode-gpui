@@ -1,5 +1,6 @@
 //! Open VSX REST client. Never use the search result's download URL: that
 //! artifact can be for another OS. Resolve the selected version on install.
+pub mod details;
 mod http;
 mod signature;
 

@@ -317,14 +317,61 @@ async fn exercise(
         let doc = app.tabs[app.active].doc().unwrap();
         assert_eq!(doc.editor.read(cx).diagnostics().unwrap().len(), 1);
     });
+    let click = |cx: &mut gpui::AsyncApp, x, y| {
+        use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
+        let position = point(px(x), px(y));
+        handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                w.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: MouseButton::Left,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: MouseButton::Left,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+    };
     key(cx, "cmd-shift-x");
     draw(cx, "extensions");
+    // Real pointer events over the installed VSIX and session directory rows.
+    let tab_count = view.read_with(cx, |a, _| a.tabs.len());
+    click(cx, 120., 171.);
+    wait_for!(
+        |a: &Workbench, _: &App| a.previewing("code-gpui.workbench-extension", true)
+            && matches!(&a.tabs[a.active], Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..}))
+    );
+    draw(cx, "local-extension");
+    click(cx, 120., 231.);
+    wait_for!(
+        |a: &Workbench, _: &App| a.previewing("code-gpui.paper-theme", true)
+            && matches!(&a.tabs[a.active], Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..}))
+    );
+    view.read_with(cx, |a, _| {
+        assert_eq!(a.tabs.len(), tab_count + 1);
+        assert!(a.gallery.installing.is_none());
+    });
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == tab_count);
+    key(cx, "cmd-shift-x");
     key(cx, "x");
     wait_for!(|a: &Workbench, cx: &App| a.gallery.term(cx) == "x" && a.gallery.searching);
     key(cx, "escape");
     wait_for!(|a: &Workbench, cx: &App| a.gallery.term(cx).is_empty() && !a.gallery.searching);
     if std::env::var_os("CODE_GPUI_LIVE_REGISTRY").is_some() {
-        for ch in ["d", "r", "a", "c", "u", "l", "a"] {
+        for ch in ["c", "l", "a", "n", "g", "d"] {
             key(cx, ch);
         }
         for _ in 0..300 {
@@ -336,7 +383,7 @@ async fn exercise(
                 .await;
         }
         view.read_with(cx, |a, cx| {
-            assert_eq!(a.gallery.term(cx), "dracula");
+            assert_eq!(a.gallery.term(cx), "clangd");
             assert!(
                 !a.gallery.results.is_empty(),
                 "Registry search failed: {:?}",
@@ -349,11 +396,59 @@ async fn exercise(
             cx.notify();
         });
         draw(cx, "gallery");
+        let clangd = "llvm-vs-code-extensions.vscode-clangd";
+        let old_width = view.update(cx, |app, cx| {
+            cx.notify();
+            std::mem::replace(&mut app.sidebar_width, 420.)
+        });
+        view.read_with(cx, |app, _| assert_eq!(app.gallery.results[0].id, clangd));
+        click(cx, 142., 173.);
+        wait_for!(|a: &Workbench, _: &App| a.previewing(clangd, false));
+        for _ in 0..300 {
+            if view.read_with(cx, |a, _| {
+                matches!(&a.tabs[a.active], Tab::Extension(page)
+                if !matches!(page.state, details::PageState::Loading{..}))
+            }) {
+                break;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(100))
+                .await;
+        }
+        draw(cx, "");
+        wait_for!(
+            |a: &Workbench, cx: &App| matches!(&a.tabs[a.active], Tab::Extension(page)
+            if matches!(&page.state, details::PageState::Ready{readme:Some(text), ..}
+                if !text.read(cx).rendered_text().is_empty()))
+        );
+        view.read_with(cx, |a, _| {
+            assert_eq!(a.tabs.len(), tab_count + 1);
+            assert!(a.gallery.installing.is_none() && !a.is_installed(clangd));
+        });
+        draw(cx, "extension-details");
+        click(cx, 586., 238.);
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(&a.tabs[a.active], Tab::Extension(page) if page.info)
+        );
+        draw(cx, "extension-info");
+        click(cx, 514., 238.);
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(&a.tabs[a.active], Tab::Extension(page) if !page.info)
+        );
+        view.update(cx, |app, cx| {
+            app.sidebar_width = old_width;
+            cx.notify();
+        });
+        key(cx, "cmd-w");
+        wait_for!(|a: &Workbench, _: &App| a.tabs.len() == tab_count);
+        key(cx, "cmd-shift-x");
         key(cx, "escape");
         wait_for!(
             |a: &Workbench, cx: &App| a.gallery.term(cx).is_empty() && a.gallery.results.is_empty()
         );
-        println!("Verified Open VSX search, native results list and clearing the query.");
+        println!(
+            "Verified live Open VSX search and opening the clangd README without installing it."
+        );
     }
     key(cx, "cmd-shift-f");
     for ch in ["w", "o", "r", "k", "b", "e", "n", "c", "h"] {

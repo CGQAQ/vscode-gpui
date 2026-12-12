@@ -1,5 +1,7 @@
 //! Only explicitly installed VSIX copies in Code GPUI's own profile persist.
 //! A project cannot opt itself in by supplying a .vscode directory.
+pub mod details;
+
 use crate::vsix;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;

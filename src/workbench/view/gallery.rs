@@ -2,9 +2,9 @@
 use super::*;
 use crate::registry::Listing;
 
-const DOWNLOAD: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4"/></svg>"#;
+pub(super) const DOWNLOAD: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4"/></svg>"#;
 
-fn downloads(count: u64) -> String {
+pub(super) fn downloads(count: u64) -> String {
     match count {
         0..1_000 => count.to_string(),
         1_000..1_000_000 => format!("{:.1}K", count as f64 / 1_000.),
@@ -187,13 +187,20 @@ impl Workbench {
                     s.cursor_pointer()
                         .hover(|s| s.bg(rgb(colors.button_hover)))
                         .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
                             app.install_listing(listing.clone(), w, cx)
                         }))
                 })
                 .into_any_element()
         };
+        let listing = item.clone();
         row()
             .id(SharedString::from(format!("listing-{}", item.id)))
+            .cursor_pointer()
+            .when(self.previewing(&item.id, false), |s| {
+                s.bg(rgb(colors.selected))
+            })
+            .on_click(cx.listener(move |app, _, w, cx| app.preview_listing(listing.clone(), w, cx)))
             .w_full()
             .h(px(78.))
             .gap(px(9.))
@@ -202,7 +209,14 @@ impl Workbench {
             .hover(|s| s.bg(rgb(colors.hover)))
             .tooltip(move |w, cx| Tooltip::new(details.clone()).build(w, cx))
             .when(self.sidebar_width >= 230., |s| {
-                s.child(icon(icons::EXTENSIONS, 30., colors.dim))
+                if let Some(Tab::Extension(page)) = self.tabs.get(self.active)
+                    && !page.local
+                    && page.listing.id == item.id
+                {
+                    s.child(extension::extension_logo(page, 30., colors.dim))
+                } else {
+                    s.child(icon(icons::EXTENSIONS, 30., colors.dim))
+                }
             })
             .child(
                 col()
@@ -266,8 +280,16 @@ impl Workbench {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
+            let extension = id.clone();
             list = list.child(
                 row()
+                    .id(("installed", ix))
+                    .cursor_pointer()
+                    .when(self.previewing(&id, true), |s| s.bg(rgb(colors.selected)))
+                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .on_click(
+                        cx.listener(move |app, _, w, cx| app.preview_local(&extension, w, cx)),
+                    )
                     .px(px(12.))
                     .h(px(25.))
                     .gap(px(6.))
@@ -281,6 +303,7 @@ impl Workbench {
                             .hover(|s| s.underline())
                             .child("Uninstall")
                             .on_click(cx.listener(move |app, _, w, cx| {
+                                cx.stop_propagation();
                                 app.uninstall_vsix(package.clone(), w, cx)
                             })),
                     ),
@@ -296,8 +319,18 @@ impl Workbench {
             );
         }
         for ext in &self.extensions {
+            let extension = ext.id.clone();
             list = list.child(
                 row()
+                    .id(SharedString::from(format!("loaded-{}", ext.id)))
+                    .cursor_pointer()
+                    .when(self.previewing(&ext.id, true), |s| {
+                        s.bg(rgb(colors.selected))
+                    })
+                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .on_click(
+                        cx.listener(move |app, _, w, cx| app.preview_local(&extension, w, cx)),
+                    )
                     .px(px(12.))
                     .gap(px(9.))
                     .py(px(5.))

@@ -532,6 +532,7 @@ impl Workbench {
             self.send(json!({"type":"notebook", "op":"close", "id":book.id}));
         }
         let tab = self.tabs.remove(ix);
+        tab.release_icon(window, cx);
         if let Some(view) = tab.pane() {
             self.send(json!({"type":"dispose","id":view.id}));
         }

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.17.0
+
+Click a search result, installed extension or loaded extension to open a native details tab. Review the README, publisher, release metadata and links before installation. Open VSX previews use the listed version. Local previews work offline.
+
 ## 0.16.0
 
 Added Open VSX search and installation in the Extensions sidebar. Paste an extension ID or Microsoft Marketplace listing link to look up that ID on Open VSX. The installer selects the matching platform, verifies SHA-256 and available registry signatures, then asks for workspace trust.

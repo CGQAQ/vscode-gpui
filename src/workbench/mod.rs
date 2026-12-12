@@ -4,6 +4,7 @@ mod debug;
 #[cfg(feature = "smoke")]
 mod debug_smoke;
 pub(crate) use debug::EditorAssets;
+mod details;
 mod diagnostics;
 mod files;
 mod gallery;
@@ -146,6 +147,7 @@ struct WebPane {
 }
 enum Tab {
     Doc(Box<Document>),
+    Extension(Box<details::ExtensionPage>),
     Web(WebPane),
     Custom(Box<custom::CustomEditor>),
     Notebook(Box<notebook::Notebook>),
@@ -155,12 +157,13 @@ impl Tab {
         match self {
             Self::Doc(doc) => Some(doc),
             Self::Custom(editor) => editor.document.as_deref(),
-            Self::Web(_) | Self::Notebook(_) => None,
+            Self::Web(_) | Self::Notebook(_) | Self::Extension(_) => None,
         }
     }
     fn title(&self) -> &str {
         match self {
             Self::Doc(doc) => &doc.title,
+            Self::Extension(page) => &page.title,
             Self::Web(view) => &view.title,
             Self::Notebook(book) => &book.title,
             Self::Custom(editor) => &editor.pane.title,

@@ -1,0 +1,374 @@
+//! Extension details live in an ordinary editor tab. README content is untrusted.
+use super::*;
+use crate::registry::details::{Details, https_link};
+use crate::workbench::details::{ExtensionPage, PageState};
+use gpui_kit::component::text::{MarkdownExtensions, TextView};
+
+fn external_link(label: &'static str, url: String, colors: theme::Palette) -> Stateful<Div> {
+    let tooltip = url.clone();
+    div()
+        .id(label)
+        .text_size(px(12.))
+        .text_color(rgb(colors.link))
+        .cursor_pointer()
+        .hover(|s| s.underline())
+        .child(label)
+        .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+        .on_click(move |_, _, cx| cx.open_url(&url))
+}
+
+fn action(label: &'static str, colors: theme::Palette) -> Stateful<Div> {
+    row()
+        .id(label)
+        .h(px(25.))
+        .px(px(14.))
+        .rounded(px(2.))
+        .justify_center()
+        .text_size(px(12.))
+        .bg(rgb(colors.button))
+        .text_color(rgb(colors.button_text))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(colors.button_hover)))
+        .child(label)
+}
+
+pub(super) fn extension_logo(page: &ExtensionPage, size: f32, tint: u32) -> gpui::AnyElement {
+    match page.icon() {
+        Some(image) => gpui::img(image)
+            .size(px(size))
+            .flex_shrink_0()
+            .into_any_element(),
+        None => icon(icons::EXTENSIONS, size, tint).into_any_element(),
+    }
+}
+
+impl Workbench {
+    fn extension_action(&self, page: &ExtensionPage, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let colors = theme::palette(cx);
+        let listing = page.listing.clone();
+        if let Some(path) = self.installed_package(&listing.id).cloned() {
+            return action("Uninstall", colors)
+                .on_click(cx.listener(move |app, _, w, cx| app.uninstall_vsix(path.clone(), w, cx)))
+                .into_any_element();
+        }
+        if self.is_loaded(&listing.id) || page.local {
+            let label = if self.is_loaded(&listing.id) {
+                "Loaded for this session"
+            } else {
+                "Uninstalled"
+            };
+            return div()
+                .text_color(rgb(colors.dim))
+                .child(label)
+                .into_any_element();
+        }
+        if self.gallery.installing.as_deref() == Some(&listing.id) {
+            return div()
+                .text_color(rgb(colors.link))
+                .child("Installing…")
+                .into_any_element();
+        }
+        action("Install", colors)
+            .when(self.gallery.installing.is_some(), |s| {
+                s.opacity(0.5).cursor_default()
+            })
+            .when(self.gallery.installing.is_none(), |s| {
+                s.on_click(cx.listener(move |app, _, w, cx| {
+                    app.install_listing(listing.clone(), w, cx);
+                }))
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn extension_view(&self, page: &ExtensionPage, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let item = &page.listing;
+        let publisher = item.id.split_once('.').map_or(&*item.id, |parts| parts.0);
+        let metadata = match &page.state {
+            PageState::Ready { metadata, .. } => Some(metadata),
+            _ => None,
+        };
+        let logo = extension_logo(page, 80., colors.dim);
+        let mut summary = row()
+            .gap(px(12.))
+            .text_size(px(13.))
+            .text_color(rgb(colors.dim))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(rgb(colors.editor_text))
+                    .child(publisher.to_owned()),
+            );
+        if !page.local {
+            summary = summary.child(
+                row()
+                    .gap(px(4.))
+                    .flex_shrink_0()
+                    .child(icon(gallery::DOWNLOAD, 14., colors.dim))
+                    .child(gallery::downloads(item.downloads)),
+            );
+        }
+        if let Some(rating) = metadata.and_then(|m| m.rating) {
+            summary = summary.child(
+                row()
+                    .gap(px(4.))
+                    .flex_shrink_0()
+                    .child(div().text_color(rgb(colors.modified)).child("★"))
+                    .child(format!("{rating:.1}")),
+            );
+        }
+        let version = if metadata.is_some_and(|m| m.pre_release) {
+            format!("v{} · Pre-release", item.version)
+        } else {
+            format!("v{}", item.version)
+        };
+        let id = item.id.clone();
+        let mut controls = row()
+            .gap(px(15.))
+            .mt(px(5.))
+            .child(self.extension_action(page, cx))
+            .child(
+                div()
+                    .id("copy-extension-id")
+                    .cursor_pointer()
+                    .text_color(rgb(colors.link))
+                    .text_size(px(12.))
+                    .hover(|s| s.underline())
+                    .child("Copy ID")
+                    .tooltip(move |w, cx| Tooltip::new(id.clone()).build(w, cx))
+                    .on_click(cx.listener({
+                        let id = item.id.clone();
+                        move |app, _, _, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.clone()));
+                            app.message("info", "Extension ID copied.", cx);
+                        }
+                    })),
+            );
+        if self.is_installed(&item.id) {
+            controls = controls.child(
+                div()
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(rgb(colors.dim))
+                    .child("Installed for workspace"),
+            );
+        }
+        let header = row()
+            .flex_shrink_0()
+            .items_start()
+            .px(px(26.))
+            .pt(px(23.))
+            .pb(px(13.))
+            .gap(px(22.))
+            .child(logo)
+            .child(
+                col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(5.))
+                    .child(
+                        row()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(25.))
+                                    .line_height(px(32.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(item.display_name.clone()),
+                            )
+                            .when(!item.version.is_empty(), |s| {
+                                s.child(div().text_color(rgb(colors.dim)).truncate().child(version))
+                            }),
+                    )
+                    .child(summary)
+                    .when(!item.description.is_empty(), |s| {
+                        s.child(
+                            div()
+                                .line_clamp(3)
+                                .text_size(px(14.))
+                                .child(item.description.clone()),
+                        )
+                    })
+                    .child(controls),
+            );
+        let mut tabs = row()
+            .id("extension-navigation")
+            .overflow_x_scroll()
+            .flex_shrink_0()
+            .h(px(36.))
+            .px(px(26.))
+            .gap(px(19.))
+            .border_b_1()
+            .border_color(rgb(colors.border));
+        for (info, label) in [(false, "Details"), (true, "Extension Info")] {
+            let active = page.info == info;
+            tabs = tabs.child(
+                row()
+                    .id(label)
+                    .h_full()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .text_color(rgb(if active {
+                        colors.editor_text
+                    } else {
+                        colors.dim
+                    }))
+                    .when(active, |s| s.border_b_2().border_color(rgb(colors.accent)))
+                    .hover(|s| s.text_color(rgb(colors.editor_text)))
+                    .child(label)
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if let Some(Tab::Extension(page)) = app.tabs.get_mut(app.active) {
+                            page.info = info;
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        tabs = tabs.child(spacer());
+        if let Some(url) = metadata.and_then(|m| m.repository.clone()) {
+            tabs = tabs.child(external_link("Repository ↗", url, colors));
+        }
+        if !page.local
+            && let Some((publisher, name)) = item.id.split_once('.')
+        {
+            tabs = tabs.child(external_link(
+                "Open VSX ↗",
+                format!("https://open-vsx.org/extension/{publisher}/{name}"),
+                colors,
+            ));
+        }
+        let mut content = div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .px(px(26.))
+            .pt(px(18.))
+            .pb(px(12.))
+            .text_size(px(14.))
+            .line_height(px(22.));
+        let retry = || {
+            action("Retry", colors).on_click(cx.listener(|app, _, w, cx| app.reload_preview(w, cx)))
+        };
+        content = match &page.state {
+            PageState::Loading { .. } => content
+                .text_color(rgb(colors.dim))
+                .child("Loading extension details…"),
+            PageState::Failed(error) => content.child(
+                col()
+                    .items_start()
+                    .gap(px(12.))
+                    .child(error.clone())
+                    .child(retry()),
+            ),
+            PageState::Ready {
+                metadata, readme, ..
+            } => {
+                if page.info {
+                    content.child(self.extension_info(page, metadata, colors))
+                } else if let Some(readme) = readme {
+                    content.child(TextView::new(readme).size_full().scrollable(true).selectable(true)
+                        .markdown_extensions(MarkdownExtensions::default().raw_html(false))
+                        .image_source(|_| gpui::ImageSource::from(|_: &mut Window, _: &mut gpui::App| {
+                            Some(Err(gpui::ImageCacheError::Asset("README images disabled".into())))
+                        }))
+                        .link(|link, _| https_link(&link.url).map(|url| link.clone().url(url)))
+                        .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
+                        .on_link_click(|url, event, _, cx| {
+                            if !matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button != MouseButton::Left)
+                                && let Some(url) = https_link(url) {
+                                cx.open_url(&url);
+                            }
+                        }))
+                } else if let Some(error) = &metadata.readme_error {
+                    content.child(
+                        col()
+                            .items_start()
+                            .gap(px(12.))
+                            .child(format!("README unavailable. {error}"))
+                            .child(retry()),
+                    )
+                } else {
+                    content.child(self.extension_info(page, metadata, colors))
+                }
+            }
+        };
+        col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .text_color(rgb(colors.editor_text))
+            .child(header)
+            .child(tabs)
+            .child(content)
+    }
+
+    fn extension_info(
+        &self,
+        page: &ExtensionPage,
+        metadata: &Details,
+        colors: theme::Palette,
+    ) -> Stateful<Div> {
+        let item = &page.listing;
+        let source = if page.local {
+            "Local package"
+        } else {
+            "Open VSX"
+        };
+        let mut info = div().id("extension-info").size_full().overflow_y_scroll();
+        if !page.info {
+            info = info.child(
+                div()
+                    .mb(px(14.))
+                    .text_color(rgb(colors.dim))
+                    .child("This extension has no README."),
+            );
+        }
+        for (key, value) in [
+            ("Identifier", Some(item.id.clone())),
+            ("Version", Some(item.version.clone())),
+            ("Source", Some(source.to_owned())),
+            (
+                "Last updated",
+                metadata
+                    .updated
+                    .as_deref()
+                    .map(|s| s.split('T').next().unwrap_or(s).to_owned()),
+            ),
+            (
+                "Downloads",
+                (!page.local).then(|| item.downloads.to_string()),
+            ),
+            ("License", metadata.license.clone()),
+            ("VS Code engine", metadata.engines.clone()),
+            (
+                "Categories",
+                (!metadata.categories.is_empty()).then(|| metadata.categories.join(", ")),
+            ),
+        ] {
+            if let Some(value) = value {
+                info = info.child(
+                    row()
+                        .items_start()
+                        .py(px(6.))
+                        .gap(px(15.))
+                        .border_b_1()
+                        .border_color(rgb(colors.border))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .w(px(124.))
+                                .text_color(rgb(colors.dim))
+                                .child(key),
+                        )
+                        .child(div().min_w_0().flex_1().child(value)),
+                );
+            }
+        }
+        info
+    }
+}
