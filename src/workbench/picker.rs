@@ -321,7 +321,9 @@ impl Workbench {
     ) {
         let key = event.keystroke.key.as_str();
         let count = self.choices.len();
-        if self.picker.is_some() {
+        if self.explorer_key(event, window, cx) {
+            // The Explorer owns tree navigation and its inline name field.
+        } else if self.picker.is_some() {
             match key {
                 "escape" => self.dismiss(window, cx),
                 "enter" => self.choose(self.selected, window, cx),

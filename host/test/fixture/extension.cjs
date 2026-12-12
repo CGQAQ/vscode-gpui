@@ -7,6 +7,20 @@ exports.activate = context => {
   console.log('Fixture activated');
   const register = (id, fn) => context.subscriptions.push(commands.registerCommand('test.' + id, fn));
   const message = value => window.showInformationMessage(JSON.stringify(value));
+  let watchingExplorer = false;
+  register('watchExplorer', () => {
+    if (!watchingExplorer) {
+      watchingExplorer = true;
+      const name = uri => basename(uri.fsPath);
+      context.subscriptions.push(
+        workspace.onDidCreateFiles(({ files }) => window.showInformationMessage('Explorer create ' + name(files[0]))),
+        workspace.onDidRenameFiles(({ files: [{ oldUri, newUri }] }) =>
+          window.showInformationMessage('Explorer rename ' + name(oldUri) + ' -> ' + name(newUri))),
+        workspace.onDidDeleteFiles(({ files }) => window.showInformationMessage('Explorer delete ' + name(files[0]))),
+      );
+    }
+    return window.showInformationMessage('Explorer ready');
+  });
   register('liveGroups', () => window.showInformationMessage('Live groups ' + JSON.stringify({
     groups: window.tabGroups.all.map(g => [g.viewColumn, g.isActive, g.activeTab?.label ?? null, g.tabs.map(t => t.label)]),
     visible: window.visibleTextEditors.map(e => [e.viewColumn, basename(e.document.fileName)]).sort((a, b) => a[0] - b[0]),

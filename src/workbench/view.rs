@@ -437,7 +437,13 @@ impl Workbench {
                     })
                     .child(spacer())
                     .when(self.sidebar == Sidebar::Explorer, |s| {
-                        s.child(tool("new", icons::NEW_FILE, "New Text File", cx))
+                        s.child(tool("explorer.file", icons::NEW_FILE, "New File…", cx))
+                            .child(tool(
+                                "explorer.folder",
+                                icons::NEW_FOLDER,
+                                "New Folder…",
+                                cx,
+                            ))
                     })
                     .when(
                         matches!(
@@ -446,6 +452,14 @@ impl Workbench {
                         ),
                         |s| s.child(tool("refresh", icons::REFRESH, "Refresh", cx)),
                     )
+                    .when(self.sidebar == Sidebar::Explorer, |s| {
+                        s.child(tool(
+                            "explorer.collapse",
+                            icons::COLLAPSE,
+                            "Collapse Folders",
+                            cx,
+                        ))
+                    })
                     .when(
                         self.sidebar == Sidebar::Extensions && !self.disable_extensions,
                         |s| s.child(tool("load", icons::ADD, "Load Extension Directory", cx)),
@@ -513,12 +527,19 @@ impl Workbench {
 
     fn tree(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
+        let edit = self.explorer.edit.as_ref().and_then(|edit| {
+            let (index, depth) = edit.row(&self.workspace)?;
+            Some((index, depth, edit.folder, !edit.rename))
+        });
+        let inserted = edit.is_some_and(|(_, _, _, insert)| insert);
         col()
             .flex_1()
             .min_h_0()
             .child(
                 row()
                     .id("root")
+                    .track_focus(&self.explorer.focus)
+                    .key_context("Explorer")
                     .h(px(22.))
                     .flex_shrink_0()
                     .pl(px(3.))
@@ -540,7 +561,9 @@ impl Workbench {
                             this.explorer_menu(this.workspace.root.clone(), true, e.position, w, cx)
                         }),
                     )
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.explorer.selected = None;
+                        w.focus(&this.explorer.focus, cx);
                         this.expanded = !this.expanded;
                         cx.notify();
                     })),
@@ -549,15 +572,56 @@ impl Workbench {
                 s.child(
                     uniform_list(
                         "tree",
-                        self.workspace.rows().len(),
+                        self.workspace.rows().len() + usize::from(inserted),
                         cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                             range
                                 .map(|ix| {
-                                    let entry = &this.workspace.rows()[ix];
+                                    if let Some((row_ix, depth, folder, _)) = edit
+                                        && ix == row_ix
+                                    {
+                                        return row()
+                                            .id("explorer-edit")
+                                            .h(px(22.))
+                                            .w_full()
+                                            .gap(px(5.))
+                                            .pr(px(6.))
+                                            .pl(px(10. + 12. * depth as f32))
+                                            .child(div().ml(px(12.)).child(icon(
+                                                if folder {
+                                                    icons::FOLDER_OPENED
+                                                } else {
+                                                    icons::FILE
+                                                },
+                                                16.,
+                                                colors.dim,
+                                            )))
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .h(px(22.))
+                                                    .px(px(3.))
+                                                    .overflow_hidden()
+                                                    .bg(rgb(colors.editor))
+                                                    .border_1()
+                                                    .border_color(rgb(colors.accent))
+                                                    .child(
+                                                        Input::new(&this.explorer.input)
+                                                            .appearance(false)
+                                                            .bordered(false)
+                                                            .size_full(),
+                                                    ),
+                                            );
+                                    }
+                                    let actual = ix
+                                        - usize::from(edit.is_some_and(|(index, _, _, insert)| {
+                                            insert && ix > index
+                                        }));
+                                    let entry = &this.workspace.rows()[actual];
                                     let path = entry.path.clone();
                                     let dir = entry.is_dir;
                                     let resource = path.clone();
-                                    let selected = this.active_path() == Some(&path);
+                                    let selected = this.explorer.selected.as_ref() == Some(&path);
                                     let status = this
                                         .git
                                         .changes
@@ -606,6 +670,8 @@ impl Workbench {
                                         )
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             if dir {
+                                                this.explorer.selected = Some(path.clone());
+                                                window.focus(&this.explorer.focus, cx);
                                                 this.workspace.toggle(&path);
                                                 cx.notify()
                                             } else {

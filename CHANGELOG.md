@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.22.0
+
+Added inline file and folder creation, rename, keyboard navigation and confirmed Move to Trash in Explorer. Renaming a folder keeps its open text buffers, unsaved changes and undo histories. Extensions receive file operation events after successful changes.
+
 ## 0.21.0
 
 Added two resizable editor groups, Explorer’s **Open to the Side**, group focus and tab movement. Extensions can inspect both visible editors, show a document or panel beside the active file, and retain keyboard focus.

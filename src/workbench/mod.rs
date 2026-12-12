@@ -8,6 +8,7 @@ pub(crate) mod decorations;
 mod details;
 mod diagnostics;
 mod diff;
+mod explorer;
 mod files;
 mod gallery;
 mod groups;
@@ -81,6 +82,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-b",
     ),
     ("secondary", "View: Toggle Secondary Side Bar", "cmd-alt-b"),
+    ("explorer.file", "Explorer: New File…", ""),
+    ("explorer.folder", "Explorer: New Folder…", ""),
+    ("explorer.rename", "Explorer: Rename…", ""),
+    ("explorer.trash", "Explorer: Move to Trash", ""),
+    ("explorer.collapse", "Explorer: Collapse Folders", ""),
     ("refresh", "File: Refresh Explorer", ""),
     ("problems", "View: Show Problems", "cmd-shift-m"),
     ("output", "View: Show Output", "cmd-shift-u"),
@@ -253,6 +259,7 @@ pub struct Workbench {
     git: Git,
     debug: debug::Debugger,
     git_task: Option<Task<()>>,
+    explorer: explorer::Explorer,
     tree_scroll: UniformListScrollHandle,
     gallery: gallery::Gallery,
     search: Entity<InputState>,
@@ -352,6 +359,7 @@ impl Workbench {
             git: Git::default(),
             debug: Default::default(),
             git_task: None,
+            explorer: explorer::Explorer::new(window, cx),
             tree_scroll: Default::default(),
             gallery: gallery::Gallery::new(window, cx),
             search,
@@ -454,6 +462,7 @@ impl Workbench {
         }
         if side == Sidebar::Explorer {
             self.workspace.refresh();
+            window.focus(&self.explorer.focus, cx);
         }
         cx.notify()
     }
@@ -536,6 +545,7 @@ impl Workbench {
                 }
             }
             "back" | "forward" => self.navigate(cmd.0 == "back", window, cx),
+            id if id.starts_with("explorer.") => self.explorer_command(id, window, cx),
             "explorer" => self.show_side(Sidebar::Explorer, window, cx),
             "extensions" => self.show_side(Sidebar::Extensions, window, cx),
             "search" => self.show_side(Sidebar::Search, window, cx),

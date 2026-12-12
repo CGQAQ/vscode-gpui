@@ -19,6 +19,9 @@ pub(super) struct MenuCommand {
 pub(super) enum ExplorerAction {
     Open(PathBuf),
     OpenToSide(PathBuf),
+    Create(PathBuf, bool),
+    Rename(PathBuf, bool),
+    Trash(PathBuf),
     Toggle(PathBuf),
     Copy(PathBuf),
 }
@@ -380,6 +383,16 @@ impl Workbench {
             menu = menu.separator();
         }
         if request.folder {
+            menu = menu
+                .menu(
+                    "New File…",
+                    Box::new(ExplorerAction::Create(path.clone(), false)),
+                )
+                .menu(
+                    "New Folder…",
+                    Box::new(ExplorerAction::Create(path.clone(), true)),
+                )
+                .separator();
             menu = menu.menu(
                 "Expand / Collapse",
                 Box::new(ExplorerAction::Toggle(path.clone())),
@@ -399,7 +412,17 @@ impl Workbench {
                 Box::new(ExplorerAction::Copy(relative.to_owned())),
             );
         }
-        menu.menu("Refresh Explorer", Box::new(Cmd("refresh")))
+        if path != self.workspace.root {
+            menu = menu
+                .separator()
+                .menu(
+                    "Rename…",
+                    Box::new(ExplorerAction::Rename(path.clone(), request.folder)),
+                )
+                .menu("Move to Trash", Box::new(ExplorerAction::Trash(path)));
+        }
+        menu.separator()
+            .menu("Refresh Explorer", Box::new(Cmd("refresh")))
             .show(request.position, window, cx);
     }
 
@@ -410,6 +433,13 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match action {
+            ExplorerAction::Create(parent, folder) => {
+                self.edit_entry(parent.clone(), *folder, false, window, cx)
+            }
+            ExplorerAction::Rename(path, folder) => {
+                self.edit_entry(path.clone(), *folder, true, window, cx)
+            }
+            ExplorerAction::Trash(path) => self.ask_trash(path.clone(), window, cx),
             ExplorerAction::Open(path) => {
                 self.open_file(path, None, window, cx);
             }
@@ -515,7 +545,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.contributions.shortcuts.is_empty() || self.picker.is_some() {
+        if self.contributions.shortcuts.is_empty()
+            || self.picker.is_some()
+            || self.explorer.edit.is_some()
+        {
             self.contributions.pending = None;
             return false;
         }

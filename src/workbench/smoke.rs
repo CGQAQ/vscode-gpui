@@ -190,6 +190,7 @@ async fn exercise(
     );
     draw(cx, "tree");
     key(cx, "cmd-shift-e");
+    key(cx, "cmd-1");
     wait_for!(|a: &Workbench, cx: &App| a
         .palette_entries(cx)
         .any(|(cmd, _)| cmd.id == "menus.enable"));
@@ -382,6 +383,90 @@ async fn exercise(
             })
             .unwrap();
     };
+
+    view.read_with(cx, |a, _| a.execute("test.watchExplorer"));
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s == "Explorer ready"));
+    // Select the workspace root and exercise both Explorer title buttons.
+    click(cx, 110., 82.);
+    click(cx, 110., 82.);
+    click(cx, 229., 52.);
+    wait_for!(|a: &Workbench, _: &App| a
+        .explorer
+        .edit
+        .as_ref()
+        .is_some_and(|e| e.folder && !e.rename));
+    for ch in ["d", "r", "a", "f", "t", "enter"] {
+        key(cx, ch)
+    }
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s == "Explorer create draft"));
+    click(cx, 204., 52.);
+    wait_for!(|a: &Workbench, _: &App| a
+        .explorer
+        .edit
+        .as_ref()
+        .is_some_and(|e| !e.folder && !e.rename));
+    for ch in ["p", "l", "a", "n"] {
+        key(cx, ch)
+    }
+    draw(cx, "explorer-create");
+    key(cx, "enter");
+    wait_for!(
+        |a: &Workbench, _: &App| a.active_path() == Some(root.join("draft/plan").as_path())
+            && a.output.iter().any(|s| s == "Explorer create plan")
+    );
+    key(cx, "z");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[2].dirty());
+    let action = |cx: &mut gpui::AsyncApp, action: menus::ExplorerAction| {
+        handle
+            .update(cx, |_, w, cx| w.dispatch_action(Box::new(action), cx))
+            .unwrap();
+    };
+    action(cx, menus::ExplorerAction::Rename(root.join("draft"), true));
+    wait_for!(|a: &Workbench, _: &App| a.explorer.edit.as_ref().is_some_and(|e| e.rename));
+    for ch in ["w", "o", "r", "k", "enter"] {
+        key(cx, ch)
+    }
+    wait_for!(
+        |a: &Workbench, _: &App| a.active_path() == Some(root.join("work/plan").as_path())
+            && a.output
+                .iter()
+                .any(|s| s == "Explorer rename draft -> work")
+    );
+    key(cx, "down");
+    wait_for!(|a: &Workbench, _: &App| a.explorer.selected.as_deref()
+        == Some(root.join("work/plan").as_path()));
+    key(cx, "f2");
+    wait_for!(|a: &Workbench, _: &App| a
+        .explorer
+        .edit
+        .as_ref()
+        .is_some_and(|e| e.rename && !e.folder));
+    draw(cx, "explorer-rename");
+    for ch in ["b", "r", "i", "e", "f", "enter"] {
+        key(cx, ch)
+    }
+    wait_for!(
+        |a: &Workbench, _: &App| a.active_path() == Some(root.join("work/brief").as_path())
+            && a.output
+                .iter()
+                .any(|s| s == "Explorer rename plan -> brief")
+    );
+    assert!(!root.join("draft").exists());
+    assert_eq!(fs::read_to_string(root.join("work/brief")).unwrap(), "");
+    action(cx, menus::ExplorerAction::Trash(root.join("work")));
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains("Save or close brief")));
+    key(cx, "escape");
+    key(cx, "cmd-1");
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[2].dirty());
+    key(cx, "cmd-shift-z");
+    key(cx, "cmd-s");
+    assert_eq!(fs::read_to_string(root.join("work/brief")).unwrap(), "z");
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified inline creation, file and folder rename, retained undo and edits, Trash guard and extension events."
+    );
 
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.

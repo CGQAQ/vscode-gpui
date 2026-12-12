@@ -8,6 +8,7 @@
   "contributes": {
     "commands": [
       { "command": "test.document", "title": "Inspect" },
+      { "command": "test.watchExplorer", "title": "Watch Explorer File Operations" },
       { "command": "test.liveGroups", "title": "Inspect Live Editor Groups" },
       { "command": "test.showBeside", "title": "Show Cargo Manifest Beside" },
       { "command": "test.edit", "title": "Edit" },

@@ -1,6 +1,8 @@
 //! The explorer reads only expanded folders. Quick Open and Search walk the
 //! full workspace in background tasks with their own ignore rules.
 
+pub mod operations;
+
 use ignore::WalkBuilder;
 use regex::RegexBuilder;
 use std::{
@@ -46,7 +48,37 @@ impl Workspace {
 
     pub fn refresh(&mut self) {
         self.rows.clear();
-        read_children(&self.root, 0, &self.expanded, &mut self.rows);
+        read_children(&self.root, &self.root, 0, &self.expanded, &mut self.rows);
+    }
+
+    pub fn expand(&mut self, folder: &Path) {
+        self.reveal(folder);
+        if self
+            .rows
+            .iter()
+            .any(|r| r.path == folder && r.is_dir && !r.expanded)
+        {
+            self.toggle(folder);
+        }
+    }
+
+    pub fn collapse_all(&mut self) {
+        self.expanded.clear();
+        self.refresh();
+    }
+
+    /// Preserve expanded descendants across a rename, or forget a trashed subtree.
+    pub fn remap(&mut self, old: &Path, new: Option<&Path>) {
+        self.expanded = self
+            .expanded
+            .drain()
+            .filter_map(|path| match path.strip_prefix(old) {
+                Ok(suffix) if suffix.as_os_str().is_empty() => new.map(Path::to_owned),
+                Ok(suffix) => new.map(|to| to.join(suffix)),
+                Err(_) => Some(path),
+            })
+            .collect();
+        self.refresh();
     }
 
     pub fn toggle(&mut self, path: &Path) {
@@ -59,7 +91,7 @@ impl Workspace {
         if row.expanded {
             self.expanded.insert(path.to_owned());
             let mut children = Vec::new();
-            read_children(path, depth + 1, &self.expanded, &mut children);
+            read_children(&self.root, path, depth + 1, &self.expanded, &mut children);
             self.rows.splice(index + 1..index + 1, children);
         } else {
             // Keep nested expansion state when collapsing a parent.
@@ -90,7 +122,31 @@ impl Workspace {
     }
 }
 
-fn read_children(path: &Path, depth: usize, expanded: &HashSet<PathBuf>, rows: &mut Vec<Entry>) {
+fn expandable_link(root: &Path, path: &Path) -> bool {
+    if !path.is_dir() {
+        return false;
+    }
+    let (Ok(base), Ok(target)) = (root.canonicalize(), path.canonicalize()) else {
+        return false;
+    };
+    let Ok(relative) = target.strip_prefix(base) else {
+        return false;
+    };
+    !relative.iter().any(excluded)
+        && !path
+            .ancestors()
+            .skip(1)
+            .take_while(|p| p.starts_with(root))
+            .any(|p| p.canonicalize().is_ok_and(|ancestor| ancestor == target))
+}
+
+fn read_children(
+    root: &Path,
+    path: &Path,
+    depth: usize,
+    expanded: &HashSet<PathBuf>,
+    rows: &mut Vec<Entry>,
+) {
     let Ok(dir) = fs::read_dir(path) else { return };
     let mut children = Vec::new();
     for entry in dir.flatten() {
@@ -100,7 +156,7 @@ fn read_children(path: &Path, depth: usize, expanded: &HashSet<PathBuf>, rows: &
         let path = entry.path();
         let is_dir = entry
             .file_type()
-            .is_ok_and(|t| t.is_dir() || t.is_symlink() && path.is_dir());
+            .is_ok_and(|t| t.is_dir() || t.is_symlink() && expandable_link(root, &path));
         children.push(Entry {
             expanded: is_dir && expanded.contains(&path),
             path,
@@ -120,7 +176,7 @@ fn read_children(path: &Path, depth: usize, expanded: &HashSet<PathBuf>, rows: &
         let child = entry.expanded.then(|| entry.path.clone());
         rows.push(entry);
         if let Some(child) = child {
-            read_children(&child, depth + 1, expanded, rows);
+            read_children(root, &child, depth + 1, expanded, rows);
         }
     }
 }
@@ -258,6 +314,64 @@ mod tests {
         write(root, "src/lib/new.rs", "");
         ws.refresh();
         assert_eq!(names(&ws)[3], ("new.rs".into(), 2));
+    }
+
+    #[test]
+    fn expansion_survives_rename_and_drops_only_the_removed_subtree() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().join("project");
+        write(&root, "src/nested/file", "");
+        write(&root, "src-copy/other", "");
+        let mut ws = Workspace::new(root.clone());
+        let src = root.join("src");
+        let other = root.join("src-copy");
+        ws.expand(&src.join("nested"));
+        ws.expand(&src.join("nested"));
+        ws.expand(&other);
+        assert!(ws.rows().iter().any(|r| r.path == src.join("nested/file")));
+        ws.toggle(&src);
+        let moved = root.join("source");
+        fs::rename(&src, &moved).unwrap();
+        ws.remap(&src, Some(&moved));
+        ws.expand(&moved);
+        assert!(
+            ws.rows()
+                .iter()
+                .any(|r| r.path == moved.join("nested/file"))
+        );
+        assert!(!ws.expanded.iter().any(|p| p.starts_with(&src)));
+        // Simulate a move out of the workspace without touching the system Trash.
+        fs::rename(&moved, project.path().join("removed")).unwrap();
+        ws.remap(&moved, None);
+        assert_eq!(ws.expanded, HashSet::from([other.clone()]));
+        assert!(ws.rows().iter().any(|r| r.path == other.join("other")));
+        ws.collapse_all();
+        assert!(ws.expanded.is_empty());
+        assert_eq!(ws.rows().len(), 1);
+        assert!(!ws.rows()[0].expanded);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn explorer_does_not_descend_through_cycles_or_outside_links() {
+        use std::os::unix::fs::symlink;
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().join("root");
+        write(&root, "a/file", "");
+        write(&root, "b/file", "");
+        symlink(&root, root.join("self")).unwrap();
+        symlink(project.path(), root.join("outside")).unwrap();
+        symlink(root.join("b"), root.join("a/b")).unwrap();
+        symlink(root.join("a"), root.join("b/a")).unwrap();
+        let mut ws = Workspace::new(root.clone());
+        ws.expand(&root.join("a/b"));
+        assert!(ws.rows().iter().any(|r| r.path == root.join("a/b/file")));
+        for name in ["self", "outside", "a/b/a"] {
+            let path = root.join(name);
+            ws.expand(&path);
+            assert!(!ws.expanded.contains(&path));
+            assert!(!ws.rows().iter().any(|r| r.path.parent() == Some(&path)));
+        }
     }
 
     #[test]

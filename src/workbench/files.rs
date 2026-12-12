@@ -53,6 +53,7 @@ impl Workbench {
                 self.history.push(path.clone());
                 self.history_index = self.history.len() - 1;
             }
+            self.explorer.selected = Some(path.clone());
             self.workspace.reveal(path);
             if let Some(row) = self
                 .workspace
@@ -372,6 +373,9 @@ impl Workbench {
             doc.editor.update(cx, |s, cx| s.set_highlighter(lang, cx));
             self.workspace.refresh();
             self.workspace.reveal(&path);
+            if self.active == ix {
+                self.explorer.selected = Some(path.clone());
+            }
         }
         doc.saved = saved;
         doc.disk_warning = false;

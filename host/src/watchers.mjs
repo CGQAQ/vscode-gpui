@@ -1,6 +1,24 @@
 import { join, relative, isAbsolute } from 'node:path';
 import { statSync, watch, promises as fs } from 'node:fs';
 import { URI } from 'vs/base/common/uri.js';
+import { FileOperation } from 'vs/platform/files/common/files.js';
+
+// Only successful workbench actions produce workspace.onDid*Files. Raw
+// filesystem notifications below independently feed createFileSystemWatcher.
+// A folder operation has one URI pair regardless of the number of children.
+export function fileOperation(ext, { operation, path, newPath }) {
+  const service = ext.ExtHostFileSystemEventService;
+  if (!isAbsolute(path) || (operation === 'rename' && !isAbsolute(newPath))) {
+    throw new Error('File operations require absolute paths');
+  }
+  const uri = URI.file(path);
+  switch (operation) {
+    case 'create': return service.$onDidRunFileOperation(FileOperation.CREATE, [{ target: uri }]);
+    case 'delete': return service.$onDidRunFileOperation(FileOperation.DELETE, [{ target: uri }]);
+    case 'rename': return service.$onDidRunFileOperation(FileOperation.MOVE, [{ source: uri, target: URI.file(newPath) }]);
+    default: throw new Error('Unsupported file operation ' + operation);
+  }
+}
 
 // Some sandboxed macOS sessions deny FSEvents. Keep a bounded polling
 // fallback for small local projects, yielding between filesystem operations.

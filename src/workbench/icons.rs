@@ -62,6 +62,8 @@ pub const LAYOUT_PANEL: &[u8] = include_bytes!("../../assets/codicons/layout-pan
 pub const LAYOUT_SIDEBAR_LEFT: &[u8] =
     include_bytes!("../../assets/codicons/layout-sidebar-left.svg");
 pub const MARKDOWN: &[u8] = include_bytes!("../../assets/codicons/markdown.svg");
+pub const NEW_FOLDER: &[u8] = include_bytes!("../../assets/codicons/new-folder.svg");
+pub const COLLAPSE: &[u8] = include_bytes!("../../assets/codicons/collapse-all.svg");
 pub const NEW_FILE: &[u8] = include_bytes!("../../assets/codicons/new-file.svg");
 pub const PREVIEW: &[u8] = include_bytes!("../../assets/codicons/preview.svg");
 pub const REFRESH: &[u8] = include_bytes!("../../assets/codicons/refresh.svg");

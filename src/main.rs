@@ -131,6 +131,8 @@ fn main() -> Result<()> {
             }
             cx.bind_keys([KeyBinding::new("f1", Cmd("commands"), None)]);
             cx.bind_keys([
+                KeyBinding::new("f2", Cmd("explorer.rename"), Some("Explorer")),
+                KeyBinding::new("cmd-backspace", Cmd("explorer.trash"), Some("Explorer")),
                 KeyBinding::new("cmd-z", input::Undo, Some("CustomEditor")),
                 KeyBinding::new("cmd-shift-z", input::Redo, Some("CustomEditor")),
             ]);

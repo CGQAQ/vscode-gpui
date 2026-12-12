@@ -50,6 +50,12 @@ Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or sh
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
 
+## Manage files in Explorer
+
+Press **⇧⌘E** to focus the tree. Use the arrow keys to navigate and **Enter** to open a file or expand a folder. The toolbar creates files and folders in the selected directory, or beside the selected file. Enter a single name and press **Enter** to finish or **Escape** to cancel. **⌘N** still opens an untitled editor.
+
+Use **F2** to rename the selected file or folder. Open text buffers, including unsaved edits, follow the new path. **⌘Backspace** asks before moving the selection to the macOS Trash. Save or close unsaved files before trashing them. Close any affected custom editors or notebooks before changing their paths. The Explorer rejects overwrites and operations through symlinked directories.
+
 ## Work in two editor groups
 
 Right-click a file in Explorer and choose **Open to the Side**. With two files open you can also press **⌘\\** to move the active tab to the right. If only one file is open, the new group starts with an untitled editor. Each file has a single editable tab and undo history. Opening an existing file to the side moves its tab.
