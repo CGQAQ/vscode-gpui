@@ -50,6 +50,12 @@ Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or sh
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
 
+## Recover a workspace
+
+Reopen the same folder to restore text tabs, unsaved drafts, selections, two editor groups, the split and sidebar widths, and word wrap. Choose **Keep and Close** when closing a window with unsaved text. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
+
+One window per workspace can back up edits. Code GPUI checks for changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history, notebooks, binary custom editors and webviews are excluded. Text custom editors reopen as text.
+
 ## Manage files in Explorer
 
 Press **⇧⌘E** to focus the tree. Use the arrow keys to navigate and **Enter** to open a file or expand a folder. The toolbar creates files and folders in the selected directory, or beside the selected file. Enter a single name and press **Enter** to finish or **Escape** to cancel. **⌘N** still opens an untitled editor.
@@ -189,8 +195,8 @@ Language commands require a loaded extension that provides the feature for the c
 ## Architecture and limits
 
 - [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. The Source Control sidebar supports per-file staging and unstaging. A local shell and extension-created terminals share the panel.
-- [Documents](src/document.rs) support UTF-8 text up to 16 MiB. The save path checks the original bytes before replacement, preserves a UTF-8 BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. Clean text tabs reload when a file changes on disk. Dirty tabs keep their edits and warn about conflicts. Use **Save As** to keep both versions or **File: Revert File** to reload from disk. Session recovery is unavailable. Workspace search returns the first hit per line, up to 500 lines, and skips files over 5 MiB.
-- [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host mirrors one tab group, one active file-backed editor and its primary selection. Untitled tabs appear in the group while their text stays local until saved.
+- [Documents](src/document.rs) support UTF-8 text up to 16 MiB. The save path checks the original bytes before replacement, preserves a UTF-8 BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. Clean text tabs reload when a file changes on disk. Dirty tabs keep their edits and warn about conflicts. Use **Save As** to keep both versions or **File: Revert File** to reload from disk. Workspace search returns the first hit per line, up to 500 lines, and skips files over 5 MiB.
+- [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host mirrors both editor groups and the primary selection of each visible file-backed editor. Untitled tabs appear in the group while their text stays local until saved.
 - [Extension menus](src/workbench/menus.rs) support the Command Palette, the editor’s context and **…** menus, and the Explorer context menu. Code - OSS evaluates menu conditions and parses chords. The palette shows active extension shortcuts.
 - [Tasks and extension terminals](docs/tasks.md) support JSONC workspace tasks, extension task providers, shell and process tasks, custom executions and extension-created terminals. **Tasks: Run Task** opens a review panel before execution. **⇧⌘B** filters build tasks.
 - [Native notebooks](docs/notebooks.md) use extension serializers and controllers. Use **Notebook: Open Notebook…** or **Notebook: Reopen Active File as Notebook**, then **Shift+Enter** to run the selected cell. Close notebooks before changing extensions.

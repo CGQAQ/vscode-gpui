@@ -27,6 +27,7 @@ mod reload;
 mod review;
 mod secondary;
 mod services;
+mod session;
 mod signatures;
 mod smart_select;
 #[cfg(feature = "smoke")]
@@ -268,6 +269,7 @@ pub struct Workbench {
     workspace: Workspace,
     tabs: Vec<Tab>,
     last_tabs: Option<Value>,
+    session: Option<std::sync::Arc<session::Store>>,
     progress: BTreeMap<u64, host::Progress>,
     views: Vec<WebPane>,
     trees: Vec<(host::Tree, UniformListScrollHandle)>,
@@ -360,12 +362,7 @@ impl Workbench {
             let Some(view) = weak.upgrade() else {
                 return true;
             };
-            if view.read(cx).tabs.iter().any(Tab::dirty) {
-                view.update(cx, |this, cx| this.request_close(window, cx));
-                false
-            } else {
-                true
-            }
+            view.update(cx, |this, cx| this.should_close(window, cx))
         });
         cx.observe_global::<theme::Active>(|this, cx| {
             this.refresh_decorations(cx);
@@ -380,6 +377,7 @@ impl Workbench {
             workspace: Workspace::new(launch.root),
             tabs: vec![],
             last_tabs: None,
+            session: None,
             progress: Default::default(),
             views: vec![],
             trees: vec![],
@@ -463,6 +461,7 @@ impl Workbench {
                 ),
             }
         }
+        this.start_session(window, cx);
         if !this.extension_paths.is_empty() || !this.installed.is_empty() {
             this.start_host(window, cx);
         }

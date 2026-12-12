@@ -126,7 +126,9 @@ impl Workbench {
             self.sidebar = Sidebar::Extensions;
         }
         self.views.clear();
+        let width = self.secondary.width;
         self.secondary = Default::default();
+        self.secondary.width = width;
         self.trees.clear();
         self.status.clear();
         for i in (0..self.tabs.len()).rev() {

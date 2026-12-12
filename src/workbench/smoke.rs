@@ -123,13 +123,15 @@ pub(crate) fn run(cx: &mut App) {
         ..Default::default()
     };
     let opened = gpui_kit::open_window(options, cx, |w, cx| {
+        super::session::exercise_restore(w, cx);
         cx.new(|cx| Workbench::new(launch, w, cx))
     });
     cx.spawn(async move |cx| {
         let (handle, view) = opened.await?;
-        exercise(handle, view, root, file, cx).await;
-        drop(project);
+        exercise(handle, view.clone(), root, file, cx).await;
+        view.read_with(cx, |app, _| app.finish_session(true))?;
         cx.update(|cx| cx.quit());
+        drop(project);
         Ok::<_, anyhow::Error>(())
     })
     .detach_and_log_err(cx);

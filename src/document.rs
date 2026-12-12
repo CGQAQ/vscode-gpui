@@ -115,7 +115,7 @@ impl Stamp {
 #[derive(Default, Clone)]
 pub struct FileContents {
     pub text: SharedString,
-    original: SharedString,
+    pub(crate) original: SharedString,
     pub stamp: Option<Stamp>,
     pub bom: bool,
     pub crlf: bool,
@@ -130,7 +130,7 @@ impl FileContents {
         self.original == other.original
     }
 
-    fn from_disk(raw: String, stamp: Option<Stamp>) -> Self {
+    pub(crate) fn from_disk(raw: String, stamp: Option<Stamp>) -> Self {
         let bom = raw.starts_with('\u{feff}');
         let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
         let crlf = content.contains("\r\n")

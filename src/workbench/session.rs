@@ -1,0 +1,454 @@
+//! A workspace's session belongs to one live window. Keep unsaved buffers
+//! together with the exact original bytes used by the normal save conflict check.
+use super::*;
+use anyhow::{Context as _, Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io::{BufWriter, Write},
+    sync::{Arc, Mutex},
+};
+
+const LIMIT: u64 = 256 * 1024 * 1024;
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+struct Draft {
+    original: SharedString,
+    text: SharedString,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+struct Entry {
+    path: Option<PathBuf>,
+    draft: Option<Draft>,
+    mode: Option<String>,
+    selection: (Pos, Pos),
+    selected: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+struct Snapshot {
+    panes: [Vec<Entry>; 2],
+    focused: usize,
+    split: f32,
+    sidebar: bool,
+    primary_width: f32,
+    secondary_width: f32,
+    panel_height: f32,
+    wrap: bool,
+}
+
+pub(super) struct Store {
+    path: PathBuf,
+    _lock: File,
+    // A background checkpoint may be waiting when the user discards changes.
+    // Never allow an earlier checkpoint to overwrite the final decision.
+    finished: Mutex<bool>,
+}
+
+impl Store {
+    fn open(dir: &Path) -> Result<(Self, Option<Snapshot>)> {
+        fs::create_dir_all(dir)?;
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("session.lock"))?;
+        lock.try_lock()
+            .context("Another window owns this folder's recovery file")?;
+        let path = dir.join("session.json");
+        let previous = if path.try_exists()? {
+            let file = File::open(&path)?;
+            ensure!(file.metadata()?.len() <= LIMIT, "Session exceeds 256 MiB");
+            Some(serde_json::from_slice(&fs::read(&path)?).context("Unreadable session file")?)
+        } else {
+            None
+        };
+        Ok((
+            Self {
+                path,
+                _lock: lock,
+                finished: Mutex::new(false),
+            },
+            previous,
+        ))
+    }
+
+    fn write(&self, snapshot: &Snapshot, last: bool) -> Result<()> {
+        let mut finished = self.finished.lock().expect("session write lock");
+        if *finished {
+            return Ok(());
+        }
+        let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
+        {
+            let mut out = BufWriter::new(file.as_file_mut());
+            serde_json::to_writer(&mut out, snapshot)?;
+            out.flush()?;
+        }
+        ensure!(
+            file.as_file().metadata()?.len() <= LIMIT,
+            "Session exceeds 256 MiB"
+        );
+        file.as_file().sync_all()?;
+        file.persist(&self.path)?;
+        *finished = last;
+        Ok(())
+    }
+}
+
+impl Entry {
+    fn contents(&self) -> Result<(document::FileContents, bool)> {
+        let disk = self.path.as_deref().map(document::read).transpose();
+        if let Some(draft) = &self.draft {
+            let mut base = document::FileContents::from_disk(draft.original.to_string(), None);
+            if let Ok(Some(current)) = disk {
+                if current.same_bytes(&base) || current.text == draft.text {
+                    return Ok((current, false));
+                }
+                base.stamp = current.stamp;
+            }
+            return Ok((base, self.path.is_some()));
+        }
+        Ok((disk?.unwrap_or_default(), false))
+    }
+}
+
+impl Workbench {
+    fn snapshot_session(&self, discard: bool) -> Snapshot {
+        let panes = std::array::from_fn(|group| {
+            self.groups
+                .indices(group)
+                .iter()
+                .filter_map(|&ix| {
+                    let doc = self.tabs.get(ix)?.doc()?;
+                    if discard && doc.path.is_none() {
+                        return None;
+                    }
+                    Some(Entry {
+                        path: doc.path.clone(),
+                        draft: (!discard && doc.dirty()).then(|| Draft {
+                            original: doc.saved.original.clone(),
+                            text: doc.text.clone(),
+                        }),
+                        selected: self.groups.selected(group) == Some(ix),
+                        selection: doc.selection,
+                        mode: doc.mode.clone(),
+                    })
+                })
+                .collect()
+        });
+        Snapshot {
+            panes,
+            focused: self.groups.focused(),
+            split: self.split_fraction,
+            sidebar: self.sidebar_visible,
+            primary_width: self.sidebar_width,
+            secondary_width: self.secondary.width,
+            panel_height: self.bottom_height,
+            wrap: self.wrap,
+        }
+    }
+
+    fn restore_session(&mut self, state: Snapshot, w: &mut Window, cx: &mut Context<Self>) {
+        self.wrap = state.wrap;
+        self.sidebar_visible = state.sidebar;
+        self.sidebar_width = state.primary_width.clamp(120., 1200.);
+        self.secondary.width = state.secondary_width.clamp(160., 1200.);
+        self.bottom_height = state.panel_height.clamp(80., 1200.);
+        self.split_fraction = state.split.clamp(0.1, 0.9);
+        let mut selected = [None; 2];
+        let mut conflicts = 0;
+        let mut recovered = 0;
+        for (group, pane) in state.panes.into_iter().enumerate() {
+            let create_split = group == 1 && !self.tabs.is_empty();
+            for entry in pane {
+                if let Some(path) = &entry.path
+                    && (!path.is_absolute() || self.index(path).is_some())
+                {
+                    continue;
+                }
+                let Ok((base, conflict)) = entry.contents() else {
+                    continue;
+                };
+                if entry.path.is_none() {
+                    self.untitled += 1;
+                }
+                let mut initial = base.clone();
+                if let Some(draft) = entry.draft {
+                    initial.text = draft.text;
+                    recovered += 1;
+                }
+                let ix = self.add_doc(entry.path, initial, w, cx);
+                let doc = self.tabs[ix].doc_mut().unwrap();
+                doc.saved = base;
+                doc.disk_warning = conflict;
+                conflicts += usize::from(conflict);
+                if let Some(mode) = entry.mode {
+                    doc.editor.update(cx, |s, cx| {
+                        s.set_highlighter(document::grammar(&mode).to_owned(), cx)
+                    });
+                    doc.mode = Some(mode);
+                }
+                self.set_selection(ix, entry.selection.0, entry.selection.1, cx);
+                let doc = self.tabs[ix].doc_mut().unwrap();
+                doc.selection = doc.current_selection(cx);
+                self.groups.sync(self.tabs.len(), ix);
+                if create_split && !self.groups.split() {
+                    self.groups.move_to(ix, 1);
+                }
+                if entry.selected || selected[group].is_none() {
+                    selected[group] = Some(ix);
+                }
+            }
+        }
+        for ix in selected.into_iter().flatten() {
+            self.groups.sync(self.tabs.len(), ix);
+        }
+        if let Some(ix) = selected[state.focused.min(1)]
+            .or(selected[0])
+            .or(selected[1])
+        {
+            self.activate(ix, true, w, cx);
+        }
+        if conflicts > 0 {
+            self.message("warn", format!("Recovered {conflicts} drafts with changed or missing files. Use Save As to keep both versions."), cx);
+        } else if recovered > 0 {
+            self.message(
+                "info",
+                format!("Restored {recovered} unsaved text buffers."),
+                cx,
+            );
+        }
+    }
+
+    pub(super) fn start_session(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let (store, previous) = match crate::installed::for_workspace(&self.workspace.root)
+            .and_then(|dir| Store::open(&dir.with_extension("session")))
+        {
+            Ok(pair) => pair,
+            Err(e) => {
+                self.message("warn", format!("Session recovery disabled. {e:#}"), cx);
+                return;
+            }
+        };
+        if let Some(previous) = previous {
+            self.restore_session(previous, w, cx);
+        }
+        let store = Arc::new(store);
+        self.session = Some(store.clone());
+        let store = Arc::downgrade(&store);
+        cx.on_app_quit(|this, _| {
+            if let Err(e) = this.finish_session(false) {
+                eprintln!("Could not save session: {e:#}");
+            }
+            async {}
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            let mut previous = None;
+            let mut reported = false;
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(750))
+                    .await;
+                let Ok(snapshot) = this.read_with(cx, |app, _| app.snapshot_session(false)) else {
+                    break;
+                };
+                if previous.as_ref() == Some(&snapshot) {
+                    continue;
+                }
+                let Some(target) = store.upgrade() else { break };
+                let (snapshot, result) = cx
+                    .background_spawn(async move {
+                        let result = target.write(&snapshot, false);
+                        (snapshot, result)
+                    })
+                    .await;
+                match result {
+                    Ok(()) => {
+                        previous = Some(snapshot);
+                        reported = false;
+                    }
+                    Err(e) if !reported => {
+                        let _ = this.update(cx, |app, cx| {
+                            app.message("error", format!("Cannot back up unsaved changes. {e}"), cx)
+                        });
+                        reported = true;
+                    }
+                    Err(_) => {}
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn finish_session(&self, discard: bool) -> Result<()> {
+        if let Some(store) = &self.session {
+            store.write(&self.snapshot_session(discard), true)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.tabs.iter().any(Tab::dirty) {
+            if let Err(e) = self.finish_session(false) {
+                self.message("error", format!("Cannot save window state. {e}"), cx);
+                return false;
+            }
+            return true;
+        }
+        let can_keep =
+            self.session.is_some() && self.tabs.iter().all(|t| !t.dirty() || t.doc().is_some());
+        let ask = if can_keep {
+            w.prompt(PromptLevel::Warning, "Keep unsaved changes for the next session?",
+                Some("Reopen this folder to recover your text edits. Files on disk will stay unchanged."),
+                &["Keep and Close","Cancel","Discard Changes"],cx)
+        } else {
+            w.prompt(
+                PromptLevel::Warning,
+                "Close this window and discard unsaved changes?",
+                Some("Cancel to return and save your files."),
+                &["Cancel", "Discard Changes"],
+                cx,
+            )
+        };
+        cx.spawn_in(w, async move |this, cx| {
+            let Ok(answer) = ask.await else { return };
+            let discard = answer == if can_keep { 2 } else { 1 };
+            if discard || (can_keep && answer == 0) {
+                let _ = this.update_in(cx, |app, w, cx| {
+                    if !discard && app.tabs.iter().any(|t| t.dirty() && t.doc().is_none()) {
+                        return;
+                    }
+                    match app.finish_session(discard) {
+                        Ok(()) => w.remove_window(),
+                        Err(e) => {
+                            app.message("error", format!("Could not save the session. {e}"), cx)
+                        }
+                    }
+                });
+            }
+        })
+        .detach();
+        false
+    }
+
+    pub(super) fn request_close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.should_close(w, cx) {
+            w.remove_window();
+        }
+    }
+}
+
+#[cfg(feature = "smoke")]
+pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap().join("session-test");
+    fs::create_dir(&root).unwrap();
+    let file = root.join("session.txt");
+    fs::write(&file, "before\r\n").unwrap();
+    let launch = || Launch {
+        root: root.clone(),
+        files: vec![],
+        extensions: vec![],
+        disable_extensions: true,
+    };
+    let first = cx.new(|cx| Workbench::new(launch(), w, cx));
+    first.update(cx, |app, cx| {
+        assert!(app.open_file(&file, None, w, cx));
+        app.group_command("split", w, cx);
+        app.sidebar_width = 290.;
+        app.split_fraction = 0.6;
+        for (ix, text) in ["changed\n", "draft 😀"].into_iter().enumerate() {
+            let editor = app.tabs[ix].doc().unwrap().editor.clone();
+            editor.update(cx, |s, cx| s.replace_all(text, w, cx));
+            app.changed(ix, w, cx);
+        }
+        app.finish_session(false).unwrap();
+        app.session.take();
+    });
+    drop(first);
+    fs::write(&file, "external").unwrap();
+    let second = cx.new(|cx| Workbench::new(launch(), w, cx));
+    second.update(cx, |app, cx| {
+        assert!(app.groups.split() && app.active == 1);
+        assert_eq!(app.sidebar_width, 290.);
+        assert_eq!(app.split_fraction, 0.6);
+        assert!(app.tabs.iter().all(Tab::dirty));
+        assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "changed\n");
+        assert_eq!(app.tabs[1].doc().unwrap().text.as_ref(), "draft 😀");
+        assert!(app.tabs[0].doc().unwrap().disk_warning);
+        assert!(app.save(0, None, w, cx).is_err());
+        assert_eq!(fs::read_to_string(file).unwrap(), "external");
+        app.finish_session(true).unwrap();
+    });
+    println!("Verified draft recovery across two editor groups and external change protection.");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draft(path: Option<PathBuf>) -> Entry {
+        Entry {
+            path,
+            draft: Some(Draft {
+                original: "\u{feff}a\r\n".into(),
+                text: "b\n".into(),
+            }),
+            mode: None,
+            selection: Default::default(),
+            selected: true,
+        }
+    }
+
+    #[test]
+    fn missing_or_replaced_files_still_have_their_original_save_guard() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes");
+        let entry = draft(Some(path.clone()));
+        let (base, conflict) = entry.contents().unwrap();
+        assert!(conflict && base.bom && base.crlf);
+        assert!(document::save(&path, "b\n", &base, false).is_err());
+        fs::write(&path, "external").unwrap();
+        let (base, conflict) = entry.contents().unwrap();
+        assert!(conflict);
+        assert!(document::save(&path, "b\n", &base, false).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+        fs::write(&path, "\u{feff}a\r\n").unwrap();
+        let (base, conflict) = entry.contents().unwrap();
+        assert!(!conflict);
+        document::save(&path, "b\n", &base, false).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}b\r\n");
+        let (base, conflict) = entry.contents().unwrap();
+        assert!(!conflict && base.text.as_ref() == "b\n");
+    }
+
+    #[test]
+    fn recovery_is_atomic_and_discard_wins_over_late_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, previous) = Store::open(dir.path()).unwrap();
+        assert!(previous.is_none());
+        assert!(Store::open(dir.path()).is_err());
+        let dirty = Snapshot {
+            panes: [vec![draft(None)], vec![]],
+            focused: 0,
+            split: 0.6,
+            sidebar: true,
+            primary_width: 280.,
+            secondary_width: 390.,
+            panel_height: 100.,
+            wrap: true,
+        };
+        store.write(&dirty, false).unwrap();
+        drop(store);
+        let (store, previous) = Store::open(dir.path()).unwrap();
+        assert!(previous.as_ref() == Some(&dirty));
+        let mut discarded = dirty.clone();
+        discarded.panes[0].clear();
+        store.write(&discarded, true).unwrap();
+        store.write(&dirty, false).unwrap();
+        drop(store);
+        assert!(Store::open(dir.path()).unwrap().1 == Some(discarded));
+    }
+}

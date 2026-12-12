@@ -584,25 +584,6 @@ impl Workbench {
         }).detach();
     }
 
-    pub(super) fn request_close(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.tabs.iter().any(Tab::dirty) {
-            window.remove_window();
-            return;
-        }
-        let ask = window.prompt(
-            PromptLevel::Warning,
-            "Close this window and discard unsaved changes?",
-            Some("Cancel to return and save your files."),
-            &["Cancel", "Discard Changes"],
-            cx,
-        );
-        cx.spawn_in(window, async move |_, cx| {
-            if matches!(ask.await, Ok(1)) {
-                let _ = cx.update(|window, _| window.remove_window());
-            }
-        })
-        .detach();
-    }
     pub(super) fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(ix) else { return };
         if let Tab::Notebook(_) = tab {

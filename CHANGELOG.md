@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.44.0
+
+Reopen a folder to restore both groups of text tabs, selections, layout and unsaved edits. **Keep and Close** preserves text drafts without writing to the source files. Recovery keeps the original disk contents for conflict checks.
+
 ## 0.43.0
 
 Suggestion lists honor provider preselection and `editor.suggest.insertMode`. Use **Shift+Enter**, **Shift+Tab** or Shift-click to switch between insertion and replacement for one completion. Extensions can invoke the same actions.
