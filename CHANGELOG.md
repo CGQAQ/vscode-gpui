@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.136.0
+
+Open VSX searches and downloads retry temporary connection failures on a fresh connection. A malformed optional extension pack list can be skipped while required dependencies still go through review.
+
 ## 0.135.0
 
 Type @ in Extensions to filter installed, enabled, disabled or recommended extensions locally. Add search terms to match names and IDs, then press Enter to open the first result. Incomplete filters stay local.

@@ -20,7 +20,7 @@ pub struct Staged {
     pub id: String,
     pub version: String,
     dependencies: Vec<String>,
-    members: Vec<String>,
+    members: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -32,7 +32,7 @@ struct Manifest {
     #[serde(default, rename = "extensionDependencies")]
     dependencies: Vec<String>,
     #[serde(default, rename = "extensionPack")]
-    members: Vec<String>,
+    members: serde_json::Value,
 }
 
 #[derive(Deserialize)]

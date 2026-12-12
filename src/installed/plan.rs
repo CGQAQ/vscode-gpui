@@ -194,13 +194,27 @@ impl Plan {
     pub fn optional_members(&self) -> Result<Vec<String>> {
         let mut ids = BTreeSet::new();
         for package in &self.packages {
-            let members = &package.staged.members;
+            // Invalid optional metadata belongs in the skippable review.
+            // It must not invalidate the manifest of an installed dependency.
+            if package.staged.members.is_null() {
+                continue;
+            }
+            let members = package
+                .staged
+                .members
+                .as_array()
+                .context("Invalid extension pack list")?;
             ensure!(
                 members.len() <= MAX_GRAPH,
                 "Too many extension pack entries"
             );
             for member in members {
-                let id = identity(member).context("Invalid extension pack member")?;
+                let id = identity(
+                    member
+                        .as_str()
+                        .context("Expected an extension pack member ID")?,
+                )
+                .context("Invalid extension pack member")?;
                 if !self.graph.contains_key(&id)
                     && !self.originals.contains_key(&self.path(&id))
                     && !self.session.contains(&id)
@@ -380,6 +394,15 @@ mod tests {
         deps: &[&str],
         members: &[&str],
     ) -> Result<Staged> {
+        pack_with_value(dir, name, version, deps, serde_json::json!(members))
+    }
+    fn pack_with_value(
+        dir: &Path,
+        name: &str,
+        version: &str,
+        deps: &[&str],
+        members: serde_json::Value,
+    ) -> Result<Staged> {
         let mut temp = NamedTempFile::new_in(dir)?;
         let mut zip = ZipWriter::new(temp.as_file_mut());
         zip.start_file("extension/package.json", SimpleFileOptions::default())?;
@@ -524,6 +547,32 @@ mod tests {
             } else {
                 assert_eq!(plan.commit(|_, _| true)?.len(), 5);
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_optional_metadata_never_skips_a_required_dependency() -> Result<()> {
+        use serde_json::json;
+        for members in [json!(null), json!("local.wrong"), json!(["local.ok", 42])] {
+            let tmp = tempfile::tempdir()?;
+            let dir = tmp.path();
+            let staged =
+                pack_with_value(dir, "prior", "1.0.0", &["local.required"], members.clone())?;
+            let mut install = Plan::new(dir, &[], Default::default(), staged, "local".into())?;
+            assert_eq!(install.missing()?, ["local.required"]);
+            assert!(install.testing_paths().is_err());
+            install.add(stage(dir, "required", "1.0.0", &[])?, "verified".into())?;
+            if members.is_null() {
+                assert!(install.optional_members()?.is_empty());
+            } else {
+                assert!(install.optional_members().is_err());
+            }
+            assert_eq!(install.commit(|_, _| true)?.len(), 2);
+            // A future install may depend on the package with a bad offer.
+            let mut next = plan(dir, &["local.prior"])?;
+            assert!(next.missing()?.is_empty());
+            assert!(next.optional_members()?.is_empty());
         }
         Ok(())
     }

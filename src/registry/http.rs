@@ -20,53 +20,64 @@ fn allowed(url: &Url) -> bool {
         )
 }
 
-fn client() -> &'static ureq::Agent {
-    static CLIENT: OnceLock<ureq::Agent> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        ureq::Agent::config_builder()
-            .user_agent(concat!("Code-GPUI/", env!("CARGO_PKG_VERSION")))
-            .https_only(true)
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_per_read(Some(Duration::from_secs(20)))
-            .timeout_global(Some(Duration::from_secs(180)))
-            .build()
-            .into()
-    })
+fn new_client() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .user_agent(concat!("Code-GPUI/", env!("CARGO_PKG_VERSION")))
+        .https_only(true)
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_per_read(Some(Duration::from_secs(20)))
+        .timeout_global(Some(Duration::from_secs(180)))
+        .build()
+        .into()
+}
+
+fn dropped(error: &Error) -> bool {
+    matches!(error, Error::Io(e) if matches!(e.kind(),
+        ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::BrokenPipe))
 }
 
 pub(super) fn get(url: &str, max: u64) -> Result<Option<impl Read>> {
-    get_with(url, max, |url| client().get(url.as_str()).call())
+    static CLIENT: OnceLock<ureq::Agent> = OnceLock::new();
+    get_with(url, max, |url, attempt| {
+        if attempt == 0 {
+            return CLIENT.get_or_init(new_client).get(url.as_str()).call();
+        }
+        // Do not pick another stale socket from the same pool. Back off
+        // briefly after two consecutive failures on this background thread.
+        if attempt == 2 {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        new_client().get(url.as_str()).call()
+    })
 }
 
 fn get_with(
     url: &str,
     max: u64,
-    mut send: impl FnMut(&Url) -> Result<Response<Body>, Error>,
+    mut send: impl FnMut(&Url, u8) -> Result<Response<Body>, Error>,
 ) -> Result<Option<impl Read>> {
     let mut url = Url::parse(url).context("Invalid Open VSX URL")?;
     let mut retried = false;
     for _ in 0..=4 {
         ensure!(allowed(&url), "Unexpected Open VSX download origin");
-        // A peer can drop a pooled connection just before a GET. Retry once
-        // across the entire redirect chain, only before receiving a response.
-        let response = match send(&url) {
-            Err(Error::Io(e))
-                if !retried
-                    && matches!(
-                        e.kind(),
-                        ErrorKind::UnexpectedEof
-                            | ErrorKind::ConnectionReset
-                            | ErrorKind::BrokenPipe
-                    ) =>
-            {
-                retried = true;
-                send(&url)
+        // Only one hop may recover, and only before receiving headers.
+        // Retry connection setup once. A dropped replacement socket gets
+        // one final attempt, but a second timeout never extends the wait.
+        let mut response = send(&url, 0);
+        if !retried
+            && response
+                .as_ref()
+                .is_err_and(|e| dropped(e) || matches!(e, Error::Timeout(ureq::Timeout::Connect)))
+        {
+            retried = true;
+            response = send(&url, 1);
+            if response.as_ref().is_err_and(dropped) {
+                response = send(&url, 2);
             }
-            result => result,
         }
-        .context("Could not reach Open VSX")?;
+        let response = response.context("Could not reach Open VSX")?;
         match response.status().as_u16() {
             200 => {
                 if let Some(size) = response.headers().get("content-length") {
@@ -114,7 +125,7 @@ mod tests {
     #[test]
     fn retries_a_dropped_get_once_across_redirects() -> Result<()> {
         let mut calls = 0;
-        let mut body = get_with(SEARCH, 16, |url| {
+        let mut body = get_with(SEARCH, 16, |url, _| {
             calls += 1;
             assert_eq!(url.as_str(), SEARCH);
             if calls == 1 {
@@ -132,7 +143,7 @@ mod tests {
 
         let mut attempts = 0;
         assert!(
-            get_with(SEARCH, 16, |_| {
+            get_with(SEARCH, 16, |_, _| {
                 attempts += 1;
                 match attempts {
                     1 => Err(Error::Io(ErrorKind::ConnectionReset.into())),
@@ -150,10 +161,47 @@ mod tests {
     }
 
     #[test]
+    fn uses_fresh_connections_for_interrupted_setup_and_caps_repeated_drops() -> Result<()> {
+        for (failure, expected) in [
+            (ureq::Timeout::Connect, 2),
+            (ureq::Timeout::PerRead, 1),
+            (ureq::Timeout::Global, 1),
+        ] {
+            let mut calls = 0;
+            assert!(
+                get_with(SEARCH, 16, |_, attempt| {
+                    assert_eq!(attempt, calls);
+                    calls += 1;
+                    Err(Error::Timeout(failure))
+                })
+                .is_err()
+            );
+            assert_eq!(calls, expected);
+        }
+        for recovered in [false, true] {
+            let mut calls = 0;
+            let response = get_with(SEARCH, 16, |url, attempt| {
+                assert_eq!(url.as_str(), SEARCH);
+                assert_eq!(attempt, calls);
+                calls += 1;
+                if recovered && attempt == 2 {
+                    Ok(Response::new(Body::builder().data("items")))
+                } else {
+                    Err(Error::Io(ErrorKind::UnexpectedEof.into()))
+                }
+            });
+            assert_eq!(response.is_ok(), recovered);
+            drop(response);
+            assert_eq!(calls, 3);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn never_retries_tls_errors_rate_limits_or_partial_bodies() -> Result<()> {
         let mut calls = 0;
         assert!(
-            get_with(SEARCH, 16, |_| {
+            get_with(SEARCH, 16, |_, _| {
                 calls += 1;
                 Err(Error::Tls("invalid certificate"))
             })
@@ -161,7 +209,7 @@ mod tests {
         );
         assert_eq!(calls, 1);
         assert!(
-            get_with(SEARCH, 16, |_| {
+            get_with(SEARCH, 16, |_, _| {
                 calls += 1;
                 Ok(Response::builder()
                     .status(429)
@@ -177,7 +225,7 @@ mod tests {
                 Err(ErrorKind::UnexpectedEof.into())
             }
         }
-        let mut body = get_with(SEARCH, 16, |_| {
+        let mut body = get_with(SEARCH, 16, |_, _| {
             calls += 1;
             Ok(Response::new(
                 Body::builder().reader((&b"abc"[..]).chain(Dropped)),
