@@ -35,6 +35,18 @@ impl Workbench {
         if self.extension_paths.is_empty() {
             return;
         }
+        if self
+            .tabs
+            .iter()
+            .any(|tab| tab.binary().is_some_and(|editor| editor.dirty))
+        {
+            self.message(
+                "error",
+                "Save or close edited binary files before restarting extensions.",
+                cx,
+            );
+            return;
+        }
         let (host, events) = match Host::start(&self.workspace.root, &self.extension_paths) {
             Ok(pair) => pair,
             Err(err) => {
@@ -83,7 +95,9 @@ impl Workbench {
         self.trees.clear();
         self.status.clear();
         for i in (0..self.tabs.len()).rev() {
-            if matches!(self.tabs[i], Tab::Web(_)) {
+            if matches!(self.tabs[i], Tab::Custom(_)) {
+                self.detach_custom(i, window, cx);
+            } else if matches!(self.tabs[i], Tab::Web(_)) {
                 self.remove(i, window, cx);
             }
         }
@@ -202,7 +216,7 @@ impl Workbench {
                 self.sync_diagnostics(cx);
             }
             Event::Open { path, request_id } => {
-                let ok = self.open_file(&path, None, window, cx);
+                let ok = self.open_text(&path, window, cx);
                 self.reply(request_id, ok, Value::Null);
             }
             Event::Selection {
@@ -294,7 +308,27 @@ impl Workbench {
                     }
                 }
             }
+            Event::CloseCustom { id } => {
+                if let Some(ix) = self.panel_index(&id) {
+                    self.close(ix, window, cx);
+                }
+            }
+            Event::CustomState { id, dirty, close } => {
+                if let Some(ix) = self.panel_index(&id)
+                    && let Tab::Custom(editor) = &mut self.tabs[ix]
+                {
+                    editor.dirty = dirty;
+                    self.title(window);
+                    if !dirty {
+                        self.refresh_git(cx);
+                        if close {
+                            self.remove(ix, window, cx);
+                        }
+                    }
+                }
+            }
             Event::Panel {
+                custom,
                 id,
                 title,
                 html,
@@ -306,10 +340,8 @@ impl Workbench {
                 let side = self.views.iter().position(|v| v.id == id);
                 let existing = if let Some(ix) = side {
                     Some(&mut self.views[ix])
-                } else if let Some(ix) = tab
-                    && let Tab::Web(view) = &mut self.tabs[ix]
-                {
-                    Some(view)
+                } else if let Some(ix) = tab {
+                    self.tabs[ix].pane_mut()
                 } else {
                     None
                 };
@@ -350,7 +382,15 @@ impl Workbench {
                     if let Some(ix) = side {
                         self.views[ix] = pane;
                     } else if let Some(ix) = tab {
-                        self.tabs[ix] = Tab::Web(pane);
+                        if matches!(self.tabs[ix], Tab::Custom(_)) {
+                            super::custom::configure(&pane);
+                        }
+                        *self.tabs[ix].pane_mut().unwrap() = pane;
+                        if ix == self.active && matches!(self.tabs[ix], Tab::Custom(_)) {
+                            self.focus_editor(window, cx);
+                        }
+                    } else if let Some(custom) = custom {
+                        self.attach_custom(pane, custom, window, cx);
                     } else if view_id.is_some() {
                         self.views.push(pane);
                         self.show_side(Sidebar::Contributed(self.views.len() - 1), window, cx);
@@ -364,7 +404,7 @@ impl Workbench {
                 if let Some(view) = self.views.iter().find(|v| v.id == id) {
                     view.panel.post_message(&message)?;
                 } else if let Some(ix) = self.panel_index(&id)
-                    && let Tab::Web(view) = &self.tabs[ix]
+                    && let Some(view) = self.tabs[ix].pane()
                 {
                     view.panel.post_message(&message)?;
                 }
@@ -388,7 +428,11 @@ impl Workbench {
                     }
                     self.sync_panels();
                 } else if let Some(ix) = self.panel_index(&id) {
-                    self.remove(ix, window, cx)
+                    if matches!(self.tabs[ix], Tab::Custom(_)) {
+                        self.detach_custom(ix, window, cx);
+                    } else {
+                        self.remove(ix, window, cx)
+                    }
                 }
             }
         }
@@ -396,10 +440,11 @@ impl Workbench {
     }
 
     pub(super) fn sync_panels(&self) {
-        let id = match self.tabs.get(self.active) {
-            Some(Tab::Web(view)) => Some(&view.id),
-            _ => None,
-        };
+        let id = self
+            .tabs
+            .get(self.active)
+            .and_then(Tab::pane)
+            .map(|view| &view.id);
         let side = match self.sidebar {
             Sidebar::Contributed(ix) if self.sidebar_visible => Some(&self.views[ix].id),
             _ => None,
@@ -411,9 +456,9 @@ impl Workbench {
         self.send(json!({"type":"panelFocus","id":id,"sidebar":side,"tree":tree}));
     }
 
-    fn panel_index(&self, key: &str) -> Option<usize> {
+    pub(super) fn panel_index(&self, key: &str) -> Option<usize> {
         self.tabs
             .iter()
-            .position(|tab| matches!(tab,Tab::Web(view) if view.id==key))
+            .position(|tab| tab.pane().is_some_and(|view| view.id == key))
     }
 }

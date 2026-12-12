@@ -1,0 +1,33 @@
+# Checklist and hex custom editors
+
+Run the following commands from the repository root after building the extension host.
+
+```sh
+cargo run -- . examples/custom-editors/demo.checklist --extension examples/custom-editors
+```
+
+The native workbench matches the `*.checklist` selector. Click a checkbox to apply a `vscode.WorkspaceEdit` to the same document as the text editor. Try **⌘Z**, **⇧⌘Z** and **⌘S**. Use **File → Reopen Editor With… → Text Editor** to see the source or add a new `- [ ]` line. Unsaved changes and undo history survive the switch. In Markdown files, choose **Checklist** from **Reopen Editor With…** or run **Custom Editor: Open Current File as Checklist** to exercise `vscode.openWith`.
+
+To try the binary provider, create a disposable four-byte file.
+
+```sh
+mkdir -p target
+printf '\000\001\376\377' > target/demo.bytegrid
+cargo run -- . target/demo.bytegrid --extension examples/custom-editors
+```
+
+Enter a two-digit hexadecimal value, press Enter, then undo, redo and save. The extension owns the byte array, history callbacks and disk writes. This example reads the whole file into memory and displays 256 bytes per page. Use small test files. The sample does not watch for external edits.
+
+## Verification
+
+```sh
+npm run build --prefix host
+npm test --prefix host
+CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
+```
+
+The host tests launch the actual Code - OSS extension host with the example. The macOS smoke test also loads the HTML, CSS and scripts in WKWebView. A command triggers the same DOM event handlers as a user edit. The test exercises the native keyboard bindings, checks saved bytes, switches editors through the picker and closes both tabs.
+
+## Current scope
+
+Each local path has one editor. The standard VS Code registration entry point is `window.registerCustomEditorProvider`. Text providers implement `resolveCustomTextEditor`. Binary or read-only providers implement `openCustomDocument` and `resolveCustomEditor`. Filename patterns, default and optional priorities, explicit opens and the editor picker are supported. Conditional contributions, per-workspace associations, split and diff editors, recovery backups and binary Save As are outside this implementation. Text Save As reopens the new path in the text editor. Save edited binary files before restarting the host. A host crash loses unsaved extension-owned models.

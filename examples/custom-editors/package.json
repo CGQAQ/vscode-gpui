@@ -1,0 +1,34 @@
+{
+  "name": "custom-editors",
+  "displayName": "Checklist and Hex Editors",
+  "publisher": "code-gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "sample.checklist",
+        "displayName": "Checklist",
+        "selector": [{ "filenamePattern": "*.checklist" }],
+        "priority": "default"
+      },
+      {
+        "viewType": "sample.tasks",
+        "displayName": "Checklist",
+        "selector": [{ "filenamePattern": "*.md" }],
+        "priority": "option"
+      },
+      {
+        "viewType": "sample.hex",
+        "displayName": "Hex Editor",
+        "selector": [{ "filenamePattern": "*.bytegrid" }],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      { "command": "sample.editFirst", "title": "Custom Editor: Toggle First Item or Increment First Byte" },
+      { "command": "sample.tasks.open", "title": "Custom Editor: Open Current File as Checklist" }
+    ]
+  }
+}

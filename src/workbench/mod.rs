@@ -1,4 +1,5 @@
 mod bridge;
+mod custom;
 mod diagnostics;
 mod files;
 mod icons;
@@ -40,6 +41,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("new", "File: New Untitled Text File", "cmd-n"),
     ("open", "File: Open File…", "cmd-o"),
     ("folder", "File: Open Folder in New Window…", "cmd-shift-o"),
+    ("openWith", "View: Reopen Editor With…", ""),
     ("save", "File: Save", "cmd-s"),
     ("saveAs", "File: Save As…", "cmd-shift-s"),
     ("saveAll", "File: Save All", "cmd-alt-s"),
@@ -105,23 +107,25 @@ struct WebPane {
 enum Tab {
     Doc(Box<Document>),
     Web(WebPane),
+    Custom(Box<custom::CustomEditor>),
 }
 impl Tab {
     fn doc(&self) -> Option<&Document> {
-        if let Self::Doc(doc) = self {
-            Some(doc)
-        } else {
-            None
+        match self {
+            Self::Doc(doc) => Some(doc),
+            Self::Custom(editor) => editor.document.as_deref(),
+            Self::Web(_) => None,
         }
     }
     fn title(&self) -> &str {
         match self {
             Self::Doc(doc) => &doc.title,
             Self::Web(view) => &view.title,
+            Self::Custom(editor) => &editor.pane.title,
         }
     }
     fn dirty(&self) -> bool {
-        self.doc().is_some_and(Document::dirty)
+        self.doc().is_some_and(Document::dirty) || self.binary().is_some_and(|editor| editor.dirty)
     }
 }
 
@@ -343,6 +347,7 @@ impl Workbench {
             "line" => self.pick(Picker::Line, window, cx),
             "new" => self.new_file(window, cx),
             "open" | "folder" | "load" | "vsix" => self.prompt(cmd.0, window, cx),
+            "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "saveAll" => {
                 for ix in 0..self.tabs.len() {

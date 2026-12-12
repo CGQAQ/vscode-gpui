@@ -69,6 +69,12 @@ pub struct Tree {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Custom {
+    pub path: PathBuf,
+    pub binary: bool,
+    pub auto: bool,
+}
+#[derive(Debug, Deserialize)]
 pub struct PickItem {
     pub handle: usize,
     pub label: String,
@@ -169,7 +175,16 @@ pub enum Event {
         initial_value: Option<String>,
         items: Option<Vec<PickItem>>,
     },
+    CloseCustom {
+        id: String,
+    },
+    CustomState {
+        id: String,
+        dirty: bool,
+        close: bool,
+    },
     Panel {
+        custom: Option<Custom>,
         view_id: Option<String>,
         id: String,
         title: String,

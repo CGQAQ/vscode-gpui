@@ -40,6 +40,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items and output |
 | Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain |
+| Custom editors | Local text and binary models, selectors, Reopen Editor With, save, undo and redo |
 | Webviews | Panels, contributed views via `<viewId>.focus` in the sidebar, script options, local resource roots, JSON messages, visibility, reveal and disposal |
 
 User settings live under `CODE_GPUI_DATA_DIR/settings.json` and workspace settings under `.vscode/settings.json`. Extensions can update both and receive configuration change events. These settings feed the extension API. Native editor preferences are separate. File watchers coalesce bursts of changes. Where recursive OS events are unavailable, a polling fallback checks up to 5,000 entries and skips `.git`, `target` and `node_modules`. Rapid changes and atomic replacements can be coalesced or classified as creates.
@@ -50,7 +51,7 @@ The [language adapter](src/language.mjs) routes provider registrations and reque
 
 Text-only workspace edits check every open buffer version and compare staged disk snapshots for closed targets before changing any buffer. The editor opens affected files as dirty tabs and leaves saving to the user. Undo applies per editor. File operations, edits requiring confirmation, snippet edits in workspace transactions, and non-file resources are rejected as a unit.
 
-Other gaps include browser-only extensions, remote hosts, extension menus and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, extension-controlled terminals, debugging, notebooks, theming and custom editors. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+Other gaps include browser-only extensions, remote hosts, extension menus and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, extension-controlled terminals, debugging, notebooks, theming and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
 ## GPUI protocol
 
@@ -88,3 +89,9 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `completions` | `path, version, items` returns `label, detail?, insertText, start, end` suggestions |
 
 GPUI validates proposed edits against the current buffer version. For successful opens, edits and saves, send the matching document or save event before the result. This keeps a command awaiting an edit synchronized with the updated document. Workbench state changes are serialized, while commands and provider calls may wait for replies on the same pipe.
+
+## Custom editors
+
+[Checklist and hex examples](../examples/custom-editors) exercise `contributes.customEditors`, `onCustomEditor`, `vscode.openWith`, the native editor picker and the upstream `ExtHostCustomEditors` service. The webview receives the same script and local-resource restrictions as other panels. A text custom editor keeps the native buffer and undo history. A binary provider owns its bytes and edit callbacks.
+
+The workbench sends `openEditor` with a local path and either `auto` or `pick`. A resolved `panel` includes `custom` with the path, binary flag and activation mode. Binary editors receive `customAction` events for save, undo and redo. The host sends `customState` with the dirty flag and any confirmed close after save. A dirty provider-initiated close requests the native prompt via `closeCustom`.

@@ -73,6 +73,7 @@ export function createUI({ ext, request, send, log, workspace }) {
   const channels = new Map();
   const panels = createPanels({ ext, send, workspace });
   return {
+    panels,
     events: panels.events,
     showView: panels.showView,
     isViewFocused: panels.isViewFocused,

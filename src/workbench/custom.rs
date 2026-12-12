@@ -1,0 +1,222 @@
+//! A CustomTextEditorProvider renders the same GPUI document through WebKit.
+//! A CustomEditorProvider owns its separate model and receives save/history RPCs.
+use super::*;
+use gpui::{Div, div, px};
+use gpui_kit::component::input::{Editor, Redo, Undo};
+
+pub(super) struct CustomEditor {
+    pub pane: WebPane,
+    pub path: PathBuf,
+    pub document: Option<Box<Document>>,
+    pub dirty: bool,
+}
+
+pub(super) fn configure(pane: &WebPane) {
+    #[cfg(target_os = "macos")]
+    {
+        pane.panel.native().reserve_action::<Cmd>();
+        pane.panel.native().reserve_action::<Undo>();
+        pane.panel.native().reserve_action::<Redo>();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = pane;
+}
+
+impl Tab {
+    pub(super) fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Custom(editor) => Some(&editor.path),
+            _ => self.doc()?.path.as_deref(),
+        }
+    }
+
+    pub(super) fn doc_mut(&mut self) -> Option<&mut Document> {
+        match self {
+            Self::Doc(doc) => Some(doc),
+            Self::Custom(editor) => editor.document.as_deref_mut(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn pane(&self) -> Option<&WebPane> {
+        match self {
+            Self::Web(pane) => Some(pane),
+            Self::Custom(editor) => Some(&editor.pane),
+            _ => None,
+        }
+    }
+
+    pub(super) fn pane_mut(&mut self) -> Option<&mut WebPane> {
+        match self {
+            Self::Web(pane) => Some(pane),
+            Self::Custom(editor) => Some(&mut editor.pane),
+            _ => None,
+        }
+    }
+
+    pub(super) fn binary(&self) -> Option<&CustomEditor> {
+        if let Self::Custom(editor) = self
+            && editor.document.is_none()
+        {
+            return Some(editor);
+        }
+        None
+    }
+}
+
+impl CustomEditor {
+    pub(super) fn view(&self, cx: &mut Context<Workbench>) -> Div {
+        let surface = div()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .key_context("CustomEditor")
+            .child(self.pane.panel.element());
+        if let Some(doc) = &self.document {
+            // Keep the editor's GPUI dispatch node mounted. Replaying its actual
+            // history preserves a single undo stack across Reopen Editor With.
+            let undo = doc.editor.focus_handle(cx);
+            let redo = undo.clone();
+            div()
+                .relative()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .size_full()
+                .child(
+                    div()
+                        .absolute()
+                        .size(px(1.))
+                        .overflow_hidden()
+                        .child(Editor::new(&doc.editor).size_full()),
+                )
+                .child(
+                    surface
+                        .on_action(move |action: &Undo, w, cx| undo.dispatch_action(action, w, cx))
+                        .on_action(move |action: &Redo, w, cx| redo.dispatch_action(action, w, cx)),
+                )
+        } else {
+            surface
+                .on_action(cx.listener(|this, _: &Undo, _, _| {
+                    this.binary_action(this.active, "undo", false)
+                }))
+                .on_action(cx.listener(|this, _: &Redo, _, _| {
+                    this.binary_action(this.active, "redo", false)
+                }))
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn choose_editor(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.tabs.get(self.active).and_then(Tab::path)
+            && self.host.is_some()
+        {
+            self.send(json!({"type":"openEditor", "path":path,"pick":true}));
+        } else {
+            self.message(
+                "info",
+                "Open a file and load a custom editor extension first.",
+                cx,
+            );
+        }
+    }
+
+    pub(super) fn attach_custom(
+        &mut self,
+        pane: WebPane,
+        custom: host::Custom,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = custom.path;
+        let ix = self.index(&path);
+        if (!custom.binary && ix.is_none())
+            || ix.is_some_and(|i| {
+                !matches!(self.tabs[i], Tab::Doc(_)) || (custom.binary && self.tabs[i].dirty())
+            })
+        {
+            self.send(json!({"type":"dispose","id":pane.id}));
+            return;
+        }
+        let index = ix.unwrap_or(self.tabs.len());
+        let foreground = !custom.auto || ix.is_none() || self.active == index;
+        let mut document = None;
+        if ix.is_some()
+            && let Tab::Doc(doc) = self.tabs.remove(index)
+        {
+            if custom.binary {
+                self.send(json!({"type":"close","path":path}));
+            } else {
+                document = Some(doc);
+            }
+        }
+        configure(&pane);
+        self.tabs.insert(
+            index,
+            Tab::Custom(Box::new(CustomEditor {
+                pane,
+                path,
+                document,
+                dirty: false,
+            })),
+        );
+        if foreground {
+            self.activate(index, false, window, cx);
+        } else {
+            self.sync_panels();
+        }
+    }
+
+    pub(super) fn detach_custom(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Tab::Custom(editor) = &mut self.tabs[ix] {
+            let id = editor.pane.id.clone();
+            if let Some(doc) = editor.document.take() {
+                self.tabs[ix] = Tab::Doc(doc);
+                if self.active == ix {
+                    self.activate(ix, false, window, cx);
+                }
+            } else {
+                self.remove(ix, window, cx);
+                return;
+            }
+            self.send(json!({"type":"dispose","id":id}));
+        }
+    }
+
+    pub(super) fn binary_action(&self, ix: usize, action: &str, close: bool) {
+        if let Some(editor) = self.tabs.get(ix).and_then(Tab::binary) {
+            self.send(
+                json!({"type":"customAction","id":editor.pane.id, "action":action, "close":close}),
+            );
+        }
+    }
+
+    pub(super) fn close_binary(&self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.tabs[ix].binary() else {
+            return;
+        };
+        let id = editor.pane.id.clone();
+        let ask = window.prompt(
+            PromptLevel::Warning,
+            &format!("Save changes to {}?", name(&editor.path)),
+            Some("Your changes will be lost if you don't save them."),
+            &["Save", "Cancel", "Don't Save"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = ask.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(i) = this.panel_index(&id) else {
+                    return;
+                };
+                match answer {
+                    Ok(0) => this.binary_action(i, "save", true),
+                    Ok(2) => this.remove(i, window, cx),
+                    _ => {}
+                }
+            });
+        })
+        .detach();
+    }
+}

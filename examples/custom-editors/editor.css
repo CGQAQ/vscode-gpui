@@ -1,0 +1,14 @@
+body { background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); margin: 0; font: 14px var(--vscode-font-family); }
+main { max-width: 720px; margin: 32px auto; padding: 0 24px; }
+h1 { font-size: 22px; font-weight: 500; margin-bottom: 6px; }
+p, span { color: var(--vscode-descriptionForeground); }
+p { margin: 0 0 24px; }
+label { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--vscode-panel-border); padding: 12px 0; }
+label:has(:checked) { text-decoration: line-through; color: var(--vscode-descriptionForeground); }
+input[type=checkbox] { accent-color: var(--vscode-button-background); width: 16px; height: 16px; }
+section { overflow-x: auto; }
+div { display: grid; grid-template-columns: 10ch repeat(16, 3.5ch); font: 13px var(--vscode-editor-font-family); margin-bottom: 20px; align-items: center; }
+input[type=text], div input { width: 2ch; padding: 5px 4px; border: none; color: inherit; background: transparent; font: inherit; }
+div input:focus { background: var(--vscode-input-background); outline: 1px solid var(--vscode-focusBorder); }
+button { padding: 6px 12px; margin-right: 8px; border: none; border-radius: 2px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+button:disabled { opacity: .4; }

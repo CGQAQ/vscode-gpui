@@ -15,7 +15,7 @@ export function createPanels({ ext, send, workspace }) {
     if (!reveal && panel.html === undefined) return;
     const { title, html = '', options, viewId } = panel;
     send({
-      type: 'panel', id, title, viewId, html, enableScripts: options.enableScripts === true,
+      type: 'panel', id, title, viewId, custom: panel.custom, html, enableScripts: options.enableScripts === true,
       roots: (options.localResourceRoots || []).filter(uri => uri.scheme === 'file' && !uri.authority).map(filePath),
     });
   }
@@ -33,6 +33,7 @@ export function createPanels({ ext, send, workspace }) {
     if (fromExtension) send({ type: 'dispose', id });
     if (panel.viewId) await ext.ExtHostWebviewViews.$disposeWebviewView(id);
     else await ext.ExtHostWebviewPanels.$onDidDisposeWebviewPanel(id);
+    await panel.dispose?.();
   }
 
   async function panelFocus({ id, sidebar = id }) {
@@ -71,7 +72,7 @@ export function createPanels({ ext, send, workspace }) {
   }
 
   return {
-    showView,
+    showView, create, dispose, reveal, focused: () => focused,
     isViewFocused: () => !!panels.get(focused)?.viewId,
     events: {
       panelFocus,
@@ -84,7 +85,12 @@ export function createPanels({ ext, send, workspace }) {
         $createWebviewPanel(_extension, id, _viewType, { title, webviewOptions }) {
           create(id, { title, options: webviewOptions });
         },
-        $disposeWebview: id => dispose(id, true),
+        $disposeWebview(id) {
+          // A binary provider owns its model. Keep it available until the
+          // native save/discard prompt completes.
+          if (panels.get(id)?.dirty?.()) send({ type: 'closeCustom', id });
+          else return dispose(id, true);
+        },
         $setTitle: (id, title) => update(id, { title }),
         $reveal: reveal,
         // The host owns serializer callbacks. There is no cross-session restore yet.

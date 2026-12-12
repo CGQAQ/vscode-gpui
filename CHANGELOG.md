@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.6.0
+
+Added custom text and binary editors hosted in WKWebView, file selectors and Reopen Editor With. The checklist example shares the normal text buffer and its undo history. The hex editor uses extension-managed binary edits, undo, redo and saves.
+
 ## 0.5.0
 
 Added provider-backed hovers, navigation, references, rename and quick fixes. Text-only workspace edits validate all targets before changing buffers. Affected files open as dirty tabs and can be undone or saved individually.

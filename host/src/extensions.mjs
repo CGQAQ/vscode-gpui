@@ -40,6 +40,9 @@ function loadExtension(root) {
   for (const command of commands) events.add('onCommand:' + command.id);
   for (const provider of many(contributes.authentication)) events.add('onAuthenticationRequest:' + provider.id);
   for (const language of many(contributes.languages)) events.add('onLanguage:' + language.id);
+  const customEditors = many(contributes.customEditors).filter(editor => editor?.viewType)
+    .map(editor => ({ ...editor, displayName: label(editor.displayName) || editor.viewType }));
+  for (const editor of customEditors) events.add('onCustomEditor:' + editor.viewType);
   const views = new Map();
   for (const view of Object.values(contributes.views ?? {}).flat()) {
     if (!view.id) continue;
@@ -55,7 +58,7 @@ function loadExtension(root) {
     extensionLocation: URI.file(root),
     isBuiltin: false, isUserBuiltin: false, isUnderDevelopment: false, targetPlatform: 'undefined',
   };
-  return { description, views, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
+  return { description, views, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
 }
 
 export function setup(workspace, roots, report) {
@@ -96,6 +99,7 @@ export function setup(workspace, roots, report) {
 
   return {
     info: extensions.map(entry => entry.info),
+    customEditors: extensions.flatMap(entry => entry.customEditors),
     views: new Map(extensions.flatMap(entry => [...entry.views])),
     languages,
     configuration: settings.configuration, settings,

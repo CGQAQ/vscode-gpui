@@ -7,11 +7,14 @@ impl Workbench {
         self.tabs.get(self.active)?.doc()?.path.as_deref()
     }
     pub(super) fn index(&self, path: &Path) -> Option<usize> {
-        self.tabs
-            .iter()
-            .position(|tab| tab.doc().and_then(|d| d.path.as_deref()) == Some(path))
+        self.tabs.iter().position(|tab| tab.path() == Some(path))
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if let Some(Tab::Custom(editor)) = self.tabs.get(self.active) {
+            window.focus(&editor.pane.panel.native().focus_handle(cx), cx);
+            return;
+        }
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
             window.focus(&doc.editor.focus_handle(cx), cx)
         } else {
@@ -51,7 +54,12 @@ impl Workbench {
                     .scroll_to_item(row, ScrollStrategy::Nearest);
             }
             if let Some(host) = &self.host {
-                host.send(doc.snapshot(true))
+                if matches!(self.tabs[self.active], Tab::Custom(_)) {
+                    host.send(doc.snapshot(false));
+                    self.send(json!({"type":"blur"}));
+                } else {
+                    host.send(doc.snapshot(true));
+                }
             }
         } else {
             self.send(json!({"type":"blur"}));
@@ -75,6 +83,23 @@ impl Workbench {
         }
     }
 
+    pub(super) fn open_text(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if let Some(ix) = self.index(path) {
+            if self.tabs[ix].binary().is_some()
+                && (self.tabs[ix].dirty() || document::read(path).is_err())
+            {
+                return false;
+            }
+            self.detach_custom(ix, window, cx);
+        }
+        self.open_file_as(path, None, false, window, cx)
+    }
+
     pub(super) fn open_file(
         &mut self,
         path: &Path,
@@ -82,20 +107,41 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.open_file_as(path, position, position.is_none(), window, cx)
+    }
+
+    fn open_file_as(
+        &mut self,
+        path: &Path,
+        position: Option<Pos>,
+        auto: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-        let ix = if let Some(ix) = self.index(&path) {
+        let existing = self.index(&path);
+        let try_custom = auto && existing.is_none() && self.host.is_some();
+        let ix = if let Some(ix) = existing {
             ix
         } else {
             let contents = match document::read(&path) {
                 Ok(content) => content,
+                Err(err) if try_custom => {
+                    self.send(json!({"type":"openEditor","path":path,"auto":true,
+                        "readError":format!("{} • {err}", name(&path))}));
+                    return true;
+                }
                 Err(err) => {
                     self.message("error", format!("{} • {err}", name(&path)), cx);
                     return false;
                 }
             };
-            self.add_doc(Some(path), contents, window, cx)
+            self.add_doc(Some(path.clone()), contents, window, cx)
         };
         self.activate(ix, true, window, cx);
+        if try_custom {
+            self.send(json!({"type":"openEditor","path":path,"auto":true}));
+        }
         if let Some(point) = position {
             self.set_selection(ix, point, point, cx);
         }
@@ -146,7 +192,7 @@ impl Workbench {
             },
         );
         let selection = cx.observe(&editor, |this, editor, cx| {
-            let Some(Tab::Doc(doc)) = this.tabs.get_mut(this.active) else {
+            let Some(doc) = this.tabs.get_mut(this.active).and_then(Tab::doc_mut) else {
                 return;
             };
             if doc.editor != editor {
@@ -193,7 +239,8 @@ impl Workbench {
     }
 
     pub(super) fn changed(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Tab::Doc(doc) = &mut self.tabs[ix] else {
+        let text_active = self.active == ix && self.tabs[ix].pane().is_none();
+        let Some(doc) = self.tabs[ix].doc_mut() else {
             return;
         };
         let text = doc.editor.read(cx).value();
@@ -207,7 +254,7 @@ impl Workbench {
         if let Some(host) = &self.host
             && doc.path.is_some()
         {
-            host.send(doc.snapshot(self.active == ix))
+            host.send(doc.snapshot(text_active))
         }
         self.sync_diagnostics(cx);
         self.title(window);
@@ -227,6 +274,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if self.tabs[ix].binary().is_some() {
+            self.binary_action(ix, "save", false);
+            return Ok(());
+        }
         let doc = self
             .tabs
             .get(ix)
@@ -243,7 +294,10 @@ impl Workbench {
             "The destination is open in another tab"
         );
         let saved = document::save(&path, &doc.text, &doc.saved, renamed)?;
-        let Tab::Doc(doc) = &mut self.tabs[ix] else {
+        if renamed {
+            self.detach_custom(ix, window, cx);
+        }
+        let Some(doc) = self.tabs[ix].doc_mut() else {
             unreachable!()
         };
         if renamed {
@@ -278,6 +332,18 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.tabs.get(self.active).and_then(Tab::binary).is_some() {
+            if save_as {
+                self.message(
+                    "info",
+                    "Save As is unavailable for binary custom editors.",
+                    cx,
+                )
+            } else {
+                self.binary_action(self.active, "save", false);
+            }
+            return;
+        }
         let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
             return;
         };
@@ -373,7 +439,9 @@ impl Workbench {
     }
     pub(super) fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(ix) else { return };
-        if let Some(doc) = tab.doc().filter(|d| d.dirty()) {
+        if tab.binary().is_some() && tab.dirty() {
+            self.close_binary(ix, window, cx);
+        } else if let Some(doc) = tab.doc().filter(|d| d.dirty()) {
             let editor = doc.editor.clone();
             let ask = window.prompt(
                 PromptLevel::Warning,
@@ -403,14 +471,15 @@ impl Workbench {
             })
             .detach();
         } else {
-            if let Tab::Web(WebPane { id, .. }) = tab {
-                self.send(json!({"type":"dispose","id":id}))
-            }
             self.remove(ix, window, cx);
         }
     }
     pub(super) fn remove(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Tab::Doc(d) = self.tabs.remove(ix)
+        let tab = self.tabs.remove(ix);
+        if let Some(view) = tab.pane() {
+            self.send(json!({"type":"dispose","id":view.id}));
+        }
+        if let Some(d) = tab.doc()
             && let Some(path) = &d.path
         {
             self.send(json!({"type":"close","path":path}));

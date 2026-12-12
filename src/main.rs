@@ -145,6 +145,10 @@ fn main() -> Result<()> {
                 }
             }
             cx.bind_keys([KeyBinding::new("f1", Cmd("commands"), None)]);
+            cx.bind_keys([
+                KeyBinding::new("cmd-z", input::Undo, Some("CustomEditor")),
+                KeyBinding::new("cmd-shift-z", input::Redo, Some("CustomEditor")),
+            ]);
             let item = |title: &'static str, id| MenuItem::action(title, Cmd(id));
             cx.set_menus([
                 Menu::new("Code GPUI").items([
@@ -155,6 +159,7 @@ fn main() -> Result<()> {
                 Menu::new("File").items([
                     item("New Text File", "new"),
                     item("Open File…", "open"),
+                    item("Reopen Editor With…", "openWith"),
                     item("Open Folder…", "folder"),
                     MenuItem::separator(),
                     item("Save", "save"),

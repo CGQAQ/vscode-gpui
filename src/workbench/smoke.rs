@@ -45,6 +45,7 @@ pub(crate) fn run(cx: &mut App) {
         extensions: vec![
             vsix,
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/language-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
         ],
     };
@@ -223,6 +224,58 @@ async fn exercise(
         })
         .unwrap();
     draw(cx, "welcome");
+    let list = root.join("notes.checklist");
+    let bytes = root.join("sample.bytegrid");
+    fs::write(&list, "- [ ] Start\r\n").unwrap();
+    fs::write(&bytes, [0, 255]).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.open_file(&list, None, w, cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.first(), Some(Tab::Custom(_))));
+    draw(cx, "");
+    view.read_with(cx, |app, _| app.execute("sample.editFirst"));
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
+    key(cx, "cmd-shift-z");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    key(cx, "cmd-s");
+    assert_eq!(fs::read_to_string(&list).unwrap(), "- [x] Start\r\n");
+    view.downgrade()
+        .update_in(cx, |app, _, cx| app.choose_editor(cx))
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.choices.iter().any(|item| item.title == "Text Editor"));
+    key(cx, "down");
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.first(), Some(Tab::Doc(_))));
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    key(cx, "cmd-shift-z");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
+    key(cx, "cmd-w");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.open_file(&bytes, None, w, cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.tabs.first().and_then(Tab::binary).is_some());
+    draw(cx, "");
+    view.read_with(cx, |app, _| app.execute("sample.editFirst"));
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
+    key(cx, "cmd-shift-z");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    key(cx, "cmd-s");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[0].dirty());
+    assert_eq!(fs::read(&bytes).unwrap(), [1, 255]);
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.is_empty());
+    println!(
+        "Verified native checklist and hex custom editors, shared undo, redo, save, reopen and close."
+    );
 
     let target = root.join("target #1.txt");
     let original = "\u{feff}😀 abc\r\n";

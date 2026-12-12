@@ -133,8 +133,12 @@ impl Panel {
         Ok(panel)
     }
 
+    pub fn native(&self) -> &NativeView {
+        &self.native
+    }
+
     pub fn element(&self) -> AnyElement {
-        self.native.clone().into_any_element()
+        self.native().clone().into_any_element()
     }
 
     pub fn set_html(&mut self, html: &str) -> Result<()> {

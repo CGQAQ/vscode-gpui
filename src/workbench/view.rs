@@ -643,7 +643,7 @@ impl Workbench {
         for (ix, tab) in self.tabs.iter().enumerate() {
             let active = self.active == ix;
             let glyph = match tab {
-                Tab::Web(_) => icon(icons::PREVIEW, 16.).text_color(rgb(LINK)),
+                Tab::Web(_) | Tab::Custom(_) => icon(icons::PREVIEW, 16.).text_color(rgb(LINK)),
                 Tab::Doc(doc) => file_icon(doc.path.as_deref().unwrap_or(Path::new(""))),
             };
             let dirty = tab.dirty();
@@ -733,6 +733,7 @@ impl Workbench {
         };
         area = area.child(self.tabs_view(cx));
         match tab {
+            Tab::Custom(editor) => area.child(editor.view(cx)),
             Tab::Web(WebPane { panel, .. }) => {
                 area.child(div().flex_1().min_h_0().size_full().child(panel.element()))
             }

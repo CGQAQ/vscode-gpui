@@ -16,6 +16,7 @@ import { createAccounts } from './accounts.mjs';
 import { setup } from './extensions.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createTrees } from './trees.mjs';
+import { createCustomEditors } from './custom-editors.mjs';
 import { createUI } from './ui.mjs';
 
 // The upstream console forwarder replaces both stream.write methods. Preserve
@@ -55,7 +56,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, views, init, configuration, languages, storage, settings } = setup(workspace, roots, report);
+const { info, views, customEditors, init, configuration, languages, storage, settings } = setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -68,6 +69,9 @@ const docs = createDocuments({ ext, request, send, languages, activate, report, 
 const ui = createUI({ ext, request, send, log, workspace });
 
 const trees = createTrees({ ext, views, send, execute });
+const custom = createCustomEditors({
+  ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors,
+});
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
@@ -77,9 +81,15 @@ async function execute(id, args = []) {
     await activate('onView:' + view.viewId);
     return view.tree ? trees.show(view.viewId) : ui.showView(view);
   }
-  if (id === 'workbench.action.files.save') return docs.save();
+  if (id === 'workbench.action.files.save') {
+    const editor = custom.focused();
+    return editor?.model ? editor.model.run('save') : docs.save(editor?.path);
+  }
+  if (id === 'vscode.openWith' || id === '_workbench.openWith') {
+    return custom.open({ path: filePath(args[0]), viewType: args[1] });
+  }
   if (id === 'editor.action.formatDocument') return docs.format();
-  if (id === 'vscode.open' || id === '_workbench.open') return docs.open(args[0], true);
+  if (id === 'vscode.open' || id === '_workbench.open') return custom.open({ path: filePath(args[0]) });
   if (id === 'setContext') return; // Context keys do not affect the native palette yet.
   await activate('onCommand:' + id);
   return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
@@ -106,6 +116,7 @@ const services = {
   MainThreadTreeViews: trees.service,
   MainThreadConfiguration: settings.service,
   MainThreadFileSystemEventService: createWatchers({ workspace, ext, log }),
+  MainThreadCustomEditors: custom.service,
   MainThreadStorage: storage,
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
@@ -190,6 +201,8 @@ const events = {
   result: reply => requests.get(reply.requestId)?.(reply),
   // Commands may wait for responses from the same pipe. Never block the
   // state queue on them. Document updates are ordered before the next result.
+  openEditor(event) { dispatch(custom.open(event)); },
+  customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
   command({ id, args }) { dispatch(execute(id, args)); },
   format({ path }) { dispatch(docs.format(path)); },
   language(event) { dispatch(docs.language(event)); },
