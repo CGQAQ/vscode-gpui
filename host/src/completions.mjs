@@ -149,7 +149,7 @@ function transaction(source, { path, position: caret }, item, additional = []) {
   return { text, position: wirePosition(lineNumber, column), tabstops };
 }
 
-export function createCompletions({ ext, docs, active, activate, providers, request, send, execute, snippetFiles }) {
+export function createCompletions({ ext, docs, active, activate, providers, request, send, execute, snippetFiles, configuration }) {
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map();
   const triggers = new Map();
@@ -215,7 +215,14 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
           if (typeof label !== 'string') continue;
           const detail = dto[field.detail] ?? dto[field.label].detail;
           const ranges = dto[field.range] ?? result[list.defaultRanges];
-          const item = { handle, dto, label, detail, range: ranges.insert ?? ranges };
+          // Both the default word span and explicit inserting/replacing
+          // ranges use the same DTO. Score against the insertion prefix.
+          const { insert, replace } = ranges;
+          if (insert && (!replace || insert.startLineNumber !== pos.lineNumber ||
+              insert.endLineNumber !== pos.lineNumber || replace.startLineNumber !== pos.lineNumber ||
+              replace.endLineNumber !== pos.lineNumber || insert.startColumn !== replace.startColumn ||
+              insert.endColumn < pos.column || replace.endColumn < insert.endColumn)) continue;
+          const item = { handle, dto, label, detail, range: insert ?? ranges, replace };
           if (event.automatic) {
             item.score = matchScore(item, position, query);
             if (item.score === undefined) continue;
@@ -254,14 +261,18 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
         detail: typeof detail === 'string' ? detail.slice(0, 1024).toWellFormed() : undefined,
         kind: dto[field.kind],
       });
-      send({ type: 'completions', session, path, version, items });
+      // Match SuggestMemory: preselection breaks ties among the strongest
+      // matches, without moving entries or changing their acceptance indices.
+      const preferred = state.items.findIndex(item =>
+        item.score === state.items[0].score && item.dto[field.preselect] === true);
+      send({ type: 'completions', session, path, version, items, preferred: preferred > 0 ? preferred : undefined });
       if (state.items.length) state.phase = 'ready';
     } finally {
       if (state.phase !== 'ready') release(state);
     }
   }
 
-  async function accept({ session, index }) {
+  async function accept({ session, index, alternative }) {
     const state = current;
     if (!state || session !== state.event.session || state.phase !== 'ready') return;
     state.phase = 'resolving';
@@ -279,7 +290,13 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
       }
       const { path, version } = state.event;
       const edits = resolved?.[field.additionalTextEdits] ?? dto[field.additionalTextEdits];
-      const edit = transaction(state.text, state.event, item, edits);
+      let selected = item;
+      if (item.replace) {
+        const { defaults, userLocal, workspace } = configuration;
+        const mode = defaults.merge(userLocal, workspace).override(state.languageId).getValue('editor.suggest.insertMode');
+        if ((mode === 'replace') !== (alternative === true)) selected = { ...item, range: item.replace };
+      }
+      const edit = transaction(state.text, state.event, selected, edits);
       // The native editor publishes the new text and caret before the ACK.
       state.phase = 'applying';
       const reply = await request({ type: 'completionEdit', session, path, version, ...edit }, state.source.token);

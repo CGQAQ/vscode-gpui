@@ -104,6 +104,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/selection-range-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inlay-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/highlights-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/replace-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/lens-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/semantic-fixture"),
@@ -1494,6 +1495,52 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!(
         "Verified automatic and manual inline suggestions, cycling, Escape, Tab, follow-up commands, multiline layout, snippets and undo."
+    );
+
+    let replace = root.join("replace.js");
+    fs::write(&replace, "consolee").unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&replace, Some(column(3)), w, cx));
+        })
+        .unwrap();
+    for (stroke, expected) in [
+        ("enter", "consolesolee"),
+        ("shift-enter", "console"),
+        ("shift-tab", "console"),
+        ("", "console"),
+    ] {
+        view.update(cx, |app, cx| {
+            app.set_selection(app.active, column(3), column(3), cx)
+        });
+        key(cx, "ctrl-space");
+        wait_for!(
+            |a: &Workbench, _: &App| a.completion.menu().is_some_and(|menu| {
+                menu.selected > 0 && menu.items[menu.selected].label == "console"
+            })
+        );
+        if stroke.is_empty() {
+            view.read_with(cx, |app, _| {
+                app.execute("acceptAlternativeSelectedSuggestion")
+            });
+        } else {
+            if stroke == "shift-enter" {
+                draw(cx, "preselected-completion");
+            }
+            key(cx, stroke);
+        }
+        wait_for!(
+            |a: &Workbench, cx: &App| a.tabs[a.active].doc().unwrap().text.as_ref() == expected
+                && selected(a, cx) == (column(7), column(7))
+                && a.completion.menu().is_none()
+        );
+        key(cx, "cmd-z");
+        wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+    }
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified provider preselection, insert and replace modes, Shift+Enter, Shift+Tab, extension commands and undo."
     );
 
     // Split the two existing text editors, then switch groups with the mouse,

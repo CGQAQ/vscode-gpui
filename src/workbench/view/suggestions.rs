@@ -104,10 +104,16 @@ impl Workbench {
                             })
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(move |this, _, w, cx| {
+                                cx.listener(move |this, event: &gpui::MouseDownEvent, w, cx| {
                                     w.prevent_default();
                                     cx.stop_propagation();
-                                    this.choose_completion(session, ix, w, cx);
+                                    this.choose_completion(
+                                        session,
+                                        ix,
+                                        event.modifiers.shift,
+                                        w,
+                                        cx,
+                                    );
                                 }),
                             )
                     })

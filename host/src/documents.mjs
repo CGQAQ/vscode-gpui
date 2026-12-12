@@ -118,7 +118,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const signatures = createSignatures(context);
   const inline = createInlineCompletions({ ...context, configuration, request, execute });
   const completions = createCompletions({
-    ...context, request, execute, snippetFiles,
+    ...context, request, execute, snippetFiles, configuration,
   });
   const background = {
     codeLenses,

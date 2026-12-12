@@ -127,7 +127,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `documentSymbols`, `dismissDocumentSymbols` | Request `session, path, version` for a saved document or cancel by `session` |
 | `signature` | `session, path, version, position, automatic, triggerCharacter?, previous?, activeSignature?` requests hints at a UTF-16 position. The previous visible session identifies retriggers |
 | `dismissSignature` | `session` cancels the query and releases its cached provider result |
-| `acceptCompletion`, `dismissCompletion` | Both take `session`. Acceptance uses the original zero-based `index` before filtering. Escape and superseding requests cancel the provider |
+| `acceptCompletion`, `dismissCompletion` | Both take `session`. Acceptance uses the selected zero-based `index`. Pass `alternative: true` to invert `editor.suggest.insertMode` for paired ranges. Escape and superseding requests cancel the provider |
 | `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
 | `fileOperation` | `operation, path, newPath?, folder` reports a successful Explorer create, rename or move to Trash. Code - OSS publishes `workspace.onDidCreateFiles`, `onDidRenameFiles` or `onDidDeleteFiles` separately from raw file watchers |
 | `colorTheme` | `id, kind, persist?` updates the Code - OSS color theme and optionally saves the ID in user settings |
@@ -184,7 +184,8 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `triggerSignature` | Request parameter hints for the focused editor |
 | `signatures` | `session, path, version, signatures, activeSignature, activeParameter` updates the current popup. An empty list hides it |
 | `triggerSuggest` | Request a suggestion list for the focused text editor |
-| `completions` | `session, path, version, items` returns `label, detail?, kind?` choices ordered by score and sort text for automatic suggestions. The host retains the provider list to resolve the selected item |
+| `completions` | `session, path, version, items, preferred?` returns `label, detail?, kind?` choices ordered by score and sort text for automatic suggestions. `preferred` is the zero-based preselected index among equally ranked matches. The host retains the provider list to resolve the selected item |
+| `acceptSuggestion` | `acceptSelectedSuggestion` and `acceptSelectedSuggestionOnEnter` choose the current item. `acceptAlternativeSelectedSuggestion` inverts the insert mode. |
 | `completionEdit` | `requestId, session, path, version, text, position, tabstops?` replaces the buffer in one undo step if the accepted session and selection still match. Publish the new snapshot and caret before returning success so any follow-up command sees the change |
 
 Menu visibility and enablement use 16-bit masks so GPUI can respond to a keypress or selection change without a host round trip. Test bit `4 * focus + 2 * dirty + hasSelection`, where focus values 0 through 3 mean editor, search input, terminal and other respectively. A switch of document or language, or a `setContext` call, recomputes the masks.

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.43.0
+
+Suggestion lists honor provider preselection and `editor.suggest.insertMode`. Use **Shift+Enter**, **Shift+Tab** or Shift-click to switch between insertion and replacement for one completion. Extensions can invoke the same actions.
+
 ## 0.42.0
 
 Press **⌘→** to accept the next word of an inline suggestion or hover over it to accept a word, line or full suggestion. Partial edits preserve the remaining preview and each undo step. Extensions receive partial acceptance events and their command runs on final acceptance.

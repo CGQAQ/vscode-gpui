@@ -604,13 +604,11 @@ impl Workbench {
             } => {
                 self.accept_signature(session, &path, version, help, window, cx);
             }
-            Event::Completions {
-                session,
-                path,
-                version,
-                items,
-            } => {
-                self.suggestions(session, &path, version, items, window, cx);
+            Event::Completions(list) => self.suggestions(list, window, cx),
+            Event::AcceptSuggestion { alternative } => {
+                if let Some(menu) = self.completion.menu().filter(|menu| !menu.snippet_choice) {
+                    self.choose_completion(menu.session, menu.selected, alternative, window, cx);
+                }
             }
             Event::CompletionEdit(edit) => {
                 let id = edit.request_id;

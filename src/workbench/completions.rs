@@ -313,13 +313,17 @@ impl Workbench {
 
     pub(super) fn suggestions(
         &mut self,
-        session: u64,
-        path: &Path,
-        version: u64,
-        items: Vec<host::Completion>,
+        list: host::CompletionList,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let host::CompletionList {
+            session,
+            path,
+            version,
+            items,
+            preferred,
+        } = list;
         let Some(request) = &self.completion.current else {
             return;
         };
@@ -341,11 +345,18 @@ impl Workbench {
             }
         } else {
             self.cancel_inline(false, cx);
+            let selected = if preferred < items.len() {
+                preferred
+            } else {
+                0
+            };
+            let scroll = UniformListScrollHandle::default();
+            scroll.scroll_to_item(selected, ScrollStrategy::Nearest);
             self.completion.current.as_mut().unwrap().phase = Phase::Choosing(Menu {
                 session,
                 items,
-                selected: 0,
-                scroll: Default::default(),
+                selected,
+                scroll,
                 snippet_choice: false,
             });
             cx.notify();
@@ -358,7 +369,13 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if key.modifiers.modified() || self.completion_editor(window, cx).is_none() {
+        // Shift+Tab still navigates backwards inside a snippet choice.
+        let alternative = key.modifiers == gpui::Modifiers::shift()
+            && matches!(key.key.as_str(), "enter" | "tab")
+            && !self.completion.is_choice();
+        if (key.modifiers.modified() && !alternative)
+            || self.completion_editor(window, cx).is_none()
+        {
             return false;
         }
         if key.key == "escape" {
@@ -383,7 +400,7 @@ impl Workbench {
             "pagedown" => menu.selected = (ix + 8).min(count - 1),
             "enter" | "tab" => {
                 let session = menu.session;
-                self.choose_completion(session, ix, window, cx);
+                self.choose_completion(session, ix, alternative, window, cx);
                 return true;
             }
             _ => return false,
@@ -398,6 +415,7 @@ impl Workbench {
         &mut self,
         session: u64,
         index: usize,
+        alternative: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -445,7 +463,7 @@ impl Workbench {
             return;
         }
         self.completion.current.as_mut().unwrap().phase = Phase::Resolving;
-        self.send(json!({"type":"acceptCompletion","session":session,"index":index}));
+        self.send(json!({"type":"acceptCompletion","session":session,"index":index,"alternative":alternative}));
         cx.notify();
     }
 

@@ -21,7 +21,8 @@ const child = spawn(join(contents, 'MacOS/node'), [
   join(repo, 'host/test/formatting-fixture'), join(repo, 'host/test/selection-range-fixture'),
   join(repo, 'host/test/inlay-fixture'), join(repo, 'host/test/highlights-fixture'),
   join(repo, 'host/test/color-fixture'), join(repo, 'host/test/semantic-fixture'),
-  join(repo, 'host/test/lens-fixture'),
+  join(repo, 'host/test/lens-fixture'), join(repo, 'host/test/inline-fixture'),
+  join(repo, 'host/test/replace-fixture'),
 ], {
   cwd: dir, env: { HOME: dir, PATH: '', CODE_GPUI_DATA_DIR: join(dir, 'state') },
   stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
@@ -39,7 +40,7 @@ const js = (name, text = 'pair()', from = 5, to = from) => {
     anchor: { line: 0, character: from }, activePosition: { line: 0, character: to } });
   return path;
 };
-let lensSelected = false;
+let lensSelected = false, inlineAccepted = false, replaced = false;
 let edited = false, expanded = false, signature = false, queried = false, formatted = false, highlighted = false;
 try {
   for await (const line of createInterface({ input: child.stdout })) {
@@ -130,6 +131,33 @@ try {
       assert.equal(msg.anchor.character, 9);
       assert.equal(msg.activePosition.character, 14);
       lensSelected = true;
+      const path = js('inline', 'hel', 3);
+      send({ type: 'inlineCompletions', session: 9, path, version: 1, position: { line: 0, character: 3 } });
+    } else if (msg.type === 'inlineCompletions') {
+      assert.deepEqual(msg.items.map(i => i.text), ['loWorld()', 'pMe()']);
+      send({ type: 'shownInlineCompletion', session: 9, index: 0 });
+      send({ type: 'acceptInlineCompletion', session: 9, index: 0, partial: 'word' });
+    } else if (msg.type === 'inlineCompletionEdit') {
+      assert.equal(msg.text, msg.version === 1 ? 'helloWorld' : 'helloWorld()');
+      send({ ...document, path: msg.path, languageId: 'javascript', text: msg.text, dirty: true,
+        version: msg.version + 1, anchor: msg.position, activePosition: msg.position });
+      send({ type: 'result', requestId: msg.requestId, ok: true });
+      if (msg.version === 1) {
+        assert.equal(msg.remaining, '()');
+        send({ type: 'acceptInlineCompletion', session: 9, index: 0 });
+      }
+    } else if (msg.type === 'message' && msg.text === 'Inline accepted helloWorld()') {
+      inlineAccepted = true;
+      const path = js('replace', 'consolee', 3);
+      send({ type: 'complete', session: 10, path, version: 1, position: { line: 0, character: 3 } });
+    } else if (msg.type === 'completions' && msg.session === 10) {
+      assert.equal(msg.items[msg.preferred].label, 'console');
+      send({ type: 'acceptCompletion', session: 10, index: msg.preferred, alternative: true });
+    } else if (msg.type === 'completionEdit' && msg.session === 10) {
+      assert.equal(msg.text, 'console');
+      assert.equal(msg.position.character, 7);
+      send({ type: 'result', requestId: msg.requestId, ok: true });
+      replaced = true;
       child.stdin.end();
     }
   }
@@ -137,8 +165,8 @@ try {
   assert.equal(code, 0);
   assert.ok(edited);
   assert.ok(expanded);
-  assert.ok(signature && queried && formatted && highlighted && lensSelected);
-  console.log('Bundled Node verified edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens and CodeLens.');
+  assert.ok(signature && queried && formatted && highlighted && lensSelected && inlineAccepted && replaced);
+  console.log('Bundled Node verified edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions and completion replacement.');
 } finally {
   if (child.exitCode === null) child.kill();
   rmSync(dir, { force: true, recursive: true });

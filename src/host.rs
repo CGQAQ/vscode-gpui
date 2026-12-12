@@ -226,6 +226,17 @@ pub struct PickItem {
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CompletionList {
+    pub session: u64,
+    pub path: PathBuf,
+    pub version: u64,
+    pub items: Vec<Completion>,
+    #[serde(default)]
+    pub preferred: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Completion {
     pub kind: Option<u32>,
     pub label: String,
@@ -568,11 +579,9 @@ pub enum Event {
         action: InlineAction,
     },
     CompletionEdit(CompletionEdit),
-    Completions {
-        session: u64,
-        path: PathBuf,
-        version: u64,
-        items: Vec<Completion>,
+    Completions(CompletionList),
+    AcceptSuggestion {
+        alternative: bool,
     },
     Notebook {
         event: notebook::NotebookEvent,

@@ -1,0 +1,9 @@
+{
+  "publisher": "gpui",
+  "name": "replace-completion-test",
+  "displayName": "Insert and Replace Completion Test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"]
+}

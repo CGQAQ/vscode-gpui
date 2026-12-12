@@ -60,6 +60,8 @@ Use **F2** to rename the selected file or folder. Open text buffers, including u
 
 Open a saved file with a matching completion provider or snippet extension. Pause while typing a word or a trigger character such as `.` to see suggestions beside the caret. Press **Control+Space** or run **Trigger Suggest** to request a list manually. Keep typing in the editor to narrow suggestions. Use **↑** and **↓** to select a row, then **Tab** or **Enter** to accept it. Clicking a row also accepts it. **Escape** cancels the request.
 
+Extensions can preselect a suggestion. When completing in the middle of a word, **Tab** and **Enter** normally keep the suffix. Press **Shift+Tab** or **Shift+Enter** to replace it when the provider supplies both ranges. Set `"editor.suggest.insertMode": "replace"` to reverse those defaults. Shift-click also uses the alternate mode.
+
 A suggestion can add an import elsewhere in the file. **⌘Z** undoes the insertion and its additional edits together. The extension can run a command after acceptance, including requesting more suggestions.
 
 To try a snippet pack, choose **Extensions: Load Extension Directory…** and select [examples/javascript-snippets](examples/javascript-snippets). Open a saved JavaScript file, type `logpair`, and press **Tab** when the suggestion appears. Type a variable name to change both the label and its value in `console.log("value", value);`. You can also press **⇧⌘P** and run **Snippets: Insert Snippet** to browse snippets by name, including those without a prefix.
