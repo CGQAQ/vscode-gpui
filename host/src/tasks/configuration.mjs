@@ -3,6 +3,8 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { parse } from 'vs/base/common/json.js';
 import { URI } from 'vs/base/common/uri.js';
+import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
+import { containingFolder, namedFolder } from '../workspace.mjs';
 
 const platform = { darwin: 'osx', linux: 'linux', win32: 'windows' }[process.platform];
 const generic = new Set([
@@ -13,18 +15,33 @@ const override = item => ({ ...item, ...item?.[platform] });
 const list = value => value == null ? [] : Array.isArray(value) ? value : [value];
 
 // Use the upstream JSONC parser. No runOn mode is acted on, including folderOpen.
-export async function workspaceTasks(workspace) {
-  let source;
-  try { source = await readFile(join(workspace, '.vscode', 'tasks.json'), 'utf8'); }
-  catch (error) {
-    if (error.code === 'ENOENT') return [];
-    throw error;
+export async function workspaceTasks(workspace, warn) {
+  const sources = workspace.folders.map(folder => ({
+    path: join(folder.uri.fsPath, '.vscode', 'tasks.json'),
+    label: '.vscode/tasks.json', scope: folder.uri,
+  }));
+  const file = workspace.configuration?.fsPath;
+  if (file) sources.push({ path: file, label: basename(file), scope: TaskScope.Workspace });
+  const tasks = [];
+  for (const { path, ...source } of sources) {
+    try {
+      const text = await readFile(path, 'utf8');
+      const errors = [];
+      const data = parse(text.replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true });
+      if (errors.length) throw new Error('Invalid JSONC');
+      const config = source.scope === TaskScope.Workspace ? data?.tasks : data;
+      if (config == null && source.scope === TaskScope.Workspace) continue;
+      tasks.push(...configuredTasks(config, source));
+    } catch (error) {
+      // One malformed tasks file must not hide tasks in the other folders.
+      if (error.code !== 'ENOENT') warn(new Error(path + ': ' + error.message));
+    }
   }
-  const errors = [];
-  const config = parse(source.replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true });
-  if (errors.length || !Array.isArray(config?.tasks)) {
-    throw new Error('Expected a valid .vscode/tasks.json with a tasks array');
-  }
+  return tasks;
+}
+
+function configuredTasks(config, source) {
+  if (!Array.isArray(config?.tasks)) throw new Error('Expected a tasks array');
   if (config.version && config.version !== '2.0.0') throw new Error('Only tasks.json version 2.0.0 is supported');
   const defaults = override(config);
   return defaults.tasks.map(override).map(task => {
@@ -38,7 +55,7 @@ export async function workspaceTasks(workspace) {
     const matches = list(matcher).filter(m => typeof m === 'string');
     const dto = {
       definition, name: String(label || task.task || task.script || type),
-      source: { label: '.vscode/tasks.json', scope: URI.file(workspace) },
+      source,
       group: group && { _id: group.kind ?? group, isDefault: group.isDefault },
       isBackground, detail, problemMatchers: matches, presentationOptions: task.presentation,
     };
@@ -68,20 +85,35 @@ export async function workspaceTasks(workspace) {
   });
 }
 
-function expand(value, workspace, file) {
-  if (typeof value !== 'string') throw new Error('Expected a string in the command, arguments or environment');
+export function taskFolder(task, workspace) {
+  const scope = task.source.scope;
+  if (typeof scope === 'number' || !scope) return;
+  const uri = URI.revive(scope);
+  return workspace.folders.find(folder => folder.uri.toString() === uri.toString());
+}
+
+function substitutions(layout, workspace, file) {
   const variables = {
     workspaceFolder: workspace, workspaceRoot: workspace, workspaceFolderBasename: basename(workspace),
     userHome: homedir(), pathSeparator: sep, '/': sep, file,
+    fileWorkspaceFolder: file && containingFolder(layout.folders, file)?.uri.fsPath,
     relativeFile: file && relative(workspace, file), fileDirname: file && dirname(file),
     fileBasename: file && basename(file), fileExtname: file && extname(file),
     fileBasenameNoExtension: file && basename(file, extname(file)),
   };
-  return value.replace(/\$\{([^}]+)\}/g, (_, key) => {
-    if (key.startsWith('env:')) return process.env[key.slice(4)] ?? '';
-    if (Object.hasOwn(variables, key) && variables[key] != null) return variables[key];
-    throw new Error('Unavailable or unsupported task variable: ' + key);
-  });
+  return value => {
+    if (typeof value !== 'string') throw new Error('Expected a string in the command, arguments or environment');
+    return value.replace(/\$\{([^}]+)\}/g, (_, key) => {
+      if (key.startsWith('env:')) return process.env[key.slice(4)] ?? '';
+      const scoped = /^(workspaceFolder|workspaceRoot|workspaceFolderBasename):(.+)$/.exec(key);
+      if (scoped) {
+        const path = namedFolder(layout, scoped[2]);
+        return scoped[1] === 'workspaceFolderBasename' ? basename(path) : path;
+      }
+      if (Object.hasOwn(variables, key) && variables[key] != null) return variables[key];
+      throw new Error('Unavailable or unsupported task variable: ' + key);
+    });
+  };
 }
 
 // ShellExecution(command, args) keeps argument boundaries. A commandLine is
@@ -95,13 +127,17 @@ function quoted(input, substitute) {
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
-export function plan(task, workspace, file) {
+export function plan(task, layout, file) {
+  const folder = taskFolder(task, layout);
+  if (!folder && task.source.scope?.scheme) throw new Error('Unknown workspace folder for task ' + task.name);
+  // Workspace and global tasks use the first root unless options.cwd overrides it.
+  const workspace = (folder ?? layout.folders[0]).uri.fsPath;
   const execution = task.execution;
   if (execution?.customExecution) return { custom: true, cwd: workspace, keys: [] };
   if (!execution) throw new Error('No task provider resolved ' + task.name);
-  const sub = value => expand(value, workspace, file);
+  const sub = substitutions(layout, workspace, file);
   const { options = {} } = execution;
-  const cwd = resolve(workspace, sub(options.cwd ?? workspace));
+  const cwd = options.cwd == null ? workspace : resolve(workspace, sub(options.cwd));
   const env = { ...process.env };
   const keys = Object.keys(options.env ?? {});
   for (const key of keys) {

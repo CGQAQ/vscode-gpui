@@ -37,3 +37,9 @@ export function containingFolder(folders, path) {
   }
   return match;
 }
+
+export function namedFolder(workspace, name) {
+  const matches = workspace.folders.filter(folder => folder.name === name);
+  if (matches.length !== 1) throw new Error((matches.length ? 'Ambiguous' : 'Unknown') + ' workspace folder: ' + name);
+  return matches[0].uri.fsPath;
+}

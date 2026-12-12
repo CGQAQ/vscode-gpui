@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createProblemMatchers } from './problems.mjs';
-import { workspaceTasks } from './configuration.mjs';
+import { taskFolder, workspaceTasks } from './configuration.mjs';
 import { prepareGroup, runGroup, stopGroup } from './dependencies.mjs';
 
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -15,14 +15,17 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
   const emit = event => send({ type: 'task', event });
   const warn = error => send({ type: 'message', level: 'warn', text: error.message });
   const matchers = createProblemMatchers({ workspace, diagnostics, isOpen, warn });
+  const multi = !!workspace.configuration || workspace.folders.length > 1;
+  function sourceLabel(task, label) {
+    const folder = multi && taskFolder(task, workspace);
+    return folder ? folder.name + ' · ' + label : label;
+  }
   let current;
   let disconnected = false;
 
   async function fetchTasks(filter) {
     const include = type => !filter?.type || type === filter.type;
-    let configured = [];
-    try { configured = await workspaceTasks(workspace); }
-    catch (error) { warn(error); }
+    let configured = await workspaceTasks(workspace, warn);
 
     const needed = configured.some(t => t.dependencies && include(t.definition.type)) ? () => true : include;
     configured = configured.filter(t => needed(t.definition.type));
@@ -80,7 +83,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
       for (const [index, job] of group.reviews.entries()) {
         const { plan: prepared, execution: { task } } = job;
         const result = await request({
-          type: 'taskConfirm', name: task.name, source: task.source.extensionId ?? task.source.label,
+          type: 'taskConfirm', name: task.name, source: sourceLabel(task, task.source.extensionId ?? task.source.label),
           more: index + 1 < group.reviews.length,
           ...(group.reviews.length > 1 ? { step: index + 1, total: group.reviews.length } : {}),
           cwd: prepared.cwd, command: prepared.custom ? [] : [prepared.executable, ...prepared.args],
@@ -116,10 +119,17 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
       send({ type: 'message', level: 'info', text: 'No matching tasks. Add tasks to .vscode/tasks.json or load a task provider.' });
       return;
     }
+    if (multi && group) {
+      const defaults = available.filter(task => task.group.isDefault === true);
+      if (defaults.length === 1) {
+        if (await prepare(defaults[0])) execute(defaults[0]);
+        return;
+      }
+    }
     const selection = await request({
       type: 'pick', title: 'Run Task', placeholder: 'Select a task to review',
       items: available.map((task, handle) => ({ handle, label: task.name,
-        description: [task.source.label, task.detail].filter(Boolean).join(' · ') })),
+        description: [sourceLabel(task, task.source.label), task.detail].filter(Boolean).join(' · ') })),
     });
     const task = selection.ok && available[selection.value];
     if (task && await prepare(task)) execute(task);

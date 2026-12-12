@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { plan } from './configuration.mjs';
+import { plan, taskFolder } from './configuration.mjs';
 import { run, stop } from './runner.mjs';
 
 function match(tasks, ref) {
@@ -37,7 +37,14 @@ export function prepareGroup(root, catalog, workspace, file, fingerprint) {
     const job = { execution: { id, task }, plan: prepared };
     jobs.set(task, job);
     visiting.add(task);
-    job.children = [...new Set((task.dependencies ?? []).map(ref => visit(match(catalog, ref))))];
+    // A sibling folder can contain a task with exactly the same label or
+    // definition. Resolve dependsOn within its declaring configuration.
+    let candidates = catalog;
+    if (task.dependencies && (workspace.configuration || workspace.folders.length > 1)) {
+      const folder = taskFolder(task, workspace);
+      candidates = catalog.filter(t => folder ? taskFolder(t, workspace) === folder : t.source.scope === task.source.scope);
+    }
+    job.children = [...new Set((task.dependencies ?? []).map(ref => visit(match(candidates, ref))))];
     visiting.delete(task);
     if (prepared) reviews.push(job);
     return job;

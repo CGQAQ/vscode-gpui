@@ -97,7 +97,7 @@ const menus = createMenus({ info, init, configuration, send, activeDocument: doc
 const terminals = createTerminals({
   ext, send, dispatch, workspace, report, activate, request, extensions: init.extensions.allExtensions,
 });
-const tasks = createTasks({ ext, activate, workspace, terminals, extensions: init.extensions.allExtensions,
+const tasks = createTasks({ ext, activate, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, send, request, report, dispatch });
 

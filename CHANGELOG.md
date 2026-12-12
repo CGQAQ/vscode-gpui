@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.64.0
+
+Discover tasks in every workspace folder and in saved workspace files. Resolve dependencies, commands and diagnostics in the correct folder, including named folder variables.
+
 ## 0.63.0
 
 Discover extension tests in the native Testing sidebar. Run a test or suite, refresh discovery, cancel runs and inspect failure details. The palette also supports extension debug and coverage profiles.

@@ -2,6 +2,8 @@ import { isAbsolute, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { Script } from 'node:vm';
 import { URI } from 'vs/base/common/uri.js';
+import { namedFolder } from '../workspace.mjs';
+import { taskFolder } from './configuration.mjs';
 
 const typescript = {
   source: 'ts',
@@ -25,7 +27,7 @@ const severity = new Map([['warning', 4], ['warn', 4], ['w', 4], ['info', 2], ['
 const index = value => Number.isInteger(value) && value >= 0 && value < 100;
 const position = value => Number.isInteger(+value) && +value > 0 && +value <= 0x7fffffff ? +value : undefined;
 
-function compile(config, workspace, cwd) {
+function compile(config, workspace, cwd, layout) {
   const name = typeof config === 'string' ? config : config?.base;
   const base = builtins.get(name);
   if (name && !base) throw new Error('Unknown problem matcher ' + String(name).slice(0, 100));
@@ -40,7 +42,8 @@ function compile(config, workspace, cwd) {
   const [mode, directory] = Array.isArray(location) ? location : [location];
   if (typeof directory === 'string' && directory.length > 4096) throw new Error('Task problem matcher path is too long');
   const root = typeof directory === 'string'
-    ? resolve(workspace, directory.replace(/\${(?:workspaceFolder|workspaceRoot)}/g, () => workspace).replaceAll('${cwd}', () => cwd))
+    ? resolve(workspace, directory.replace(/\$\{(cwd|workspaceFolder|workspaceRoot)(?::([^}]+))?}/g,
+      (_, key, name) => key === 'cwd' ? cwd : name ? namedFolder(layout, name) : workspace))
     : base ? cwd : workspace;
   const source = [rule.source, rule.owner, 'task'].find(value => typeof value === 'string' && value).slice(0, 100);
   const files = [];
@@ -85,7 +88,9 @@ export function createProblemMatchers({ workspace, diagnostics, isOpen, warn }) 
   return (task, cwd) => {
     // An approved rerun replaces just this task's findings, even when its
     // matcher has been removed. Keep other tasks and extension owners intact.
-    const key = JSON.stringify([task.source.extensionId ?? task.source.label, task.name]);
+    const folder = taskFolder(task, workspace);
+    const root = (folder ?? workspace.folders[0]).uri.fsPath;
+    const key = JSON.stringify([folder?.index ?? task.source.scope, task.source.extensionId ?? task.source.label, task.name]);
     if (owners.has(key)) {
       diagnostics.$clear(owners.get(key));
       owners.delete(key);
@@ -94,7 +99,7 @@ export function createProblemMatchers({ workspace, diagnostics, isOpen, warn }) 
     const configured = task.configuredMatchers ?? task.problemMatchers;
     if (!Array.isArray(configured)) return;
     for (const config of configured.slice(0, 8)) {
-      try { rules.push(compile(config, workspace, cwd)); }
+      try { rules.push(compile(config, root, cwd, workspace)); }
       catch (error) { warn(error); }
     }
     if (!rules.length) return;

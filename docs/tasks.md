@@ -6,6 +6,10 @@ The **Tasks** panel previews the executable and arguments, working directory and
 
 Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, and click **Stop** or run **Tasks: Terminate Task** to cancel. The same panel is available from **Tasks: Show Task Output**.
 
+## Multiple folders
+
+The task picker reads each folder’s `.vscode/tasks.json` and the `tasks` object of a saved `.code-workspace` file. A folder task resolves dependencies in that folder first. Workspace and global tasks start in the first folder unless `options.cwd` overrides it. Use `${workspaceFolder:Web}` to refer to the folder named **Web** from another task. Check the resolved directory in the review panel before running.
+
 ## Try a workspace task
 
 Create a file named `.vscode/tasks.json` in a scratch project.
@@ -59,6 +63,6 @@ Running the task again clears its previous findings and leaves unrelated diagnos
 - Local JSONC tasks use version 2.0.0, including process and shell tasks, group selection, platform overrides, environment, working directory, shell choice and common workspace, environment and active-file variables. Shell command lines are evaluated by the configured shell. Process arguments are passed directly.
 - The host uses the Code - OSS task APIs for provider activation, discovery, resolution, execution, task start and end, process start and end, and termination. It supports `ProcessExecution`, `ShellExecution` and `CustomExecution`. Custom executions use extension pseudoterminals. The panel runs one task or group at a time and shows combined plain-text output, with a bounded tail of 2,000 lines. High-volume output may be truncated.
 - Task input, custom multiline problem matchers, variable commands, interactive input variables and background readiness are unavailable. Use a terminal for interactive commands.
-- Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host. Advanced shell integration, profiles, links, split locations and environment collections are outside this implementation.
+- Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host. Contributed profiles, links in extension terminals and session-scoped environment collections are supported. Advanced shell integration and split locations remain unavailable.
 
 Only load trusted extensions. Task approval applies to the tasks API. Extensions can also start their own processes and terminals with your account's permissions. Closing the workbench or restarting its host ends the current task and extension terminals.
