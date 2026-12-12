@@ -1,0 +1,15 @@
+{
+  "publisher": "gpui",
+  "name": "semantic-test",
+  "displayName": "Semantic Tokens Provider Test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"],
+  "contributes": {
+    "commands": [
+      { "command": "test.changeSemanticTokens", "title": "Change Test Semantic Tokens" },
+      { "command": "test.removeSemanticTokens", "title": "Remove Test Semantic Tokens" }
+    ]
+  }
+}

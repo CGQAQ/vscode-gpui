@@ -439,6 +439,16 @@ pub enum Event {
         version: u64,
         items: Vec<Highlight>,
     },
+    RefreshSemanticTokens {
+        enabled: bool,
+    },
+    SemanticTokens {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        legend: Vec<String>,
+        data: Vec<u32>,
+    },
     RefreshDocumentColors {
         enabled: bool,
     },

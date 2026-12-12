@@ -1,4 +1,5 @@
-import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { editorQueries } from './editor-queries.mjs';
+import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { Position } from 'vs/editor/common/core/position.js';
@@ -46,29 +47,13 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map();
   const events = new Map();
-  // A split view can keep two documents visible and requesting hints
-  // independently. Changing the active editor or caret does not invalidate them.
-  const pending = new Map();
+  const queries = editorQueries(docs, send);
+  const { fresh, cancel, invalidate, dismiss } = queries;
 
   function enabled(language) {
     const { defaults, userLocal, workspace } = configuration;
     const value = defaults.merge(userLocal, workspace).override(language).getValue('editor.inlayHints.enabled');
     return value !== false && value !== 'off' && value !== 'offUnlessPressed';
-  }
-
-  function fresh(doc) {
-    const current = docs.get(doc.path);
-    return current?.version === doc.version && current.languageId === doc.languageId && current.text === doc.text;
-  }
-
-  function stop(path) {
-    const state = pending.get(path);
-    pending.delete(path);
-    state?.source.dispose(true);
-  }
-
-  function cancel() {
-    for (const path of pending.keys()) stop(path);
   }
 
   function refresh() {
@@ -118,27 +103,16 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
     }
   }
 
-  async function request({ session, path, version, start, end }) {
-    const doc = docs.get(path);
+  function request({ session, path, version, start, end }) {
     const reply = { type: 'inlayHints', session, path, version, items: [] };
-    if (!doc || doc.version !== version) return send(reply);
-    stop(path);
-    if (!enabled(doc.languageId) || !start || !end || start.line > end.line ||
-        (start.line === end.line && start.character > end.character)) return send(reply);
-    const positions = new EditPositions(doc.text);
-    const range = new Range(start.line + 1, start.character + 1, end.line + 1, end.character + 1);
-    const state = { session, doc, source: new CancellationTokenSource() };
-    pending.set(path, state);
-    try {
-      const hints = await query(doc, range, state.source.token, positions);
-      if (pending.get(path) === state) reply.items = nativeItems(hints, positions);
-    } finally {
-      if (pending.get(path) === state) {
-        pending.delete(path);
-        state.source.dispose();
-        send(reply);
-      }
-    }
+    return queries.request(reply, async (doc, token) => {
+      if (!enabled(doc.languageId) || !start || !end || start.line > end.line ||
+          (start.line === end.line && start.character > end.character)) return;
+      const positions = new EditPositions(doc.text);
+      const range = new Range(start.line + 1, start.character + 1, end.line + 1, end.character + 1);
+      const hints = await query(doc, range, token, positions);
+      if (!token.isCancellationRequested) return { items: nativeItems(hints, positions) };
+    });
   }
 
   return {
@@ -159,12 +133,7 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
       refresh();
     },
     request, cancel, refresh,
-    dismiss({ session }) {
-      for (const [path, state] of pending) if (state.session === session) stop(path);
-    },
-    invalidate() {
-      for (const [path, state] of pending) if (!fresh(state.doc)) stop(path);
-    },
+    dismiss, invalidate,
     async execute(resource, range) {
       const uri = URI.revive(resource);
       const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);

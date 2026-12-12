@@ -1,0 +1,163 @@
+import { editorQueries } from './editor-queries.mjs';
+import { CancellationToken } from 'vs/base/common/cancellation.js';
+import { URI } from 'vs/base/common/uri.js';
+import { Range } from 'vs/editor/common/core/range.js';
+import { decodeSemanticTokensDto } from 'vs/editor/common/services/semanticTokensDto.js';
+import { EditPositions } from './text-edits.mjs';
+
+const api = new Set([
+  '_provideDocumentSemanticTokensLegend', '_provideDocumentSemanticTokens',
+  '_provideDocumentRangeSemanticTokensLegend', '_provideDocumentRangeSemanticTokens',
+]);
+const maxTokens = 100_000;
+
+function nativeTokens({ legend, data }, positions, range) {
+  const names = legend.tokenTypes.slice(0, 1024).map(name =>
+    typeof name === 'string' && name.length <= 128 && name.isWellFormed() && !/[\u0000-\u001f]/.test(name)
+      ? name : '');
+  const result = [];
+  // Input deltas always refer to the previous *input* token. Recompute
+  // the output deltas when a malformed, overlapping or out-of-range token
+  // was skipped so it cannot shift later highlights.
+  let line = 0, column = 0, lastLine = 0, lastColumn = 0, lastEnd = 0;
+  for (let i = 0; i + 4 < data.length && i < maxTokens * 5; i += 5) {
+    line += data[i];
+    if (line + 1 > range.endLineNumber) break;
+    column = (data[i] ? 0 : column) + data[i + 1];
+    const length = data[i + 2], type = data[i + 3], end = column + length;
+    if (!length || !names[type] || (line === lastLine && column < lastEnd) ||
+        line + 1 < range.startLineNumber || (line + 1 === range.startLineNumber && column + 1 < range.startColumn) ||
+        (line + 1 === range.endLineNumber && end + 1 > range.endColumn) ||
+        end > positions.getLineLength(line + 1)) continue;
+    try {
+      positions.offset(line + 1, column + 1);
+      positions.offset(line + 1, end + 1);
+    } catch { continue; } // Never split a UTF-16 surrogate pair.
+    result.push(line - lastLine, line === lastLine ? column - lastColumn : column, length, type, data[i + 4]);
+    lastLine = line;
+    lastColumn = column;
+    lastEnd = end;
+  }
+  return { legend: names, data: result };
+}
+
+export function createSemanticTokens({ ext, docs, activate, providers, send, configuration }) {
+  const features = ext.ExtHostLanguageFeatures;
+  const full = new Map(), ranged = new Map(), legends = new Map(), events = new Map();
+  const queries = editorQueries(docs, send);
+  const { fresh, cancel, invalidate, dismiss } = queries;
+
+  function enabled(language) {
+    const { defaults, userLocal, workspace } = configuration;
+    return defaults.merge(userLocal, workspace).override(language)
+      .getValue('editor.semanticHighlighting.enabled') !== false;
+  }
+
+  const notify = () => send({ type: 'refreshSemanticTokens', enabled: legends.size > 0 });
+  function refresh() {
+    cancel();
+    notify();
+  }
+
+  function register(registry) {
+    return (handle, selector, legend, eventHandle) => {
+      if (!Array.isArray(legend?.tokenTypes)) return;
+      registry.set(handle, selector);
+      legends.set(handle, legend);
+      if (eventHandle != null) events.set(eventHandle, handle);
+      notify(); // A provider may be registered during a pending query's activation.
+    };
+  }
+
+  function changed(eventHandle) {
+    if (events.has(eventHandle)) refresh();
+  }
+
+  async function query(doc, range, token, { rangeOnly, legendOnly, positions } = {}) {
+    await activate('onLanguage:' + doc.languageId);
+    const current = () => !token.isCancellationRequested && fresh(doc);
+    if (!current()) return;
+    // Range commands never consult whole-document providers. Document commands
+    // fall back to querying the entire range if no full provider matches.
+    const matches = rangeOnly ? [] : providers(full, doc);
+    const handles = matches.length ? matches : providers(ranged, doc);
+    if (!handles.length) return;
+    // Avoid building a line index for open files without a matching provider.
+    if (positions) {
+      try {
+        positions.offset(range.startLineNumber, range.startColumn);
+        positions.offset(range.endLineNumber, range.endColumn);
+      } catch { return; }
+    }
+    if (legendOnly && (matches.length || !range || handles.length === 1)) {
+      return { legend: legends.get(handles[0]) };
+    }
+    const uri = URI.file(doc.path);
+    if (!matches.length) range ??= new EditPositions(doc.text).textLength.toRange();
+    for (const handle of handles) {
+      if (!current()) return;
+      if (!legends.has(handle)) continue;
+      try {
+        // Request full snapshots so that unrelated editors, extension API
+        // queries and cancelled refreshes never share a delta baseline.
+        const buffer = matches.length
+          ? await features.$provideDocumentSemanticTokens(handle, uri, 0, token)
+          : await features.$provideDocumentRangeSemanticTokens(handle, uri, range, token);
+        if (!buffer) continue;
+        const dto = decodeSemanticTokensDto(buffer);
+        if (matches.length && dto.id) features.$releaseDocumentSemanticTokens(handle, dto.id).catch(console.warn);
+        if (dto.type === 'full' && current() && legends.has(handle)) {
+          return { legend: legends.get(handle), buffer, data: dto.data };
+        }
+      } catch (error) {
+        if (!token.isCancellationRequested) console.warn(error);
+      }
+    }
+    if (legendOnly && current()) return { legend: legends.get(handles[0]) };
+  }
+
+  function request({ session, path, version, start, end }) {
+    const reply = { type: 'semanticTokens', session, path, version, legend: [], data: [] };
+    return queries.request(reply, async (doc, token) => {
+      if (!enabled(doc.languageId) || !start || !end || start.line > end.line ||
+          (start.line === end.line && start.character >= end.character)) return;
+      const positions = new EditPositions(doc.text);
+      const range = new Range(start.line + 1, start.character + 1, end.line + 1, end.character + 1);
+      try {
+        positions.offset(range.startLineNumber, range.startColumn);
+        positions.offset(range.endLineNumber, range.endColumn);
+      } catch { return; }
+      const result = await query(doc, range, token);
+      if (result && !token.isCancellationRequested) return nativeTokens(result, positions, range);
+    });
+  }
+
+  return {
+    services: {
+      $registerDocumentSemanticTokensProvider: register(full),
+      $registerDocumentRangeSemanticTokensProvider: register(ranged),
+      $emitDocumentSemanticTokensEvent: changed,
+      $emitDocumentRangeSemanticTokensEvent: changed,
+    },
+    unregister(handle) {
+      if (!legends.delete(handle)) return;
+      full.delete(handle);
+      ranged.delete(handle);
+      for (const [event, owner] of events) if (owner === handle) events.delete(event);
+      refresh();
+    },
+    request, cancel, refresh, api,
+    dismiss, invalidate,
+    async execute(id, resource, range) {
+      const uri = URI.revive(resource);
+      const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
+      if (!doc || !api.has(id)) return;
+      const rangeOnly = id.includes('Range'), legendOnly = id.endsWith('Legend');
+      if (rangeOnly && (!legendOnly || range != null) && !Range.isIRange(range)) return;
+      const result = await query(doc, range, CancellationToken.None, { rangeOnly, legendOnly });
+      // Code OSS converts the original VSBuffer back into vscode.SemanticTokens
+      // including the unmodified Uint32Array and all modifier bits.
+      return legendOnly ? result?.legend : result?.buffer;
+    },
+  };
+}

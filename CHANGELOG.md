@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.39.0
+
+Semantic highlighting layers extension-provided colors over native syntax highlighting. Full-document and range providers can update an open file without editing it. Added all four public token and legend commands.
+
 ## 0.38.0
 
 Saved documents show color values from extension providers. Use `editor.colorDecorators` and `editor.colorDecoratorsLimit` to control the highlights. Extensions can request colors and replacement formats through both public color commands.

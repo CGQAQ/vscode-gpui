@@ -239,6 +239,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   menus.refresh();
   themes.refresh();
   docs.documentColors.refresh();
+  docs.semanticTokens.refresh();
   docs.inlayHints.refresh();
   docs.documentHighlights.refresh();
 });
@@ -296,6 +297,8 @@ const events = {
   dismissDocumentHighlights: docs.documentHighlights.dismiss,
   documentColors(event) { dispatch(docs.documentColors.request(event)); },
   dismissDocumentColors: docs.documentColors.dismiss,
+  semanticTokens(event) { dispatch(docs.semanticTokens.request(event)); },
+  dismissSemanticTokens: docs.semanticTokens.dismiss,
   inlayHints(event) { dispatch(docs.inlayHints.request(event)); },
   dismissInlayHints: docs.inlayHints.dismiss,
   selectionRanges(event) { dispatch(docs.selectionRanges.request(event)); },

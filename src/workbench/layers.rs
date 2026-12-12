@@ -1,5 +1,6 @@
 //! GPUI owns inline layout, wrapping and caret hit testing. It debounces
 //! provider calls for each editor independently, including split editors.
+mod semantic;
 use super::*;
 use gpui::{App, EntityId, WeakEntity};
 use gpui_kit::component::input::{DocumentColorProvider, InlayHintProvider, Rope, RopeExt};
@@ -23,6 +24,7 @@ pub(super) struct Queries<T> {
 pub(super) struct Layers {
     pub(super) inlays: Queries<Vec<InlayHint>>,
     pub(super) colors: Queries<Vec<ColorInformation>>,
+    pub(super) tokens: Queries<(Vec<String>, Vec<u32>)>,
 }
 
 impl Default for Layers {
@@ -30,6 +32,7 @@ impl Default for Layers {
         Self {
             inlays: Queries::new("inlayHints", "dismissInlayHints"),
             colors: Queries::new("documentColors", "dismissDocumentColors"),
+            tokens: Queries::new("semanticTokens", "dismissSemanticTokens"),
         }
     }
 }
@@ -38,6 +41,7 @@ impl Layers {
     pub(super) fn cancel(&mut self, path: &Path, host: Option<&Host>) {
         self.inlays.cancel(path, host);
         self.colors.cancel(path, host);
+        self.tokens.cancel(path, host);
     }
 }
 
@@ -196,6 +200,7 @@ impl Workbench {
             editor: editor.entity_id(),
         });
         editor.update(cx, |state, _| {
+            state.lsp_mut().semantic_tokens_provider = Some(provider.clone());
             state.lsp_mut().document_color_provider = Some(provider.clone());
             state.lsp_mut().inlay_hint_provider = Some(provider);
         });

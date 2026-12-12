@@ -104,6 +104,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/selection-range-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inlay-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/highlights-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/semantic-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/color-fixture"),
         ],
     };
@@ -1216,6 +1217,77 @@ async fn exercise(
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!("Verified document color rendering and disposal after a UTF-16 surrogate pair.");
+
+    let tokens = root.join("tokens.js");
+    let source = "const value = scale(42);\n";
+    fs::write(&tokens, source).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&tokens, Some(column(0)), w, cx));
+        })
+        .unwrap();
+
+    // Look only inside the two identifiers. The fixture swaps the semantic
+    // roles on a change event without editing the buffer.
+    for (command, expected, snapshot) in [
+        ("", [1, 2], "semantic-tokens"),
+        (
+            "test.changeSemanticTokens",
+            [2, 1],
+            "semantic-tokens-refresh",
+        ),
+        (
+            "test.removeSemanticTokens",
+            [0, 0],
+            "semantic-tokens-removed",
+        ),
+    ] {
+        if !command.is_empty() {
+            view.read_with(cx, |a, _| a.execute(command));
+        }
+        let mut actual = [0; 2];
+        for _ in 0..40 {
+            cx.background_executor()
+                .timer(Duration::from_millis(80))
+                .await;
+            let image = frame(cx);
+            let scale = handle
+                .update(cx, |_, w, _| {
+                    image.width() as f32 / f32::from(w.viewport_size().width)
+                })
+                .unwrap();
+            actual = view.read_with(cx, |app, cx| {
+                let doc = app.tabs[app.active].doc().unwrap();
+                assert!(!doc.dirty());
+                assert_eq!(doc.text.as_ref(), source);
+                let editor = doc.editor.read(cx);
+                [6..11, 14..19].map(|word| {
+                    let b = editor.range_to_bounds(&word).unwrap();
+                    let pixel = |p: gpui::Pixels| (f32::from(p) * scale) as u32;
+                    for y in pixel(b.top())..pixel(b.bottom()) {
+                        for x in pixel(b.left())..pixel(b.right()) {
+                            let [r, g, b, _] = image.get_pixel(x, y).0;
+                            if r > 170 && r.saturating_sub(g) > 35 && b < 140 {
+                                return 1;
+                            }
+                            if g > 125 && g.saturating_sub(r) > 29 && g.saturating_sub(b) > 40 {
+                                return 2;
+                            }
+                        }
+                    }
+                    0
+                })
+            });
+            if actual == expected {
+                break;
+            }
+        }
+        draw(cx, snapshot);
+        assert_eq!(actual, expected, "semantic colors {snapshot}");
+    }
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!("Verified native semantic colors, provider refresh and syntax restoration.");
 
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.

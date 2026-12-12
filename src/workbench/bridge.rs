@@ -101,6 +101,7 @@ impl Workbench {
         self.reset_smart_select();
         self.refresh_layer(|l| &mut l.inlays, false, cx);
         self.refresh_layer(|l| &mut l.colors, false, cx);
+        self.refresh_layer(|l| &mut l.tokens, false, cx);
         self.highlights.enabled = false;
         self.refresh_highlights(true, cx);
         self.dismiss_symbols(window, cx);
@@ -490,6 +491,16 @@ impl Workbench {
                 version,
                 items,
             } => self.receive_highlights(session, &path, version, items, cx),
+            Event::RefreshSemanticTokens { enabled } => {
+                self.refresh_layer(|l| &mut l.tokens, enabled, cx)
+            }
+            Event::SemanticTokens {
+                session,
+                path,
+                version,
+                legend,
+                data,
+            } => self.receive_layer(|l| &mut l.tokens, session, &path, version, (legend, data)),
             Event::RefreshDocumentColors { enabled } => {
                 self.refresh_layer(|l| &mut l.colors, enabled, cx)
             }

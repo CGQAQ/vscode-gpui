@@ -1,4 +1,5 @@
-import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { editorQueries } from './editor-queries.mjs';
+import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { EditPositions } from './text-edits.mjs';
@@ -41,22 +42,8 @@ function nativeItems(colors, limit) {
 export function createDocumentColors({ ext, docs, activate, providers, send, configuration }) {
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map();
-  const pending = new Map();
-
-  function fresh(doc) {
-    const current = docs.get(doc.path);
-    return current?.version === doc.version && current.languageId === doc.languageId && current.text === doc.text;
-  }
-
-  function stop(path) {
-    const state = pending.get(path);
-    pending.delete(path);
-    state?.source.dispose(true);
-  }
-
-  function cancel() {
-    for (const path of pending.keys()) stop(path);
-  }
+  const queries = editorQueries(docs, send);
+  const { fresh, cancel, invalidate, dismiss } = queries;
 
   function refresh() {
     cancel();
@@ -87,31 +74,19 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
     return lists.flat().filter(item => validColor(item?.color) && validRange(item.range, positions));
   }
 
-  async function request({ session, path, version }) {
-    const doc = docs.get(path);
+  function request({ session, path, version }) {
     const reply = { type: 'documentColors', session, path, version, items: [] };
-    if (!doc || doc.version !== version) return send(reply);
-    stop(path);
-    const { defaults, userLocal, workspace } = configuration;
-    const settings = defaults.merge(userLocal, workspace).override(doc.languageId);
-    if (settings.getValue('editor.colorDecorators') === false) return send(reply);
-    const configured = settings.getValue('editor.colorDecoratorsLimit');
-    const limit = Number.isInteger(configured) ? Math.min(10000, Math.max(1, configured)) : 500;
-    const state = { session, doc, source: new CancellationTokenSource() };
-    pending.set(path, state);
-    try {
-      const colors = await query(doc, state.source.token);
-      if (pending.get(path) === state) {
-        colors.sort((a, b) => Range.compareRangesUsingStarts(a.range, b.range));
-        reply.items = nativeItems(colors, limit);
-      }
-    } finally {
-      if (pending.get(path) === state) {
-        pending.delete(path);
-        state.source.dispose();
-        send(reply);
-      }
-    }
+    return queries.request(reply, async (doc, token) => {
+      const { defaults, userLocal, workspace } = configuration;
+      const settings = defaults.merge(userLocal, workspace).override(doc.languageId);
+      if (settings.getValue('editor.colorDecorators') === false) return;
+      const configured = settings.getValue('editor.colorDecoratorsLimit');
+      const limit = Number.isInteger(configured) ? Math.min(10000, Math.max(1, configured)) : 500;
+      const colors = await query(doc, token);
+      if (token.isCancellationRequested) return;
+      colors.sort((a, b) => Range.compareRangesUsingStarts(a.range, b.range));
+      return { items: nativeItems(colors, limit) };
+    });
   }
 
   return {
@@ -126,12 +101,7 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
       if (registry.delete(handle)) refresh();
     },
     request, cancel, refresh,
-    dismiss({ session }) {
-      for (const [path, state] of pending) if (state.session === session) stop(path);
-    },
-    invalidate() {
-      for (const [path, state] of pending) if (!fresh(state.doc)) stop(path);
-    },
+    dismiss, invalidate,
     api: new Set(['_executeDocumentColorProvider', presentations]),
     async execute(id, value, context) {
       const uri = URI.revive(id === presentations ? context?.uri : value);

@@ -8,6 +8,7 @@ import { EditPositions } from './text-edits.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
+import { createSemanticTokens } from './semantic-tokens.mjs';
 import { createInlayHints } from './inlay-hints.mjs';
 import { createSelectionRanges } from './selection-ranges.mjs';
 import { createDocumentSymbols } from './document-symbols.mjs';
@@ -108,6 +109,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const documentSymbols = createDocumentSymbols(context);
   const selectionRanges = createSelectionRanges(context);
   const documentColors = createDocumentColors({ ...context, configuration });
+  const semanticTokens = createSemanticTokens({ ...context, configuration });
   const inlayHints = createInlayHints({ ...context, configuration });
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);
@@ -115,6 +117,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     ...context, request, execute, snippetFiles,
   });
   const background = {
+    semanticTokens,
     documentColors,
     completion: completions, signature: signatures, documentSymbols, selectionRanges, inlayHints, documentHighlights,
   };
@@ -350,6 +353,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     syncEditors,
     format: formatting.format, save, open, completions, signatures, documentSymbols, workspaceSymbols,
     documentColors,
+    semanticTokens,
     selectionRanges, inlayHints, documentHighlights, insertSnippet, language, api, runApi,
     cancelQueries() {
       for (const query of queries) query.cancel();
@@ -437,6 +441,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...documentSymbols.services,
         ...selectionRanges.services,
         ...documentColors.services,
+        ...semanticTokens.services,
         ...inlayHints.services,
         ...documentHighlights.services,
         ...workspaceSymbols.services,
