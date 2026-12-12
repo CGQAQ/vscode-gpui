@@ -754,6 +754,60 @@ async fn exercise(
     assert_eq!(snippet_state(cx), expected);
     key(cx, "escape");
     println!("Verified a declarative extension through typing and the Insert Snippet picker.");
+
+    key(cx, "cmd-a");
+    view.read_with(cx, |a, _| a.execute("test.insertChoice"));
+    let choices = |a: &Workbench, _: &App| {
+        a.completion
+            .menu()
+            .is_some_and(|m| m.snippet_choice && m.items.len() == 3)
+    };
+    wait_for!(choices);
+    draw(cx, "snippet-choices");
+    key(cx, "down");
+    key(cx, "enter");
+    let green = r#"const green = "green"; // note"#;
+    assert_eq!(
+        snippet_state(cx),
+        (green.to_string(), vec![(26..30, false)], true)
+    );
+    key(cx, "shift-tab");
+    wait_for!(choices);
+    assert_eq!(
+        view.read_with(cx, |a, _| a.completion.menu().unwrap().selected),
+        1
+    );
+    key(cx, "escape");
+    assert!(snippet_state(cx).2);
+    assert!(view.read_with(cx, |a, _| a.completion.menu().is_none()));
+    key(cx, "ctrl-space");
+    wait_for!(choices);
+    draw(cx, "");
+    let (x, y) = view.read_with(cx, |app, cx| {
+        let editor = app.tabs[app.active].doc().unwrap().editor.read(cx);
+        let geometry = editor.prepaint_caret_geometry().unwrap();
+        let caret = geometry.cursor_bounds();
+        (
+            f32::from(caret.left()) + 22.,
+            f32::from(caret.top() + geometry.scroll_offset().y + geometry.line_height()) + 59.,
+        )
+    });
+    click(cx, x, y);
+    assert_eq!(
+        snippet_state(cx),
+        (
+            r#"const blue = "blue"; // note"#.to_string(),
+            vec![(24..28, false)],
+            true
+        )
+    );
+    key(cx, "tab");
+    assert!(!snippet_state(cx).2);
+    key(cx, "cmd-z");
+    assert_eq!(snippet_state(cx).0, green);
+    println!(
+        "Verified linked snippet choices, reverse navigation, mouse, keyboard, Escape and atomic undo."
+    );
     assert_eq!(fs::read_to_string(&snippets).unwrap(), "");
     key(cx, "cmd-s");
     key(cx, "cmd-w");

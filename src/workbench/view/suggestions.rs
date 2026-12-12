@@ -35,6 +35,17 @@ impl Workbench {
         let colors = theme::palette(cx);
         let session = menu.session;
         let rows = menu.items.len().min(10);
+        let preferred_width = if menu.snippet_choice {
+            let chars = menu
+                .items
+                .iter()
+                .map(|item| item.label.chars().count())
+                .max()
+                .unwrap_or(0);
+            (chars as f32 * 9. + 52.).clamp(170., 430.)
+        } else {
+            430.
+        };
         let editor = self.tabs[self.active].doc().unwrap().editor.clone();
         let list = uniform_list(
             "suggestions",
@@ -140,7 +151,7 @@ impl Workbench {
                     if !area.contains(&point(caret.left(), top + geometry.line_height() / 2.)) {
                         return None;
                     }
-                    let width = area.size.width.min(px(430.));
+                    let width = area.size.width.min(px(preferred_width));
                     let height = px(HEIGHT * rows as f32 + 2.).min(above.max(below));
                     if width <= px(0.) || height < px(HEIGHT) {
                         return None;

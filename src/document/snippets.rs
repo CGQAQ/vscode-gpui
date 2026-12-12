@@ -13,6 +13,8 @@ pub(crate) struct Tabstop {
     index: usize,
     start: usize,
     end: usize,
+    #[serde(default)]
+    choices: Vec<String>,
 }
 
 pub(crate) struct Snippet {
@@ -20,6 +22,8 @@ pub(crate) struct Snippet {
     ranges: Vec<Range<usize>>,
     /// Indices into ranges, grouped by tabstop number with $0 last.
     groups: Vec<Vec<usize>>,
+    /// Only the first occurrence of a field carries the available options.
+    choices: BTreeMap<usize, Vec<String>>,
     current: usize,
     len: usize,
 }
@@ -46,6 +50,7 @@ impl Snippet {
         };
         let mut ranges: Vec<Range<usize>> = Vec::with_capacity(stops.len());
         let mut by_index: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        let mut choices = BTreeMap::new();
         for stop in stops {
             let range = offset(stop.start)?..offset(stop.end)?;
             let group = by_index.entry(stop.index).or_default();
@@ -56,6 +61,15 @@ impl Snippet {
                 if prev.end >= range.start || text[prev.clone()] != text[range.clone()] {
                     return None;
                 }
+            } else if stop.index != 0
+                && (2..=128).contains(&stop.choices.len())
+                && stop.choices[0] == text[range.clone()]
+                && stop
+                    .choices
+                    .iter()
+                    .all(|s| s.len() <= 1024 && !s.contains(['\n', '\r', '\0']))
+            {
+                choices.insert(ranges.len(), stop.choices);
             }
             group.push(ranges.len());
             ranges.push(range);
@@ -66,9 +80,20 @@ impl Snippet {
         Some(Self {
             ranges,
             groups,
+            choices,
             current: 0,
             len: text.len(),
         })
+    }
+
+    pub(crate) fn choices(&self) -> Option<&[String]> {
+        self.choices
+            .get(&self.groups[self.current][0])
+            .map(Vec::as_slice)
+    }
+
+    pub(crate) fn current_text<'a>(&self, text: &'a str) -> Option<&'a str> {
+        text.get(self.ranges[self.groups[self.current][0]].clone())
     }
 
     pub(crate) fn selections(&self) -> Vec<(Range<usize>, bool)> {
@@ -205,6 +230,7 @@ mod tests {
             index,
             start: range.start,
             end: range.end,
+            choices: Vec::new(),
         }
     }
 
@@ -308,7 +334,8 @@ mod tests {
                 vec![Tabstop {
                     index: 0,
                     start: 2,
-                    end: 1
+                    end: 1,
+                    choices: Vec::new(),
                 }]
             )
             .is_none()
@@ -322,6 +349,27 @@ mod tests {
         ] {
             assert!(Snippet::new("aab", stops).is_none());
         }
+    }
+
+    #[test]
+    fn choices_follow_their_field_across_linked_edits_and_navigation() {
+        let colors = vec!["red".to_string(), "green".to_string()];
+        let mut field = stop(1, 0..3);
+        field.choices = colors.clone();
+        let mut s = Snippet::new(
+            "red/red x",
+            vec![stop(0, 9..9), stop(2, 8..9), stop(1, 4..7), field],
+        )
+        .unwrap();
+        assert_eq!(s.choices(), Some(colors.as_slice()));
+        assert!(s.apply(&[edit(4..7, 9, "red/green x"), edit(0..3, 5, "green/green x")]));
+        assert!(s.advance(false));
+        assert!(s.choices().is_none());
+        assert_eq!(s.selections(), [(12..13, false)]);
+        assert!(s.advance(true));
+        assert_eq!(s.choices(), Some(colors.as_slice()));
+        assert_eq!(s.current_text("green/green x"), Some("green"));
+        assert_eq!(s.selections(), [(0..5, false), (6..11, false)]);
     }
 
     #[test]

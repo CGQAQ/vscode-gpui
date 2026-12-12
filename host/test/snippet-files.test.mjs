@@ -22,6 +22,9 @@ test('the declarative example provides linked JavaScript placeholders without co
   assert.deepEqual(await get('javascript'), [{
     name: 'Log a named value', prefix: 'logpair', body: 'console.log("${1:value}", $1);$0',
     description: 'Log a variable alongside its name.', source: 'JavaScript Snippets',
+  }, {
+    name: 'Log with level', prefix: 'loglevel', body: 'console.${1|log,info,warn,error|}(${2:value});$0',
+    description: 'Choose a console method and enter a value.', source: 'JavaScript Snippets',
   }]);
 });
 

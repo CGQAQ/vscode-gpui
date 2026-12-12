@@ -55,6 +55,7 @@ pub(super) struct Menu {
     pub items: Vec<host::Completion>,
     pub selected: usize,
     pub scroll: UniformListScrollHandle,
+    pub snippet_choice: bool,
 }
 
 #[derive(Default)]
@@ -71,6 +72,10 @@ enum Phase {
 }
 
 impl Completions {
+    fn is_choice(&self) -> bool {
+        self.menu().is_some_and(|menu| menu.snippet_choice)
+    }
+
     pub(super) fn menu(&self) -> Option<&Menu> {
         match &self.current.as_ref()?.phase {
             Phase::Choosing(menu) => Some(menu),
@@ -104,8 +109,9 @@ impl Workbench {
         let state = doc.editor.read(cx);
         (self.picker.is_none()
             && doc.editor.focus_handle(cx).is_focused(window)
+            && state.is_editable()
             && !state.is_composing()
-            && state.selections().len() == 1)
+            && (self.completion.is_choice() || state.selections().len() == 1))
             .then_some(doc)
     }
 
@@ -143,7 +149,68 @@ impl Workbench {
     }
 
     pub(super) fn complete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.request_completion(None, window, cx);
+        if !self.show_snippet_choices(window, cx) {
+            self.request_completion(None, window, cx);
+        }
+    }
+
+    // Choices belong to the current snippet, even when several cursors
+    // are editing the same field. They need no extension provider request.
+    fn show_snippet_choices(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let Some(Tab::Doc(doc)) = self.tabs.get(self.active) else {
+            return false;
+        };
+        let Some(snippet) = &doc.snippet else {
+            return false;
+        };
+        let (Some(choices), Some(path)) = (snippet.choices(), doc.path.clone()) else {
+            return false;
+        };
+        let state = doc.editor.read(cx);
+        if self.picker.is_some()
+            || !doc.editor.focus_handle(cx).is_focused(window)
+            || !state.is_editable()
+            || state.is_composing()
+            || !snippet.contains(&state.selections())
+        {
+            return false;
+        }
+        let current = snippet.current_text(&doc.text);
+        let selected = choices
+            .iter()
+            .position(|s| Some(s.as_str()) == current)
+            .unwrap_or(0);
+        let items = choices
+            .iter()
+            .map(|value| host::Completion {
+                label: value.clone(),
+                kind: Some(13),
+                detail: None,
+            })
+            .collect();
+        let version = doc.version;
+        let selection = doc.current_selection(cx);
+        self.cancel_completion(cx);
+        self.completion.next += 1;
+        let session = self.completion.next;
+        let scroll = UniformListScrollHandle::default();
+        scroll.scroll_to_item(selected, ScrollStrategy::Nearest);
+        self.completion.current = Some(Request {
+            session,
+            path,
+            version,
+            selection,
+            automatic: false,
+            phase: Phase::Choosing(Menu {
+                session,
+                items,
+                selected,
+                scroll,
+                snippet_choice: true,
+            }),
+        });
+        cx.notify();
+        true
     }
 
     fn request_completion(
@@ -189,7 +256,9 @@ impl Workbench {
         let Some(request) = self.completion.current.take() else {
             return timer;
         };
-        self.send(json!({"type":"dismissCompletion", "session":request.session}));
+        if !matches!(&request.phase, Phase::Choosing(menu) if menu.snippet_choice) {
+            self.send(json!({"type":"dismissCompletion", "session":request.session}));
+        }
         if matches!(request.phase, Phase::Choosing(_)) {
             cx.notify();
         }
@@ -230,6 +299,7 @@ impl Workbench {
                 items,
                 selected: 0,
                 scroll: Default::default(),
+                snippet_choice: false,
             });
             cx.notify();
         }
@@ -289,16 +359,44 @@ impl Workbench {
         {
             return;
         }
-        if self
+        let Some(doc) = self
             .completion_editor(window, cx)
-            .is_some_and(|doc| request.matches(doc, cx))
-        {
-            self.completion.current.as_mut().unwrap().phase = Phase::Resolving;
-            self.send(json!({"type":"acceptCompletion","session":session,"index":index}));
-            cx.notify();
-        } else {
+            .filter(|doc| request.matches(doc, cx))
+        else {
             self.cancel_completion(cx);
+            return;
+        };
+        if self.completion.is_choice() {
+            let editor = doc.editor.clone();
+            let choice = doc.snippet.as_ref().and_then(|snippet| {
+                if !snippet.contains(&editor.read(cx).selections()) {
+                    return None;
+                }
+                let value = snippet.choices()?.get(index)?;
+                let changed = snippet.current_text(&doc.text)? != value;
+                Some((snippet.selections(), value.clone(), changed))
+            });
+            self.cancel_completion(cx);
+            let Some((selections, value, changed)) = choice else {
+                return;
+            };
+            if changed {
+                editor.update(cx, |state, cx| {
+                    state.set_selections(selections, cx);
+                    state.replace(value, window, cx);
+                });
+            }
+            // InputEditsEvent rebases the following tab stops before moving.
+            cx.defer_in(window, move |app, window, cx| {
+                if app.editor_index(&editor) == Some(app.active) {
+                    app.advance_snippet(false, window, cx);
+                }
+            });
+            return;
         }
+        self.completion.current.as_mut().unwrap().phase = Phase::Resolving;
+        self.send(json!({"type":"acceptCompletion","session":session,"index":index}));
+        cx.notify();
     }
 
     pub(super) fn apply_completion(
@@ -373,13 +471,15 @@ impl Workbench {
         // Track only subsequent edits, after GPUI has delivered the insertion.
         if let Some(snippet) = snippet.filter(|s| !s.is_final()) {
             let editor = doc.editor.clone();
-            cx.defer_in(window, move |app, _, cx| {
-                if let Some(doc) = app
-                    .editor_index(&editor)
-                    .and_then(|ix| app.tabs[ix].doc_mut())
+            cx.defer_in(window, move |app, window, cx| {
+                if let Some(ix) = app.editor_index(&editor)
+                    && let Some(doc) = app.tabs[ix].doc_mut()
                     && snippet.contains(&editor.read(cx).selections())
                 {
                     doc.snippet = Some(snippet);
+                    if ix == app.active {
+                        app.show_snippet_choices(window, cx);
+                    }
                 }
             });
         }
@@ -431,15 +531,38 @@ impl Workbench {
             doc.snippet = None;
             doc.editor
                 .update(cx, |state, cx| state.set_selected_range(range, cx));
-        } else if snippet.advance(mods.shift) {
-            let selections = snippet.selections();
-            if snippet.is_final() {
-                doc.snippet = None;
-            }
-            doc.editor
-                .update(cx, |state, cx| state.set_selections(selections, cx));
+        } else {
+            self.advance_snippet(mods.shift, window, cx);
         }
         true
+    }
+
+    fn advance_snippet(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let Some(snippet) = &mut doc.snippet else {
+            return;
+        };
+        if !snippet.advance(backwards) {
+            return;
+        }
+        let selections = snippet.selections();
+        let show_choices = snippet.choices().is_some();
+        if snippet.is_final() {
+            doc.snippet = None;
+        }
+        let editor = doc.editor.clone();
+        editor.update(cx, |state, cx| state.set_selections(selections, cx));
+        self.cancel_completion(cx);
+        if show_choices {
+            // The selection observer dismisses the previous list.
+            cx.defer_in(window, move |app, window, cx| {
+                if app.editor_index(&editor) == Some(app.active) {
+                    app.show_snippet_choices(window, cx);
+                }
+            });
+        }
     }
 }
 

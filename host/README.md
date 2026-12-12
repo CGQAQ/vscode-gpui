@@ -69,7 +69,7 @@ The [snippet loader](src/snippet-files.mjs) reads language-specific files and gl
 
 Use `editor.action.insertSnippet` with no arguments to open the picker. Pass `{ name, langId? }` to use a named snippet or `{ snippet }` to provide the template directly. A pending picker choice is discarded if the active file, version, language or selection no longer matches. Variables include `TM_SELECTED_TEXT`, `SELECTION`, the filename, file path, directory, current line and line number. Clipboard access and user-defined snippet files are unavailable.
 
-GPUI tracks linked fields for single-range insertions with up to 512 stops. Choice lists use their first option. Nested placeholders, transforms and multi-range insertions fall back to rendered text. Unsupported selection transforms abort the edit when text is selected. An individual template is limited to 1 MiB and its expanded result to 16 MiB.
+GPUI tracks linked fields for single-range insertions with up to 512 stops. A choice on the first occurrence opens a local suggestion list. Selecting an option changes all linked occurrences in one undo step and advances to the next field. Choices support 2 to 128 single-line options of up to 1 KiB each and a total of 64 KiB per snippet. Larger or multiline lists use their first value as editable text. Nested placeholders, transforms and multi-range insertions fall back to rendered text. Unsupported selection transforms abort the edit when text is selected. An individual template is limited to 1 MiB and its expanded result to 16 MiB.
 
 ### Diffs and decorations
 
@@ -128,7 +128,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `diff` | `requestId, original, modified, title, before, after, preserveFocus` opens two snapshots identified by full URIs. Send the tabs update before the reply |
 | `decorations` | `update` registers a style, sets versioned document ranges, clears an editor or disposes a style |
 | `open`, `saveRequest` | `requestId, path` requests a native open or save |
-| `edit` | `requestId, path, version, text, tabstops?` proposes a full replacement against an exact base version. Each snippet stop has `{index, start, end}` with absolute UTF-16 offsets into the LF-normalized result |
+| `edit` | `requestId, path, version, text, tabstops?` proposes a full replacement against an exact base version. Each snippet stop has `{index, start, end, choices?}` with absolute UTF-16 offsets into the LF-normalized result |
 | `workspaceEdit` | `requestId, changes` proposes a batch of `path, text` with either an open document `version` or the closed file’s `original` UTF-8 text |
 | `lookup` | `id?, path, version, feature, markdown?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |
 | `selection` | `path, anchor, activePosition` requests the native selection |

@@ -64,7 +64,9 @@ A suggestion can add an import elsewhere in the file. **⌘Z** undoes the insert
 
 To try a snippet pack, choose **Extensions: Load Extension Directory…** and select [examples/javascript-snippets](examples/javascript-snippets). Open a saved JavaScript file, type `logpair`, and press **Tab** when the suggestion appears. Type a variable name to change both the label and its value in `console.log("value", value);`. You can also press **⇧⌘P** and run **Snippets: Insert Snippet** to browse snippets by name, including those without a prefix.
 
-Use **Tab** and **Shift+Tab** to move between snippet fields. Typing in one field updates linked copies. **Escape** ends snippet editing and keeps your text. Choice lists use their first option. Nested placeholders and transforms generally fall back to the default text. The editor rejects transforms on selected text to protect the selection.
+Use **Tab** and **Shift+Tab** to move between snippet fields. Typing in one field updates linked copies. To try a choice list, type `loglevel` in the same file and accept the snippet. Use **↑** and **↓**, then **Enter** or **Tab** to select a value and advance. You can also click a choice or type your own value. **Escape** closes the list and **Control+Space** reopens it. With the list closed, **Escape** ends snippet editing and keeps your text.
+
+Nested placeholders and transforms generally fall back to the default text. The editor rejects transforms on selected text to protect the selection.
 
 ## Work in two editor groups
 

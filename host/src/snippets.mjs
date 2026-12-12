@@ -54,6 +54,26 @@ export function expandSnippet(template, { path, selectedText, lineIndex, current
   const selection = selectedText ? lf(selectedText) : undefined;
   const parts = [];
   const tabstops = [];
+  const seen = new Set();
+  let choiceBudget = 64 * 1024;
+  function addChoices(stop, choice) {
+    if (!stop.index || seen.has(stop.index)) return;
+    seen.add(stop.index);
+    if (!choice || choice.options.length < 2 || choice.options.length > 128) return;
+    // Code - OSS has decoded escaped commas, pipes and backslashes. Keep
+    // the full set or omit it, leaving the first option as editable text.
+    const choices = [];
+    let size = 0;
+    for (const { value } of choice.options) {
+      const length = Buffer.byteLength(value);
+      size += length;
+      if (length > 1024 || size > choiceBudget || /[\r\n\u0085\u2028\u2029]/.test(value)) return;
+      choices.push(value);
+    }
+    choiceBudget -= size;
+    stop.choices = choices;
+  }
+
   let offset = 0, bytes = 0, valid = true, final = false;
   let whitespace = indent, leading = true;
   function append(value, padding = '') {
@@ -102,6 +122,7 @@ export function expandSnippet(template, { path, selectedText, lineIndex, current
       } else {
         if (index === 0) final = true;
         stop = { index, start: offset };
+        addChoices(stop, marker.choice);
         tabstops.push(stop);
       }
     }
@@ -119,5 +140,5 @@ export function expandSnippet(template, { path, selectedText, lineIndex, current
 export function absoluteTabstops(tabstops, text, insertion = text.length) {
   if (!tabstops) return undefined;
   const base = text.slice(0, insertion).replace(/\r\n/g, '\n').length;
-  return tabstops.map(({ index, start, end }) => ({ index, start: base + start, end: base + end }));
+  return tabstops.map(stop => ({ ...stop, start: base + stop.start, end: base + stop.end }));
 }

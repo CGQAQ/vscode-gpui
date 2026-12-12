@@ -47,6 +47,53 @@ test('Completion preserves an explicit final position before the closing parenth
   await h.stop();
 });
 
+test('Choice options reach both direct and completion edits, only on the first occurrence', async t => {
+  const { h, complete } = await setup(t, 'cho', pos(0, 3), pos(0, 0));
+  function check(edit) {
+    assert.equal(edit.text, 'const red = "red"; // note');
+    assert.deepEqual(edit.tabstops, [
+      { ...stop(1, 6, 9), choices: ['red', 'green', 'blue'] },
+      stop(1, 13, 16), stop(2, 22, 26), stop(0, 26),
+    ]);
+    h.result(edit, undefined, false);
+  }
+  h.command('test.insertChoice');
+  check(await h.next('edit'));
+  check(await complete('choice'));
+  await h.stop();
+});
+
+test('Escapes and forward mirrors preserve each group’s decoded alternatives', async t => {
+  const { h, insert } = await setup(t);
+  const edit = await insert('$1 ${1|a\\,b,c\\|d,e\\\\f|} ${2|🐈,🧪|} $2$0');
+  assert.equal(edit.text, 'a,b a,b 🐈 🐈');
+  assert.deepEqual(edit.tabstops, [
+    { ...stop(1, 0, 3), choices: ['a,b', 'c|d', 'e\\f'] }, stop(1, 4, 7),
+    { ...stop(2, 8, 10), choices: ['🐈', '🧪'] }, stop(2, 11, 13), stop(0, 13),
+  ]);
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  await h.stop();
+});
+
+test('Singleton, multiline or oversized options retain the editable first value without a choice list', async t => {
+  const { h, insert } = await setup(t);
+  for (const options of ['red', 'red,a\nb', 'red,' + '🧪'.repeat(257), Array(129).fill('red').join(',')]) {
+    const edit = await insert('${1|' + options + '|}-$1');
+    assert.equal(edit.text, 'red-red');
+    assert.deepEqual(edit.tabstops, [stop(1, 0, 3), stop(1, 4, 7), stop(0, 7)]);
+    h.result(edit, undefined, false);
+    assert.equal(await h.message(), false);
+  }
+  const groups = Array.from({ length: 65 }, (_, i) => '${' + (i + 1) + '|x,' + 'y'.repeat(1023) + '|}');
+  const edit = await insert(groups.join(' '));
+  assert.equal(edit.tabstops.filter(s => s.choices).length, 64);
+  assert.deepEqual(edit.tabstops.at(-2), stop(65, 128, 129));
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  await h.stop();
+});
+
 test('A lazy import shifts a completion tabstop in LF coordinates while the document stays CRLF', async t => {
   const { h, complete } = await setup(t, '// 🐈\r\nans\r\ntail', pos(1, 3), pos(1, 3), 'other.js',
     resolve('test/completion-fixture'));
@@ -62,7 +109,9 @@ test('Linked choices and implicit final positions use absolute LF and UTF-16 off
   const { h, insert } = await setup(t, 'x\r\n🐈', pos(1, 2));
   const edit = await insert('${1|red,blue|}\r\n$1:${2:🐈}');
   assert.equal(edit.text, 'x\r\n🐈red\r\nred:🐈');
-  assert.deepEqual(edit.tabstops, [stop(1, 4, 7), stop(1, 8, 11), stop(2, 12, 14), stop(0, 14)]);
+  assert.deepEqual(edit.tabstops, [
+    { ...stop(1, 4, 7), choices: ['red', 'blue'] }, stop(1, 8, 11), stop(2, 12, 14), stop(0, 14),
+  ]);
   h.result(edit);
   assert.equal(await h.message(), true);
   await h.stop();

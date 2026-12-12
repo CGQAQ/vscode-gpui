@@ -9,6 +9,7 @@
   "contributes": {
     "commands": [
       { "command": "test.insertPair", "title": "Insert Linked Key and Value" },
+      { "command": "test.insertChoice", "title": "Insert Linked Color Choice" },
       { "command": "test.insertTemplate", "title": "Insert Test Snippet" }
     ]
   }

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.29.0
+
+Snippet choices now open beside the caret. Select an option to update every linked field and advance to the next tab stop. **Escape** closes the list, and **Control+Space** reopens it.
+
 ## 0.28.0
 
 Extensions can now supply snippets from JSON and `.code-snippets` files. Type a prefix or run **Snippets: Insert Snippet** in the Command Palette. The `editor.action.insertSnippet` command also accepts a template or named snippet. Snippets can wrap selected text, use file and line variables, and follow the current indentation. Palette searches like `insertsnip` favor adjacent words.
