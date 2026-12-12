@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.108.0
+
+Browser extensions can load local ES modules, import the VS Code API and run classic or module workers. A word count example shows how to process a selection on a worker thread.
+
 ## 0.107.0
 
 Extension workspace edits can create, rename and delete local files alongside text changes. Review replacements and deletions first. Renaming a file carries its open editor and unsaved changes along.

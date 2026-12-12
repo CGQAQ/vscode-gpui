@@ -29,7 +29,7 @@ export function project(t) {
 }
 
 export async function launch(t, { dir, root, hosts, env }, ...extensions) {
-  const child = spawn(process.execPath, ['dist/host.mjs', root, ...extensions], {
+  const child = spawn(process.execPath, ['--experimental-vm-modules', 'dist/host.mjs', root, ...extensions], {
     env: { ...process.env, ...env, CODE_GPUI_DATA_DIR: join(dir, 'state') },
   });
   // Some error-path tests intentionally leave the host running. Close stdin

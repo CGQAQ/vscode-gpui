@@ -14,8 +14,8 @@ const path = join(dir, 'file.txt');
 const text = 'Hello from GPUI';
 writeFileSync(path, text);
 const child = spawn(join(contents, 'MacOS/node'), [
-  join(contents, 'Resources/host/dist/host.mjs'), dir, join(repo, 'examples/workbench-extension'),
-  join(repo, 'examples/javascript-snippets'),
+  '--experimental-vm-modules', join(contents, 'Resources/host/dist/host.mjs'), dir, join(repo, 'examples/workbench-extension'),
+  join(repo, 'examples/javascript-snippets'), join(repo, 'examples/browser-worker'),
   join(repo, 'host/test/signature-fixture'), join(repo, 'host/test/completion-api-fixture'),
   join(repo, 'host/test/document-symbol-fixture'), join(repo, 'host/test/workspace-symbol-fixture'),
   join(repo, 'host/test/formatting-fixture'), join(repo, 'host/test/selection-range-fixture'),
@@ -49,7 +49,10 @@ try {
       assert.equal(msg.extensions[0].id, 'code-gpui.workbench-extension');
       assert.equal(msg.extensions[1].id, 'code-gpui.javascript-snippets');
       send(document);
+      send({ type: 'command', id: 'gpui.countWords', args: [] });
+    } else if (msg.type === 'message' && msg.text === '1 word') {
       send({ type: 'command', id: 'gpui.uppercaseSelection', args: [] });
+      continue;
     }
     if (msg.type === 'message' && msg.level === 'error') throw new Error(msg.text);
     if (msg.type === 'edit' && !edited) {
@@ -166,7 +169,7 @@ try {
   assert.ok(edited);
   assert.ok(expanded);
   assert.ok(signature && queried && formatted && highlighted && lensSelected && inlineAccepted && replaced);
-  console.log('Bundled Node verified edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions and completion replacement.');
+  console.log('Bundled Node verified browser modules and workers, edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions and completion replacement.');
 } finally {
   if (child.exitCode === null) child.kill();
   rmSync(dir, { force: true, recursive: true });
@@ -180,7 +183,7 @@ async function checkTypeScript() {
   const position = { line: 0, character: text.length };
   writeFileSync(path, text);
   const service = spawn(join(contents, 'MacOS/node'), [
-    join(contents, 'Resources/host/dist/host.mjs'), folder,
+    '--experimental-vm-modules', join(contents, 'Resources/host/dist/host.mjs'), folder,
   ], {
     cwd: folder, env: { HOME: folder, PATH: '', CODE_GPUI_BUILTIN_TYPESCRIPT: '1',
       CODE_GPUI_DATA_DIR: join(folder, 'state') },

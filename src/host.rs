@@ -833,7 +833,7 @@ impl Host {
                 command.env("CODE_GPUI_WORKSPACE_FILE", file);
             }
         }
-        command.arg(host).arg(root);
+        command.arg("--experimental-vm-modules").arg(host).arg(root);
         // The UI smoke test changes the preferred theme. Keep its settings
         // inside the disposable project unless the runner supplies a test store.
         #[cfg(feature = "smoke")]

@@ -1,0 +1,12 @@
+{
+  "publisher": "code-gpui",
+  "name": "browser-worker",
+  "displayName": "Browser Worker Example",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "type": "module",
+  "browser": "./extension.js",
+  "contributes": {
+    "commands": [{ "command": "gpui.countWords", "title": "GPUI: Count Words in Browser Worker" }]
+  }
+}
