@@ -24,6 +24,7 @@ mod secondary;
 mod services;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
+mod source_control;
 mod tabs;
 mod tasks;
 mod terminals;
@@ -75,6 +76,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
     ("search", "Search: Find in Files", "cmd-shift-f"),
     ("scm", "View: Show Source Control", "ctrl-shift-g"),
+    ("git.open", "Git: Open Changes", ""),
+    ("git.openStaged", "Git: Open Staged Changes", ""),
+    ("git.stage", "Git: Stage Changes", ""),
+    ("git.unstage", "Git: Unstage Changes", ""),
     ("extensions", "View: Show Extensions", "cmd-shift-x"),
     (
         "sidebar",
@@ -214,12 +219,6 @@ impl Tab {
     }
 }
 
-#[derive(Default)]
-struct Git {
-    branch: String,
-    changes: Vec<(PathBuf, String)>,
-}
-
 struct StatusItem {
     text: String,
     command: Option<String>,
@@ -256,7 +255,10 @@ pub struct Workbench {
     terminal: Option<Entity<Terminal>>,
     tasks: tasks::Tasks,
     terminals: terminals::Terminals,
-    git: Git,
+    git: source_control::Repository,
+    git_update: Option<PathBuf>,
+    git_collapsed: [bool; 2],
+    git_diff: Option<Task<()>>,
     debug: debug::Debugger,
     git_task: Option<Task<()>>,
     explorer: explorer::Explorer,
@@ -356,7 +358,10 @@ impl Workbench {
             terminal: None,
             tasks: Default::default(),
             terminals: Default::default(),
-            git: Git::default(),
+            git: Default::default(),
+            git_update: None,
+            git_collapsed: [false; 2],
+            git_diff: None,
             debug: Default::default(),
             git_task: None,
             explorer: explorer::Explorer::new(window, cx),
@@ -390,6 +395,7 @@ impl Workbench {
             toast_task: None,
         };
         this.watch_files(window, cx);
+        this.watch_git(cx);
         this.refresh_git(cx);
         if !this.disable_extensions {
             match crate::installed::for_workspace(&this.workspace.root)
@@ -549,6 +555,7 @@ impl Workbench {
             "explorer" => self.show_side(Sidebar::Explorer, window, cx),
             "extensions" => self.show_side(Sidebar::Extensions, window, cx),
             "search" => self.show_side(Sidebar::Search, window, cx),
+            id if id.starts_with("git.") => self.git_command(id, window, cx),
             "scm" => self.show_side(Sidebar::Git, window, cx),
             "refresh" => {
                 if let Sidebar::Tree(ix) = self.sidebar {

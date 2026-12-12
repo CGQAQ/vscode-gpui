@@ -1,0 +1,238 @@
+//! Exercise the native Git rows and index buttons in the disposable smoke project.
+use super::*;
+use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
+use std::process::{Command, Stdio};
+
+const HEAD: &str = r#"# Local development
+[server]
+host = "localhost"
+port = 3000
+
+[logging]
+level = "info"
+
+[cache]
+enabled = true
+max_entries = 256
+"#;
+
+pub(super) async fn exercise(
+    handle: gpui::AnyWindowHandle,
+    view: &Entity<Workbench>,
+    root: &Path,
+    cx: &mut gpui::AsyncApp,
+) {
+    // Refuse to initialize an existing repository, a link or a real workspace.
+    let temp = std::env::temp_dir().canonicalize().unwrap();
+    let sandbox = root.parent().unwrap();
+    assert_eq!(root.canonicalize().unwrap(), root);
+    assert_eq!(sandbox.parent(), Some(temp.as_path()));
+    assert!(
+        sandbox
+            .file_name()
+            .unwrap()
+            .as_encoded_bytes()
+            .starts_with(b".tmp")
+    );
+    assert_eq!(root.file_name().unwrap(), "hello-world");
+    assert_eq!(
+        root.join(".git").symlink_metadata().unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.workspace.root, root);
+        assert_eq!(app.tabs.len(), 2);
+        assert_eq!(app.active_path(), Some(root.join("src/main.rs").as_path()));
+    });
+    let git = |args: &[&str]| {
+        let output = Command::new("/usr/bin/git")
+            .current_dir(root)
+            .stdin(Stdio::null())
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", sandbox)
+            .env("TMPDIR", sandbox)
+            .env("GIT_CEILING_DIRECTORIES", sandbox)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_ALLOW_PROTOCOL", "")
+            .args([
+                "--no-pager",
+                "--literal-pathspecs",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "commit.gpgSign=false",
+                "-c",
+                "user.name=Smoke",
+                "-c",
+                "user.email=smoke@example.invalid",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    git(&["init", "--template=", "-b", "main"]);
+    // Hide unrelated untracked fixtures only for this exercise. The temporary
+    // exclude file is dropped before the workspace search and Quick Open tests.
+    let info = root.join(".git/info");
+    fs::create_dir_all(&info).unwrap();
+    let mut exclude = tempfile::Builder::new()
+        .prefix("exclude")
+        .rand_bytes(0)
+        .tempfile_in(info)
+        .unwrap();
+    exclude.write_all(b"/*\n!/server.toml\n").unwrap();
+    let file = root.join("server.toml");
+    let indexed = HEAD.replace("3000", "8080");
+    let working = indexed
+        .replace("\"info\"", "\"debug\"\ncolor = true")
+        .replace("256", "1024");
+    fs::File::create_new(&file)
+        .unwrap()
+        .write_all(HEAD.as_bytes())
+        .unwrap();
+    git(&["add", "--", "server.toml"]);
+    git(&["commit", "-m", "Initial server settings"]);
+    fs::write(&file, &indexed).unwrap();
+    git(&["add", "--", "server.toml"]);
+    fs::write(&file, &working).unwrap();
+    let stamp = document::Stamp::read(&file).unwrap();
+    let verify = |expected: &str| {
+        assert_eq!(
+            git(&["cat-file", "blob", ":server.toml"]),
+            expected.as_bytes()
+        );
+        assert_eq!(fs::read(&file).unwrap(), working.as_bytes());
+        assert_eq!(document::Stamp::read(&file), Some(stamp));
+    };
+
+    let key = |cx: &mut gpui::AsyncApp, key: &'static str| {
+        handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+            })
+            .unwrap();
+    };
+    let click = |cx: &mut gpui::AsyncApp, x, y| {
+        let position = point(px(x), px(y));
+        handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                w.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: MouseButton::Left,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: MouseButton::Left,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+    };
+    macro_rules! wait {
+        ($condition:expr) => {{
+            for _ in 0..100 {
+                if view.read_with(cx, |a, _| ($condition)(a)) {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            }
+            view.read_with(cx, |a, _| {
+                assert!(
+                    ($condition)(a),
+                    "{}: {:?}, active {:?}, output {:?}",
+                    stringify!($condition),
+                    a.git,
+                    a.tabs.get(a.active).map(Tab::title),
+                    a.output
+                )
+            });
+        }};
+    }
+    let rows = |a: &Workbench, staged: &[bool]| {
+        a.sidebar == Sidebar::Git
+            && a.git_update.is_none()
+            && a.git.changes.len() == staged.len()
+            && a.git
+                .changes
+                .iter()
+                .zip(staged)
+                .all(|(c, &flag)| c.path == file && c.status == "M" && c.staged == flag)
+    };
+    let comparison = |a: &Workbench, label: &str| {
+        matches!(a.tabs.get(a.active), Some(Tab::Diff(editor, _))
+            if editor.title.contains("server.toml") && editor.title.contains(label))
+    };
+    key(cx, "ctrl-shift-g");
+    wait!(|a: &Workbench| rows(a, &[true, false]));
+    click(cx, 120., 104.);
+    wait!(|a: &Workbench| comparison(a, "Index"));
+    click(cx, 120., 148.);
+    wait!(|a: &Workbench| a.tabs.len() == 4 && comparison(a, "Working Tree"));
+    handle
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            w.render_to_image()
+                .unwrap()
+                .save("target/smoke/source-control.png")
+                .unwrap();
+        })
+        .unwrap();
+    verify(&indexed);
+
+    click(cx, 261., 104.); // Unstage from the first staged row.
+    wait!(|a: &Workbench| rows(a, &[false]));
+    verify(HEAD);
+    click(cx, 261., 104.); // The first working row now occupies the same position.
+    wait!(|a: &Workbench| rows(a, &[true]));
+    verify(&working);
+    assert_eq!(
+        git(&["cat-file", "blob", "HEAD:server.toml"]),
+        HEAD.as_bytes()
+    );
+
+    key(cx, "cmd-w");
+    wait!(|a: &Workbench| a.tabs.len() == 3 && comparison(a, "Index"));
+    key(cx, "cmd-w");
+    wait!(|a: &Workbench| a.tabs.len() == 2 && a.active == 1);
+    key(cx, "cmd-shift-e");
+    key(cx, "cmd-1");
+    handle
+        .update(cx, |_, w, cx| {
+            let a = view.read(cx);
+            assert_eq!(a.active_path(), Some(root.join("src/main.rs").as_path()));
+            assert!(
+                a.tabs[1]
+                    .doc()
+                    .unwrap()
+                    .editor
+                    .focus_handle(cx)
+                    .is_focused(w)
+            );
+        })
+        .unwrap();
+    println!("Verified Git comparisons, unstage and stage without changing the working file.");
+}

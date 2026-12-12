@@ -2,6 +2,7 @@ mod debug;
 mod extension;
 mod gallery;
 mod secondary;
+mod source_control;
 use super::*;
 use gpui::{
     Div, FontWeight, MouseButton, MouseMoveEvent, Stateful, WindowControlArea, div, px, relative,
@@ -626,8 +627,9 @@ impl Workbench {
                                         .git
                                         .changes
                                         .iter()
-                                        .find(|(p, _)| p == &path)
-                                        .map(|(_, s)| s.as_str());
+                                        .rev()
+                                        .find(|change| change.path == path)
+                                        .map(|change| change.status.as_str());
                                     let color = match status {
                                         Some("U" | "A") => 0x73c991,
                                         Some(_) => colors.modified,
@@ -761,43 +763,6 @@ impl Workbench {
                 )
                 .flex_1()
                 .min_h_0(),
-            )
-    }
-
-    fn changes(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        let text = if self.git.branch.is_empty() {
-            "No Git repository found.".into()
-        } else if self.git.changes.is_empty() {
-            "No changes.".into()
-        } else {
-            format!("CHANGES   {}", self.git.changes.len())
-        };
-        col()
-            .flex_1()
-            .min_h_0()
-            .child(div().px(px(15.)).py(px(6.)).text_size(px(12.)).child(text))
-            .child(
-                uniform_list(
-                    "changes",
-                    self.git.changes.len(),
-                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        range
-                            .map(|ix| {
-                                let (path, status) = this.git.changes[ix].clone();
-                                list_row(ix, false, colors)
-                                    .pl(px(16.))
-                                    .child(file_icon(&path))
-                                    .child(div().truncate().flex_1().child(name(&path)))
-                                    .child(label(status).text_color(rgb(colors.modified)))
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        this.open_file(&path, None, w, cx);
-                                    }))
-                            })
-                            .collect()
-                    }),
-                )
-                .flex_1(),
             )
     }
 }

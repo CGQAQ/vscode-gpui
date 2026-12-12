@@ -137,7 +137,7 @@ impl Workbench {
             if matches!(self.tabs[i], Tab::Custom(_)) {
                 self.detach_custom(i, window, cx);
             } else if matches!(self.tabs[i], Tab::Web(_))
-                || matches!(&self.tabs[i], Tab::Diff(editor, _) if !editor.original.starts_with("code-gpui-saved:"))
+                || matches!(&self.tabs[i], Tab::Diff(editor, _) if editor.git.is_none() && !editor.original.starts_with("code-gpui-saved:"))
             {
                 self.remove(i, window, cx);
             }

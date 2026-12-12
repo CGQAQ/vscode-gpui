@@ -4,6 +4,8 @@ use super::*;
 #[cfg(target_os = "macos")]
 #[path = "smoke/claude.rs"]
 mod claude;
+#[path = "smoke/source_control.rs"]
+mod scm_test;
 use gpui::{App, Bounds, Keystroke, TaskExt, WindowBounds, WindowOptions, px, size};
 use std::{fs, io::Write};
 use zip::{ZipWriter, write::SimpleFileOptions};
@@ -468,6 +470,7 @@ async fn exercise(
         "Verified inline creation, file and folder rename, retained undo and edits, Trash guard and extension events."
     );
 
+    scm_test::exercise(handle, &view, &root, cx).await;
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.
     click(cx, 1135., 52.);

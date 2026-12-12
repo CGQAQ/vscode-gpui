@@ -38,6 +38,7 @@ impl ttf_parser::OutlineBuilder for Outline {
     }
 }
 
+pub const DASH: &[u8] = include_bytes!("../../assets/codicons/dash.svg");
 pub const ADD: &[u8] = include_bytes!("../../assets/codicons/add.svg");
 pub const ARROW_LEFT: &[u8] = include_bytes!("../../assets/codicons/arrow-left.svg");
 pub const ARROW_RIGHT: &[u8] = include_bytes!("../../assets/codicons/arrow-right.svg");

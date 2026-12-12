@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.23.0
+
+Source Control now separates staged and unstaged changes. Click a row for a native diff, open its file, or use the plus and minus buttons to stage and unstage individual paths. Staging requires saved changes and asks for confirmation on conflicts.
+
 ## 0.22.0
 
 Added inline file and folder creation, rename, keyboard navigation and confirmed Move to Trash in Explorer. Renaming a folder keeps its open text buffers, unsaved changes and undo histories. Extensions receive file operation events after successful changes.

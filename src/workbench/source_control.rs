@@ -1,0 +1,197 @@
+//! Git status, immutable comparisons and explicit, single-path index operations.
+mod repository;
+use super::*;
+pub(super) use repository::{Change, Repository};
+
+impl Workbench {
+    pub(super) fn watch_git(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(4)).await;
+                let result = this.update(cx, |app, cx| {
+                    if app.sidebar_visible
+                        && app.sidebar == Sidebar::Git
+                        && app.git_update.is_none()
+                        && app.git_task.is_none()
+                    {
+                        app.refresh_git(cx);
+                    }
+                });
+                if result.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        let root = self.workspace.root.clone();
+        let load = cx.background_spawn(async move { Repository::load(&root) });
+        self.git_task = Some(cx.spawn(async move |this, cx| {
+            let git = load.await;
+            let _ = this.update(cx, |this, cx| {
+                this.git_task = None;
+                if this.git != git {
+                    this.git = git;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let path = match self.tabs.get(self.active) {
+            Some(Tab::Diff(editor, _)) => editor.git.as_ref().map(|(path, _)| path.as_path()),
+            _ => self.active_path(),
+        };
+        let staged = matches!(command, "git.unstage" | "git.openStaged");
+        let Some(change) = self
+            .git
+            .changes
+            .iter()
+            .find(|c| c.staged == staged && Some(c.path.as_path()) == path)
+            .cloned()
+        else {
+            self.message(
+                "info",
+                if staged {
+                    "No staged changes for this file."
+                } else {
+                    "No unstaged changes for this file."
+                },
+                cx,
+            );
+            return;
+        };
+        if matches!(command, "git.open" | "git.openStaged") {
+            self.compare_change(change, w, cx);
+        } else {
+            self.update_index(change, w, cx);
+        }
+    }
+
+    pub(super) fn open_change(&mut self, change: &Change, w: &mut Window, cx: &mut Context<Self>) {
+        match change.open_path() {
+            Ok(path) => {
+                self.open_file(path, None, w, cx);
+            }
+            Err(err) => self.message("error", format!("{err:#}"), cx),
+        }
+    }
+
+    pub(super) fn compare_change(
+        &mut self,
+        change: Change,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dirty = self
+            .index(&change.path)
+            .and_then(|ix| self.tabs[ix].doc())
+            .filter(|d| !change.staged && d.dirty())
+            .map(|doc| doc.text.clone());
+        let source = change.clone();
+        let model = cx.background_spawn(async move {
+            let (before, after) = source.compare(dirty.map(|text| text.to_string()))?;
+            anyhow::Ok(diff::Prepared::new(before, after))
+        });
+        self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
+            let result = model.await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                let prepared = match result {
+                    Ok(ready) => ready,
+                    Err(err) => {
+                        app.message("error", format!("{} • {err:#}", name(&change.path)), cx);
+                        return;
+                    }
+                };
+                let Ok(uri) = url::Url::from_file_path(&change.path) else {
+                    return;
+                };
+                let indexed = uri.as_str().replacen("file:", "code-gpui-index:", 1);
+                let (origin, target, label) = if change.staged {
+                    (
+                        uri.as_str().replacen("file:", "code-gpui-head:", 1),
+                        indexed,
+                        "Index",
+                    )
+                } else if change.conflict {
+                    (
+                        uri.as_str().replacen("file:", "code-gpui-ours:", 1),
+                        uri.into(),
+                        "Working Tree • Conflict",
+                    )
+                } else {
+                    (indexed, uri.into(), "Working Tree")
+                };
+                let title = format!("{} ({label})", name(&change.path));
+                let mut editor = diff::DiffEditor::new(title, origin, target, prepared);
+                editor.git = Some((change.path, change.staged));
+                app.show_diff(editor, Default::default(), w, cx);
+            });
+        }));
+    }
+
+    pub(super) fn update_index(&mut self, change: Change, w: &mut Window, cx: &mut Context<Self>) {
+        if self.git_update.is_some() {
+            return;
+        }
+        if change.conflict {
+            let prompt = w.prompt(
+                PromptLevel::Warning,
+                &format!("Mark {} as resolved?", name(&change.path)),
+                Some("Check the saved file for conflict markers before staging this resolution."),
+                &["Stage Resolution", "Cancel"],
+                cx,
+            );
+            cx.spawn(async move |this, cx| {
+                if matches!(prompt.await, Ok(0)) {
+                    let _ = this.update(cx, |app, cx| app.stage_change(change, cx));
+                }
+            })
+            .detach();
+        } else {
+            self.stage_change(change, cx);
+        }
+    }
+
+    fn stage_change(&mut self, change: Change, cx: &mut Context<Self>) {
+        if self.git_update.is_some() {
+            return;
+        }
+        if !change.staged
+            && self
+                .index(&change.path)
+                .or_else(|| self.notebook_index(&change.path))
+                .is_some_and(|ix| self.tabs[ix].dirty())
+        {
+            return self.message(
+                "warn",
+                format!("Save {} before staging its changes.", name(&change.path)),
+                cx,
+            );
+        }
+        self.git_update = Some(change.path.clone());
+        self.git_task = None;
+        let root = self.workspace.root.clone();
+        let task = cx.background_spawn(async move {
+            let result = change.stage(!change.staged);
+            (result, Repository::load(&root))
+        });
+        cx.spawn(async move |this, cx| {
+            let (result, git) = task.await;
+            let _ = this.update(cx, |app, cx| {
+                app.git_task = None;
+                app.git = git;
+                app.git_update = None;
+                if let Err(err) = result {
+                    app.message("error", format!("{err:#}"), cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}

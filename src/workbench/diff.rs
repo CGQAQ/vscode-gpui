@@ -27,6 +27,7 @@ pub(super) struct DiffEditor {
     pub title: String,
     pub original: String,
     pub modified: String,
+    pub git: Option<(std::path::PathBuf, bool)>,
     state: Rc<State>,
 }
 
@@ -77,6 +78,7 @@ impl DiffEditor {
             title,
             original,
             modified,
+            git: None,
             state: Rc::new(State {
                 model,
                 scroll,
@@ -150,13 +152,24 @@ impl DiffEditor {
                         .min_w_0()
                         .pl(px(12.))
                         .gap(px(6.))
-                        .child("Original")
+                        .child(if self.original.starts_with("code-gpui-ours:") {
+                            "Ours"
+                        } else if let Some((_, staged)) = &self.git {
+                            if *staged { "HEAD" } else { "Index" }
+                        } else {
+                            "Original"
+                        })
                         .child(removed),
                 );
-                right = right
-                    .border_l_1()
-                    .border_color(rgb(colors.border))
-                    .child("Modified");
+                right =
+                    right
+                        .border_l_1()
+                        .border_color(rgb(colors.border))
+                        .child(match &self.git {
+                            Some((_, true)) => "Index",
+                            Some((_, false)) => "Working Tree",
+                            None => "Modified",
+                        });
             } else {
                 right = right.child("Unified").child(removed);
             }

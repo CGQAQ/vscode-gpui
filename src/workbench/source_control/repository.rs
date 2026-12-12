@@ -1,0 +1,690 @@
+//! Read snapshots from Git porcelain v2. Index operations always name one literal path.
+use anyhow::{Context, Result, bail, ensure};
+use std::{
+    collections::BTreeSet,
+    ffi::OsString,
+    fs::{self, File},
+    io::Read,
+    path::{Component, Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Arc,
+};
+
+const LIMIT: usize = 16 * 1024 * 1024;
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Repository {
+    pub branch: String,
+    pub changes: Vec<Change>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub path: PathBuf,
+    pub status: String,
+    pub staged: bool,
+    pub conflict: bool,
+    repo: Arc<Path>,
+    head: Option<Blob>,
+    index: Option<Blob>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Blob {
+    mode: String,
+    oid: String,
+}
+
+fn git(root: &Path) -> Command {
+    let mut git = Command::new("git");
+    // An inherited GIT_DIR, GIT_INDEX_FILE or pathspec setting could redirect
+    // a mutation into a different checkout than the one the user selected.
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            git.env_remove(name);
+        }
+    }
+    git.current_dir(root)
+        .stdin(Stdio::null())
+        .env("LC_ALL", "C")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args([
+            "--no-pager",
+            "--literal-pathspecs",
+            "--no-optional-locks",
+            "--no-replace-objects",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "submodule.recurse=false",
+        ]);
+    if cfg!(test)
+        || (cfg!(feature = "smoke")
+            && std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--smoke-test")))
+    {
+        git.env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("XDG_CONFIG_HOME", "/dev/null");
+    }
+    git
+}
+
+// Bound output while the child is running, including for compressed blobs.
+fn output(git: &mut Command, limit: usize) -> Result<Vec<u8>> {
+    let mut child = git
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("Could not start Git")?;
+    let mut data = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .unwrap()
+        .take(limit as u64 + 1)
+        .read_to_end(&mut data);
+    if read.is_err() || data.len() > limit {
+        let _ = child.kill();
+    }
+    let status = child.wait()?;
+    read?;
+    ensure!(data.len() <= limit, "Git output exceeds the size limit");
+    ensure!(status.success(), "Git exited with {status}");
+    Ok(data)
+}
+
+// Git can invoke an arbitrary configured clean/process filter even for status.
+// Never run such helpers during a refresh, and refuse to stage filtered files.
+fn local_git(root: &Path) -> Result<Command> {
+    let names = output(
+        git(root).args(["config", "--null", "--name-only", "--list"]),
+        128 * 1024,
+    )?;
+    let mut filters = BTreeSet::new();
+    for key in names.split(|&b| b == 0) {
+        if let Some(key) = key.strip_prefix(b"filter.")
+            && let Some(name) = key
+                .strip_suffix(b".process")
+                .or_else(|| key.strip_suffix(b".clean"))
+        {
+            // Git's -c switch takes a key=value pair. An embedded equals sign
+            // would override a different key and leave the real driver enabled.
+            ensure!(!name.contains(&b'='), "Unsupported Git filter name");
+            filters.insert(std::str::from_utf8(name)?);
+        }
+    }
+    let mut cmd = git(root);
+    for name in filters {
+        for setting in ["clean=", "process=", "required=false"] {
+            cmd.arg("-c").arg(format!("filter.{name}.{setting}"));
+        }
+    }
+    Ok(cmd)
+}
+
+fn file_path(bytes: &[u8]) -> Result<&Path> {
+    #[cfg(unix)]
+    let path = Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes));
+    #[cfg(not(unix))]
+    let path = Path::new(std::str::from_utf8(bytes)?);
+    ensure!(
+        !path.as_os_str().is_empty()
+            && path.components().all(|c| {
+                matches!(c, Component::Normal(part) if !part.eq_ignore_ascii_case(".git"))
+            }),
+        "Unsafe Git path"
+    );
+    Ok(path)
+}
+
+fn blob(mode: &[u8], oid: &[u8]) -> Result<Option<Blob>> {
+    if mode == b"000000" {
+        return Ok(None);
+    }
+    ensure!(
+        mode.len() == 6
+            && mode.iter().all(u8::is_ascii_digit)
+            && matches!(oid.len(), 40 | 64)
+            && oid.iter().all(u8::is_ascii_hexdigit),
+        "Unexpected Git object identifier"
+    );
+    Ok(Some(Blob {
+        mode: std::str::from_utf8(mode)?.into(),
+        oid: std::str::from_utf8(oid)?.into(),
+    }))
+}
+
+impl Repository {
+    pub fn load(root: &Path) -> Self {
+        Self::discover(root).unwrap_or_else(|err| Self {
+            error: Some(format!("{err:#}")),
+            ..Self::default()
+        })
+    }
+
+    fn discover(root: &Path) -> Result<Self> {
+        let root = root.canonicalize()?;
+        let Some(repo) = root.ancestors().find(|dir| dir.join(".git").exists()) else {
+            return Ok(Self::default());
+        };
+        let relative = root.strip_prefix(repo)?;
+        let scope = if relative.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            relative
+        };
+        Self::status(repo, scope)
+    }
+
+    fn status(repo: &Path, scope: &Path) -> Result<Self> {
+        ensure!(
+            !fs::symlink_metadata(repo.join(".git"))?.is_symlink(),
+            "Unsafe Git directory"
+        );
+        // A nested workspace limits status, but porcelain paths and the index
+        // are always relative to the checkout root, including linked worktrees.
+        let top = output(git(repo).args(["rev-parse", "--show-toplevel"]), 64 * 1024)?;
+        ensure!(
+            top.strip_suffix(b"\n") == Some(repo.as_os_str().as_encoded_bytes()),
+            "Git worktree changed"
+        );
+        let data = output(
+            local_git(repo)?
+                .args([
+                    "status",
+                    "--porcelain=v2",
+                    "-z",
+                    "--branch",
+                    "--no-ahead-behind",
+                    "--no-renames",
+                    "--untracked-files=all",
+                    "--ignore-submodules=all",
+                    "--",
+                ])
+                .arg(scope),
+            LIMIT,
+        )
+        .context("Unable to read Git status")?;
+        let repo: Arc<Path> = repo.into();
+        let mut result = Self::default();
+        let mut head_oid = String::new();
+        for entry in data.split(|&b| b == 0).filter(|e| !e.is_empty()) {
+            if let Some(branch) = entry.strip_prefix(b"# branch.head ") {
+                result.branch = String::from_utf8_lossy(branch).into_owned();
+                continue;
+            }
+            if let Some(oid) = entry.strip_prefix(b"# branch.oid ") {
+                head_oid = String::from_utf8_lossy(oid).into_owned();
+                continue;
+            }
+            if entry.starts_with(b"# ") {
+                continue;
+            }
+            // Split only the fixed fields. Filenames may include spaces, tabs,
+            // newlines, pathspec magic, or bytes that are not valid UTF-8.
+            let conflict = entry.starts_with(b"u ");
+            let n = if conflict {
+                11
+            } else if entry.starts_with(b"1 ") {
+                9
+            } else {
+                2
+            };
+            let fields: Vec<_> = entry.splitn(n, |&b| b == b' ').collect();
+            ensure!(fields.len() == n, "Malformed Git status record");
+            if fields[n - 1].ends_with(b"/") {
+                // An untracked nested repository is a directory, not a file.
+                continue;
+            }
+            let path = repo.join(file_path(fields[n - 1])?);
+            let (head, index) = match fields[0] {
+                b"?" => (None, None),
+                b"1" => (blob(fields[3], fields[6])?, blob(fields[4], fields[7])?),
+                // An unmerged index has no stage zero. Compare our side (stage 2)
+                // to the current conflict resolution in the working tree.
+                b"u" => (None, blob(fields[4], fields[8])?),
+                _ => bail!("Unsupported Git status record"),
+            };
+            let mut push = |staged, status: &str| {
+                result.changes.push(Change {
+                    path: path.clone(),
+                    status: status.into(),
+                    staged,
+                    conflict,
+                    repo: repo.clone(),
+                    head: head.clone(),
+                    index: index.clone(),
+                });
+            };
+            if fields[0] == b"?" {
+                push(false, "U");
+            } else {
+                let xy = std::str::from_utf8(fields[1])?;
+                ensure!(xy.len() == 2 && xy.is_ascii(), "Malformed Git status code");
+                if conflict {
+                    push(false, xy);
+                } else {
+                    if &xy[..1] != "." {
+                        push(true, &xy[..1]);
+                    }
+                    if &xy[1..] != "." {
+                        push(false, &xy[1..]);
+                    }
+                }
+            }
+            ensure!(
+                result.changes.len() <= 50_000,
+                "More than 50,000 Git changes"
+            );
+        }
+        if result.branch == "(detached)" {
+            result.branch = head_oid.chars().take(8).collect();
+        }
+        result
+            .changes
+            .sort_by(|a, b| b.staged.cmp(&a.staged).then_with(|| a.path.cmp(&b.path)));
+        Ok(result)
+    }
+}
+
+fn text(raw: Vec<u8>) -> Result<String> {
+    ensure!(raw.len() <= LIMIT, "File exceeds the 16 MiB editor limit");
+    ensure!(!raw.contains(&0), "Binary files cannot be previewed");
+    let raw = String::from_utf8(raw).context("Expected a UTF-8 text file")?;
+    Ok(raw
+        .strip_prefix('\u{feff}')
+        .map(str::to_owned)
+        .unwrap_or(raw))
+}
+
+impl Change {
+    fn relative(&self) -> Result<&Path> {
+        let relative = self.path.strip_prefix(self.repo.as_ref())?;
+        let path = file_path(relative.as_os_str().as_encoded_bytes())?;
+        ensure!(
+            self.repo.canonicalize()? == self.repo.as_ref()
+                && !fs::symlink_metadata(self.repo.join(".git"))?.is_symlink(),
+            "Git worktree moved"
+        );
+        let mut at = self.repo.to_path_buf();
+        for part in path.components() {
+            at.push(part);
+            match fs::symlink_metadata(&at) {
+                Ok(meta) => ensure!(
+                    if at == self.path {
+                        meta.is_file()
+                    } else {
+                        meta.is_dir()
+                    },
+                    "Only regular files inside the Git worktree are supported"
+                ),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(path)
+    }
+
+    /// Recheck the live path on click, since status may predate a rename or link.
+    pub fn open_path(&self) -> Result<&Path> {
+        self.relative()?;
+        let meta = fs::symlink_metadata(&self.path).context("File no longer exists")?;
+        ensure!(meta.is_file(), "Expected a regular file");
+        ensure!(
+            meta.len() <= LIMIT as u64,
+            "File exceeds the 16 MiB editor limit"
+        );
+        Ok(&self.path)
+    }
+
+    fn read_blob(&self, blob: Option<&Blob>) -> Result<String> {
+        let Some(blob) = blob else {
+            return Ok(String::new());
+        };
+        ensure!(
+            matches!(blob.mode.as_str(), "100644" | "100755"),
+            "Unsupported Git object type"
+        );
+        let bytes = output(git(&self.repo).args(["cat-file", "blob", &blob.oid]), LIMIT)
+            .context("Cannot read local Git object (16 MiB limit)")?;
+        text(bytes)
+    }
+
+    pub fn compare(&self, dirty: Option<String>) -> Result<(String, String)> {
+        self.relative()?;
+        let indexed = self.read_blob(self.index.as_ref())?;
+        if self.staged {
+            return Ok((self.read_blob(self.head.as_ref())?, indexed));
+        }
+        let after = if let Some(dirty) = dirty {
+            text(dirty.into_bytes())?
+        } else if self.status == "D" || (self.conflict && !self.path.try_exists()?) {
+            String::new()
+        } else {
+            let mut file = File::open(self.open_path()?)?;
+            let meta = file.metadata()?;
+            ensure!(
+                meta.is_file() && self.path.canonicalize()?.starts_with(&self.repo),
+                "File moved outside the Git worktree"
+            );
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let now = fs::symlink_metadata(&self.path)?;
+                ensure!(
+                    (now.dev(), now.ino()) == (meta.dev(), meta.ino()),
+                    "File changed while opening"
+                );
+            }
+            let mut raw = Vec::new();
+            file.by_ref().take(LIMIT as u64 + 1).read_to_end(&mut raw)?;
+            text(raw)?
+        };
+        Ok((indexed, after))
+    }
+
+    pub fn stage(&self, stage: bool) -> Result<()> {
+        ensure!(self.staged != stage, "Invalid staging operation");
+        let path = self.relative()?;
+        // Revalidate the index, branch objects, and ignore rules before writing.
+        ensure!(
+            Repository::status(&self.repo, path)?.changes.contains(self),
+            "Git status changed. Refresh and try again."
+        );
+        let mut cmd = local_git(&self.repo)?;
+        cmd.arg("update-index");
+        if stage {
+            let attrs = output(
+                git(&self.repo)
+                    .args(["check-attr", "-z", "filter", "--"])
+                    .arg(path),
+                64 * 1024,
+            )?;
+            let filter = attrs.split(|&b| b == 0).nth(2);
+            ensure!(
+                matches!(filter, Some(b"unspecified" | b"unset")),
+                "Staging files with Git filters is unsupported"
+            );
+            cmd.args(["--add", "--remove", "--"]).arg(path);
+        } else if let Some(head) = &self.head {
+            // update-index consumes one exact entry, never a recursive pathspec.
+            // Restoring its cache entry does not touch unsaved work or the disk file.
+            let mut entry = OsString::from(format!("{},{},", head.mode, head.oid));
+            entry.push(path);
+            cmd.args(["--add", "--cacheinfo"]).arg(entry);
+        } else {
+            // New files, including the initial commit on an unborn branch.
+            cmd.args(["--force-remove", "--"]).arg(path);
+        }
+        output(&mut cmd, 4096).context("Unable to update the Git index")?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // All index writes and commits below happen in fresh, throwaway repositories.
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap().join("fixture");
+            fs::create_dir(&root).unwrap();
+            let fixture = Self { _dir: dir, root };
+            assert_eq!(fixture.load().branch, "");
+            fixture.run(&["init", "--template=", "-b", "trunk"]);
+            fixture
+        }
+
+        fn run(&self, args: &[&str]) {
+            let result = git(&self.root)
+                .args([
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.invalid",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{args:?} failed: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+
+        fn write(&self, path: &str, value: &str) {
+            fs::write(self.root.join(path), value).unwrap();
+        }
+
+        fn load(&self) -> Repository {
+            let repo = Repository::load(&self.root);
+            assert!(repo.error.is_none(), "{repo:?}");
+            repo
+        }
+
+        fn commit(&self, message: &str) {
+            self.run(&["add", "-A"]);
+            self.run(&["commit", "-qm", message]);
+        }
+    }
+
+    #[test]
+    fn nested_workspace_compares_head_index_worktree_and_dirty_buffers() -> Result<()> {
+        let f = Fixture::new();
+        assert_eq!(f.load().branch, "trunk");
+        assert!(f.load().changes.is_empty());
+        let subdir = f.root.join("sub");
+        fs::create_dir(&subdir)?;
+        f.write("sub/a", "head");
+        f.commit("base");
+        f.write("outside", "other");
+        f.write("sub/a", "index");
+        f.run(&["add", "sub/a"]);
+        f.write("sub/a", "working");
+        let repo = Repository::load(&subdir);
+        assert_eq!(repo.changes.len(), 2, "{repo:?}");
+        let staged = &repo.changes[0];
+        let working = &repo.changes[1];
+        assert_eq!(staged.path, subdir.join("a"));
+        assert_eq!(staged.open_path()?, subdir.join("a"));
+        assert!(staged.staged && !working.staged);
+        assert_eq!(
+            staged.compare(Some("dirty".into()))?,
+            ("head".into(), "index".into())
+        );
+        assert_eq!(working.compare(None)?, ("index".into(), "working".into()));
+        assert_eq!(
+            working.compare(Some("dirty".into()))?,
+            ("index".into(), "dirty".into())
+        );
+        staged.stage(false)?;
+        assert!(working.stage(true).is_err()); // stale snapshot
+        let latest = Repository::load(&subdir);
+        assert_eq!(latest.changes.len(), 1);
+        assert_eq!(
+            latest.changes[0].compare(None)?,
+            ("head".into(), "working".into())
+        );
+        latest.changes[0].stage(true)?;
+        assert!(Repository::load(&subdir).changes[0].staged);
+        assert_eq!(fs::read_to_string(subdir.join("a"))?, "working");
+        Ok(())
+    }
+
+    #[test]
+    fn unborn_branch_and_literal_pathspec_never_change_another_file() -> Result<()> {
+        let f = Fixture::new();
+        let names = ["*.txt", "-n", ":(glob)*", "a, b\n🪴.txt"];
+        for name in names {
+            f.write(name, name);
+        }
+        for name in names {
+            let path = f.root.join(name);
+            let repo = f.load();
+            let change = repo.changes.iter().find(|c| c.path == path).unwrap();
+            assert_eq!(change.status, "U");
+            assert_eq!(change.compare(None)?, (String::new(), name.into()));
+            change.stage(true)?;
+            let repo = f.load();
+            assert_eq!(repo.changes.iter().filter(|c| c.staged).count(), 1);
+            assert_eq!(repo.changes[0].path, path);
+            assert_eq!(repo.changes[0].status, "A");
+            repo.changes[0].stage(false)?;
+            assert!(!f.load().changes.iter().any(|c| c.staged));
+            assert_eq!(fs::read_to_string(path)?, name);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn deletion_and_rename_use_independent_entries_on_detached_head() -> Result<()> {
+        let f = Fixture::new();
+        f.write("old", "base");
+        f.commit("base");
+        f.run(&["checkout", "--detach"]);
+        fs::rename(f.root.join("old"), f.root.join("new"))?;
+        let repo = f.load();
+        assert_eq!(repo.branch.len(), 8);
+        let deleted = repo.changes.iter().find(|c| c.status == "D").unwrap();
+        assert!(deleted.open_path().is_err());
+        assert_eq!(deleted.compare(None)?, ("base".into(), String::new()));
+        deleted.stage(true)?;
+        let other = f
+            .load()
+            .changes
+            .into_iter()
+            .find(|c| c.status == "U")
+            .unwrap();
+        other.stage(true)?;
+        let repo = f.load();
+        assert_eq!(repo.changes.len(), 2);
+        assert!(repo.changes.iter().all(|c| c.staged));
+        assert_eq!(
+            repo.changes[1].compare(None)?,
+            ("base".into(), String::new())
+        );
+        repo.changes[1].stage(false)?;
+        assert!(!f.root.join("old").exists());
+        assert_eq!(f.load().changes[0].status, "A");
+        Ok(())
+    }
+
+    #[test]
+    fn conflicts_compare_our_side_then_stage_only_the_resolution() -> Result<()> {
+        let f = Fixture::new();
+        f.write("both", "base\n");
+        f.commit("base");
+        f.run(&["checkout", "-b", "other"]);
+        f.write("both", "theirs\n");
+        f.commit("theirs");
+        f.run(&["checkout", "trunk"]);
+        f.write("both", "ours\n");
+        f.commit("ours");
+        let merge = git(&f.root)
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "merge",
+                "--no-edit",
+                "other",
+            ])
+            .output()?;
+        assert_eq!(merge.status.code(), Some(1));
+        let repo = f.load();
+        assert_eq!(repo.changes.len(), 1);
+        let change = &repo.changes[0];
+        assert!(change.conflict && !change.staged);
+        assert_eq!(change.status, "UU");
+        let (ours, current) = change.compare(None)?;
+        assert_eq!(ours, "ours\n");
+        assert!(current.contains("<<<<<<<"));
+        f.write("both", "resolved");
+        change.stage(true)?;
+        assert_eq!(
+            f.load().changes[0].compare(None)?,
+            ("ours\n".into(), "resolved".into())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn binary_oversized_and_filtered_files_fail_safely() -> Result<()> {
+        let f = Fixture::new();
+        f.write("binary", "data\0");
+        let file = File::create(f.root.join("large"))?;
+        file.set_len(LIMIT as u64 + 1)?;
+        f.write("filtered", "raw");
+        f.commit("base");
+        f.write("filtered", "different");
+        f.write(".gitattributes", "filtered filter=test\n");
+        f.run(&["config", "filter.test.clean", "false"]);
+        f.run(&["config", "filter.test.required", "true"]);
+        let repo = f.load();
+        assert!(
+            repo.changes
+                .iter()
+                .find(|c| c.path.ends_with("filtered"))
+                .unwrap()
+                .stage(true)
+                .is_err()
+        );
+        f.write("binary", "now text");
+        f.write("large", "now small");
+        let repo = f.load();
+        for name in ["large", "binary"] {
+            let change = repo
+                .changes
+                .iter()
+                .find(|c| c.path.ends_with(name))
+                .unwrap();
+            assert!(change.compare(None).is_err());
+        }
+        assert!(repo.changes.iter().all(|c| !c.staged));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_and_directories_cannot_redirect_selection() -> Result<()> {
+        use std::os::unix::fs::symlink;
+        let f = Fixture::new();
+        let outside = f.root.parent().unwrap().join("outside");
+        fs::create_dir(&outside)?;
+        fs::write(outside.join("file"), "private")?;
+        fs::create_dir(f.root.join("dir"))?;
+        f.write("dir/file", "selected");
+        let change = f.load().changes.pop().unwrap();
+        assert_eq!(change.open_path()?, f.root.join("dir/file"));
+        fs::rename(f.root.join("dir"), f.root.join("moved"))?;
+        symlink(&outside, f.root.join("dir"))?;
+        assert!(change.open_path().is_err());
+        assert!(change.compare(None).is_err());
+        assert!(change.stage(true).is_err());
+        let link = f
+            .load()
+            .changes
+            .into_iter()
+            .find(|c| c.path.ends_with("dir"))
+            .unwrap();
+        assert!(link.compare(None).is_err());
+        assert!(link.open_path().is_err());
+        assert!(link.stage(true).is_err());
+        assert!(f.load().changes.iter().all(|c| !c.staged));
+        Ok(())
+    }
+}

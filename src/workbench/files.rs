@@ -1,6 +1,5 @@
 use super::*;
 use anyhow::{Context as _, Result, ensure};
-use std::process::Command;
 
 impl Workbench {
     pub(super) fn active_path(&self) -> Option<&Path> {
@@ -587,68 +586,5 @@ impl Workbench {
         }
         let next = self.groups.removed(ix);
         self.activate(next, false, window, cx)
-    }
-
-    pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
-        let root = self.workspace.root.clone();
-        let task = cx.background_spawn(async move { Git::load(&root) });
-        self.git_task = Some(cx.spawn(async move |this, cx| {
-            let git = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.git = git;
-                cx.notify();
-            });
-        }));
-    }
-}
-
-impl Git {
-    fn load(root: &Path) -> Self {
-        let mut git = Git::default();
-        let Ok(result) = Command::new("git")
-            .current_dir(root)
-            .args([
-                "--no-optional-locks",
-                "-c",
-                "core.fsmonitor=false",
-                "status",
-                "-bz",
-                "--no-renames",
-                "--untracked-files=all",
-                "--",
-                ".",
-            ])
-            .output()
-        else {
-            return git;
-        };
-        if !result.status.success() {
-            return git;
-        }
-        // Porcelain -z paths are relative to the repository root even from a subfolder.
-        let repo = root
-            .ancestors()
-            .find(|p| p.join(".git").exists())
-            .unwrap_or(root);
-        for entry in result.stdout.split(|b| *b == 0) {
-            if entry.len() < 4 {
-                continue;
-            }
-            let path = String::from_utf8_lossy(&entry[3..]);
-            if entry.starts_with(b"## ") {
-                git.branch = path
-                    .split("...")
-                    .next()
-                    .unwrap_or_default()
-                    .trim_start_matches("No commits yet on ")
-                    .to_string();
-            } else {
-                let status = String::from_utf8_lossy(&entry[..2])
-                    .trim()
-                    .replace("??", "U");
-                git.changes.push((repo.join(path.as_ref()), status));
-            }
-        }
-        git
     }
 }

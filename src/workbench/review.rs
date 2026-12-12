@@ -11,7 +11,7 @@ impl Workbench {
         }
     }
 
-    fn show_diff(
+    pub(super) fn show_diff(
         &mut self,
         editor: DiffEditor,
         placement: host::Placement,

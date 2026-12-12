@@ -62,6 +62,12 @@ Right-click a file in Explorer and choose **Open to the Side**. With two files o
 
 Press **⌘1** or **⌘2** to focus a group. Drag the divider to resize it and double-click to return to equal widths. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. Closing the last tab in either group expands the remaining group.
 
+## Review changes in Git
+
+Press **⌃⇧G** to open Source Control. Click an entry under **Staged Changes** to compare HEAD with the Git index. Under **Changes**, the comparison shows the index against the working file, including unsaved text when the file is open. A partially staged file appears in both sections. Use the open-file icon on a row to edit the file. Click a row again to refresh its comparison.
+
+Use **+** to stage the saved file and **−** to unstage it without changing its contents on disk. For conflicts, review your resolution before confirming the staging request. Code GPUI skips submodules, treats renames as an addition and a deletion, and rejects staging through symlinks or with Git filters. Commit, push and discard remain available through your shell.
+
 ## Review changes
 
 With a file open, choose **… → Compare Active File with Saved** or use the Command Palette. The left pane shows the file on disk. The right pane shows the current buffer, including unsaved edits. Use **F7** and **⇧F7** to move between changes. Narrow editors switch to a unified view. Reopen the comparison to refresh it.
@@ -111,6 +117,7 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | Quick Open | ⌘P |
 | Split editor right | ⌘\\ |
 | Focus first / second editor group | ⌘1 / ⌘2 |
+| Source Control | ⌃⇧G |
 | Next / previous change in a comparison | F7 / ⇧F7 |
 | Preferences: Color Theme | ⌘K then ⌘T |
 | Go to Line/Column | ⌃G |
@@ -138,7 +145,7 @@ Language commands require a loaded extension that provides the feature for the c
 
 ## Architecture and limits
 
-- [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. Git operations are read-only. A local shell and extension-created terminals share the panel.
+- [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. The Source Control sidebar supports per-file staging and unstaging. A local shell and extension-created terminals share the panel.
 - [Documents](src/document.rs) support UTF-8 text up to 16 MiB. The save path checks the original bytes before replacement, preserves a UTF-8 BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. Clean text tabs reload when a file changes on disk. Dirty tabs keep their edits and warn about conflicts. Use **Save As** to keep both versions or **File: Revert File** to reload from disk. Session recovery is unavailable. Workspace search returns the first hit per line, up to 500 lines, and skips files over 5 MiB.
 - [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host mirrors one tab group, one active file-backed editor and its primary selection. Untitled tabs appear in the group while their text stays local until saved.
 - [Extension menus](src/workbench/menus.rs) support the Command Palette, the editor’s context and **…** menus, and the Explorer context menu. Code - OSS evaluates menu conditions and parses chords. The palette shows active extension shortcuts.
