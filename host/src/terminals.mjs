@@ -1,3 +1,4 @@
+import { createTaskTerminals } from './tasks/terminals.mjs';
 import { TerminalExitReason as Reason } from 'vs/platform/terminal/common/terminal.js';
 import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
 import { basename, resolve } from 'node:path';
@@ -24,7 +25,7 @@ function workingDirectory(workspace, config, activeFile) {
 
 // Code - OSS allocates a temporary UUID before its terminal-open notification.
 // Accept both IDs so immediate calls to show(), sendText() and dispose() work.
-export function createTerminals({ ext, send, dispatch, workspace, activeFile, report, activate, request, extensions }) {
+export function createTerminals({ ext, send, dispatch, workspace, activeFile, report, activate, request, extensions, taskTerminals }) {
   const api = ext.ExtHostTerminalService;
   const entries = new Map();
   const collections = new Map();
@@ -60,16 +61,17 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
   async function close(term, reason, code) {
     if (!term || term.closed) return;
     term.closed = true;
+    term.onClose?.();
     entries.delete(term.id);
     entries.delete(term.alias);
     try {
       await term.integration?.close(code);
       if (active === term) await select(undefined);
-      if (term.custom && reason !== Reason.Process) await api.$acceptProcessShutdown(term.id, true);
+      if (term.custom && !term.finished && reason !== Reason.Process) await api.$acceptProcessShutdown(term.id, true);
     } catch (error) { report(error); }
-    if (!term.task) emit(term, 'close');
+    if (!term.task || term.desktopTask && term.opened) emit(term, 'close');
     try { await api.$acceptTerminalClosed(term.id, code, reason); }
-    finally { term.finish?.(code); }
+    finally { await term.finish?.(code, reason !== Reason.Process); }
   }
 
   async function start(term) {
@@ -82,8 +84,9 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
   }
 
   function input(term, text) {
-    if (!term) return;
-    if (!term.custom) emit(term, 'input', { text });
+    if (!term || term.closed || term.finished) return;
+    if (term.desktopTask && !term.opened) term.pending.push(text);
+    else if (!term.custom) emit(term, 'input', { text });
     else if (term.started) return api.$acceptProcessInput(term.id, text);
     else term.pending.push(text);
   }
@@ -198,6 +201,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
 
   return {
     task,
+    desktopTask: taskTerminals && createTaskTerminals({ allocate, api, close, emit, start, input, reason: Reason }),
     async shutdown() {
       await Promise.allSettled([...new Set(entries.values())].map(term => term.integration?.close()));
     },
@@ -206,7 +210,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
     },
     find(command) {
       // Only request the native widget. No query or screen contents cross the bridge.
-      if (active && !active.task && !active.closed) emit(active, 'find', { command });
+      if (active && (!active.task || active.desktopTask) && !active.closed) emit(active, 'find', { command });
     },
     async chooseProfile() {
       if (!profiles.length) {
@@ -241,7 +245,12 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
       const { op, id, text, columns, rows } = event;
       const term = entries.get(id);
       if (op === 'select') return select(term);
-      if (!term || term.task) return;
+      if (!term || term.task && !term.desktopTask) return;
+      if (term.desktopTask) {
+        if (op === 'exit') return term.finish?.(event.code, false, event.error);
+        if (op === 'pid' && !term.finished) await term.processId(event.pid);
+        if (op === 'shellOutput' && typeof event.data === 'string') return term.output?.(event.data);
+      }
       if (op === 'shellOutput') {
         if (term.integration && typeof event.data === 'string') {
           await term.integration.write(Buffer.from(event.data, 'base64'));
@@ -285,16 +294,21 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
       $sendText: async (id, text, execute) => input(await lookup(id), text + (execute ? '\r' : '')),
       async $show(id, preserveFocus) {
         const term = await lookup(id);
-        if (term) emit(term, term.task ? 'showTasks' : 'show', { preserveFocus: !!preserveFocus });
+        if (term?.desktopTask && !term.opened) {
+          term.showRequested = true;
+          term.preserveFocus = !!preserveFocus;
+        } else if (term) emit(term, term.task && !term.desktopTask ? 'showTasks' : 'show', { preserveFocus: !!preserveFocus });
       },
       async $hide(id) {
         const term = await lookup(id);
-        if (term) emit(term, term.task ? 'hideTasks' : 'hide');
+        if (term?.desktopTask && !term.opened) term.showRequested = false;
+        else if (term) emit(term, term.task && !term.desktopTask ? 'hideTasks' : 'hide');
       },
       $sendProcessData(id, text) {
         const term = entries.get(id);
-        if (term?.task) term.append(text);
-        else if (term) emit(term, 'data', { text });
+        if (!term || term.finished) return;
+        if (term.task) term.append(text);
+        if (!term.task || term.desktopTask) emit(term, 'data', { text });
       },
       $sendProcessReady: (id, pid) => api.$acceptTerminalProcessId(id, pid > 0 ? pid : undefined),
       $sendProcessProperty(id, property) {
@@ -303,7 +317,11 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
           return api.$acceptTerminalTitleChange(id, property.value);
         }
       },
-      $sendProcessExit: (id, code) => close(entries.get(id), Reason.Process, code),
+      $sendProcessExit(id, code) {
+        const term = entries.get(id);
+        if (term?.desktopTask) return term.finish?.(code);
+        return close(term, Reason.Process, code);
+      },
     },
   };
 }

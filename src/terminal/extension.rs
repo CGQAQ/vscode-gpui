@@ -21,7 +21,7 @@ impl Terminal {
     ) -> anyhow::Result<Entity<Self>> {
         let cwd = workspace.join(&config.cwd);
         let size = PtySize::default();
-        let (session, changed) = if config.custom {
+        let (mut session, changed) = if config.custom {
             // An extension pseudoterminal has no underlying shell or PTY. Feed
             // its output into the same VT parser used by the local session.
             let (input, _) = mpsc::channel();
@@ -33,6 +33,7 @@ impl Terminal {
             )));
             (
                 Session {
+                    task: config.task,
                     master: None,
                     child: None,
                     input,
@@ -64,9 +65,11 @@ impl Terminal {
                     None => command.env_remove(name),
                 }
             }
-            let (session, changed) = Session::spawn(&cwd, size, command, integration.is_some())?;
+            let (session, changed) =
+                Session::spawn(&cwd, size, command, config.task || integration.is_some())?;
             (session, Some(changed))
         };
+        session.task = config.task;
         if let Some(text) = &config.message {
             session.parser.lock().unwrap().process(text.as_bytes());
         }

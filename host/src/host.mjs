@@ -112,6 +112,7 @@ const menus = createMenus({
 });
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate });
 const terminals = createTerminals({
+  taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1',
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
   report, activate, request, extensions: init.extensions.allExtensions,
 });

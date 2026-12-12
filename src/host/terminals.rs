@@ -15,6 +15,8 @@ pub struct Launch {
     pub parent_id: Option<u64>,
     pub cwd: PathBuf,
     pub custom: bool,
+    #[serde(default)]
+    pub task: bool,
     pub shell: Option<PathBuf>,
     pub integration: Option<ShellIntegration>,
     pub args: Vec<String>,

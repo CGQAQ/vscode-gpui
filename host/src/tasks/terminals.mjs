@@ -1,0 +1,82 @@
+import { StringDecoder } from 'node:string_decoder';
+
+// The desktop owns PTYs. Only the reviewed executable, argv and explicit
+// overrides need to cross the bridge. Independent shells never feed the log.
+export function createTaskTerminals({ allocate, api, close, emit, start, input, reason }) {
+  const retained = new Map();
+  async function retire(term) {
+    retained.delete(term.id);
+    await close(term, reason.Extension);
+  }
+
+  return async function task(job, append, started) {
+    const { plan, execution: { task } } = job;
+    const options = task.presentationOptions ?? {};
+    const silent = ['silent', 2].includes(options.reveal);
+    const reveal = !silent && !['never', 3].includes(options.reveal);
+    const dedicated = ['dedicated', 2].includes(options.panel);
+    const slot = ['new', 3].includes(options.panel) ? undefined :
+      dedicated ? JSON.stringify([plan.cwd, task.source.label, task.name]) : 'shared';
+    // Never reuse a live pane. A new terminal ID also isolates late process
+    // messages from the next run, including reruns with the same task ID.
+    if (slot) {
+      const previous = [...retained.values()].find(term => term.slot === slot);
+      if (previous) await retire(previous);
+    }
+    const term = allocate(undefined, task.name, !!plan.custom, true);
+    const decoder = new StringDecoder('utf8');
+    const ended = Promise.withResolvers();
+    const show = () => emit(term, 'show', { preserveFocus: term.preserveFocus ?? (options.focus !== true) });
+    term.desktopTask = true;
+    term.slot = slot;
+    term.append = append;
+    term.processId = started;
+    term.output = data => append(decoder.write(Buffer.from(data, 'base64')));
+    term.finish = async (code, cancelled = false, error) => {
+      if (term.finished) return;
+      term.finished = true;
+      term.started = false;
+      term.finish = undefined;
+      job.exitFailed = !!code || !!error;
+      term.append(decoder.end());
+      term.append = term.output = term.processId = undefined;
+      if (cancelled) job.cancelled = true;
+      if (!term.closed) {
+        if (options.close === true || job.cancelled || error) {
+          await close(term, reason.Process, code);
+        } else {
+          const message = code ? 'Exited with code ' + code : 'Completed';
+          emit(term, 'title', { name: task.name + ' · ' + message });
+          if (silent && code) show();
+          retained.set(term.id, term);
+          term.onClose = () => retained.delete(term.id);
+          // Bound retained terminal scrollback across repeated runs.
+          if (retained.size > 32) await retire(retained.values().next().value);
+        }
+      }
+      if (error) ended.reject(new Error(error));
+      else ended.resolve(code);
+    };
+    await api.$acceptTerminalOpened(term.id, undefined, term.name, { name: term.name });
+    return {
+      id: term.id,
+      async run() {
+        if (term.closed) return ended.promise;
+        const env = Object.fromEntries(plan.keys.map(key => [key, plan.env[key] ?? null]));
+        emit(term, 'open', {
+          name: term.name, custom: term.custom, task: true, cwd: plan.cwd,
+          shell: plan.executable, args: plan.args ?? [], strict: false, env,
+        });
+        term.opened = true;
+        if (term.showRequested ?? reveal) show();
+        if (term.custom) await start(term);
+        else for (const text of term.pending.splice(0)) input(term, text);
+        return ended.promise;
+      },
+      async stop() {
+        if (term.closed || term.finished) return;
+        await close(term, reason.User);
+      },
+    };
+  };
+}

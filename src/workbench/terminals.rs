@@ -404,14 +404,18 @@ impl Workbench {
         let pane = self.terminals.panes.get(&key);
         match action {
             Action::Open { config } => {
-                let terminal =
-                    match Terminal::open_extension(&self.workspace.root, &config, window, cx) {
-                        Ok(terminal) => terminal,
-                        Err(error) => {
-                            self.send(json!({"type":"terminal","op":"exit","id":id,"code":1}));
-                            return Err(error);
-                        }
-                    };
+                let terminal = match Terminal::open_extension(
+                    &self.workspace.root,
+                    &config,
+                    window,
+                    cx,
+                ) {
+                    Ok(terminal) => terminal,
+                    Err(error) => {
+                        self.send(json!({"type":"terminal","op":"exit","id":id,"code":1, "error":error.to_string()}));
+                        return Err(error);
+                    }
+                };
                 self.configure_terminal(&terminal, cx);
                 if config.link_provider {
                     terminal.update(cx, |term, cx| term.enable_links(true, cx));

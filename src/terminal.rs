@@ -94,6 +94,7 @@ impl Master {
 }
 
 struct Session {
+    task: bool,
     master: Option<Master>,
     child: Option<Box<dyn Child + Send + Sync>>,
     input: mpsc::Sender<String>,
@@ -112,7 +113,7 @@ impl Session {
         root: &Path,
         size: PtySize,
         mut command: CommandBuilder,
-        shell_integration: bool,
+        stream_output: bool,
     ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
         anyhow::ensure!(root.is_dir(), "Terminal working directory is unavailable");
         let pair = native_pty_system().openpty(size)?;
@@ -140,10 +141,11 @@ impl Session {
             writer,
             keys,
             parser.clone(),
-            shell_integration,
+            stream_output,
         );
         Ok((
             Self {
+                task: false,
                 master: Some(master),
                 child: Some(child),
                 input,
@@ -161,9 +163,9 @@ impl Session {
         mut writer: Box<dyn Write + Send>,
         keys: mpsc::Receiver<String>,
         output: Arc<Mutex<Parser<Replies>>>,
-        shell_integration: bool,
+        stream_output: bool,
     ) -> async_channel::Receiver<Vec<u8>> {
-        let (invalidate, changed) = async_channel::bounded(if shell_integration { 32 } else { 1 });
+        let (invalidate, changed) = async_channel::bounded(if stream_output { 32 } else { 1 });
         thread::spawn(move || {
             let mut buf = [0; 8192];
             loop {
@@ -174,7 +176,7 @@ impl Session {
                         // Only opted-in extension PTYs stream bytes. Preserve
                         // boundaries and backpressure off the UI thread, without
                         // copying private terminal output to the extension host.
-                        if shell_integration {
+                        if stream_output {
                             if invalidate.send_blocking(buf[..len].to_vec()).is_err() {
                                 break;
                             }
@@ -207,14 +209,52 @@ impl Session {
 
     fn close(&mut self) {
         if let Some(mut child) = self.child.take() {
+            let task = self.task;
             // Some platforms give the shell a grace period after SIGHUP.
             thread::spawn(move || {
                 if let Ok(None) = child.try_wait() {
+                    if task {
+                        stop_task_tree(child.as_ref());
+                    }
                     let _ = child.kill();
                 }
                 let _ = child.wait();
             });
         }
+    }
+}
+
+// A task can own a shell and a compiler, or an entire watch pipeline.
+// Only target the private session created for this child by portable-pty.
+#[cfg(unix)]
+fn stop_task_tree(child: &dyn Child) {
+    let Some(pid) = child
+        .process_id()
+        .and_then(|n| i32::try_from(n).ok())
+        .filter(|n| *n > 1)
+    else {
+        return;
+    };
+    // SAFETY: the unreaped child owns its PID. Verify the session and
+    // process group before addressing its descendants.
+    unsafe {
+        if libc::getsid(pid) == pid && libc::getpgid(pid) == pid {
+            libc::killpg(pid, libc::SIGTERM);
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            libc::killpg(pid, libc::SIGKILL);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn stop_task_tree(child: &dyn Child) {
+    use std::os::windows::process::CommandExt;
+    if let (Some(root), Some(pid)) = (std::env::var_os("SystemRoot"), child.process_id()) {
+        let _ =
+            std::process::Command::new(PathBuf::from(root).join("System32").join("taskkill.exe"))
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(0x08000000)
+                .status();
     }
 }
 
@@ -306,17 +346,31 @@ impl Terminal {
                     return;
                 }
             }
-            let _ = this.update(cx, |this, cx| {
-                let code = this
-                    .session
-                    .child
-                    .as_mut()
-                    .and_then(|child| child.try_wait().ok().flatten())
-                    .map(|status| status.exit_code());
-                this.session.close();
-                cx.emit(TerminalEvent::Exit(code));
-                cx.notify();
-            });
+            // EOF can precede the actual process exit. A task may still be
+            // finishing its work after closing stdio. Keep it cancellable
+            // and report the real exit status before starting dependencies.
+            loop {
+                let waiting = this.update(cx, |this, cx| {
+                    let status = this.session.child.as_mut().map(|child| child.try_wait());
+                    if this.session.task && matches!(status, Some(Ok(None))) {
+                        return true;
+                    }
+                    let code = status
+                        .and_then(Result::ok)
+                        .flatten()
+                        .map(|status| status.exit_code());
+                    this.session.close();
+                    cx.emit(TerminalEvent::Exit(code));
+                    cx.notify();
+                    false
+                });
+                if !matches!(waiting, Ok(true)) {
+                    return;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(20))
+                    .await;
+            }
         })
         .detach();
     }

@@ -82,7 +82,14 @@ export async function run(job, api, send, terminals) {
   send({ op: 'started', name: task.name });
   try {
     await api.$onWillStartTask(id);
-    if (plan.custom) job.terminal = await terminals.task(task.name, output);
+    if (terminals.desktopTask) {
+      job.terminal = await terminals.desktopTask(job, output, async pid => {
+        if (!job.pid && pid > 0) {
+          job.pid = pid;
+          await api.$onDidStartTaskProcess({ id, processId: pid });
+        }
+      });
+    } else if (plan.custom) job.terminal = await terminals.task(task.name, output);
     await api.$onDidStartTask(execution, job.terminal?.id ?? -1, task.definition);
     if (job.cancelled) return;
     if (job.terminal) {
@@ -110,14 +117,16 @@ export async function run(job, api, send, terminals) {
     job.pid = child.pid;
     if (job.pid) await api.$onDidStartTaskProcess({ id, processId: job.pid });
     await closed;
-    buffer.flush();
-    if (job.pid) await api.$onDidEndTaskProcess({ id, exitCode: code });
   } catch (err) {
     error = err.message;
     if (!job.terminal) await killProcess(job, true);
   } finally {
     if (job.terminal) await job.terminal.stop().catch(err => { error ??= err.message; });
     buffer.flush();
+    if (job.pid) {
+      try { await api.$onDidEndTaskProcess({ id, exitCode: code }); }
+      catch (err) { error ??= err.message; }
+    }
     job.exitFailed = !!error || !!code;
     job.hasErrors = await problems?.finish();
     try { await api.$OnDidEndTask(execution); }

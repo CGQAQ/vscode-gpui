@@ -83,6 +83,15 @@ impl Tasks {
     }
 
     #[cfg(feature = "smoke")]
+    pub(super) fn exit_code(&self) -> Option<i32> {
+        if let Phase::Exited(code) = self.phase {
+            code
+        } else {
+            None
+        }
+    }
+
+    #[cfg(feature = "smoke")]
     pub(super) fn contains(&self, text: &str) -> bool {
         self.lines.iter().any(|line| line.contains(text))
     }

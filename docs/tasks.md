@@ -4,6 +4,10 @@ Use **Tasks: Run Task** to choose a task. **Tasks: Run Build Task** (⇧⌘B) an
 
 The **Tasks** panel previews the executable and arguments, working directory and names of overridden environment variables. For a custom execution it shows the extension and task definition. Review them and click **Run** or **Cancel**. This also applies to calls from the VS Code tasks API. Opening a workspace never runs its tasks automatically.
 
+On the desktop, each approved process or shell task runs in a real terminal. Click its pane to type, paste, resize or send **Ctrl+C**. Extension pseudoterminals receive keyboard input and resize events too. Closing a running task terminal cancels that task. Parallel steps have separate terminals. The **Tasks** panel combines the log for the whole group, and problem matchers read the same output.
+
+Use `presentation.focus` to focus a task terminal automatically. `presentation.reveal` accepts `always`, `silent` (show on nonzero exit) and `never`. The next shared run replaces a completed shared terminal with a fresh pane. Set `presentation.panel` to `dedicated` to replace only that task’s pane, or `new` to keep previous runs. The workbench retains up to 32 completed task panes. Set `presentation.close` to close the pane on exit.
+
 Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, and click **Stop** or run **Tasks: Terminate Task** to cancel. The same panel is available from **Tasks: Show Task Output**.
 
 On Windows, shell tasks default to Windows PowerShell without a startup profile. Use a process task to pass arguments directly to an executable. **Stop** uses Windows taskkill to end the running task and its child processes. If taskkill is unavailable, only the launched process is stopped.
@@ -145,8 +149,8 @@ Running the task again clears its previous findings and leaves unrelated diagnos
 
 - Local JSONC tasks use version 2.0.0, including process and shell tasks, group selection, platform overrides, environment, working directory, shell choice and common workspace, environment and active-file variables. Shell command lines are evaluated by the configured shell. Process arguments are passed directly.
 - The host uses the Code - OSS task APIs for provider activation, discovery, resolution, execution, task start and end, process start and end, and termination. It supports `ProcessExecution`, `ShellExecution` and `CustomExecution`. Custom executions use extension pseudoterminals. The panel runs one task or group at a time and shows combined plain-text output, with a bounded tail of 2,000 lines. High-volume output may be truncated.
-- Password inputs and interactive process stdin are unavailable. Use a terminal for interactive commands.
-- Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host. Contributed profiles, links in extension terminals and session-scoped environment collections are supported. Split terminal locations remain unavailable.
+- Password configuration inputs are unavailable. The desktop PTY combines stdout and stderr. A standalone host without a desktop terminal uses separate output pipes and closed stdin.
+- Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host. Contributed profiles, links in extension terminals and session-scoped environment collections are supported. Extensions can split a terminal beside a parent terminal or the active pane.
 
 Only load trusted extensions. Task approval applies to the tasks API. Extensions can also start their own processes and terminals with your account's permissions. Closing the workbench or restarting its host ends the current task and extension terminals.
 

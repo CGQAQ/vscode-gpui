@@ -1097,6 +1097,7 @@ impl Host {
                 .unwrap_or_else(|| "node".into())
         };
         let mut command = Command::new(node);
+        command.env("CODE_GPUI_TASK_TERMINALS", "1");
         command.env("CODE_GPUI_WINDOW_FOCUSED", if focused { "1" } else { "0" });
         command.env("CODE_GPUI_WINDOW_ACTIVE", if active { "1" } else { "0" });
         command.env(

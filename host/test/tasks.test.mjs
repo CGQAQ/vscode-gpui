@@ -129,6 +129,24 @@ function lifecycleFixture(p) {
   return dir;
 }
 
+test('desktop task process events use the native PID and exit status for the approved execution', async t => {
+  const p = project(t);
+  p.env = { CODE_GPUI_TASK_TERMINALS: '1' };
+  const h = await launch(t, p, lifecycleFixture(p));
+  h.command('lifecycle.run');
+  h.result(await h.next('taskConfirm'), true);
+  const { event } = await h.next('terminal');
+  assert.equal(event.op, 'open');
+  assert.equal(event.task, true);
+  const id = event.id;
+  h.send({ type: 'terminal', op: 'pid', id, pid: 321 });
+  h.send({ type: 'terminal', op: 'exit', id, code: 7 });
+  assert.deepEqual(await h.message(), [
+    ['start', true, 1], ['pid', true], ['exit', 7], ['end', true, 0],
+  ]);
+  await h.stop();
+});
+
 for (const via of ['extension', 'workbench']) {
   test('Task and process lifecycle events with termination from the ' + via, async t => {
     const p = project(t);

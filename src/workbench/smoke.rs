@@ -1322,6 +1322,63 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_TASK_TERMINAL_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/tasks.json"),
+            json!({"version":"2.0.0","tasks":[{
+                "label":"Ask for a build target","type":"process","command":"node","group":"build",
+                "presentation":{"focus":true},
+                "args":["-e", r#"if (!process.stdin.isTTY) process.exit(3);
+                console.log('Target?');
+                process.stdin.once('data', data => {
+                    console.log('Building ' + data.toString().trim());
+                    process.exit(7);
+                })"#]
+            }]})
+            .to_string(),
+        )
+        .unwrap();
+        for cancel in [false, true] {
+            key(cx, "cmd-shift-b");
+            wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+            key(cx, "enter");
+            wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
+            view.update(cx, |app, cx| {
+                app.answer_task(app.tasks.reviewing().unwrap(), true, cx);
+            });
+            wait_for!(|app: &Workbench, cx: &App| app.bottom == Bottom::Terminal
+                && app
+                    .active_terminal()
+                    .is_some_and(|t| t.read(cx).contents().contains("Target?"))
+                && app.tasks.contains("Target?"));
+            if cancel {
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| app.close_terminal(w, cx))
+                    .unwrap();
+                wait_for!(
+                    |app: &Workbench, _: &App| !app.tasks.busy() && app.active_terminal().is_none()
+                );
+            } else {
+                key(cx, "d");
+                key(cx, "e");
+                key(cx, "v");
+                key(cx, "enter");
+                wait_for!(|app: &Workbench, cx: &App| !app.tasks.busy()
+                    && app.tasks.contains("Building dev")
+                    && app
+                        .active_terminal()
+                        .is_some_and(|t| t.read(cx).contents().contains("Building dev")));
+                draw(cx, "interactive-task");
+                view.read_with(cx, |app, _| assert_eq!(app.tasks.exit_code(), Some(7)));
+            }
+        }
+        println!(
+            "Verified task PTY, keyboard input, output mirroring, exit code, reuse and cancellation."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TASK_INPUTS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         fs::create_dir_all(root.join(".vscode")).unwrap();
@@ -6306,6 +6363,12 @@ async fn exercise(
         app.answer_task(request, true, cx);
     });
     wait_for!(|a: &Workbench, _: &App| !a.tasks.busy() && a.tasks.contains("Task output"));
+    wait_for!(|a: &Workbench, cx: &App| a
+        .active_terminal()
+        .is_some_and(|term| term.read(cx).contents().contains("Task output")));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.close_terminal(w, cx))
+        .unwrap();
     view.update(cx, |app, _| app.execute("fixture.pty"));
     wait_for!(|a: &Workbench, cx: &App| a
         .active_terminal()
