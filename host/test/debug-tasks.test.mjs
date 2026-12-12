@@ -234,3 +234,21 @@ test('Stop Debugging cancels a watcher still waiting for its first ready signal'
   assert.deepEqual(await h.message(), { started: false, active: false });
   await h.stop();
 });
+
+test('debug launch waits for a search matcher on the final unterminated line', async t => {
+  const build = task('Build', {
+    problemMatcher: { base: '$gcc', fileLocation: 'search' },
+    args: ['-e', "process.stderr.write('index.c:1:1: error: build failed')"],
+  });
+  const { h, second, start, finish } = await fixture(t, { preLaunchTask: 'Build' }, [build]);
+  mkdirSync(join(second, 'src'));
+  const path = join(second, 'src', 'index.c');
+  writeFileSync(path, '');
+  await start();
+  h.result(await h.next('taskConfirm'), true);
+  assert.equal((await finish()).code, 0);
+  assert.equal((await h.next('diagnostics')).items[0].path, path);
+  assert.match((await h.next('message')).text, /problem matcher/);
+  assert.deepEqual(await h.message(), { started: false, active: false });
+  await h.stop();
+});

@@ -6000,8 +6000,8 @@ async fn exercise(
             "command":"node","args":["-e", "console.log('Preparation complete')"]
         },{
             "label":"Build sample","type":"process","group":"build",
-            "dependsOn":"Prepare sample", "problemMatcher":"$gcc",
-            "command":"node","args":["-e", "console.log('Build complete'); console.log('src/main.rs:2:3: warning: sample compiler warning')"]
+            "dependsOn":"Prepare sample", "problemMatcher":{"base":"$gcc","fileLocation":"search"},
+            "command":"node","args":["-e", "console.log('Build complete'); console.log('main.rs:2:3: warning: sample compiler warning')"]
         }]})
         .to_string(),
     )

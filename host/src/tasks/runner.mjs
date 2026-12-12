@@ -72,7 +72,7 @@ export async function run(job, api, send, terminals) {
   const { execution, plan } = job;
   const { id, task } = execution;
   const buffer = outputBuffer(send);
-  const problems = job.matcher.start(job.watch);
+  const problems = job.matcher.start(job.watch, () => job.cancelled);
   function output(chunk, stream = 0) {
     buffer.append(chunk);
     problems?.append(chunk, stream);
@@ -119,7 +119,7 @@ export async function run(job, api, send, terminals) {
     if (job.terminal) await job.terminal.stop().catch(err => { error ??= err.message; });
     buffer.flush();
     job.exitFailed = !!error || !!code;
-    job.hasErrors = problems?.finish();
+    job.hasErrors = await problems?.finish();
     try { await api.$OnDidEndTask(execution); }
     finally { send({ op: 'ended', code, error, cancelled: !!job.cancelled }); }
   }

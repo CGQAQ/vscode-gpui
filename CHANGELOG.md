@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.143.0
+
+Task problem matchers can find nested source files from compiler filenames or path suffixes. Searches honor workspace folders and exclusions, refresh between watch builds and finish before dependent tasks or debugging proceed.
+
 ## 0.142.0
 
 Extensions can use window.showWorkspaceFolderPick to choose a project by name or path. Duplicate labels show full paths and the extension receives the original workspace folder object. Typing in a picker now focuses the best match even when the previous item still matches.

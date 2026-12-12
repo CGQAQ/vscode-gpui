@@ -135,6 +135,10 @@ For a tool that prints a filename followed by several lines like `12:4 warning U
 }
 ```
 
+If a compiler prints only a filename or the end of a path, set `"fileLocation": "search"` in the matcher. For example, `"fileLocation": ["search", { "include": ["${workspaceFolder:Library}/src", "${cwd}"], "exclude": "${workspaceFolder:Library}/src/build" }]` searches the Library source tree first and skips the build directory.
+
+Use directory paths inside the workspace. The lookup skips symlinks, visits directories in the specified order and uses the first matching filename or path suffix. A miss keeps the original diagnostic path. Each watch build refreshes its index. A scan stops with a warning at 32,768 entries, 8 MiB of path text or two seconds.
+
 Running the task again clears its previous findings and leaves unrelated diagnostics intact. The panel accepts up to 8 matchers and 256 findings per run. It bounds retained output and regex evaluation time. Very long lines or bursts can be skipped.
 
 ## Coverage

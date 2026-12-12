@@ -4,6 +4,7 @@ import { Script } from 'node:vm';
 import { URI } from 'vs/base/common/uri.js';
 import { namedFolder } from '../workspace.mjs';
 import { taskFolder } from './configuration.mjs';
+import { problemSearch } from './problem-search.mjs';
 
 const typescript = {
   source: 'ts',
@@ -131,19 +132,20 @@ function sequence(pattern) {
   };
 }
 
-function compile(rule, workspace, cwd, layout, named) {
+function compile(rule, workspace, cwd, layout, named, warn) {
   if (rule.pattern == null && (rule.background || rule.watching)) return;
   const pattern = sequence(rule.pattern);
   const location = rule.fileLocation;
   const [mode, directory] = Array.isArray(location) ? location : [location];
   if (typeof directory === 'string' && directory.length > 4096) throw new Error('Task problem matcher path is too long');
-  const root = typeof directory === 'string'
-    ? resolve(workspace, directory.replace(/\$\{(cwd|workspaceFolder|workspaceRoot)(?::([^}]+))?}/g,
-      (_, key, name) => key === 'cwd' ? cwd : name ? namedFolder(layout, name) : workspace))
-    : named ? cwd : workspace;
+  const substitute = value => value.replace(/\$\{(cwd|workspaceFolder|workspaceRoot)(?::([^}]+))?}/g,
+    (_, key, name) => key === 'cwd' ? cwd : name ? namedFolder(layout, name) : workspace);
+  const search = typeof mode === 'string' && mode.toLowerCase() === 'search'
+    ? problemSearch(directory, workspace, layout, substitute, warn) : undefined;
+  const root = typeof directory === 'string' ? resolve(workspace, substitute(directory)) : named && !search ? cwd : workspace;
   const source = [rule.source, rule.owner, 'task'].find(value => typeof value === 'string' && value).slice(0, 100);
   return {
-    ...pattern,
+    ...pattern, search,
     marker(data) {
       const { file, message } = data;
       if (!file || !message || file.includes('\0') || (mode === 'absolute' && !isAbsolute(file))) return;
@@ -183,7 +185,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     for (const config of configured.slice(0, 8)) {
       try {
         const rule = definition(config);
-        const matcher = compile(rule, root, cwd, workspace, typeof config === 'string' || config?.base);
+        const matcher = compile(rule, root, cwd, workspace, typeof config === 'string' || config?.base, warn);
         if (matcher) rules.push(matcher);
         const watcher = rule.background ?? rule.watching;
         if (task.isBackground && watcher) monitors.push({
@@ -198,18 +200,18 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     }
     return {
       watching: !!monitors.length,
-      start(watch) {
+      start(watch, cancelled) {
         // Only an approved rerun may replace this task's previous findings.
         if (owners.has(key)) {
           diagnostics.$clear(owners.get(key));
           owners.delete(key);
         }
-        if (rules.length || monitors.length) return collect(key, rules, monitors, watch);
+        if (rules.length || monitors.length) return collect(key, rules, monitors, watch, cancelled);
       },
     };
   };
 
-  function collect(key, rules, monitors, watch) {
+  function collect(key, rules, monitors, watch, cancelled) {
     const patterns = rules.flatMap(rule => rule.regexps);
     const monitorStart = patterns.length;
     const multiline = monitorStart > rules.length;
@@ -224,6 +226,9 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     const pending = ['', ''];
     const endedCR = [false, false];
     const batch = [];
+    const searching = rules.some(rule => rule.search);
+    const stopSearch = () => disabled || cancelled();
+    let work = Promise.resolve(), queued = 0;
     function disable(message) {
       disabled = true;
       warn(new Error(message));
@@ -245,6 +250,26 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
       if (disabled || (!watch && count >= 256)) return;
       if (final) pending.forEach((line, stream) => { if (line) enqueue(line, stream); });
       if (!batch.length || disabled) return;
+      const lines = batch.splice(0);
+      if (!searching) {
+        // Without file lookup, process the batch synchronously as it arrives.
+        processLines(lines).catch(error => disable(error.message));
+        return;
+      }
+      // Keep streams, watch boundaries and pre-launch gates in order while
+      // asynchronous directory reads are pending. Bound queued text as well.
+      const size = lines.reduce((sum, line) => sum + 64 + (line.text?.length ?? 0), 0);
+      queued += size;
+      if (queued > 4 * 1024 * 1024) {
+        disable('Too much output while locating task problem files');
+        return;
+      }
+      work = work.then(() => {
+        queued -= size;
+        if (!disabled) return processLines(lines);
+      }).catch(error => disable(error.message));
+    }
+    async function processLines(batch) {
       let matches;
       try {
         const lines = batch.map(line => line.text);
@@ -254,7 +279,9 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         return;
       }
       const changed = new Set();
+      const snapshots = searching ? new Map() : undefined;
       for (const [j, { stream }] of batch.entries()) {
+        if (!watch && count >= 256) break;
         const idle = monitors.length && !monitors.some(m => m.active);
         for (const [i, monitor] of monitors.entries()) {
           if (matches[monitorStart + 2 * i][j]) monitor.active = true;
@@ -262,7 +289,10 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         if (idle && monitors.some(m => m.active)) {
           // A fresh build replaces this task's findings only.
           if (markers.size) diagnostics.$clear(owner);
-          for (const rule of rules) rule.reset();
+          for (const rule of rules) {
+            rule.reset();
+            rule.search?.reset();
+          }
           markers.clear();
           changed.clear();
           errors = false;
@@ -274,7 +304,9 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
           offset += rule.regexps.length;
           const item = data && rule.marker(data);
           if (!item) continue;
-          const { path, applyTo, marker } = item;
+          const { applyTo, marker } = item;
+          const path = rule.search ? (await rule.search.find(data.file, snapshots, stopSearch) ?? item.path) : item.path;
+          if (disabled) return;
           if ((applyTo === 'openDocuments' && !isOpen(path)) || (applyTo === 'closedDocuments' && isOpen(path))) continue;
           if (marker.severity === 8) errors = true;
           if (count >= 256) continue;
@@ -292,7 +324,6 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         }
         if (ended && !monitors.some(m => m.active)) watch.ready(errors);
       }
-      batch.length = 0;
       if (!changed.size) return;
       owners.set(key, owner);
       diagnostics.$changeMany(owner, [...changed].map(path => [URI.file(path), markers.get(path)]));
@@ -310,9 +341,10 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         }
         timer ??= setTimeout(flush, 100);
       },
-      finish() {
+      async finish() {
         flush(true);
-        return errors;
+        await work;
+        return errors || (searching && disabled);
       },
     };
   }
