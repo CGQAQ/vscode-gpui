@@ -90,7 +90,7 @@ await build({
         return { loader: 'ts', contents: `import { checkpointCustomBackup } from ${adapter};\n` +
           source.replace(create, 'const destination = entry.getNewBackupUri(); ' + create)
           .replace(dest, 'destination')
-          .replace(update, `if (!await checkpointCustomBackup(entry.document.uri, viewType, backup.id, destination)) {
+          .replace(update, `if (!await checkpointCustomBackup(entry.document.uri, viewType, backup.id, destination, () => entry.disposeBackup())) {
             backup.delete();
             throw new CancellationError();
           }

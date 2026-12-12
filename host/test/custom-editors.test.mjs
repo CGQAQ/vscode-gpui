@@ -140,6 +140,68 @@ async function backup(t) {
   return { p, path, h, panel, draft: request.draft };
 }
 
+test('Save As keeps the source on disk and retires the old backup only after the new editor attaches', async t => {
+  const { p, path, h, panel, draft } = await backup(t);
+  const dest = join(p.root, 'copy.bytegrid');
+  await h.next('postMessage');
+  h.send({ type: 'customAction', id: panel.id, action: 'saveAs', destination: dest, revision: 1 });
+  const saved = await panelFor(h, dest, true);
+  assert.deepEqual(saved.data.bytes, [73, 255]);
+  const request = await h.next('customSavedAs');
+  assert.equal(request.targetId, saved.id);
+  assert.equal(request.path, dest);
+  assert.ok(existsSync(new URL(draft.backupId)));
+  h.result(request);
+  const state = await h.next('customState');
+  assert.equal(state.close, true);
+  assert.equal(state.dirty, false);
+  assert.equal(state.savedAs, saved.id);
+  h.send({ type: 'dispose', id: panel.id });
+  await h.stop();
+  assert.equal(existsSync(new URL(draft.backupId)), false);
+  assert.deepEqual([...readFileSync(path)], [0, 255]);
+  assert.deepEqual([...readFileSync(dest)], [73, 255]);
+});
+
+for (const edit of [true, false]) {
+  test('Save As keeps the dirty source after ' + (edit ? 'a newer edit' : 'the destination is refused'), async t => {
+    const { p, path, h, panel, draft } = await backup(t);
+    await h.next('postMessage');
+    const dest = join(p.root, 'copy.bytegrid');
+    h.send({ type: 'customAction', id: panel.id, action: 'saveAs', destination: dest, revision: 1 });
+    await panelFor(h, dest, true);
+    const request = await h.next('customSavedAs');
+    if (edit) {
+      panel.post({ type: 'edit', index: 1, value: 12 });
+      assert.equal((await h.next('customState')).dirty, true);
+    }
+    h.result(request, null, edit);
+    assert.match((await h.next('message')).text, /original editor/);
+    assert.ok(existsSync(new URL(draft.backupId)));
+    const next = await h.next('customBackup');
+    assert.equal(next.revision, edit ? 2 : 1);
+    assert.deepEqual([...readFileSync(new URL(next.draft.backupId))], [73, edit ? 12 : 255]);
+    h.result(next);
+    await h.stop();
+    assert.deepEqual([...readFileSync(path)], [0, 255]);
+    assert.deepEqual([...readFileSync(dest)], [73, 255]);
+  });
+}
+
+test('Save As refuses stale requests and a newly occupied destination', async t => {
+  const { p, path, h, panel } = await backup(t);
+  const destination = join(p.root, 'occupied.bytegrid');
+  writeFileSync(destination, Buffer.from([8]));
+  const send = revision => h.send({ type: 'customAction', id: panel.id, action: 'saveAs', destination, revision });
+  send(0);
+  assert.match((await h.next('error')).text, /Stale/);
+  send(1);
+  assert.match((await h.next('error')).text, /destination changed/);
+  assert.deepEqual([...readFileSync(path)], [0, 255]);
+  assert.deepEqual([...readFileSync(destination)], [8]);
+  await h.stop(/Error: (Stale Save As request|Save As destination changed[^\n]*)/g);
+});
+
 test('restore dirty provider bytes after a host crash and save the restored model', async t => {
   const { p, path, h, draft } = await backup(t);
   await h.crash();

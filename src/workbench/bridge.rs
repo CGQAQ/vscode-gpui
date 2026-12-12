@@ -904,7 +904,19 @@ impl Workbench {
                     self.message("warn", format!("Could not back up custom editor. {e}"), cx);
                 }
             }
-            Event::CustomState { id, revision, dirty, close } => {
+            Event::CustomSavedAs { request_id, id, target_id, path, revision } => {
+                let attached = id != target_id && self.panel_index(&target_id)
+                    .and_then(|ix| self.tabs[ix].binary()).is_some_and(|editor| editor.path == path);
+                if attached {
+                    self.record_recent(recent::Entry::File(path.clone()), cx);
+                    self.workspace.refresh();
+                    self.refresh_git(cx);
+                }
+                let current = self.panel_index(&id).and_then(|ix| self.tabs[ix].binary())
+                    .is_some_and(|editor| editor.revision == revision && editor.path != path);
+                self.reply(request_id, attached && current, Value::Null);
+            }
+            Event::CustomState { id, revision, dirty, close, saved_as } => {
                 if let Some(ix) = self.panel_index(&id)
                     && let Tab::Custom(editor) = &mut self.tabs[ix]
                 {
@@ -926,7 +938,16 @@ impl Workbench {
                     if !dirty {
                         self.refresh_git(cx);
                         if close {
-                            self.remove(ix, window, cx);
+                            if let Some(target) = saved_as.as_deref().and_then(|id| self.panel_index(id))
+                                && target != ix
+                            {
+                                // Keep the source tab's position, group and pin.
+                                self.tabs.swap(ix, target);
+                                self.discard_tab(target, window, cx);
+                                self.activate(ix - usize::from(target < ix), false, window, cx);
+                            } else {
+                                self.remove(ix, window, cx);
+                            }
                         }
                     }
                 }

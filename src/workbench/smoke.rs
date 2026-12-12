@@ -1018,6 +1018,46 @@ async fn exercise(
             )
         });
         println!("Verified provider backup, dirty restart recovery, save and metadata cleanup.");
+        let copy = root.join("recovered.bytegrid");
+        view.read_with(cx, |app, _| {
+            let editor = app.tabs[app.active].binary().unwrap();
+            app.send(json!({"type":"webviewMessage","id":editor.pane.id,
+                "message":{"type":"edit","index":1,"value":12}}));
+        });
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .binary()
+            .is_some_and(|editor| editor.dirty && editor.backed_up));
+        fs::write(&path, [7, 8, 9]).unwrap();
+        let original = view
+            .downgrade()
+            .update_in(cx, |app, w, cx| {
+                let ix = app.active;
+                let id = app.tabs[ix].tab_id();
+                app.tab_action(&tabs::TabAction::Pin(id, true), w, cx);
+                app.save(ix, Some(copy.clone()), w, cx).unwrap();
+                ix
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.index(&path).is_none()
+            && app.index(&copy) == Some(original)
+            && app.active == original
+            && app.tabs[original].binary().is_some_and(|e| !e.dirty));
+        assert_eq!(fs::read(&path).unwrap(), [7, 8, 9]);
+        assert_eq!(fs::read(&copy).unwrap(), [79, 12]);
+        view.read_with(cx, |app, _| {
+            assert!(app.groups.is_pinned(original));
+            assert!(
+                app.session
+                    .as_ref()
+                    .unwrap()
+                    .custom_drafts()
+                    .unwrap()
+                    .is_empty()
+            );
+        });
+        println!(
+            "Verified binary Save As preserves the changed source file and pinned tab position."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_EDITOR_SWITCH_PROBE").is_some() {

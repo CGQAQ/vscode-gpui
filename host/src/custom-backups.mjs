@@ -16,9 +16,9 @@ export function registerBackupWriter(uri, viewType, write) {
   };
 }
 
-export async function checkpointCustomBackup(uri, viewType, backupId, destination) {
+export async function checkpointCustomBackup(uri, viewType, backupId, destination, retire) {
   const write = writers.get(key(uri, viewType));
-  return !!write && typeof backupId === 'string' && !!backupId && backupId.length <= 16384 && write(backupId, backupId === destination.toString());
+  return !!write && typeof backupId === 'string' && !!backupId && backupId.length <= 16384 && write(backupId, backupId === destination.toString(), retire);
 }
 
 // A provider may return any opaque ID, including a URI. Only inspect an ID

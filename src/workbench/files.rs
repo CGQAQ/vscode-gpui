@@ -461,6 +461,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         if self.tabs[ix].binary().is_some() {
+            if let Some(path) = destination {
+                return self.save_binary_as(ix, path);
+            }
             self.binary_action(ix, "save", false);
             return Ok(());
         }
@@ -547,11 +550,7 @@ impl Workbench {
         }
         if self.tabs.get(self.active).and_then(Tab::binary).is_some() {
             if save_as {
-                self.message(
-                    "info",
-                    "Save As is unavailable for binary custom editors.",
-                    cx,
-                )
+                self.prompt_binary_save_as(self.active, window, cx);
             } else {
                 self.binary_action(self.active, "save", false);
             }

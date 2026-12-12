@@ -594,11 +594,19 @@ pub enum Event {
         revision: u64,
         draft: Box<CustomDraft>,
     },
+    CustomSavedAs {
+        request_id: u64,
+        id: String,
+        target_id: String,
+        path: PathBuf,
+        revision: u64,
+    },
     CustomState {
         id: String,
         revision: u64,
         dirty: bool,
         close: bool,
+        saved_as: Option<String>,
     },
     SecondaryViews {
         views: Vec<SecondaryView>,

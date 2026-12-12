@@ -120,7 +120,7 @@ Reopen the same folder to restore text tabs, pins, unsaved drafts, selections, n
 
 One window per workspace can back up edits. Code GPUI checks for text changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history, notebooks and webview state are excluded. Text custom editors reopen as text.
 
-In trusted workspaces, editable binary custom editors can also recover unsaved work if the extension supports backups. After 250 ms without another edit, Code GPUI asks the provider to back up the document. Wait for **Keep and Close** before closing or save the file. Reopen the same workspace with the same extension to restore the draft. If the original file changed on disk, saving the draft over it is blocked. If the provider is unavailable, the recovery record stays in your profile.
+In trusted workspaces, editable binary custom editors can also recover unsaved work if the extension supports backups. After 250 ms without another edit, Code GPUI asks the provider to back up the document. Wait for **Keep and Close** before closing or save the file. Reopen the same workspace with the same extension to restore the draft. If the original file changed on disk, saving the draft over it is blocked. Use **File → Save As…** to keep the edited bytes in a separate file. The new file opens in the same tab with the same provider. If the provider is unavailable, the recovery record stays in your profile.
 
 ## Open recent files and workspaces
 

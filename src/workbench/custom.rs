@@ -231,6 +231,68 @@ impl Workbench {
         }
     }
 
+    pub(super) fn prompt_binary_save_as(
+        &self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.tabs[ix].binary() else {
+            return;
+        };
+        let id = editor.pane.id.clone();
+        let prompt = cx.prompt_for_new_path(
+            editor.path.parent().unwrap_or(&self.workspace.root),
+            editor.path.file_name().and_then(|name| name.to_str()),
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(path))) = prompt.await {
+                let _ = this.update(cx, |app, cx| {
+                    if let Some(ix) = app.panel_index(&id)
+                        && let Err(e) = app.save_binary_as(ix, path)
+                    {
+                        app.message("error", e.to_string(), cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn save_binary_as(&self, ix: usize, destination: PathBuf) -> anyhow::Result<()> {
+        use anyhow::{Context as _, ensure};
+        let editor = self.tabs[ix]
+            .binary()
+            .context("The binary editor was closed")?;
+        let target = workspace::canonicalize(destination.parent().context("Invalid destination")?)?
+            .join(destination.file_name().context("Enter a file name")?);
+        let existing = target.try_exists()?;
+        if existing {
+            ensure!(
+                std::fs::symlink_metadata(&target)?.is_file(),
+                "Select a regular file"
+            );
+        }
+        let target = if existing {
+            workspace::canonicalize(target)?
+        } else {
+            target
+        };
+        if target == editor.path {
+            self.binary_action(ix, "save", false);
+            return Ok(());
+        }
+        ensure!(
+            self.index(&target).is_none() && self.notebook_index(&target).is_none(),
+            "The destination is open in another tab"
+        );
+        self.send(
+            json!({"type":"customAction", "id":editor.pane.id, "action":"saveAs",
+            "revision":editor.revision, "destination":target, "overwrite":existing}),
+        );
+        Ok(())
+    }
+
     pub(super) fn binary_action(&self, ix: usize, action: &str, close: bool) {
         if let Some(editor) = self.tabs.get(ix).and_then(Tab::binary) {
             self.send(

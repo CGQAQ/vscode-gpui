@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync, statSync } from 'node:fs';
-import { basename } from 'node:path';
+import { constants, lstatSync, realpathSync, statSync } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { match } from 'vs/base/common/glob.js';
 import { URI } from 'vs/base/common/uri.js';
@@ -23,7 +24,7 @@ function matches(path, editor) {
 // closures and assigns opaque edit IDs. Discard unreachable IDs after branching.
 function customDocument({ api, uri, viewType, id, send, editable, recovery, request, restored, owner, storage, stamp }) {
   const path = uri.fsPath;
-  let timer, writing, disposed = false;
+  let timer, writing, retireBackup, disposed = false;
   function cancel() {
     clearTimeout(timer);
     if (!writing?.commit) writing?.source.cancel();
@@ -43,7 +44,7 @@ function customDocument({ api, uri, viewType, id, send, editable, recovery, requ
     const source = new CancellationTokenSource();
     const state = writing = { source };
     const version = revision;
-    const unregister = registerBackupWriter(uri, viewType, async (backupId, local) => {
+    const unregister = registerBackupWriter(uri, viewType, async (backupId, local, retire) => {
       if (source.token.isCancellationRequested || disposed || version !== revision) return false;
       const draft = { path, viewType, extension: owner, backupId, stamp, local };
       if (local && !localBackup(draft, storage)) return false;
@@ -51,6 +52,7 @@ function customDocument({ api, uri, viewType, id, send, editable, recovery, requ
       const { ok, value } = await state.commit;
       if (!ok && value !== 'rejected') throw new Error('Checkpoint interrupted');
       if (ok) {
+        retireBackup = retire;
         recovery.set(path, draft);
         if (restored && restored.backupId !== backupId) retireRestored(restored, storage, send);
         restored = undefined;
@@ -76,13 +78,17 @@ function customDocument({ api, uri, viewType, id, send, editable, recovery, requ
   const history = [];
   let cursor = 0, saved = restored ? -1 : 0, revision = 0, busy = false;
   const dirty = () => cursor !== saved;
-  function publish(close = false) {
+  function publish(close = false, savedAs) {
     if (!dirty()) {
+      // Code - OSS handles backup deletion on save, revert and undo. Save
+      // As leaves the old document intact until the new panel is attached.
+      if (savedAs) retireBackup?.();
+      retireBackup = undefined;
       recovery?.delete(path);
       retireRestored(restored, storage, send);
       restored = undefined;
     }
-    send({ type: 'customState', id, revision, dirty: dirty(), close: close && !dirty() });
+    send({ type: 'customState', id, revision, dirty: dirty(), close: close && !dirty(), savedAs });
     schedule();
   }
   function change(edit) {
@@ -99,8 +105,8 @@ function customDocument({ api, uri, viewType, id, send, editable, recovery, requ
     }
     publish();
   }
-  async function run(action, close) {
-    if (!editable) return false;
+  async function run(action, close, saveCopy) {
+    if (!editable && !saveCopy) return false;
     if (busy) throw new Error('An editor operation is already running');
     busy = true;
     const base = revision;
@@ -109,7 +115,17 @@ function customDocument({ api, uri, viewType, id, send, editable, recovery, requ
       // Once a checkpoint is on the wire, finish publishing it before save
       // or undo can retire it. A slow provider still writing may be cancelled.
       if (writing?.commit) await writing.done.catch(() => {});
-      if (action === 'save') {
+      if (saveCopy) {
+        if (disposed || base !== revision) throw new Error('The original editor changed before Save As');
+        const targetId = await saveCopy(editable, base);
+        if (!disposed && revision === base && targetId) {
+          saved = cursor;
+          publish(true, targetId);
+          return true;
+        }
+        send({ type: 'message', level: 'warn', text: 'Saved a copy. The original editor was not replaced.' });
+        return false;
+      } else if (action === 'save') {
         if (fileStamp(path) !== stamp) throw new Error('File changed on disk. The custom editor draft was kept.');
         await api.$onSave(uri, viewType, CancellationToken.None);
         stamp = fileStamp(path);
@@ -260,13 +276,48 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     }
   }
 
+  async function saveAs(editor, event, editable, revision) {
+    const { destination, overwrite } = event;
+    if (event.revision !== revision || !isAbsolute(destination)) throw new Error('Stale Save As request');
+    const path = URI.file(join(realpathSync(dirname(destination)), basename(destination))).fsPath;
+    const before = lstatSync(path, { throwIfNoEntry: false });
+    if (before && (!before.isFile() || before.nlink !== 1 || !overwrite)) {
+      throw new Error('Save As destination changed or is not a regular, unlinked file');
+    }
+    const dest = before ? URI.file(realpathSync(path)).fsPath : path;
+    if (dest === editor.path || editors.has(dest) || opening.has(dest) || docs.has(dest) || recovery?.has(dest)) {
+      throw new Error('The destination is already open or has a recovery copy');
+    }
+    opening.add(dest);
+    try {
+      if (editable) {
+        await api.$onSaveAs(URI.file(editor.path), editor.viewType, URI.file(dest), CancellationToken.None);
+      } else {
+        await copyFile(editor.path, dest, overwrite ? 0 : constants.COPYFILE_EXCL);
+      }
+    } finally {
+      opening.delete(dest);
+    }
+    if (!lstatSync(dest).isFile() || docs.has(dest) || editors.has(dest)) return;
+    await open({ path: dest, viewType: editor.viewType });
+    // Providers can resolve before their first webview HTML assignment.
+    await new Promise(resolve => setImmediate(resolve));
+    const targetId = editors.get(dest)?.id;
+    if (targetId && (await request({ type: 'customSavedAs', id: editor.id, targetId, path: dest, revision })).ok) {
+      return targetId;
+    }
+  }
   function focused() {
     return [...editors.values()].find(editor => panels.focused() === editor.id);
   }
   return {
     open, restore,
     focused,
-    run: ({ id, action, close }) => [...editors.values()].find(editor => editor.id === id)?.model?.run(action, close),
+    run(event) {
+      const editor = [...editors.values()].find(item => item.id === event.id);
+      return editor?.model?.run(event.action, event.close, event.action === 'saveAs'
+        ? (editable, revision) => saveAs(editor, event, editable, revision) : undefined);
+    },
     service: {
       $registerTextEditorProvider(_extension, viewType, options) { providers.set(viewType, { binary: false, options }); },
       $registerCustomEditorProvider(extension, viewType, options) {

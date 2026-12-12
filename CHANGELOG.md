@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.117.0
+
+Use Save As in binary custom editors to write a new file through the extension, including when the original file changed externally. The new editor takes the original tab’s position and pin. If another edit arrives while saving, the original stays open with the new changes.
+
 ## 0.116.0
 
 Editable binary custom editors can restore unsaved work after a crash or restart. Keep and Close becomes available once the provider backup is recorded. Changed files on disk are protected, and missing local backups open the saved file with a warning.
