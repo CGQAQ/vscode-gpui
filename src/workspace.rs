@@ -3,6 +3,7 @@
 
 pub mod operations;
 mod project;
+pub mod resource;
 pub use project::Project;
 pub mod search;
 

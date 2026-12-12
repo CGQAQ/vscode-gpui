@@ -239,6 +239,25 @@ impl Workbench {
         }
     }
 
+    pub(super) fn moved_save(
+        &mut self,
+        old: &Path,
+        ix: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let review = self.saves.review.contains_key(old);
+        self.cancel_save(old);
+        if review
+            && let Some(Tab::Doc(doc)) = self.tabs.get(ix)
+            && let Some(path) = &doc.path
+        {
+            self.saves.review.insert(path.clone(), doc.version);
+        } else {
+            self.auto_save(ix, Reason::Delay, w, cx);
+        }
+    }
+
     pub(super) fn cancel_save(&mut self, path: &Path) {
         self.saves.review.remove(path);
         self.saves.delays.remove(path);

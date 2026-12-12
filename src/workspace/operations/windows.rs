@@ -123,20 +123,43 @@ pub fn create(root: &Path, parent: &Path, name: &str, folder: bool) -> Result<Pa
     Ok(path)
 }
 
+pub(in crate::workspace) fn create_file(root: &Path, path: &Path) -> Result<File> {
+    let _handles = directory(root, path.parent().context("Missing parent folder")?)?;
+    validate_name(
+        path.file_name()
+            .and_then(|s| s.to_str())
+            .context("Invalid file name")?,
+    )?;
+    Ok(File::create_new(path)?)
+}
+
 pub fn rename(root: &Path, path: &Path, name: &str) -> Result<PathBuf> {
     validate_name(name)?;
-    let _handles = entry(root, path)?;
     let destination = path.with_file_name(name);
+    move_file(root, path, &destination)?;
+    Ok(destination)
+}
+
+pub(in crate::workspace) fn move_file(root: &Path, path: &Path, destination: &Path) -> Result<()> {
+    let _handles = entry(root, path)?;
+    let _target = directory(root, destination.parent().context("Missing parent folder")?)?;
+    validate_name(
+        destination
+            .file_name()
+            .and_then(|s| s.to_str())
+            .context("Invalid file name")?,
+    )?;
+
     // SAFETY: both absolute paths live through the call. Omitting
     // MOVEFILE_REPLACE_EXISTING makes the collision check atomic.
     unsafe {
         MoveFileExW(
             &HSTRING::from(path),
-            &HSTRING::from(destination.as_path()),
+            &HSTRING::from(destination),
             MOVE_FILE_FLAGS(0),
         )?;
     }
-    Ok(destination)
+    Ok(())
 }
 
 fn recycle(root: &Path, path: &Path) -> Result<()> {

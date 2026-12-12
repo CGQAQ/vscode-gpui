@@ -168,6 +168,10 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/virtual-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_RESOURCE_EDIT_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/resource-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_WORKSPACE_SNIPPET_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture")];
@@ -1309,6 +1313,51 @@ async fn exercise(
         assert_eq!(fs::read(&file).unwrap(), original);
         println!(
             "Verified read-only snapshots and writable providers, editor and workspace edits, native typing, save, UTF-16, reload and local file isolation."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_RESOURCE_EDIT_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let source = root.join("notes.txt");
+        let moved = root.join("src/moved.txt");
+        let created = root.join("generated.txt");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&source, None, w, cx));
+                app.focus_editor(w, cx);
+            })
+            .unwrap();
+        draw(cx, "");
+        key(cx, "x");
+        let original = view.read_with(cx, |app, _| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert!(doc.dirty());
+            app.execute("test.resources");
+            doc.text.to_string()
+        });
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#""resourceEdit":true"#)));
+        view.read_with(cx, |app, _| {
+            assert!(
+                app.output
+                    .iter()
+                    .any(|s| s.contains(r#"["rename moved.txt","create generated.txt"]"#))
+            );
+            assert_eq!(app.active_path(), Some(moved.as_path()));
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert_eq!(doc.text.as_str(), format!("pre post {original}"));
+            let generated = app.tabs[app.index(&created).unwrap()].doc().unwrap();
+            assert!(generated.dirty() && generated.saved.bom && generated.saved.crlf);
+            assert_eq!(generated.text.as_str(), "😀 new base\n");
+        });
+        assert!(!source.exists());
+        assert_eq!(fs::read_to_string(&moved).unwrap(), "abc 😀  \n");
+        assert_eq!(fs::read_to_string(&created).unwrap(), "\u{feff}😀 base\r\n");
+        draw(cx, "resource-edit");
+        println!(
+            "Verified ordered file operations, dirty rename, BOM creation, edit snapshots and extension notifications."
         );
         return;
     }

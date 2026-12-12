@@ -441,7 +441,7 @@ fn remap(path: &Path, old: &Path, new: &Path) -> PathBuf {
 }
 
 impl Workbench {
-    fn remap_entry(
+    pub(super) fn remap_entry(
         &mut self,
         old: &Path,
         new: Option<&Path>,
@@ -450,12 +450,14 @@ impl Workbench {
     ) {
         self.workspace.remap(old, new);
         if let Some(new) = new {
+            let mut moved = Vec::new();
             for (ix, tab) in self.tabs.iter_mut().enumerate() {
                 let Tab::Doc(doc) = tab else { continue };
                 let Some(path) = doc.path.as_ref().filter(|p| p.starts_with(old)) else {
                     continue;
                 };
                 let changed_extension = path == old && old.extension() != new.extension();
+                moved.push((ix, path.clone()));
                 let target = remap(path, old, new);
                 if let Some(host) = &self.host {
                     host.send(json!({"type":"close","path":path}));
@@ -473,6 +475,9 @@ impl Workbench {
                 if let Some(host) = &self.host {
                     host.send(doc.snapshot(ix == self.active));
                 }
+            }
+            for (ix, old_path) in moved {
+                self.moved_save(&old_path, ix, w, cx);
             }
             self.start_script_host(w, cx);
         } else {

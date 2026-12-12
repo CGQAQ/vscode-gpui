@@ -307,6 +307,8 @@ Use **Go → Show Call Hierarchy** (⌃⇧H) or **Show Type Hierarchy** on a sym
 
 Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Filter multiple targets by file name or position. A rename or quick fix that changes several files leaves each changed tab open for review. For extension edits that insert snippets, type in a highlighted field to change its linked occurrences and press **Tab** to advance. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
 
+Extensions can create, move and delete files alongside text edits. File operations take effect on disk. Text edits stay in their tabs until saved. A rename keeps your unsaved changes. Review deletion and replacement requests in **Confirm Workspace Edit**. Canceling any request leaves the batch unapplied.
+
 ![Command Palette in a GPUI window](docs/palette.png)
 
 ## Architecture and limits

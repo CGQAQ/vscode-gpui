@@ -482,6 +482,12 @@ pub enum Event {
         tooltip: Option<String>,
     },
     Lookup(Lookup),
+    ResourceEdit {
+        request_id: u64,
+        snapshots: Vec<crate::workspace::resource::Snapshot>,
+        operations: Vec<crate::workspace::resource::Operation>,
+        changes: Vec<Change>,
+    },
     WorkspaceEdit {
         request_id: u64,
         changes: Vec<Change>,

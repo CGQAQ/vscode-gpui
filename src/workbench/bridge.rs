@@ -581,6 +581,13 @@ impl Workbench {
                 error,
             } => self.prepared_save(path, session, version, error, window, cx),
             Event::Lookup(result) => self.lookup_result(result, window, cx),
+            Event::ResourceEdit { request_id, snapshots, operations, changes } => {
+                let result = self.resource_edit(snapshots, operations, changes, window, cx);
+                self.reply(request_id, result.is_ok(), Value::Null);
+                if let Err(error) = result {
+                    self.message("warn", format!("Workspace edit failed. {error:#}"), cx);
+                }
+            }
             Event::WorkspaceEdit {
                 request_id,
                 changes, virtual_changes,

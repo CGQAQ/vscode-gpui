@@ -86,7 +86,7 @@ const rpc = new RPCProtocol({
 const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
-const docs = createDocuments({ ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
+const docs = createDocuments({ folders: init.workspace.folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });

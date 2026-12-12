@@ -132,7 +132,7 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    fn new(meta: &fs::Metadata) -> Option<Self> {
+    pub(crate) fn new(meta: &fs::Metadata) -> Option<Self> {
         Some(Self {
             modified: meta.modified().ok()?,
             len: meta.len(),

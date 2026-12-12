@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.107.0
+
+Extension workspace edits can create, rename and delete local files alongside text changes. Review replacements and deletions first. Renaming a file carries its open editor and unsaved changes along.
+
 ## 0.106.0
 
 Extensions can apply snippets and plain text together across files. Fields with the same number stay linked across ranges in the active editor, and other affected tabs open with unsaved edits for review.

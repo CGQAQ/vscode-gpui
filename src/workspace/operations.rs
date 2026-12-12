@@ -4,6 +4,8 @@
 mod windows;
 #[cfg(windows)]
 pub use windows::{create, rename, trash};
+#[cfg(windows)]
+pub(super) use windows::{create_file, move_file};
 
 #[cfg(unix)]
 use anyhow::Context;
@@ -125,23 +127,40 @@ pub fn create(_: &Path, _: &Path, _: &str, _: bool) -> Result<PathBuf> {
     anyhow::bail!("Explorer creation is unavailable on this platform")
 }
 
+#[cfg(unix)]
+pub(super) fn create_file(root: &Path, path: &Path) -> Result<File> {
+    let (parent, name) = entry(root, path)?;
+    Ok(open_at(
+        &parent,
+        &name,
+        libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
+    )?)
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn rename(root: &Path, path: &Path, name: &str) -> Result<PathBuf> {
     validate_name(name)?;
+    let destination = path.with_file_name(name);
+    move_file(root, path, &destination)?;
+    Ok(destination)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn move_file(root: &Path, path: &Path, destination: &Path) -> Result<()> {
     let (parent, source) = entry(root, path)?;
-    let dest = CString::new(name)?;
-    let fd = parent.as_raw_fd();
-    // SAFETY: source and dest are NUL-terminated leaves under the same live
-    // directory descriptor. The kernel checks for collisions atomically.
+    let (target, dest) = entry(root, destination)?;
+    let (from, to) = (parent.as_raw_fd(), target.as_raw_fd());
+    // SAFETY: both parent descriptors and leaf names live through the call.
+    // The kernel checks for collisions atomically.
     #[cfg(target_os = "macos")]
     let result =
-        unsafe { libc::renameatx_np(fd, source.as_ptr(), fd, dest.as_ptr(), libc::RENAME_EXCL) };
+        unsafe { libc::renameatx_np(from, source.as_ptr(), to, dest.as_ptr(), libc::RENAME_EXCL) };
     #[cfg(target_os = "linux")]
     let result = unsafe {
         libc::renameat2(
-            fd,
+            from,
             source.as_ptr(),
-            fd,
+            to,
             dest.as_ptr(),
             libc::RENAME_NOREPLACE,
         )
@@ -149,7 +168,7 @@ pub fn rename(root: &Path, path: &Path, name: &str) -> Result<PathBuf> {
     if result < 0 {
         return Err(io::Error::last_os_error().into());
     }
-    Ok(path.with_file_name(name))
+    Ok(())
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]

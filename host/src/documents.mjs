@@ -1,3 +1,4 @@
+import { applyResources } from './resource-edits.mjs';
 import { createDocumentLinks } from './document-links.mjs';
 import { detectMode } from './modes.mjs';
 import { readFile, stat } from 'node:fs/promises';
@@ -132,7 +133,7 @@ function editTransaction(source, edits, endOfLine, path) {
   return { text, tabstops };
 }
 
-export function createDocuments({ ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
+export function createDocuments({ folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
   const docs = new Map();
   const virtual = createVirtualDocuments({ ext, activate, change, send, request });
   const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
@@ -389,6 +390,12 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   // versions and disk snapshots again before changing the first buffer.
   async function applyEdits(edits, versions = new Map([...docs].map(([p, d]) => [p, d.version]))) {
     if (!edits.length) return true;
+    if (edits.some(e => e.oldResource || e.newResource || e.metadata?.needsConfirmation)) {
+      if (saves.participant()) return false;
+      try {
+        return await applyResources(edits, { docs, versions, active, folders, request, filePath, editTransaction });
+      } catch { return false; }
+    }
     const groups = new Map();
     const providerGroups = new Map();
     for (const e of edits) {

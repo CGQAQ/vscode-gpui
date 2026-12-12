@@ -1,12 +1,13 @@
 //! Serve GPUI's hover and definition hooks using the same Code - OSS providers
 //! as the command palette. All positions on the host boundary count UTF-16.
 use super::*;
-use anyhow::Result;
+use anyhow::{Context as _, Result, ensure};
 use gpui::{App, EntityId, WeakEntity};
 use gpui_kit::component::input::{DefinitionProvider, HoverProvider, Rope};
 use host::Lookup;
 use lsp_types::{Hover, HoverContents, LocationLink, MarkedString};
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use workspace::resource::{Operation, Origin, Plan, Snapshot};
 
 #[derive(Default)]
 pub(super) struct Language {
@@ -233,6 +234,98 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let Some(staged) = self.stage_changes(changes, None, cx) else {
+            return false;
+        };
+        self.apply_changes(staged, window, cx);
+        true
+    }
+
+    pub(super) fn resource_edit(
+        &mut self,
+        snapshots: Vec<Snapshot>,
+        operations: Vec<Operation>,
+        changes: Vec<host::Change>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        ensure!(self.trust.trusted, "Restricted workspace");
+        let plan = Plan::prepare(&self.workspace.project, &snapshots, &operations)?;
+        for snapshot in &snapshots {
+            ensure!(
+                self.notebook_index(&snapshot.path).is_none(),
+                "Notebook is open"
+            );
+            match (self.index(&snapshot.path), snapshot.version) {
+                (None, None) => {}
+                (Some(ix), Some(version))
+                    if matches!(&self.tabs[ix], Tab::Doc(doc)
+                    if doc.version == version && doc.editor.read(cx).value() == doc.text && !doc.editor.read(cx).is_composing() && (!doc.dirty() || !plan.deleted.contains(&snapshot.path))) =>
+                    {}
+                _ => anyhow::bail!("A document changed or would lose unsaved edits"),
+            }
+        }
+        let mut staged = self
+            .stage_changes(changes, Some(&plan), cx)
+            .context("Document changed")?;
+        let discarded = plan.commit()?;
+        for (change, saved) in &mut staged {
+            if let Some(file) = saved
+                && file.stamp.is_none()
+            {
+                file.stamp = document::Stamp::read(&change.path);
+            }
+        }
+        let mut events = Vec::new();
+        for op in operations {
+            match op {
+                Operation::Rename { path, new_path } => {
+                    self.remap_entry(&path, Some(&new_path), window, cx);
+                    events.push(json!({"type":"fileOperation","operation":"rename","path":path,"newPath":new_path}));
+                }
+                Operation::Delete { path, replaced } => {
+                    self.remap_entry(&path, None, window, cx);
+                    if !replaced {
+                        events
+                            .push(json!({"type":"fileOperation","operation":"delete","path":path}));
+                    }
+                }
+                Operation::Create { path, .. } => {
+                    events.push(json!({"type":"fileOperation","operation":"create","path":path}));
+                }
+            }
+        }
+        self.apply_changes(staged, window, cx);
+        for event in events {
+            self.send(event);
+        }
+        for backup in discarded {
+            cx.spawn(async move |this, cx| {
+                let path = backup.path.clone();
+                if let Err(err) = cx.background_spawn(async move { backup.trash() }).await {
+                    let _ = this.update(cx, |app, cx| {
+                        app.message(
+                            "warn",
+                            format!("Saved a recovery copy at {}. {err}", path.display()),
+                            cx,
+                        )
+                    });
+                }
+            })
+            .detach();
+        }
+        self.workspace.refresh();
+        self.refresh_git(cx);
+        cx.notify();
+        Ok(())
+    }
+
+    fn stage_changes(
+        &self,
+        changes: Vec<host::Change>,
+        plan: Option<&Plan>,
+        cx: &App,
+    ) -> Option<Vec<(host::Change, Option<document::FileContents>)>> {
         let mut staged = Vec::new();
         let mut paths = HashSet::new();
         for change in changes {
@@ -241,27 +334,43 @@ impl Workbench {
                 || self.notebook_index(&change.path).is_some()
                 || !paths.insert(change.path.clone())
             {
-                return false;
+                return None;
             }
-            let saved = match (self.index(&change.path), change.version, change.original) {
+            let origin = match plan {
+                None => None,
+                Some(plan) => Some(plan.files.get(&change.path)?),
+            };
+            let path = match origin {
+                Some(Origin::Existing(path)) => path,
+                _ => &change.path,
+            };
+            let index = if matches!(origin, Some(Origin::Created(_))) {
+                None
+            } else {
+                self.index(path)
+            };
+            let saved = match (index, change.version, &change.original) {
                 (Some(ix), Some(version), None)
                     if self.tabs[ix].doc().is_some_and(|d| d.version == version) =>
                 {
                     None
                 }
                 (None, None, Some(raw)) => {
-                    if workspace::canonicalize(&change.path).as_ref().ok() != Some(&change.path) {
-                        return false;
-                    }
-                    let Ok(file) = document::read(&change.path) else {
-                        return false;
+                    let file = if let Some(Origin::Created(bytes)) = origin {
+                        let (text, encoding) = document::decode(bytes.clone()).ok()?;
+                        document::FileContents::from_disk(text, encoding, None)
+                    } else {
+                        if workspace::canonicalize(path).as_ref().ok() != Some(path) {
+                            return None;
+                        }
+                        document::read(path).ok()?
                     };
-                    if !file.matches_original(&raw, change.encoding) {
-                        return false;
+                    if !file.matches_original(raw, change.encoding) {
+                        return None;
                     }
                     Some(file)
                 }
-                _ => return false,
+                _ => return None,
             };
             // The caret can move after the host computed the edit but before
             // this event reaches GPUI. Never restore a stale selection.
@@ -271,21 +380,34 @@ impl Workbench {
                     .get(self.active)
                     .and_then(Tab::doc)
                     .is_some_and(|doc| {
-                        doc.path.as_ref() == Some(&change.path)
+                        doc.path.as_ref() == Some(path)
                             && doc.current_selection(cx) == selection.before
                     })
             {
-                return false;
+                return None;
             }
-            staged.push((
-                change.path,
-                saved,
-                change.text,
-                change.selection,
-                change.tabstops,
-            ));
+            staged.push((change, saved));
         }
-        for (path, saved, text, selection, tabstops) in staged {
+        Some(staged)
+    }
+
+    fn apply_changes(
+        &mut self,
+        staged: Vec<(host::Change, Option<document::FileContents>)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for (
+            host::Change {
+                path,
+                text,
+                selection,
+                tabstops,
+                ..
+            },
+            saved,
+        ) in staged
+        {
             let ix = match saved {
                 Some(file) => self.add_doc(Some(path), file, window, cx),
                 None => self.index(&path).unwrap(),
@@ -305,7 +427,6 @@ impl Workbench {
             self.set_selection(ix, a, b, cx);
             self.changed(ix, window, cx);
         }
-        true
     }
 }
 
