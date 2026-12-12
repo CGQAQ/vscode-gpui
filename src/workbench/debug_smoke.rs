@@ -12,11 +12,17 @@ pub(super) async fn exercise(
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug");
     let program = root.join("demo.counter");
     std::fs::create_dir_all(root.join(".vscode")).unwrap();
-    std::fs::copy(
-        sample.join(".vscode/launch.json"),
-        root.join(".vscode/launch.json"),
-    )
-    .unwrap();
+    let mut launch = crate::jsonc::read(&sample.join(".vscode/launch.json"), Value::Null).unwrap();
+    launch["configurations"][0]["preLaunchTask"] = json!("Prepare debugger");
+    launch["configurations"][0]["postDebugTask"] = json!("Finish debugger");
+    std::fs::write(root.join(".vscode/launch.json"), launch.to_string()).unwrap();
+    std::fs::write(root.join(".vscode/tasks.json"), json!({
+        "version": "2.0.0",
+        "tasks": [
+            {"label":"Prepare debugger","type":"process","command":"/usr/bin/printf","args":["Before launch"]},
+            {"label":"Finish debugger","type":"process","command":"/usr/bin/printf","args":["After stop"]}
+        ]
+    }).to_string()).unwrap();
     std::fs::copy(sample.join("demo.counter"), &program).unwrap();
     view.downgrade()
         .update_in(cx, |app, w, cx| {
@@ -100,6 +106,12 @@ pub(super) async fn exercise(
     wait!(|app: &Workbench| app.picker.is_some()
         && app.choices.iter().any(|item| item.title == "Debug Counter"));
     key(cx, "enter");
+    wait!(|app: &Workbench| app.tasks.reviewing().is_some());
+    view.update(cx, |app, cx| {
+        assert!(app.debug.status == host::debug::Status::Idle);
+        app.answer_task(app.tasks.reviewing().unwrap(), true, cx);
+    });
+    wait!(|app: &Workbench| !app.tasks.busy() && app.tasks.contains("Before launch"));
     let count = |app: &Workbench| {
         app.debug
             .variables
@@ -138,6 +150,11 @@ pub(super) async fn exercise(
         .unwrap();
     key(cx, "shift-f5");
     wait!(|app: &Workbench| app.debug.status == host::debug::Status::Idle);
+    wait!(|app: &Workbench| app.tasks.reviewing().is_some());
+    view.update(cx, |app, cx| {
+        app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
+    });
+    wait!(|app: &Workbench| !app.tasks.busy() && app.tasks.contains("After stop"));
     // Click the actual icon column to clear the breakpoint set with F9.
     handle
         .update(cx, |_, w, cx| {
@@ -180,6 +197,6 @@ pub(super) async fn exercise(
     wait!(|app: &Workbench| app.debug.points.is_empty());
     key(cx, "cmd-w");
     println!(
-        "Verified DAP configuration picker, gutter breakpoints, stepping, locals, evaluation and stop."
+        "Verified DAP configuration, task approvals, gutter breakpoints, stepping, locals and evaluation."
     );
 }

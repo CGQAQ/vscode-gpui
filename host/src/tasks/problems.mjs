@@ -160,7 +160,10 @@ export function createProblemMatchers({ workspace, diagnostics, isOpen, warn }) 
         }
         timer ??= setTimeout(flush, 100);
       },
-      finish: () => flush(true),
+      finish() {
+        flush(true);
+        return [...markers.values()].some(entries => entries.some(marker => marker.severity === 8));
+      },
     };
   };
 }

@@ -16,6 +16,7 @@ export class Session {
   #configured = false;
   #initialized = false;
   #launchSent = false;
+  #launched = false;
   #paused = false;
   #thread;
   #frame;
@@ -83,7 +84,7 @@ export class Session {
     // Some adapters send initialized before launch. Others defer the launch
     // response until configurationDone, so the two must be able to overlap.
     this.#launchSent = true;
-    const launch = this.request(config.request, config);
+    const launch = this.request(config.request, config).then(() => { this.#launched = true; });
     await Promise.all([launch, this.#configureIfReady()]);
     if (!this.#paused && !this.#stopping) this.#state('running');
     return !this.#stopping;
@@ -224,7 +225,7 @@ export class Session {
       }
     } finally {
       this.#state('idle');
-      this.ended();
+      this.ended(this.#launched);
     }
   }
 }

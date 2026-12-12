@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { createProblemMatchers } from './problems.mjs';
 import { taskFolder, workspaceTasks } from './configuration.mjs';
-import { prepareGroup, runGroup, stopGroup } from './dependencies.mjs';
+import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
+import { matchTask, prepareGroup, runGroup, stopGroup } from './dependencies.mjs';
 
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -23,7 +24,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
   let current;
   let disconnected = false;
 
-  async function fetchTasks(filter) {
+  async function fetchTasks(filter, includeHidden = false) {
     const include = type => !filter?.type || type === filter.type;
     let configured = await workspaceTasks(workspace, warn);
 
@@ -66,24 +67,26 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
     while (known.size > Math.max(1024, result.size)) known.delete(known.keys().next().value);
     const catalog = [...result.values()];
     for (const task of catalog) if (task.dependencies) catalogs.set(task, catalog);
-    return catalog.filter(task => !task.hidden && include(task.definition.type));
+    return catalog.filter(task => (includeHidden || !task.hidden) && include(task.definition.type));
   }
 
   // Always bind consent to one immutable launch plan. Even executeTask calls
   // originating in an extension must go through the native review panel.
-  async function prepare(value) {
+  async function prepare(value, debug) {
     if (disconnected) throw new Error('The workbench has closed');
     if (current) throw new Error('A task is already running or awaiting review');
     const task = value.definition ? value : known.get(value.id);
     if (!task) throw new Error('Task is no longer available. Refresh the task list.');
-    const group = prepareGroup(task, catalogs.get(task), workspace, activeFile(), fingerprint);
+    const group = prepareGroup(task, catalogs.get(task), workspace, debug ? debug.file : activeFile(), fingerprint);
+    group.cancel = debug?.token.onCancellationRequested(() => stopGroup(group).catch(report));
     group.key = fingerprint(value);
     current = group;
     try {
       for (const [index, job] of group.reviews.entries()) {
         const { plan: prepared, execution: { task } } = job;
         const result = await request({
-          type: 'taskConfirm', name: task.name, source: sourceLabel(task, task.source.extensionId ?? task.source.label),
+          type: 'taskConfirm', name: task.name,
+          source: [debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)].filter(Boolean).join(' · '),
           more: index + 1 < group.reviews.length,
           ...(group.reviews.length > 1 ? { step: index + 1, total: group.reviews.length } : {}),
           cwd: prepared.cwd, command: prepared.custom ? [] : [prepared.executable, ...prepared.args],
@@ -96,19 +99,60 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
     } finally {
       group.consent.dispose();
       if (group.cancelled && !disconnected) emit({ op: 'ended', cancelled: true });
-      if (!group.approved) current = undefined;
+      if (!group.approved) {
+        group.cancel?.dispose();
+        current = undefined;
+      }
     }
   }
 
-  function execute(value) {
+  function begin(value) {
     const job = current;
     if (!job?.approved || job.started || job.key !== fingerprint(value) || disconnected) {
       throw new Error('Task execution was not approved');
     }
     job.started = true;
     for (const step of job.reviews) step.matchers = matchers;
-    dispatch(runGroup(job, api, emit, terminals).finally(() => { current = undefined; }));
+    let outcome;
+    const done = runGroup(job, api, event => {
+      if (event.op === 'ended') outcome = event;
+      emit(event);
+    }, terminals).then(() => outcome).finally(() => {
+      job.cancel?.dispose();
+      current = undefined;
+    });
+    return { job, done };
+  }
+
+  function execute(value) {
+    const { job, done } = begin(value);
+    dispatch(done);
     return job.execution;
+  }
+
+  // A debugger must wait for the whole reviewed graph, including process exit,
+  // diagnostics and extension callbacks. Never use the active editor's folder
+  // to resolve a label belonging to a different launch configuration.
+  async function runDebugTask({ phase, ref, folderUri, file, token }) {
+    if (disconnected || token.isCancellationRequested) return false;
+    if (current) throw new Error('Finish the current task before running ' + phase);
+    const tasks = await fetchTasks(undefined, true);
+    if (disconnected || token.isCancellationRequested) return false;
+    const candidates = multi ? tasks.filter(task => folderUri
+      ? taskFolder(task, workspace)?.uri.toString() === folderUri.toString()
+      : task.source.scope === TaskScope.Workspace) : tasks;
+    const task = matchTask(candidates, ref, phase);
+    if (task.isBackground) throw new Error(phase + ' requires a foreground task. Background readiness is unavailable.');
+    if (!await prepare(task, { phase, file, token })) return false;
+    const { job, done } = begin(task);
+    const result = await done;
+    if (!result || result.cancelled || disconnected || token.isCancellationRequested) return false;
+    if (result.error || (result.code != null && result.code !== 0) || job.reviews.some(step => step.hasErrors)) {
+      const reason = result.error || (result.code ? 'Exit code ' + result.code : 'Errors reported by a problem matcher.');
+      warn(new Error(phase + ' “' + task.name + '” failed. ' + reason));
+      return false;
+    }
+    return true;
   }
 
   async function choose(group, label) {
@@ -136,7 +180,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
   }
 
   return {
-    choose,
+    choose, runDebugTask,
     handle(event) {
       if (event.op === 'stop') return stopGroup(current);
       if (event.op === 'pick') dispatch(choose(event.group));
@@ -150,7 +194,7 @@ export function createTasks({ ext, activate, workspace, terminals, extensions, a
       $registerTaskProvider(handle, type) { providers.set(handle, type); },
       $unregisterTaskProvider(handle) { providers.delete(handle); },
       $createTaskId: fingerprint,
-      $fetchTasks: fetchTasks,
+      $fetchTasks: filter => fetchTasks(filter),
       async $getTaskExecution(value) {
         const execution = await prepare(value);
         if (!execution) throw new Error('Task run cancelled');

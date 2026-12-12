@@ -3,10 +3,9 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { parse } from 'vs/base/common/json.js';
 import { URI } from 'vs/base/common/uri.js';
 import { containingFolder, namedFolder } from '../workspace.mjs';
-import { CancellationToken } from 'vs/base/common/cancellation.js';
 
 // Only read workspace settings on an explicit request to start debugging.
-// Never run tasks, commands, or input resolvers embedded in a launch file.
+// Task references are handled separately by the native task approval flow.
 function configurations(file, workspaceFile = false) {
   if (!existsSync(file)) return [];
   const errors = [];
@@ -54,7 +53,12 @@ function substitute(config, workspace, folder, file) {
   function visit(value) {
     if (Array.isArray(value)) return value.map(visit);
     if (value && typeof value === 'object') {
-      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, visit(v)]));
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => {
+        if (value === config && (k === 'preLaunchTask' || k === 'postDebugTask') && v === '${defaultBuildTask}') {
+          return [k, v];
+        }
+        return [k, visit(v)];
+      }));
     }
     return typeof value === 'string' ? value.replace(/\$\{([^}]+)\}/g, variable) : value;
   }
@@ -63,7 +67,7 @@ function substitute(config, workspace, folder, file) {
 
 export function launchPicker({ workspace, contributions, request, activate, api, providers }) {
   const types = new Set(contributions.map(item => item.type));
-  return async ({ file, requested, folderUri }) => {
+  return async ({ file, requested, folderUri }, token) => {
     const uri = URI.revive(folderUri);
     const scoped = uri && workspace.folders.find(f => f.uri.toString() === uri.toString());
     if (uri && !scoped) throw new Error('Debug request is outside the workspace');
@@ -99,7 +103,7 @@ export function launchPicker({ workspace, contributions, request, activate, api,
       for (const folder of roots) {
         for (const [handle, provider] of providers) {
           if (!provider.initial) continue;
-          const provided = await api.$provideDebugConfigurations(handle, folder.uri, CancellationToken.None);
+          const provided = await api.$provideDebugConfigurations(handle, folder.uri, token);
           add(provided ?? [], folder);
         }
         for (const { initialConfigurations } of contributions) {
@@ -114,7 +118,7 @@ export function launchPicker({ workspace, contributions, request, activate, api,
         label: name || type,
         description: [scopeLabel(folder), type, request, program].filter(Boolean).join(' · '), handle,
       })),
-    });
+    }, token);
     if (!ok || !Number.isInteger(value) || !options[value]) return;
     let { config, folder } = options[value];
     const type = config.type;
@@ -126,7 +130,7 @@ export function launchPicker({ workspace, contributions, request, activate, api,
     await activate('onDebugAdapterProtocolTracker:' + type);
     for (const [handle, provider] of providers) {
       if (provider.resolve && (provider.type === type || provider.type === '*')) {
-        config = await api.$resolveDebugConfiguration(handle, folder?.uri, config, CancellationToken.None);
+        config = await api.$resolveDebugConfiguration(handle, folder?.uri, config, token);
         if (!config) return;
       }
     }
@@ -137,15 +141,15 @@ export function launchPicker({ workspace, contributions, request, activate, api,
     else if (typeof config.cwd === 'string') config.cwd = resolve(base, config.cwd);
     for (const [handle, provider] of providers) {
       if (provider.substituted && (provider.type === type || provider.type === '*')) {
-        config = await api.$resolveDebugConfigurationWithSubstitutedVariables(handle, folder?.uri, config, CancellationToken.None);
+        config = await api.$resolveDebugConfigurationWithSubstitutedVariables(handle, folder?.uri, config, token);
         if (!config) return;
       }
     }
     if (config.type !== type || !['launch', 'attach'].includes(config.request)) {
       throw new Error('Expected a launch or attach configuration for ' + type);
     }
-    if (config.preLaunchTask || config.postDebugTask || config.debugServer || config.compound) {
-      throw new Error('Debug tasks, debugServer and compounds are unavailable in this workbench.');
+    if (config.debugServer || config.compound) {
+      throw new Error('debugServer and compounds are unavailable in this workbench.');
     }
     return { config, folderUri: folder?.uri };
   };

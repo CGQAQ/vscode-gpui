@@ -6,6 +6,10 @@ The **Tasks** panel previews the executable and arguments, working directory and
 
 Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, and click **Stop** or run **Tasks: Terminate Task** to cancel. The same panel is available from **Tasks: Show Task Output**.
 
+## Debug tasks
+
+In `.vscode/launch.json`, set `preLaunchTask` to a task label such as `Build`, a task definition, or `${defaultBuildTask}`. Use `postDebugTask` for a task to offer when the session finishes. Both go through command review, including their dependencies. A declined or cancelled prerequisite, nonzero exit, or error from a problem matcher stops the launch. Background watchers require readiness detection and cannot be used for these hooks yet.
+
 ## Multiple folders
 
 The task picker reads each folder’s `.vscode/tasks.json` and the `tasks` object of a saved `.code-workspace` file. A folder task resolves dependencies in that folder first. Workspace and global tasks start in the first folder unless `options.cwd` overrides it. Use `${workspaceFolder:Web}` to refer to the folder named **Web** from another task. Check the resolved directory in the review panel before running.

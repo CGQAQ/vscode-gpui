@@ -98,7 +98,7 @@ export async function run(job, api, send, terminals) {
   } finally {
     if (job.terminal) await job.terminal.stop().catch(err => { error ??= err.message; });
     buffer.flush();
-    problems?.finish();
+    job.hasErrors = problems?.finish();
     try { await api.$OnDidEndTask(execution); }
     finally { send({ op: 'ended', code, error, cancelled: !!job.cancelled }); }
   }

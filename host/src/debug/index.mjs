@@ -1,18 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
+import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { filePath } from '../documents.mjs';
 import { launchPicker } from './configuration.mjs';
 import { Session } from './session.mjs';
 
-export function createDebug({ ext, init, docs, request, send, report, workspace, activate }) {
+export function createDebug({ ext, init, docs, request, send, report, workspace, activate, dispatch, runDebugTask }) {
   const api = ext.ExtHostDebugService;
   const providers = new Map();
   const breakpoints = new Map();
   const contributions = init.extensions.allExtensions.flatMap(item => item.contributes?.debuggers || []);
   const pick = launchPicker({ workspace, contributions, request, activate, api, providers });
   const publish = update => send({ type: 'debug', update });
-  let active, choosing = false, counter = 0;
+  let active, pending, disconnected = false, counter = 0;
 
   function notifyPoints() {
     publish({ kind: 'points', points: [...breakpoints.values()].map(({ path, line, result, enabled, condition, hitCondition, logMessage }) => ({
@@ -63,19 +64,43 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
     condition, hitCondition, logMessage,
   });
 
+  function release(source) {
+    if (pending === source) pending = undefined;
+    source.dispose();
+  }
+
+  function stop(id) {
+    if (active) return !id || id === active.id ? active.stop() : undefined;
+    if (!id) pending?.cancel();
+  }
+
   async function start(event) {
-    if (active || choosing) return false;
-    choosing = true;
+    if (active || pending || disconnected) return false;
+    const source = pending = new CancellationTokenSource();
+    const token = source.token;
     try {
-      const launch = await pick(event);
-      if (!launch) return false;
+      const launch = await pick(event, token);
+      if (!launch || token.isCancellationRequested) return false;
+      const { preLaunchTask, postDebugTask } = launch.config;
+      const context = { folderUri: launch.folderUri, file: event.file };
+      if (preLaunchTask != null && !await runDebugTask({
+        ...context, phase: 'preLaunchTask', ref: preLaunchTask, token,
+      })) return false;
+      if (token.isCancellationRequested || disconnected) return false;
       const session = new Session({
         api, handle: ++counter, ...launch, publish,
         configure: () => Promise.all([...new Set([...breakpoints.values()].map(bp => bp.path))].map(sync)),
-        ended() {
+        ended(launched) {
           active = undefined;
           for (const bp of breakpoints.values()) delete bp.result;
           notifyPoints();
+          // A rejected launch never owned a running debuggee. On shutdown
+          // there is no workbench left to approve a new task.
+          if (!launched || disconnected || postDebugTask == null) return;
+          const post = pending = new CancellationTokenSource();
+          dispatch(runDebugTask({
+            ...context, phase: 'postDebugTask', ref: postDebugTask, token: post.token,
+          }).finally(() => release(post)));
         },
       });
       active = session;
@@ -87,7 +112,7 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
         throw error;
       }
     } finally {
-      choosing = false;
+      release(source);
     }
   }
 
@@ -108,7 +133,7 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
         return change([], [], [{ ...dto, [field]: text }]);
       }
       case 'start': return start(event);
-      case 'stop': return active?.stop();
+      case 'stop': return stop();
       case 'frame': return active?.selectFrame(event.id);
       case 'variables': return active?.variables(event.id);
       case 'evaluate': {
@@ -124,7 +149,7 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
 
   return {
     action,
-    shutdown: () => active?.stop(),
+    shutdown() { disconnected = true; return stop(); },
     service: {
       // Descriptor factories and trackers live in the upstream extension host.
       $registerDebugTypes() {}, $sessionCached() {},
@@ -134,7 +159,7 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
       },
       $unregisterDebugConfigurationProvider(handle) { providers.delete(handle); },
       $startDebugging: (folderUri, requested) => start({ folderUri, requested, file: docs.activeFile() }),
-      $stopDebugging: id => !id || id === active?.id ? active?.stop() : undefined,
+      $stopDebugging: stop,
       $setDebugSessionName(id, name) {
         if (active?.id !== id) return;
         active.dto.name = name;

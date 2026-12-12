@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.71.0
+
+Use `preLaunchTask` and `postDebugTask` in debug configurations. Each task graph is reviewed before it starts. Declining, cancelling, matcher errors and failed prerequisites stop the launch.
+
 ## 0.70.0
 
 Stack the two editor groups with Split Editor Down. Toggle between rows and columns, drag or double-click the divider, and restore the layout with the session.

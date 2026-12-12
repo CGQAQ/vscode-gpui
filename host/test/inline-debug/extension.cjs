@@ -24,6 +24,7 @@ function adapter() {
         case 'configurationDone':
           respond(message, {});
           respond(launch, {});
+          if (launch.arguments.terminateImmediately) return send({ type: 'event', event: 'terminated' });
           return send({ type: 'event', event: 'output', body: { output: launch.arguments.program } });
         default: respond(message, {});
       }
@@ -55,6 +56,10 @@ exports.activate = context => {
       },
     }),
     debug.onDidChangeBreakpoints(event => { if (event.changed.length) changed = event.changed[0]; }),
+    commands.registerCommand('inline.startTaskLaunch', async () => {
+      const started = await debug.startDebugging(vscode.workspace.workspaceFolders.at(-1), 'Launch');
+      window.showInformationMessage(JSON.stringify({ started, active: !!debug.activeDebugSession }));
+    }),
     commands.registerCommand('inline.startSecond', () =>
       debug.startDebugging(vscode.workspace.workspaceFolders[1], 'Launch')),
     commands.registerCommand('inline.scope', () => {

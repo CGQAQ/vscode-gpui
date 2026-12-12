@@ -4,16 +4,19 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { plan, taskFolder } from './configuration.mjs';
 import { run, stop } from './runner.mjs';
 
-function match(tasks, ref) {
+export function matchTask(tasks, ref, phase) {
   let found;
-  if (typeof ref === 'string' && ref.trim()) {
+  if (phase && ref === '${defaultBuildTask}') {
+    found = tasks.filter(t => t.group?._id === 'build' && t.group.isDefault === true);
+  } else if (typeof ref === 'string' && ref.trim()) {
     found = tasks.filter(t => t.name === ref);
     if (!found.length) found = tasks.filter(t => t.source.label + ': ' + t.name === ref);
   } else if (ref && typeof ref.type === 'string') {
     found = tasks.filter(t => Object.entries(ref).every(([key, value]) => isDeepStrictEqual(t.definition[key], value)));
-  } else throw new Error('Expected a task label or task definition in dependsOn');
+  } else throw new Error('Expected a task label or task definition in ' +
+    (phase ?? 'dependsOn'));
   if (found.length !== 1) {
-    throw new Error((found.length ? 'Ambiguous' : 'Unknown') + ' task dependency ' + JSON.stringify(ref));
+    throw new Error((found.length ? 'Ambiguous' : 'Unknown') + ' ' + (phase ?? 'task dependency') + ' ' + JSON.stringify(ref));
   }
   return found[0];
 }
@@ -44,7 +47,7 @@ export function prepareGroup(root, catalog, workspace, file, fingerprint) {
       const folder = taskFolder(task, workspace);
       candidates = catalog.filter(t => folder ? taskFolder(t, workspace) === folder : t.source.scope === task.source.scope);
     }
-    job.children = [...new Set((task.dependencies ?? []).map(ref => visit(match(candidates, ref))))];
+    job.children = [...new Set((task.dependencies ?? []).map(ref => visit(matchTask(candidates, ref))))];
     visiting.delete(task);
     if (prepared) reviews.push(job);
     return job;
