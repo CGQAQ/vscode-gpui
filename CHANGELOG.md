@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.14.0
+
+Added an application-wide color theme picker, built-in dark and light themes and local extension themes. Theme switches update GPUI editor colors, extension events and CSS in running scripted webviews. Try the [Paper theme](examples/paper-theme).
+
 ## 0.13.0
 
 Added a Run and Debug sidebar, gutter breakpoints, stepping, stack frames, variables and Debug Console evaluation. Supports a single local session with a contributed executable or inline adapter. Try the [Counter debugger](examples/counter-debug).

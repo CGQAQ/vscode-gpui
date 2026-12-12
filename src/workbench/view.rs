@@ -9,17 +9,6 @@ use gpui_kit::component::{
     tooltip::Tooltip,
 };
 
-const CHROME: u32 = 0x181818;
-const EDITOR: u32 = 0x1f1f1f;
-const BORDER: u32 = 0x2b2b2b;
-const TEXT: u32 = 0xcccccc;
-const DIM: u32 = 0x9d9d9d;
-const BLUE: u32 = 0x0078d4;
-const LINK: u32 = 0x4daafc;
-const HOVER: u32 = 0x2a2d2e;
-const SELECT: u32 = 0x37373d;
-const WHITE: u32 = 0xf2f2f2;
-
 fn row() -> Div {
     div().flex().flex_row().items_center()
 }
@@ -29,12 +18,12 @@ fn col() -> Div {
 fn spacer() -> Div {
     div().flex_1()
 }
-fn icon(glyph: &[u8], size: f32) -> gpui::Svg {
+fn icon(glyph: &[u8], size: f32, tint: u32) -> gpui::Svg {
     gpui::svg()
         .data(glyph)
         .size(px(size))
         .flex_shrink_0()
-        .text_color(rgb(TEXT))
+        .text_color(rgb(tint))
 }
 fn file_icon(path: &Path) -> gpui::Svg {
     let (symbol, color) = match document::language(path) {
@@ -50,7 +39,7 @@ fn file_icon(path: &Path) -> gpui::Svg {
         "go" | "c" | "cpp" => (icons::CODE, 0x75beff),
         _ => (icons::FILE, 0xa8a8a8),
     };
-    icon(symbol, 16.).text_color(rgb(color))
+    icon(symbol, 16., color)
 }
 fn tool(
     id: &'static str,
@@ -58,6 +47,7 @@ fn tool(
     title: &'static str,
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
+    let colors = theme::palette(cx);
     row()
         .id(id)
         .size(px(23.))
@@ -65,8 +55,8 @@ fn tool(
         .justify_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x343434)).text_color(rgb(WHITE)))
-        .child(icon(glyph, 16.))
+        .hover(|s| s.bg(rgb(colors.hover)).text_color(rgb(colors.bright)))
+        .child(icon(glyph, 16., colors.text))
         .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
         .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
 }
@@ -78,21 +68,22 @@ fn label(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 fn button(id: &'static str, text: &'static str, cx: &mut Context<Workbench>) -> Stateful<Div> {
+    let colors = theme::palette(cx);
     row()
         .id(id)
         .h(px(26.))
         .px(px(10.))
         .text_size(px(12.))
         .justify_center()
-        .bg(rgb(BLUE))
-        .text_color(rgb(WHITE))
+        .bg(rgb(colors.button))
+        .text_color(rgb(colors.button_text))
         .rounded(px(2.))
-        .hover(|s| s.bg(rgb(0x026ec1)))
+        .hover(|s| s.bg(rgb(colors.button_hover)))
         .cursor_pointer()
         .child(text)
         .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
 }
-fn list_row(ix: usize, selected: bool) -> Stateful<Div> {
+fn list_row(ix: usize, selected: bool, colors: theme::Palette) -> Stateful<Div> {
     row()
         .id(ix)
         .w_full()
@@ -101,8 +92,8 @@ fn list_row(ix: usize, selected: bool) -> Stateful<Div> {
         .pr(px(8.))
         .cursor_pointer()
         .overflow_hidden()
-        .when(selected, |s| s.bg(rgb(SELECT)))
-        .when(!selected, |s| s.hover(|s| s.bg(rgb(HOVER))))
+        .when(selected, |s| s.bg(rgb(colors.selected)))
+        .when(!selected, |s| s.hover(|s| s.bg(rgb(colors.hover))))
 }
 fn severity(level: &str) -> gpui::Svg {
     let (glyph, color) = match level {
@@ -110,16 +101,19 @@ fn severity(level: &str) -> gpui::Svg {
         "warn" => (icons::WARNING, 0xcca700),
         _ => (icons::INFO, 0x75beff),
     };
-    icon(glyph, 15.).text_color(rgb(color))
+    icon(glyph, 15., color)
 }
 
 impl Workbench {
     fn titlebar(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         row()
             .h(px(35.))
             .flex_shrink_0()
             .border_b_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors.border))
+            .bg(rgb(colors.title))
+            .text_color(rgb(colors.title_text))
             .window_control_area(WindowControlArea::Drag)
             .child(spacer())
             .child(
@@ -145,14 +139,14 @@ impl Workbench {
                     .gap(px(7.))
                     .h(px(23.))
                     .justify_center()
-                    .bg(rgb(0x222222))
+                    .bg(rgb(colors.command))
                     .border_1()
-                    .border_color(rgb(0x404040))
+                    .border_color(rgb(colors.input_border))
                     .rounded(px(6.))
                     .text_size(px(12.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0x2e2e2e)).border_color(rgb(0x666666)))
-                    .child(icon(icons::SEARCH, 14.))
+                    .hover(|s| s.bg(rgb(colors.hover)).border_color(rgb(colors.dim)))
+                    .child(icon(icons::SEARCH, 14., colors.text))
                     .child(div().truncate().child(name(&self.workspace.root)))
                     .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("quick"), w, cx))),
             )
@@ -172,11 +166,13 @@ impl Workbench {
     }
 
     fn activities(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let mut rail = col()
             .w(px(48.))
             .flex_shrink_0()
             .border_r_1()
-            .border_color(rgb(BORDER));
+            .bg(rgb(colors.activity))
+            .border_color(rgb(colors.border));
         for (id, glyph, title, side) in [
             ("explorer", icons::FILES, "Explorer", Sidebar::Explorer),
             ("search", icons::SEARCH, "Search", Sidebar::Search),
@@ -197,13 +193,29 @@ impl Workbench {
                     .h(px(48.))
                     .relative()
                     .border_l_2()
-                    .border_color(rgb(if active { BLUE } else { CHROME }))
+                    .border_color(rgb(if active {
+                        colors.accent
+                    } else {
+                        colors.activity
+                    }))
                     .pr(px(2.))
                     .justify_center()
                     .cursor_pointer()
-                    .text_color(rgb(if active { WHITE } else { 0x868686 }))
-                    .hover(|s| s.text_color(rgb(WHITE)))
-                    .child(icon(glyph, 24.).text_color(rgb(if active { WHITE } else { 0x929292 })))
+                    .text_color(rgb(if active {
+                        colors.activity_text
+                    } else {
+                        colors.activity_dim
+                    }))
+                    .hover(|s| s.text_color(rgb(colors.activity_text)))
+                    .child(icon(
+                        glyph,
+                        24.,
+                        if active {
+                            colors.activity_text
+                        } else {
+                            colors.activity_dim
+                        },
+                    ))
                     .when(side == Sidebar::Git && !self.git.changes.is_empty(), |s| {
                         s.child(
                             row()
@@ -215,9 +227,9 @@ impl Workbench {
                                 .px(px(4.))
                                 .justify_center()
                                 .rounded_full()
-                                .bg(rgb(BLUE))
+                                .bg(rgb(colors.accent))
                                 .text_size(px(10.))
-                                .text_color(rgb(WHITE))
+                                .text_color(rgb(colors.activity_text))
                                 .child(self.git.changes.len().to_string()),
                         )
                     })
@@ -248,10 +260,22 @@ impl Workbench {
                     .w_full()
                     .h(px(48.))
                     .border_l_2()
-                    .border_color(rgb(if active { BLUE } else { CHROME }))
+                    .border_color(rgb(if active {
+                        colors.accent
+                    } else {
+                        colors.activity
+                    }))
                     .justify_center()
                     .cursor_pointer()
-                    .child(icon(glyph, 24.).text_color(rgb(if active { WHITE } else { DIM })))
+                    .child(icon(
+                        glyph,
+                        24.,
+                        if active {
+                            colors.activity_text
+                        } else {
+                            colors.activity_dim
+                        },
+                    ))
                     .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if active {
@@ -267,16 +291,17 @@ impl Workbench {
                 .id("manage")
                 .h(px(48.))
                 .justify_center()
-                .text_color(rgb(DIM))
+                .text_color(rgb(colors.activity_dim))
                 .cursor_pointer()
-                .hover(|s| s.text_color(rgb(WHITE)))
-                .child(icon(icons::SETTINGS_GEAR, 24.))
+                .hover(|s| s.text_color(rgb(colors.activity_text)))
+                .child(icon(icons::SETTINGS_GEAR, 24., colors.activity_dim))
                 .tooltip(|w, cx| Tooltip::new("Command Palette").build(w, cx))
                 .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("commands"), w, cx))),
         )
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let (title, body) = match self.sidebar {
             Sidebar::Explorer => ("EXPLORER", self.tree(cx)),
             Sidebar::Search => ("SEARCH", self.search_results(cx)),
@@ -298,8 +323,10 @@ impl Workbench {
             .min_h_0()
             .overflow_hidden()
             .relative()
+            .bg(rgb(colors.sidebar))
+            .text_color(rgb(colors.sidebar_text))
             .border_r_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors.border))
             .child(
                 row()
                     .h(px(35.))
@@ -333,7 +360,7 @@ impl Workbench {
                     .w(px(4.))
                     .id("sidebar-edge")
                     .cursor_col_resize()
-                    .hover(|s| s.bg(rgb(BLUE)))
+                    .hover(|s| s.bg(rgb(colors.accent)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, _| this.resizing = Some(true)),
@@ -342,6 +369,7 @@ impl Workbench {
     }
 
     fn extension_tree(&self, ix: usize, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let (tree, scroll) = &self.trees[ix];
         col().flex_1().min_h_0()
             .when_some(tree.message.clone(), |s, message| {
@@ -358,10 +386,10 @@ impl Workbench {
                         let open = event("open");
                         let toggle = event("toggle");
                         let check = event("check");
-                        list_row(row, tree.selected.as_ref() == Some(&item.handle))
+                        list_row(row, tree.selected.as_ref() == Some(&item.handle), colors)
                             .pl(px(8. + 12. * item.depth as f32))
                             .child(div().id(("branch",row)).w(px(16.)).flex_shrink_0().when(item.branch, |s| {
-                                s.child(icon(if item.expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 16.))
+                                s.child(icon(if item.expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 16., colors.sidebar_text))
                                 .on_click(cx.listener(move |this,_,_,cx| {
                                     cx.stop_propagation();
                                     this.send(toggle.clone());
@@ -374,7 +402,7 @@ impl Workbench {
                                     this.send(check.clone());
                                 }))))
                             .child(div().truncate().child(item.label.clone()))
-                            .when_some(item.description.clone(), |s,d| s.child(div().text_color(rgb(DIM)).truncate().child(d)))
+                            .when_some(item.description.clone(), |s,d| s.child(div().text_color(rgb(colors.dim)).truncate().child(d)))
                             .when_some(item.tooltip.clone(), |s,t| s.tooltip(move |w,cx| Tooltip::new(t.clone()).build(w,cx)))
                             .on_click(cx.listener(move |this,_,_,_| this.send(open.clone())))
                     }).collect::<Vec<_>>()
@@ -383,6 +411,7 @@ impl Workbench {
     }
 
     fn tree(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         col()
             .flex_1()
             .min_h_0()
@@ -401,6 +430,7 @@ impl Workbench {
                             icons::CHEVRON_RIGHT
                         },
                         16.,
+                        colors.sidebar_text,
                     ))
                     .child(label(name(&self.workspace.root).to_uppercase()))
                     .on_mouse_down(
@@ -419,7 +449,7 @@ impl Workbench {
                     uniform_list(
                         "tree",
                         self.workspace.rows().len(),
-                        cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                             range
                                 .map(|ix| {
                                     let entry = &this.workspace.rows()[ix];
@@ -435,10 +465,10 @@ impl Workbench {
                                         .map(|(_, s)| s.as_str());
                                     let color = match status {
                                         Some("U" | "A") => 0x73c991,
-                                        Some(_) => 0xe2c08d,
-                                        _ => TEXT,
+                                        Some(_) => colors.modified,
+                                        _ => colors.sidebar_text,
                                     };
-                                    list_row(ix, selected)
+                                    list_row(ix, selected, colors)
                                         .pl(px(10. + 12. * entry.depth as f32))
                                         .text_color(rgb(color))
                                         .when(dir, |s| {
@@ -449,6 +479,7 @@ impl Workbench {
                                                     icons::CHEVRON_RIGHT
                                                 },
                                                 16.,
+                                                colors.sidebar_text,
                                             ))
                                         })
                                         .when(!dir, |s| {
@@ -492,6 +523,7 @@ impl Workbench {
     }
 
     fn search_results(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let count = self.matches.len();
         let info = if self.searching {
             "Searching…".to_string()
@@ -515,14 +547,14 @@ impl Workbench {
                     .mx(px(14.))
                     .my(px(8.))
                     .text_size(px(12.))
-                    .text_color(rgb(DIM))
+                    .text_color(rgb(colors.dim))
                     .child(info),
             )
             .child(
                 uniform_list(
                     "search-results",
                     count,
-                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                         range
                             .map(|ix| {
                                 let hit = &this.matches[ix];
@@ -537,7 +569,7 @@ impl Workbench {
                                     .h(px(48.))
                                     .px(px(12.))
                                     .cursor_pointer()
-                                    .hover(|s| s.bg(rgb(HOVER)))
+                                    .hover(|s| s.bg(rgb(colors.hover)))
                                     .child(row().gap(px(5.)).child(file_icon(&path)).child(
                                         div().truncate().child(format!(
                                             "{}:{}",
@@ -549,7 +581,7 @@ impl Workbench {
                                         div()
                                             .ml(px(21.))
                                             .truncate()
-                                            .text_color(rgb(DIM))
+                                            .text_color(rgb(colors.dim))
                                             .text_size(px(12.))
                                             .child(hit.text.trim().to_string()),
                                     )
@@ -566,6 +598,7 @@ impl Workbench {
     }
 
     fn changes(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let text = if self.git.branch.is_empty() {
             "No Git repository found.".into()
         } else if self.git.changes.is_empty() {
@@ -581,15 +614,15 @@ impl Workbench {
                 uniform_list(
                     "changes",
                     self.git.changes.len(),
-                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                         range
                             .map(|ix| {
                                 let (path, status) = this.git.changes[ix].clone();
-                                list_row(ix, false)
+                                list_row(ix, false, colors)
                                     .pl(px(16.))
                                     .child(file_icon(&path))
                                     .child(div().truncate().flex_1().child(name(&path)))
-                                    .child(label(status).text_color(rgb(0xe2c08d)))
+                                    .child(label(status).text_color(rgb(colors.modified)))
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         this.open_file(&path, None, w, cx);
                                     }))
@@ -602,6 +635,7 @@ impl Workbench {
     }
 
     fn extensions_view(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let mut view = col()
             .gap(px(8.))
             .px(px(13.))
@@ -611,36 +645,39 @@ impl Workbench {
             .child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgb(DIM))
+                    .text_color(rgb(colors.dim))
                     .child("Only load trusted extensions. They can run code as your user."),
             )
             .child(label(format!("LOADED   {}", self.extensions.len())).mt(px(10.)));
         for ext in &self.extensions {
             view = view.child(
-                row().gap(px(8.)).child(icon(icons::EXTENSIONS, 25.)).child(
-                    col()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(ext.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(rgb(DIM))
-                                .truncate()
-                                .child(format!("{}  {}", ext.id, ext.version)),
-                        ),
-                ),
+                row()
+                    .gap(px(8.))
+                    .child(icon(icons::EXTENSIONS, 25., colors.text))
+                    .child(
+                        col()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(ext.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(colors.dim))
+                                    .truncate()
+                                    .child(format!("{}  {}", ext.id, ext.version)),
+                            ),
+                    ),
             );
             for cmd in &ext.commands {
                 let id = cmd.id.clone();
                 view = view.child(
                     div()
                         .id(SharedString::from(format!("ext-{id}")))
-                        .text_color(rgb(LINK))
+                        .text_color(rgb(colors.link))
                         .cursor_pointer()
                         .hover(|s| s.underline())
                         .child(cmd.title.clone())
@@ -657,6 +694,7 @@ impl Workbench {
 
 impl Workbench {
     fn tabs_view(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let mut tabs = row()
             .id("tabs")
             .track_scroll(&self.tab_scroll)
@@ -667,8 +705,8 @@ impl Workbench {
         for (ix, tab) in self.tabs.iter().enumerate() {
             let active = self.active == ix;
             let glyph = match tab {
-                Tab::Notebook(_) => icon(icons::CODE, 16.).text_color(rgb(0x89d185)),
-                Tab::Web(_) | Tab::Custom(_) => icon(icons::PREVIEW, 16.).text_color(rgb(LINK)),
+                Tab::Notebook(_) => icon(icons::CODE, 16., colors.added),
+                Tab::Web(_) | Tab::Custom(_) => icon(icons::PREVIEW, 16., colors.link),
                 Tab::Doc(doc) => file_icon(doc.path.as_deref().unwrap_or(Path::new(""))),
             };
             let dirty = tab.dirty();
@@ -684,10 +722,14 @@ impl Workbench {
                     .gap(px(6.))
                     .cursor_pointer()
                     .text_size(px(13.))
-                    .text_color(rgb(if active { WHITE } else { DIM }))
-                    .bg(rgb(if active { EDITOR } else { CHROME }))
+                    .text_color(rgb(if active { colors.tab_text } else { colors.dim }))
+                    .bg(rgb(if active {
+                        colors.tab
+                    } else {
+                        colors.inactive_tab
+                    }))
                     .border_r_1()
-                    .border_color(rgb(BORDER))
+                    .border_color(rgb(colors.border))
                     .when(active, |s| {
                         s.child(
                             div()
@@ -696,10 +738,10 @@ impl Workbench {
                                 .left_0()
                                 .right_0()
                                 .h(px(1.))
-                                .bg(rgb(BLUE)),
+                                .bg(rgb(colors.accent)),
                         )
                     })
-                    .when(!active, |s| s.hover(|s| s.bg(rgb(HOVER))))
+                    .when(!active, |s| s.hover(|s| s.bg(rgb(colors.hover))))
                     .child(glyph)
                     .child(
                         div()
@@ -716,7 +758,7 @@ impl Workbench {
                             .when(!active && !dirty, |s| {
                                 s.invisible().group_hover("editor-tab", |s| s.visible())
                             })
-                            .hover(|s| s.bg(rgb(0x414141)))
+                            .hover(|s| s.bg(rgb(colors.hover)))
                             .child(icon(
                                 if dirty {
                                     icons::CIRCLE_FILLED
@@ -724,6 +766,7 @@ impl Workbench {
                                     icons::CLOSE
                                 },
                                 if dirty { 11. } else { 15. },
+                                colors.tab_text,
                             ))
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 cx.stop_propagation();
@@ -736,7 +779,7 @@ impl Workbench {
         row()
             .h(px(35.))
             .flex_shrink_0()
-            .bg(rgb(CHROME))
+            .bg(rgb(colors.chrome))
             .child(tabs)
             .child(
                 row()
@@ -747,12 +790,13 @@ impl Workbench {
             )
     }
     fn editor_view(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let mut area = col()
             .flex_1()
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
-            .bg(rgb(EDITOR));
+            .bg(rgb(colors.editor));
         let Some(tab) = self.tabs.get(self.active) else {
             return area.child(self.welcome(cx));
         };
@@ -772,14 +816,14 @@ impl Workbench {
                     .gap(px(4.))
                     .overflow_hidden()
                     .text_size(px(12.))
-                    .text_color(rgb(0xb6b6b6));
+                    .text_color(rgb(colors.dim));
                 if let Some(path) = &doc.path {
                     let relative = path.strip_prefix(&self.workspace.root).unwrap_or(path);
                     if let Some(dir) = relative.parent() {
                         for part in dir.iter() {
                             crumbs = crumbs
                                 .child(part.to_string_lossy().into_owned())
-                                .child(icon(icons::CHEVRON_RIGHT, 14.));
+                                .child(icon(icons::CHEVRON_RIGHT, 14., colors.dim));
                         }
                     }
                     crumbs = crumbs.child(file_icon(path));
@@ -802,14 +846,14 @@ impl Workbench {
                                 .appearance(false)
                                 .bordered(false)
                                 .size_full()
-                                .text_color(rgb(0xd4d4d4))
+                                .text_color(rgb(colors.editor_text))
                                 .text_size(px(13.))
                                 .line_height(px(20.))
                                 .gutter_style(
                                     GutterStyle::default()
                                         .with_gap(px(10.))
-                                        .with_line_number_color(rgb(0x858585).into())
-                                        .with_active_line_number_color(rgb(TEXT).into()),
+                                        .with_line_number_color(rgb(colors.line_number).into())
+                                        .with_active_line_number_color(rgb(colors.text).into()),
                                 ),
                         ),
                 )
@@ -818,6 +862,7 @@ impl Workbench {
     }
 
     fn welcome(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let mut start = col()
             .gap(px(5.))
             .w(px(260.))
@@ -833,10 +878,10 @@ impl Workbench {
                 row()
                     .id(id)
                     .gap(px(8.))
-                    .text_color(rgb(LINK))
+                    .text_color(rgb(colors.link))
                     .cursor_pointer()
                     .hover(|s| s.underline())
-                    .child(icon(symbol, 17.).text_color(rgb(LINK)))
+                    .child(icon(symbol, 17., colors.link))
                     .child(text)
                     .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
             );
@@ -856,7 +901,7 @@ impl Workbench {
                     .id(SharedString::from(format!("welcome-{id}")))
                     .gap(px(16.))
                     .cursor_pointer()
-                    .hover(|s| s.text_color(rgb(WHITE)))
+                    .hover(|s| s.text_color(rgb(colors.bright)))
                     .child(div().truncate().child(text))
                     .child(spacer())
                     .child(row().gap(px(3.)).children(key.chars().map(|key| {
@@ -865,9 +910,9 @@ impl Workbench {
                             .min_w(px(21.))
                             .justify_center()
                             .rounded(px(3.))
-                            .bg(rgb(0x323232))
+                            .bg(rgb(colors.input))
                             .border_b_1()
-                            .border_color(rgb(0x515151))
+                            .border_color(rgb(colors.input_border))
                             .child(key.to_string())
                     })))
                     .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
@@ -894,7 +939,7 @@ impl Workbench {
                         div()
                             .text_size(px(22.))
                             .line_height(px(32.))
-                            .text_color(rgb(DIM))
+                            .text_color(rgb(colors.dim))
                             .mb(px(36.))
                             .child(name(&self.workspace.root)),
                     )
@@ -909,6 +954,7 @@ impl Workbench {
     }
 
     fn bottom_view(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let mut strip = row().h(px(35.)).px(px(18.)).gap(px(22.)).flex_shrink_0();
         for (i, (tab, title)) in [
             (Bottom::Problems, "PROBLEMS"),
@@ -935,14 +981,18 @@ impl Workbench {
                     .gap(px(6.))
                     .text_size(px(11.))
                     .cursor_pointer()
-                    .text_color(rgb(if selected { WHITE } else { DIM }))
+                    .text_color(rgb(if selected { colors.bright } else { colors.dim }))
                     .border_b_1()
-                    .border_color(rgb(if selected { BLUE } else { CHROME }))
+                    .border_color(rgb(if selected {
+                        colors.accent
+                    } else {
+                        colors.chrome
+                    }))
                     .child(title)
                     .when(tab == Bottom::Problems && !self.problems.is_empty(), |s| {
                         s.child(
                             div()
-                                .bg(rgb(BLUE))
+                                .bg(rgb(colors.accent))
                                 .rounded_full()
                                 .px(px(4.))
                                 .child(self.problems.len().to_string()),
@@ -959,7 +1009,7 @@ impl Workbench {
                         .id("kill")
                         .cursor_pointer()
                         .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
-                        .child(icon(icons::TRASH, 15.))
+                        .child(icon(icons::TRASH, 15., colors.text))
                         .on_click(cx.listener(|this, _, w, cx| {
                             this.close_terminal(w, cx);
                         })),
@@ -1004,25 +1054,25 @@ impl Workbench {
             Bottom::Problems => uniform_list(
                 "problems",
                 self.problems.len(),
-                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                     range
                         .map(|ix| {
-                            let p = &this.problems[ix];
-                            let path = p.path.clone();
+                            let problem = &this.problems[ix];
+                            let path = problem.path.clone();
                             let pos = Pos {
-                                line: p.line,
-                                character: p.character,
+                                line: problem.line,
+                                character: problem.character,
                             };
-                            list_row(ix, false)
+                            list_row(ix, false, colors)
                                 .pl(px(18.))
-                                .child(severity(&p.severity))
-                                .child(div().truncate().child(p.message.clone()))
-                                .child(div().text_color(rgb(DIM)).child(format!(
+                                .child(severity(&problem.severity))
+                                .child(div().truncate().child(problem.message.clone()))
+                                .child(div().text_color(rgb(colors.dim)).child(format!(
                                     "{}  {}:{}:{}",
-                                    p.source.as_deref().unwrap_or(""),
+                                    problem.source.as_deref().unwrap_or(""),
                                     name(&path),
-                                    p.line + 1,
-                                    p.character + 1
+                                    problem.line + 1,
+                                    problem.character + 1
                                 )))
                                 .on_click(cx.listener(move |this, _, w, cx| {
                                     this.open_file(&path, Some(pos), w, cx);
@@ -1038,8 +1088,9 @@ impl Workbench {
             .h(px(self.bottom_height))
             .flex_shrink_0()
             .relative()
+            .bg(rgb(colors.panel))
             .border_t_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors.border))
             .child(strip)
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))
             .child(
@@ -1051,7 +1102,7 @@ impl Workbench {
                     .right_0()
                     .h(px(4.))
                     .cursor_row_resize()
-                    .hover(|s| s.bg(rgb(BLUE)))
+                    .hover(|s| s.bg(rgb(colors.accent)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, _| this.resizing = Some(false)),
@@ -1060,6 +1111,7 @@ impl Workbench {
     }
 
     fn status_bar(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let count = |s: &str| {
             self.problems
                 .iter()
@@ -1074,17 +1126,19 @@ impl Workbench {
             .gap(px(13.))
             .pr(px(11.))
             .overflow_hidden()
+            .bg(rgb(colors.status))
+            .text_color(rgb(colors.status_text))
             .border_t_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors.border))
             .child(
                 row()
                     .id("quick-access")
                     .w(px(35.))
                     .h_full()
-                    .bg(rgb(BLUE))
+                    .bg(rgb(colors.accent))
                     .justify_center()
                     .cursor_pointer()
-                    .child(icon(icons::REMOTE, 15.).text_color(rgb(WHITE)))
+                    .child(icon(icons::REMOTE, 15., colors.button_text))
                     .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("commands"), w, cx))),
             )
             .when(!self.git.branch.is_empty(), |s| {
@@ -1093,7 +1147,7 @@ impl Workbench {
                         .id("branch")
                         .cursor_pointer()
                         .gap(px(4.))
-                        .child(icon(icons::GIT_BRANCH, 14.))
+                        .child(icon(icons::GIT_BRANCH, 14., colors.status_text))
                         .child(self.git.branch.clone())
                         .on_click(
                             cx.listener(|this, _, w, cx| this.show_side(Sidebar::Git, w, cx)),
@@ -1105,9 +1159,9 @@ impl Workbench {
                     .id("problem-count")
                     .gap(px(4.))
                     .cursor_pointer()
-                    .child(icon(icons::ERROR, 14.))
+                    .child(icon(icons::ERROR, 14., colors.status_text))
                     .child(count("error"))
-                    .child(icon(icons::WARNING, 14.))
+                    .child(icon(icons::WARNING, 14., colors.status_text))
                     .child(count("warn"))
                     .on_click(
                         cx.listener(|this, _, w, cx| this.show_bottom(Bottom::Problems, w, cx)),
@@ -1151,7 +1205,7 @@ impl Workbench {
                         .id("language-mode")
                         .cursor_pointer()
                         .gap(px(4.))
-                        .child(icon(icons::JSON, 14.))
+                        .child(icon(icons::JSON, 14., colors.status_text))
                         .child(lang)
                         .on_click(cx.listener(|this, _, w, cx| this.choose_mode(w, cx))),
                 );
@@ -1160,22 +1214,23 @@ impl Workbench {
             row()
                 .id("notifications")
                 .cursor_pointer()
-                .child(icon(icons::BELL, 14.))
+                .child(icon(icons::BELL, 14., colors.status_text))
                 .on_click(cx.listener(|this, _, w, cx| this.show_bottom(Bottom::Output, w, cx))),
         )
     }
 
     fn overlay(&self, picker: &Picker, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let height = (self.choices.len().min(12) * 25) as f32;
         let mut picker_view = col()
             .id("picker")
             .w(relative(0.67))
             .max_w(px(600.))
             .p(px(6.))
-            .bg(rgb(0x252526))
+            .bg(rgb(colors.picker))
             .rounded(px(6.))
             .border_1()
-            .border_color(rgb(0x454545))
+            .border_color(rgb(colors.input_border))
             .shadow_xl()
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.dismiss(w, cx)));
@@ -1188,9 +1243,9 @@ impl Workbench {
         picker_view = picker_view.child(
             row()
                 .gap(px(3.))
-                .bg(rgb(0x313131))
+                .bg(rgb(colors.input))
                 .border_1()
-                .border_color(rgb(BLUE))
+                .border_color(rgb(colors.accent))
                 .px(px(6.))
                 .rounded(px(3.))
                 .when(matches!(picker, Picker::Commands), |s| s.child(">"))
@@ -1207,7 +1262,7 @@ impl Workbench {
                 uniform_list(
                     "picker-list",
                     self.choices.len(),
-                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                         range
                             .map(|ix| {
                                 let choice = &this.choices[ix];
@@ -1220,8 +1275,10 @@ impl Workbench {
                                     .gap(px(9.))
                                     .rounded(px(3.))
                                     .cursor_pointer()
-                                    .when(active, |s| s.bg(rgb(0x04395e)).text_color(rgb(WHITE)))
-                                    .when(!active, |s| s.hover(|s| s.bg(rgb(SELECT))))
+                                    .when(active, |s| {
+                                        s.bg(rgb(colors.active)).text_color(rgb(colors.active_text))
+                                    })
+                                    .when(!active, |s| s.hover(|s| s.bg(rgb(colors.selected))))
                                     .child(div().truncate().child(choice.title.clone()))
                                     .child(spacer())
                                     .child(
@@ -1229,7 +1286,11 @@ impl Workbench {
                                             .max_w(relative(0.5))
                                             .text_size(px(11.))
                                             .truncate()
-                                            .text_color(rgb(DIM))
+                                            .text_color(rgb(if active {
+                                                colors.active_text
+                                            } else {
+                                                colors.dim
+                                            }))
                                             .child(choice.detail.clone()),
                                     )
                                     .on_click(
@@ -1258,6 +1319,7 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = theme::palette(cx);
         let size = window.viewport_size();
         self.bottom_height = self
             .bottom_height
@@ -1271,9 +1333,9 @@ impl Render for Workbench {
             .relative()
             .track_focus(&self.focus)
             .key_context("Workbench")
-            .bg(rgb(CHROME))
+            .bg(rgb(colors.chrome))
             .text_size(px(13.))
-            .text_color(rgb(TEXT))
+            .text_color(rgb(colors.text))
             .line_height(px(19.))
             .on_action(cx.listener(Self::command))
             .on_action(cx.listener(Self::run_menu))
@@ -1328,18 +1390,18 @@ impl Render for Workbench {
                         .gap(px(10.))
                         .p(px(12.))
                         .rounded(px(5.))
-                        .bg(rgb(0x252526))
+                        .bg(rgb(colors.picker))
                         .shadow_lg()
                         .occlude()
                         .border_1()
-                        .border_color(rgb(0x404040))
+                        .border_color(rgb(colors.input_border))
                         .child(severity(level))
                         .child(div().flex_1().line_clamp(6).child(text.clone()))
                         .child(
                             row()
                                 .id("dismiss")
                                 .cursor_pointer()
-                                .child(icon(icons::CLOSE, 16.))
+                                .child(icon(icons::CLOSE, 16., colors.text))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.toast = None;
                                     cx.notify();

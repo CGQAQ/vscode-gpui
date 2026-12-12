@@ -1,6 +1,7 @@
 mod document;
 mod host;
 mod terminal;
+mod theme;
 mod vsix;
 mod webview;
 mod workbench;
@@ -9,9 +10,9 @@ mod workspace;
 use anyhow::{Context as _, Result, ensure};
 use gpui::{
     App, Bounds, KeyBinding, Menu, MenuItem, TaskExt as _, TitlebarOptions, WindowBounds,
-    WindowOptions, point, prelude::*, px, rgb, size,
+    WindowOptions, point, prelude::*, px, size,
 };
-use gpui_kit::component::{Theme, ThemeMode, input};
+use gpui_kit::component::input;
 use std::{env, path::PathBuf};
 use workbench::{COMMANDS, Cmd, Workbench};
 
@@ -96,36 +97,7 @@ fn main() -> Result<()> {
         .with_assets(workbench::EditorAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            Theme::change(ThemeMode::Dark, None, cx);
-            let theme = Theme::global_mut(cx);
-            theme.colors.background = rgb(0x1f1f1f).into();
-            theme.colors.foreground = rgb(0xcccccc).into();
-            theme.colors.selection = rgb(0x264f78).into();
-            theme.colors.ring = rgb(0x0078d4).into();
-            theme.mono_font_size = px(13.);
-            theme.radius = px(2.);
-            theme.focus_ring = false;
-            let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
-            style.editor_background = Some(rgb(0x1f1f1f).into());
-            style.editor_gutter_background = style.editor_background;
-            style.editor_active_line = Some(rgb(0x262626).into());
-            let token = |color: u32| {
-                Some(
-                    serde_json::from_value(serde_json::json!({"color":format!("#{color:06x}")}))
-                        .unwrap(),
-                )
-            };
-            let syntax = &mut style.syntax;
-            syntax.keyword = token(0x569cd6);
-            syntax.string = token(0xce9178);
-            syntax.number = token(0xb5cea8);
-            syntax.function = token(0xdcdcaa);
-            syntax.type_ = token(0x4ec9b0);
-            syntax.comment = token(0x6a9955);
-            syntax.variable = token(0x9cdcfe);
-            syntax.property = token(0x9cdcfe);
-            syntax.constant = token(0x4fc1ff);
-            Theme::sync_base(cx);
+            theme::builtins()[0].apply(cx);
             for &(id, _, key) in COMMANDS {
                 if !key.is_empty() {
                     let key = if cfg!(target_os = "macos") {
@@ -153,6 +125,7 @@ fn main() -> Result<()> {
             cx.set_menus([
                 Menu::new("Code GPUI").items([
                     item("Command Palette…", "commands"),
+                    item("Color Theme…", "theme"),
                     MenuItem::separator(),
                     item("Quit Code GPUI", "quit"),
                 ]),

@@ -3,6 +3,7 @@ use super::*;
 pub(super) enum Picker {
     Commands,
     Modes(Vec<String>),
+    Themes,
     Files,
     Line,
     Extension {
@@ -26,6 +27,7 @@ impl Picker {
     pub(super) fn prompt(&self) -> &str {
         match self {
             Self::Modes(_) => "Select Language Mode",
+            Self::Themes => "Select Color Theme",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
             Self::Line => "Go to Line/Column (e.g. 15:3)",
@@ -169,6 +171,14 @@ impl Workbench {
                     );
                 }
             }
+            Picker::Themes => {
+                let active = &cx.global::<theme::Active>().id;
+                for (i, theme) in self.themes.iter().enumerate() {
+                    let mark = if &theme.id == active { "✓ " } else { "" };
+                    let detail = format!("{mark}{} · {}", theme.source, theme.kind);
+                    add(i, &theme.label, &detail);
+                }
+            }
             Picker::Files => {
                 for (i, path) in self.quick_files.iter().enumerate() {
                     let relative = path.strip_prefix(&self.workspace.root).unwrap_or(path);
@@ -237,6 +247,14 @@ impl Workbench {
                     {
                         self.execute(&cmd.id);
                     }
+                }
+            }
+            Picker::Themes => {
+                if let Some(theme) = item.and_then(|i| self.themes.get(i)) {
+                    theme.apply(cx);
+                    self.send(
+                        json!({"type":"colorTheme","id":theme.id,"kind":theme.kind,"persist":true}),
+                    );
                 }
             }
             Picker::Files => {

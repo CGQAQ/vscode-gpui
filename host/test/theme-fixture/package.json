@@ -1,0 +1,9 @@
+{
+  "name": "theme-fixture",
+  "displayName": "Theme API observer",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "contributes": { "commands": [{ "command": "test.theme", "title": "Report Active Theme" }] }
+}

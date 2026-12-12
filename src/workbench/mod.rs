@@ -23,6 +23,7 @@ use crate::{
     document::{self, Document, Pos, name},
     host::{self, Host},
     terminal::Terminal,
+    theme,
     webview::Panel,
     workspace::{self, Workspace},
 };
@@ -46,6 +47,7 @@ pub struct Cmd(pub &'static str);
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("commands", "View: Show All Commands", "cmd-shift-p"),
     ("quick", "Go to File…", "cmd-p"),
+    ("theme", "Preferences: Color Theme", "cmd-k cmd-t"),
     ("line", "Go to Line/Column…", "ctrl-g"),
     ("new", "File: New Untitled Text File", "cmd-n"),
     ("open", "File: Open File…", "cmd-o"),
@@ -217,6 +219,7 @@ pub struct Workbench {
     host_task: Option<Task<()>>,
     extension_paths: Vec<PathBuf>,
     contributions: menus::Contributions,
+    themes: Vec<theme::ColorTheme>,
     extensions: Vec<host::Extension>,
     modes: Vec<String>,
     problems: Vec<host::Problem>,
@@ -256,6 +259,12 @@ impl Workbench {
                 true
             }
         });
+        cx.observe_global::<theme::Active>(|this, cx| {
+            let active = cx.global::<theme::Active>();
+            this.send(json!({"type":"colorTheme","id":active.id,"kind":active.kind}));
+            cx.notify();
+        })
+        .detach();
         let mut this = Self {
             focus,
             workspace: Workspace::new(launch.root),
@@ -299,6 +308,7 @@ impl Workbench {
             host_task: None,
             extension_paths: launch.extensions,
             contributions: menus::Contributions::new(window, cx),
+            themes: theme::builtins(),
             extensions: vec![],
             modes: Default::default(),
             problems: vec![],
@@ -400,6 +410,7 @@ impl Workbench {
                 .editor_menu(true, cx)
                 .show(window.mouse_position(), window, cx),
             "commands" => self.show_commands(window, cx),
+            "theme" => self.pick(Picker::Themes, window, cx),
             "quick" => self.quick_open(window, cx),
             "line" => self.pick(Picker::Line, window, cx),
             "new" => self.new_file(window, cx),

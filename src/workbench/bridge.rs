@@ -98,6 +98,7 @@ impl Workbench {
         self.extensions.clear();
         self.modes.clear();
         self.contributions.set(None, cx);
+        self.themes = theme::builtins();
         self.problems.clear();
         self.sync_diagnostics(cx);
         if matches!(self.sidebar, Sidebar::Contributed(_) | Sidebar::Tree(_)) {
@@ -198,6 +199,25 @@ impl Workbench {
                 .detach();
             }
             Event::Notebook { event } => self.notebook_event(event, window, cx),
+            Event::SelectTheme => self.pick(Picker::Themes, window, cx),
+            Event::Themes { items, selected } => {
+                self.themes = theme::builtins();
+                self.themes.extend(items);
+                let active = cx.global::<theme::Active>();
+                if let Some(id) = selected
+                    && let Some(theme) = self
+                        .themes
+                        .iter()
+                        .find(|theme| theme.id == id || theme.label == id)
+                {
+                    theme.apply(cx);
+                } else {
+                    self.send(json!({"type":"colorTheme","id":active.id,"kind":active.kind}));
+                }
+                if matches!(self.picker, Some(Picker::Themes)) {
+                    self.filter(cx);
+                }
+            }
             Event::ExplorerMenu { id, items } => self.explorer_reply(id, &items, window, cx),
             Event::Menus(menus) => {
                 self.contributions.set(Some(menus), cx);

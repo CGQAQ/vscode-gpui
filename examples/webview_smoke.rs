@@ -38,7 +38,15 @@ fn main() {
                     &script,
                     r#"const api = acquireVsCodeApi();
                        api.setState(1234);
-                       window.addEventListener("message", event => api.postMessage(event.data));"#,
+                       window.addEventListener("message", event => {
+                           if (event.data === "theme") api.postMessage([
+                               document.body.dataset.vscodeThemeId,
+                               document.body.classList.contains("vscode-light"),
+                               document.documentElement.style.getPropertyValue("--vscode-editor-background"),
+                               api.getState(),
+                           ]);
+                           else api.postMessage(event.data);
+                       });"#,
                 ).unwrap();
                 let path = url::Url::from_file_path(&script).unwrap();
                 let html = format!(
@@ -56,6 +64,11 @@ fn main() {
                 panel.post_message(&message).unwrap();
                 cx.spawn(async move |this, cx| {
                     assert_eq!(rx.recv().await.unwrap(), message);
+                    cx.update(|cx| cx.set_global(webview::WebTheme(json!({
+                        "kind":"light", "id":"Paper", "label":"Paper", "colors":{"editor.background":"#fffaf0"}
+                    }))));
+                    this.update(cx, |this, _| this.0.post_message(&json!("theme")).unwrap()).unwrap();
+                    assert_eq!(rx.recv().await.unwrap(), json!(["Paper", true, "#fffaf0", 1234]));
                     this.update(cx, |this, _| {
                         this.0.set_html(
                             r#"<script>const api = acquireVsCodeApi(); api.postMessage(api.getState());</script>"#,
@@ -63,7 +76,7 @@ fn main() {
                     }).unwrap();
                     assert_eq!(rx.recv().await.unwrap(), 1234);
                     drop(root);
-                    println!("WKWebView loaded a local script, echoed JSON, and restored panel state");
+                    println!("WKWebView loaded a local script, echoed JSON, applied a live color theme, and restored panel state");
                     cx.update(|cx| cx.quit());
                 }).detach();
                 TestWindow(panel)

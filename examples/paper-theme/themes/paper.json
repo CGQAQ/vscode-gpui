@@ -1,0 +1,27 @@
+{
+  "include": "./base.json",
+  "colors": {
+    "sideBar.background": "#f6f2e8",
+    "activityBar.background": "#efeade",
+    "titleBar.activeBackground": "#efeade",
+    "statusBar.background": "#205d56",
+    "button.background": "#20675d",
+    "button.hoverBackground": "#144d47",
+    "button.foreground": "#ffffff",
+    "quickInput.background": "#fffaf0",
+    "quickInputList.focusBackground": "#205d56",
+    "commandCenter.background": "#fffdf7",
+    "input.background": "#fffdf7",
+    "input.border": "#c4c2b6",
+    "list.hoverBackground": "#e7e6da",
+    "list.inactiveSelectionBackground": "#d7e7da"
+  },
+  "tokenColors": [
+    { "scope": ["keyword", "storage.type"], "settings": { "foreground": "#863466" } },
+    { "scope": "string", "settings": { "foreground": "#397326" } },
+    { "scope": "variable, variable.other.property", "settings": { "foreground": "#254d5e" } },
+    { "scope": "entity.name.function", "settings": { "foreground": "#72471c" } },
+    { "scope": "comment", "settings": { "foreground": "#757569" } }
+  ],
+  "semanticTokenColors": { "type": "#176d70", "function": "#365483", "number": "#934b22" }
+}

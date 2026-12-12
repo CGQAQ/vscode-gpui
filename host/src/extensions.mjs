@@ -36,6 +36,9 @@ function loadExtension(root) {
   const commands = many(contributes.commands).map(({ command, title, category }) => ({
     id: command, title: [label(category), label(title) || command].filter(Boolean).join(': '),
   }));
+  for (const theme of many(contributes.themes)) {
+    if (theme?.label) theme.label = label(theme.label);
+  }
   const events = new Set(manifest.activationEvents);
   for (const command of commands) events.add('onCommand:' + command.id);
   for (const provider of many(contributes.authentication)) events.add('onAuthenticationRequest:' + provider.id);

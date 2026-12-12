@@ -14,6 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createWatchers } from './watchers.mjs';
 import { createAccounts } from './accounts.mjs';
 import { createMenus } from './menus.mjs';
+import { createThemes } from './themes.mjs';
 import { setup } from './extensions.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createTrees } from './trees.mjs';
@@ -87,9 +88,11 @@ const tasks = createTasks({ ext, activate, workspace, terminals, extensions: ini
   activeFile: docs.activeFile, send, request, report, dispatch });
 
 const debug = createDebug({ ext, init, docs, request, send, report, workspace, activate });
+const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send });
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
+  if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
   if (docs.api.has(id)) return docs.runApi(id, args);
   if (views.has(id)) {
     const view = views.get(id);
@@ -195,7 +198,8 @@ const host = new ExtensionHostMain({
 }, null);
 
 await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
-settings.start(ext.ExtHostConfiguration, menus.refresh);
+settings.start(ext.ExtHostConfiguration, () => { menus.refresh(); themes.refresh(); });
+await themes.initialize();
 const profile = { profileName: 'Default', path: process.env.SHELL || '/bin/sh', isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
@@ -204,6 +208,7 @@ await ext.ExtHostWorkspace.$initializeWorkspace({
 }, 1, true);
 send({ type: 'ready', extensions: info, languages: [...languages] });
 menus.refresh();
+themes.publish();
 
 const pending = new Set();
 function dispatch(task) {
@@ -230,6 +235,7 @@ const events = {
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
   command({ id, args, resource }) { dispatch(execute(id, resource ? [URI.file(resource)] : args)); },
   explorerMenu: menus.explorer,
+  colorTheme(event) { dispatch(themes.apply(event)); },
   format({ path }) { dispatch(docs.format(path)); },
   language(event) { dispatch(docs.language(event)); },
   debug(event) { dispatch(debug.action(event)); },

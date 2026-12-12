@@ -5,6 +5,9 @@ use gpui::{AnyElement, App, Window};
 use serde_json::Value;
 use std::path::PathBuf;
 
+pub struct WebTheme(pub Value);
+impl gpui::Global for WebTheme {}
+
 #[cfg(target_os = "macos")]
 #[path = "webview/macos.rs"]
 mod macos;

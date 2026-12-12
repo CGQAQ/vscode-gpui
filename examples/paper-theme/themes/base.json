@@ -1,0 +1,15 @@
+{
+  "colors": {
+    "foreground": "#393e39",
+    "descriptionForeground": "#64685e",
+    "editor.background": "#fffaf0",
+    "editor.foreground": "#343935",
+    "editorLineNumber.foreground": "#77796c",
+    "editor.lineHighlightBackground": "#f7f1e4",
+    "editor.selectionBackground": "#459e9340",
+    "textLink.foreground": "#006c62",
+    "focusBorder": "#20736b",
+    "panel.border": "#d9d5c6",
+    "statusBar.foreground": "#ffffff"
+  }
+}

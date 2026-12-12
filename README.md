@@ -44,12 +44,25 @@ node scripts/smoke-package.mjs
 
 See [packaging notes](scripts/README.md) for runtime lookup and signing. The generated app is signed ad hoc for local use.
 
+## Color themes
+
+Use **Preferences: Color Theme** with **⌘K** then **⌘T** to select Dark Modern, Light Modern or a theme provided by a loaded extension. Try the included [Paper theme](examples/paper-theme) on a Rust file.
+
+```sh
+cargo run --locked -- . src/main.rs --extension examples/paper-theme
+```
+
+Select **Paper** to apply it across windows. Select **Dark Modern** to restore the default. With an extension host running, your choice is saved to `workbench.colorTheme` in Code GPUI’s user settings. A workspace override takes precedence on startup. Load the same theme extension again to use its colors in a later session. Built-in changes made without an extension host last until the app exits.
+
+![Paper color theme applied to the native editor](docs/paper.png)
+
 ## Keyboard shortcuts
 
 | Action | macOS |
 | --- | --- |
 | Command Palette | ⇧⌘P or F1 |
 | Quick Open | ⌘P |
+| Preferences: Color Theme | ⌘K then ⌘T |
 | Go to Line/Column | ⌃G |
 | Open file / folder in a new window | ⌘O / ⇧⌘O |
 | New file / save / Save As | ⌘N / ⌘S / ⇧⌘S |
@@ -84,7 +97,9 @@ Language commands require a loaded extension that provides the feature for the c
 - [Custom editors](examples/custom-editors) support file selectors, Reopen Editor With, shared text documents and extension-owned binary models.
 - [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON messages, session state and theme variables. Native webviews currently require macOS.
 - [Run and Debug](examples/counter-debug) works with a trusted local debugger extension. Select a configuration with **F5** to start a session with source breakpoints, stepping, stack frames, variables and expression evaluation. The workbench never auto-starts a launch configuration.
-- Full parity still requires more workbench services, including advanced debugging, advanced task features, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
+- Full parity still requires more workbench services, including advanced debugging, advanced task features, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations, icon themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
+
+![Local Counter debugging session with breakpoints, stack, variables and console](docs/debug.png)
 
 ## Releases
 
@@ -103,6 +118,6 @@ cargo run --locked --example webview_smoke
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
 ```
 
-The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`.
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests theme selection and restoration, editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`.
 
 The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

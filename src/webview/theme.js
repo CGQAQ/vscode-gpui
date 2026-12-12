@@ -1,5 +1,5 @@
-document.addEventListener("DOMContentLoaded", () => {
-    const vars = {
+(() => {
+    const defaults = {
         "font-family": "-apple-system, sans-serif",
         "font-size": "13px",
         "font-weight": "400",
@@ -30,21 +30,44 @@ document.addEventListener("DOMContentLoaded", () => {
         "list-hoverBackground": "#2a2d2e",
         "list-activeSelectionBackground": "#04395e"
     };
-    const root = document.documentElement.style;
-    for (const [key, value] of Object.entries(vars)) root.setProperty("--vscode-" + key, value);
-    root.colorScheme = "dark";
-    const body = document.body;
-    if (!body) return;
-    body.classList.add("vscode-dark");
-    body.dataset.vscodeThemeId = "Default Dark Modern";
-    body.dataset.vscodeThemeKind = "vscode-dark";
-    body.dataset.vscodeThemeName = "Dark Modern";
-    const style = document.createElement("style");
-    style.textContent = `
+    const classes = { dark: "vscode-dark", light: "vscode-light", hcDark: "vscode-high-contrast",
+        hcLight: "vscode-high-contrast-light" };
+    let current = { kind: "dark", id: "Default Dark Modern", label: "Dark Modern", colors: {} };
+    let keys = [];
+    function apply() {
+        const root = document.documentElement.style;
+        for (const key of keys) root.removeProperty("--vscode-" + key);
+        const vars = { ...defaults };
+        for (const [key, value] of Object.entries(current.colors)) {
+            vars[key.replaceAll(".", "-")] = value;
+        }
+        keys = Object.keys(vars);
+        for (const key of keys) root.setProperty("--vscode-" + key, vars[key]);
+        root.colorScheme = current.kind === "light" || current.kind === "hcLight" ? "light" : "dark";
+        const body = document.body;
+        if (!body) return;
+        body.classList.remove(...Object.values(classes));
+        const kind = classes[current.kind] || classes.dark;
+        body.classList.add(kind);
+        body.dataset.vscodeThemeId = current.id;
+        body.dataset.vscodeThemeKind = kind;
+        body.dataset.vscodeThemeName = current.label;
+    }
+    Object.defineProperty(window, "__gpuiColorTheme", {
+        value(theme) {
+            current = theme;
+            if (document.readyState !== "loading") apply();
+        },
+    });
+    document.addEventListener("DOMContentLoaded", () => {
+        apply();
+        const style = document.createElement("style");
+        style.textContent = `
         :where(body) { margin: 0; padding: 0 20px; color: var(--vscode-editor-foreground);
             background: var(--vscode-editor-background); font: var(--vscode-font-size) var(--vscode-font-family); }
         :where(a) { color: var(--vscode-textLink-foreground); }
         :where(code, pre) { font-family: var(--vscode-editor-font-family); }
     `;
-    document.head.prepend(style);
-}, {once: true});
+        document.head.prepend(style);
+    }, {once: true});
+})();

@@ -39,6 +39,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Languages | Contributed extensions, filenames, filename patterns and first-line rules, startup `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses the shipped grammars |
 | Language providers | Manual completions and formatting, Markdown hovers, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
 | Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor and Explorer context menus, editor title menu, ordered groups and nested submenus |
+| Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, the native picker, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items and output |
 | [Tasks](../docs/tasks.md) | JSONC workspace tasks, extension providers, shell, process and custom executions, lifecycle events and cancellation |
 | Terminals | Extension-created processes and pseudoterminals, input, output, resize and lifecycle events |
@@ -59,13 +60,19 @@ Text-only workspace edits check every open buffer version and compare staged dis
 
 For [web extensions](https://code.visualstudio.com/api/extension-guides/web-extensions), the loader selects `main` when both entry points are present. Browser-only CommonJS bundles receive `require('vscode')`, worker-style globals, local asset fetch and file-based classic workers in Node threads. An extension entry runs in a Node VM context with the same privileges as other trusted extensions. This is not a security sandbox. Browser storage APIs, module workers, DOM APIs and a separate web host are unavailable.
 
-Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, advanced shell integration, task dependencies, compound debug sessions, notebook renderers, theming and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, advanced shell integration, task dependencies, compound debug sessions, notebook renderers, icon themes and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
 ### Menu conditions and shortcuts
 
 The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title` and `explorer/context` items. The editor’s **…** menu lists all visible title items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus.
 
 Supported contexts cover platform constants, one trusted local folder, file and language information, focus, selection, dirty state, Explorer resource type, `config.*` values and extension-defined keys set with `vscode.commands.executeCommand('setContext', key, value)`. Other keys may be undefined. Shortcuts use logical keys with per-platform overrides and a five-second chord timeout. Physical scan codes, custom keyboard layouts, modifier-only shortcuts, user keybinding files, menu icons and alternate commands are outside this implementation.
+
+### Color themes
+
+The [theme loader](src/themes.mjs) accepts theme-only packages without a JavaScript entry point. A theme can use `vs`, `vs-dark`, `hc-light` or `hc-black`. Paths, including referenced JSONC and tmTheme files, must resolve inside the extension. An invalid theme is skipped and logged to Output.
+
+The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. Complex TextMate selectors, font decorations, per-language token rules, terminal ANSI palettes and icon themes are outside this implementation. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
 
 ## GPUI protocol
 
@@ -82,6 +89,7 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame` or `variables` with `id`, `toggle` with `path, line`, or `sync` with `points` |
 | `format`, `complete` | Both take `path`. Completion additionally takes `version, position` |
 | `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
+| `colorTheme` | `id, kind, persist?` updates the Code - OSS color theme and optionally saves the ID in user settings |
 | `panelFocus` | `id` is the current panel or null and `sidebar` identifies the visible contributed view. Send before `blur` or the new active document |
 | `webviewMessage`, `dispose` | `id` identifies the panel. Messages include `message` |
 | `result` | `requestId, ok, value?` replies to an open, edit, save request or picker |
@@ -93,6 +101,8 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `ready` | `extensions` lists `id, name, version, commands`. Each command has `id, title` |
 | `menus` | `path?, palette, editor, title, explorer, bindings` replaces the active document’s command visibility, native menu entries and shortcut rules |
 | `explorerMenu` | `id, items` returns the Explorer context menu for that request |
+| `themes` | `items, selected?` provides contributed theme IDs, names, source extensions, kinds, colors and token mappings |
+| `selectTheme` | Opens the native color theme picker |
 | `message`, `output` | `text`. Messages include `level` of `info`, `warn` or `error` |
 | `open`, `saveRequest` | `requestId, path` requests a native open or save |
 | `edit` | `requestId, path, version, text` proposes a full replacement against an exact base version |

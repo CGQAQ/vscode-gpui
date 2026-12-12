@@ -1,0 +1,13 @@
+{
+  "name": "paper-theme",
+  "displayName": "Paper",
+  "publisher": "code-gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Themes"],
+  "contributes": {
+    "themes": [
+      { "id": "Code GPUI Paper", "label": "Paper", "uiTheme": "vs", "path": "./themes/paper.json" }
+    ]
+  }
+}

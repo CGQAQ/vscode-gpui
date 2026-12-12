@@ -25,6 +25,7 @@ impl Workbench {
     }
 
     pub(super) fn terminal_tabs(&self, cx: &mut Context<Self>) -> Div {
+        let colors = crate::theme::palette(cx);
         let mut tabs = div()
             .id("terminal-tabs")
             .flex()
@@ -49,8 +50,10 @@ impl Workbench {
                         .flex_shrink_0()
                         .cursor_pointer()
                         .text_size(px(12.))
-                        .when(self.terminals.selected == id, |s| s.bg(rgb(0x353535)))
-                        .hover(|s| s.bg(rgb(0x454545)))
+                        .when(self.terminals.selected == id, |s| {
+                            s.bg(rgb(colors.selected))
+                        })
+                        .hover(|s| s.bg(rgb(colors.hover)))
                         .child(name.to_owned())
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.terminals.selected = id;

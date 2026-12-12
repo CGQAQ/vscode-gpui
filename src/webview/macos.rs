@@ -19,6 +19,7 @@ pub struct Panel {
     browser: Rc<WebView>,
     page: Rc<RefCell<Page>>,
     scripts: bool,
+    _theme: gpui::Subscription,
 }
 
 #[derive(Default)]
@@ -28,6 +29,13 @@ struct Page {
     html: String,
     ready: bool,
     pending: Vec<String>,
+    theme: Option<String>,
+}
+
+fn theme_script(cx: &App) -> Option<String> {
+    let data = &cx.try_global::<WebTheme>()?.0;
+    let payload = serde_json::to_string(&data.to_string()).ok()?;
+    Some(format!("window.__gpuiColorTheme(JSON.parse({payload}))"))
 }
 
 impl Panel {
@@ -49,7 +57,11 @@ impl Panel {
         let mut builder = WebViewBuilder::new()
             .with_incognito(true)
             .with_background_color((31, 31, 31, 255))
-            .with_initialization_script(include_str!("theme.js"))
+            .with_initialization_script(format!(
+                "{}\n{}",
+                include_str!("theme.js"),
+                theme_script(cx).unwrap_or_default()
+            ))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
             .with_navigation_handler({
                 let page = page.clone();
@@ -101,7 +113,11 @@ impl Panel {
                         let pending = {
                             let mut page = page.borrow_mut();
                             page.ready = true;
-                            std::mem::take(&mut page.pending)
+                            let mut pending = std::mem::take(&mut page.pending);
+                            if let Some(theme) = &page.theme {
+                                pending.insert(0, theme.clone());
+                            }
+                            pending
                         };
                         if let Some(browser) = browser.get().and_then(Weak::upgrade) {
                             for script in pending {
@@ -123,7 +139,26 @@ impl Panel {
         // the initial parent on the UI thread. GPUI now owns its placement.
         let native = unsafe { NativeView::new(NonNull::from(&*view).cast(), window, cx)? };
         native.set_background(rgb(0x1f1f1f), cx);
+        // Update already open pages without navigation, including their JS
+        // state. Reapply the newest colors after a subsequent HTML replacement.
+        let theme_subscription = cx.observe_global::<WebTheme>({
+            let browser = Rc::downgrade(&browser);
+            let page = page.clone();
+            move |cx| {
+                if let Some(script) = theme_script(cx)
+                    && let Some(browser) = browser.upgrade()
+                {
+                    page.borrow_mut().theme = Some(script.clone());
+                    if page.borrow().ready
+                        && let Err(error) = browser.evaluate_script(&script)
+                    {
+                        eprintln!("Webview theme update failed: {error}");
+                    }
+                }
+            }
+        });
         let mut panel = Self {
+            _theme: theme_subscription,
             native,
             browser,
             page,

@@ -18,6 +18,7 @@ fn section(
     collapsed: bool,
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
+    let colors = theme::palette(cx);
     row()
         .id(("debug-section", index))
         .cursor_pointer()
@@ -31,7 +32,7 @@ fn section(
         .pl(px(6.))
         .mt(px(8.))
         .border_t_1()
-        .border_color(rgb(BORDER))
+        .border_color(rgb(colors.border))
         .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(icon(
@@ -41,6 +42,7 @@ fn section(
                 icons::CHEVRON_DOWN
             },
             14.,
+            colors.sidebar_text,
         ))
         .child(title)
 }
@@ -51,6 +53,7 @@ fn control(
     title: &'static str,
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
+    let colors = theme::palette(cx);
     row()
         .id(id)
         .h(px(25.))
@@ -58,8 +61,8 @@ fn control(
         .justify_center()
         .rounded(px(3.))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x333333)))
-        .text_color(rgb(LINK))
+        .hover(|s| s.bg(rgb(colors.hover)))
+        .text_color(rgb(colors.link))
         .child(content)
         .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
         .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
@@ -67,6 +70,7 @@ fn control(
 
 impl Workbench {
     pub(super) fn debug_view(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
         let mut list = col().flex_1().min_h_0();
         if self.debug.status == Status::Idle {
             let mut header = col().px(px(14.)).gap(px(10.));
@@ -75,11 +79,11 @@ impl Workbench {
             } else {
                 header = header.child(button("debug.start", "Run and Debug", cx));
             }
-            list = list.child(
-                header.child(div().text_size(px(12.)).text_color(rgb(DIM)).child(
+            list = list.child(header.child(
+                div().text_size(px(12.)).text_color(rgb(colors.dim)).child(
                     "Choose a trusted launch configuration with F5. Toggle a breakpoint with F9.",
-                )),
-            );
+                ),
+            ));
         } else {
             let paused = self.debug.status == Status::Paused;
             let state = if paused {
@@ -91,15 +95,15 @@ impl Workbench {
             };
             let toolbar = [
                 (paused, "debug.start", RESUME, "Continue (F5)", 0x89d185),
-                (paused, "debug.next", OVER, "Step Over (F10)", LINK),
-                (paused, "debug.stepIn", INTO, "Step Into (F11)", LINK),
-                (paused, "debug.stepOut", OUT, "Step Out (⇧F11)", LINK),
+                (paused, "debug.next", OVER, "Step Over (F10)", colors.link),
+                (paused, "debug.stepIn", INTO, "Step Into (F11)", colors.link),
+                (paused, "debug.stepOut", OUT, "Step Out (⇧F11)", colors.link),
                 (
                     self.debug.status == Status::Running,
                     "debug.pause",
                     PAUSE,
                     "Pause (F6)",
-                    LINK,
+                    colors.link,
                 ),
                 (true, "debug.stop", STOP, "Stop (⇧F5)", 0xf48771),
             ];
@@ -114,7 +118,7 @@ impl Workbench {
                 .child(row().px(px(7.)).my(px(3.)).children(
                     toolbar.into_iter().filter(|item| item.0).map(
                         |(_, id, glyph, title, color)| {
-                            control(id, icon(glyph, 16.).text_color(rgb(color)), title, cx)
+                            control(id, icon(glyph, 16., color), title, cx)
                         },
                     ),
                 ));
@@ -146,11 +150,11 @@ impl Workbench {
                 .map(|p| format!("{}:{}", name(p), frame.line))
                 .unwrap_or_default();
             body = body.child(
-                list_row(i, Some(id) == self.debug.selected)
+                list_row(i, Some(id) == self.debug.selected, colors)
                     .pl(px(18.))
                     .child(div().truncate().child(frame.name.clone()))
                     .child(spacer())
-                    .child(div().truncate().text_color(rgb(DIM)).child(location))
+                    .child(div().truncate().text_color(rgb(colors.dim)).child(location))
                     .on_click(cx.listener(move |this, _, _, _| {
                         this.send(json!({"type":"debug","action":"frame","id":id}))
                     })),
@@ -169,7 +173,7 @@ impl Workbench {
             let color = if point.enabled && point.verified != Some(false) {
                 0xf14c4c
             } else {
-                DIM
+                colors.dim
             };
             body = body.child(
                 row()
@@ -179,15 +183,15 @@ impl Workbench {
                     .gap(px(6.))
                     .px(px(12.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(HOVER)))
-                    .child(icon(icons::CIRCLE_FILLED, 13.).text_color(rgb(color)))
+                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .child(icon(icons::CIRCLE_FILLED, 13., color))
                     .child(div().truncate().child(name(&path)))
                     .child(spacer())
                     .child(line.to_string())
                     .child(
                         row()
                             .id(("remove-breakpoint", i))
-                            .child(icon(icons::CLOSE, 14.))
+                            .child(icon(icons::CLOSE, 14., colors.sidebar_text))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.toggle_point(path.clone(), line, cx);
@@ -234,6 +238,7 @@ impl Workbench {
         rows: &mut Vec<Stateful<Div>>,
         cx: &mut Context<Self>,
     ) {
+        let colors = theme::palette(cx);
         if depth >= 8 {
             return;
         }
@@ -257,7 +262,7 @@ impl Workbench {
                     .flex_shrink_0()
                     .when(expandable, |s| {
                         s.cursor_pointer()
-                            .hover(|s| s.bg(rgb(HOVER)))
+                            .hover(|s| s.bg(rgb(colors.hover)))
                             .child(icon(
                                 if expanded {
                                     icons::CHEVRON_DOWN
@@ -265,6 +270,7 @@ impl Workbench {
                                     icons::CHEVRON_RIGHT
                                 },
                                 13.,
+                                colors.sidebar_text,
                             ))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if this.debug.variables.remove(&id).is_none() {
@@ -273,7 +279,7 @@ impl Workbench {
                                 cx.notify()
                             }))
                     })
-                    .child(div().text_color(rgb(0x9cdcfe)).child(item.name.clone()))
+                    .child(div().text_color(rgb(colors.link)).child(item.name.clone()))
                     .child(
                         div()
                             .font_family("Menlo")

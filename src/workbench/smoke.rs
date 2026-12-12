@@ -44,6 +44,8 @@ pub(crate) fn run(cx: &mut App) {
         files: vec![file.clone()],
         extensions: vec![
             vsix,
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/theme-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/language-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/notebook-extension"),
@@ -276,6 +278,28 @@ async fn exercise(
         .timer(Duration::from_millis(350))
         .await;
     draw(cx, "editor");
+    view.read_with(cx, |app, _| app.execute("test.theme"));
+    wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains("Theme kind 2")));
+    key(cx, "cmd-k");
+    key(cx, "cmd-t");
+    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Themes)));
+    draw(cx, "theme-picker");
+    for ch in ["p", "a", "p", "e", "r"] {
+        key(cx, ch);
+    }
+    key(cx, "enter");
+    wait_for!(
+        |a: &Workbench, cx: &App| theme::palette(cx).editor == 0xfffaf0
+            && a.output.iter().any(|s| s.contains("Theme kind 1"))
+    );
+    draw(cx, "paper");
+    key(cx, "cmd-k");
+    key(cx, "cmd-t");
+    key(cx, "enter");
+    wait_for!(|_: &Workbench, cx: &App| theme::palette(cx).editor == 0x1f1f1f);
+    println!(
+        "Verified color theme selection, syntax and workbench colors, extension API events and default restoration."
+    );
     view.read_with(cx, |app, _| app.execute("test.view.focus"));
     wait_for!(|a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Contributed(_)));
     draw(cx, "");

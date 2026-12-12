@@ -12,13 +12,14 @@ fn action(
     label: &'static str,
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
+    let colors = crate::theme::palette(cx);
     row()
         .id((command, index.unwrap_or(usize::MAX)))
         .h(px(24.))
         .px(px(7.))
         .rounded(px(4.))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x343434)).text_color(rgb(0xffffff)))
+        .hover(|s| s.bg(rgb(colors.hover)).text_color(rgb(colors.bright)))
         .child(label)
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
@@ -28,6 +29,7 @@ fn action(
 
 impl Notebook {
     pub(in crate::workbench) fn render(&self, cx: &mut Context<Workbench>) -> Div {
+        let colors = crate::theme::palette(cx);
         let status = if self.disconnected {
             "Extension host disconnected".to_string()
         } else if self.saving.is_some() {
@@ -41,11 +43,11 @@ impl Notebook {
             .px(px(12.))
             .gap(px(4.))
             .border_b_1()
-            .border_color(rgb(0x303030))
+            .border_color(rgb(colors.border))
             .child(action("addCode", None, "+ Code", cx))
             .child(action("addMarkdown", None, "+ Markdown", cx))
             .child(div().flex_1())
-            .child(div().truncate().text_color(rgb(0x9d9d9d)).child(status));
+            .child(div().truncate().text_color(rgb(colors.dim)).child(status));
         let list = div()
             .id(SharedString::from(self.id.clone()))
             .track_scroll(&self.scroll)
@@ -58,13 +60,13 @@ impl Notebook {
                 list.child(
                     div()
                         .py(px(20.))
-                        .text_color(rgb(0x9d9d9d))
+                        .text_color(rgb(colors.dim))
                         .child("Add a code or Markdown cell to start this notebook."),
                 )
             })
             .children(self.cells.iter().enumerate().map(|(ix, cell)| {
                 let active = self.selected == ix;
-                let color = if active { 0x0078d4 } else { 0x393939 };
+                let color = if active { colors.accent } else { colors.border };
                 let lines = cell.editor.read(cx).text().lines_len().clamp(2, 18);
                 let caption = if cell.markup {
                     "Markdown"
@@ -75,7 +77,7 @@ impl Notebook {
                     .text_size(px(12.))
                     .h(px(31.))
                     .gap(px(6.))
-                    .text_color(rgb(0xaaaaaa))
+                    .text_color(rgb(colors.dim))
                     .child(format!("[{}]", ix + 1))
                     .when(!cell.markup, |row| {
                         row.child(
@@ -92,7 +94,7 @@ impl Notebook {
                             .text_color(rgb(if cell.running {
                                 0xf48771
                             } else {
-                                0x89d185
+                                colors.added
                             })),
                         )
                     })
@@ -100,7 +102,7 @@ impl Notebook {
                         let ok = cell.success == Some(true);
                         row.child(
                             div()
-                                .text_color(rgb(if ok { 0x89d185 } else { 0xf48771 }))
+                                .text_color(rgb(if ok { colors.added } else { 0xf48771 }))
                                 .child(if ok { "✓ Completed" } else { "Failed" }),
                         )
                     })
@@ -120,7 +122,7 @@ impl Notebook {
                             .border_1()
                             .rounded(px(4.))
                             .border_color(rgb(color))
-                            .bg(rgb(0x181818))
+                            .bg(rgb(colors.panel))
                             .overflow_hidden()
                             .p(px(6.))
                             .child(
@@ -130,7 +132,7 @@ impl Notebook {
                                     .size_full()
                                     .text_size(px(13.))
                                     .line_height(px(20.))
-                                    .text_color(rgb(0xd4d4d4)),
+                                    .text_color(rgb(colors.text)),
                             ),
                     )
                     .when(!cell.output.is_empty(), |row| {
@@ -151,7 +153,7 @@ impl Notebook {
                                 .text_color(rgb(if cell.success == Some(false) {
                                     0xf48771
                                 } else {
-                                    0xd4d4d4
+                                    colors.text
                                 }))
                                 .child(cell.output.clone()),
                         )

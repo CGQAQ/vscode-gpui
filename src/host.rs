@@ -151,6 +151,11 @@ pub enum Event {
     Debug {
         update: debug::Update,
     },
+    Themes {
+        items: Vec<crate::theme::ColorTheme>,
+        selected: Option<String>,
+    },
+    SelectTheme,
     Ready {
         extensions: Vec<Extension>,
         languages: Vec<String>,
@@ -307,6 +312,16 @@ impl Host {
         };
         let mut command = Command::new(node);
         command.arg(host).arg(root);
+        // The UI smoke test changes the preferred theme. Keep its settings
+        // inside the disposable project unless the runner supplies a test store.
+        #[cfg(feature = "smoke")]
+        if env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == "--smoke-test")
+            && env::var_os("CODE_GPUI_DATA_DIR").is_none()
+        {
+            command.env("CODE_GPUI_DATA_DIR", root.with_file_name("smoke-state"));
+        }
         let mut archives = Vec::new();
         for path in extensions {
             let extension = if path.is_file() {

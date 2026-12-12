@@ -110,9 +110,9 @@ export function createSettings(workspace, dataDir, defaults, report) {
   }
   return {
     configuration,
-    start(proxy, refreshMenus) {
-      onChange = refreshMenus;
+    start(proxy, changed) {
       api = proxy;
+      onChange = changed;
       for (const [scope, path] of Object.entries(paths)) {
         watchFile(path, { persistent: false, interval: 350 }, () => refresh(scope).catch(report));
       }
