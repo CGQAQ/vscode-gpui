@@ -9,6 +9,7 @@
     "commands": [
       { "command": "uiTest.pick", "title": "Test Quick Pick" },
       { "command": "uiTest.cancelPick", "title": "Cancel Test Quick Pick" },
+      { "command": "uiTest.modal", "title": "Test Modal Prompts" },
       { "command": "uiTest.clipboard", "title": "Test Clipboard" },
       { "command": "uiTest.dialog", "title": "Test File Dialog" },
       { "command": "uiTest.progress", "title": "Test Progress" },

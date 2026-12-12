@@ -104,6 +104,8 @@ Run **Terminal: Create New Terminal (With Profile)** to choose a profile contrib
 
 ## Extension prompts and Quick Picks
 
+Extensions can request a modal information, warning or error dialog with additional detail. Choosing a button returns that exact action to the extension, even if two buttons share a label. Dismissing the prompt returns the designated close action when one exists. Modal messages wait their turn alongside extension file and clipboard prompts.
+
 Extensions can update choices while you type, preview the highlighted item and show multiple steps in one prompt. Use the arrow keys to move between matches. Some extensions add a Back button, toolbar actions or buttons next to individual items.
 
 Extension input boxes can select part of an initial value and validate edits as you type. Press **Enter** to submit or **Escape** to cancel. A validation error keeps the box open for correction. Password prompts mask the text and block copying. Only enter sensitive information when you trust the requesting extension. Its validation function can receive edits as you type.

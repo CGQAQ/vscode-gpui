@@ -3,6 +3,7 @@
 import { stat } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { mnemonicButtonLabel } from 'vs/base/common/labels.js';
 
 function local(path) {
   return typeof path === 'string' && isAbsolute(path) && !path.includes('\0');
@@ -54,6 +55,22 @@ export function createNativeUI({ ext, request, send }) {
     return result;
   }
 
+  async function modalMessage(level, text, detail, commands = []) {
+    // Only handles cross the pipe. The upstream ExtHostMessageService maps
+    // the answer back to the original string or MessageItem, even for duplicates.
+    const buttons = commands.filter(item => typeof item.title === 'string').map(item => {
+      const labels = mnemonicButtonLabel(item.title);
+      return {
+        handle: item.handle, isCloseAffordance: item.isCloseAffordance,
+        label: process.platform === 'win32' ? labels.withMnemonic : labels.withoutMnemonic,
+      };
+    });
+    const reply = await prompt({ type: 'modalMessage', level, text,
+      detail: typeof detail === 'string' ? detail : undefined, buttons });
+    if (!reply.ok) return buttons.findLast(button => button.isCloseAffordance)?.handle;
+    return buttons.find(button => button.handle === reply.value)?.handle;
+  }
+
   async function dialog(operation, options = {}) {
     const save = operation === 'save';
     const directories = !save && !!options.canSelectFolders;
@@ -84,6 +101,7 @@ export function createNativeUI({ ext, request, send }) {
   const active = new Map();
   const publish = state => send({ type: 'progress', ...state });
   return {
+    modalMessage,
     services: {
       MainThreadClipboard: {
         async $readText() {

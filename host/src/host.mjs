@@ -65,7 +65,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'closeTabs'];
+    const interactive = ['notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs'];
     const timer = interactive.includes(message.type) ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });

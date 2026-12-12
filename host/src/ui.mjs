@@ -163,12 +163,14 @@ export function createUI({ ext, request, send, log, workspace, execute, dispatch
       MainThreadDiagnostics: diagnostics(send),
       MainThreadMessageService: {
         async $showMessage(severity, text, options, commands) {
+          const level = ['info', 'info', 'warn', 'error'][severity] || 'info';
+          if (options?.modal) return native.modalMessage(level, text, options.detail, commands);
           if (commands?.length) {
             const items = commands.map(({ handle, title }) => ({ handle, label: title }));
             const reply = await request({ type: 'pick', title: text, placeholder: options.detail, items });
             return reply.ok ? reply.value : undefined;
           }
-          send({ type: 'message', level: ['info', 'info', 'warn', 'error'][severity] || 'info', text });
+          send({ type: 'message', level, text });
         },
       },
       MainThreadStatusBar: status.service,

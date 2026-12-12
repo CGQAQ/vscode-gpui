@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.150.0
+
+Route modal extension messages through GPUI prompts with severity, detail, mnemonic labels and explicit close actions. Preserve button identity and queue modal requests with extension file and clipboard dialogs. Cover the real host bridge and native prompt responses in an isolated desktop test.
+
 ## 0.149.0
 
 Workspace searches use folder-specific settings, ignore files and Code - OSS glob matching. Text search for eligible extensions streams UTF-16 ranges and previews, includes unsaved text, honors cancellation and supports explicit virtual-folder queries.

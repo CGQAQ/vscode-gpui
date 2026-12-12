@@ -273,6 +273,24 @@ pub struct Progress {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MessageButton {
+    pub handle: u64,
+    pub label: String,
+    pub is_close_affordance: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModalMessage {
+    pub request_id: u64,
+    pub level: String,
+    pub text: String,
+    pub detail: Option<String>,
+    pub buttons: Vec<MessageButton>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FileDialog {
     pub request_id: u64,
     pub operation: String,
@@ -743,6 +761,7 @@ pub enum Event {
         text: Option<String>,
     },
     FileDialog(FileDialog),
+    ModalMessage(ModalMessage),
     Progress(Progress),
     Pick {
         request_id: u64,

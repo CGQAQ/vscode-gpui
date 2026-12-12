@@ -1,8 +1,81 @@
 //! UI requests are answered on the originating host connection, even when
 //! the user reloads extensions while a system dialog is open.
 use super::*;
+use gpui::PromptButton;
+
+struct MessageActions {
+    buttons: Vec<PromptButton>,
+    handles: Vec<Option<u64>>,
+}
+
+impl MessageActions {
+    fn new(actions: Vec<host::MessageButton>) -> Self {
+        // Code - OSS treats the last explicit close affordance as Cancel.
+        // Assign roles explicitly so a regular action named "Cancel" keeps
+        // its own handle and never implicitly receives Escape.
+        let mut buttons = Vec::new();
+        let mut handles = Vec::new();
+        let mut close = None;
+        for action in actions {
+            if action.is_close_affordance {
+                close = Some(action);
+            } else {
+                buttons.push(PromptButton::new(action.label));
+                handles.push(Some(action.handle));
+            }
+        }
+        let (button, handle) = match close {
+            Some(action) => (PromptButton::cancel(action.label), Some(action.handle)),
+            None if buttons.is_empty() => (PromptButton::ok("OK"), None),
+            None => (PromptButton::cancel("Cancel"), None),
+        };
+        buttons.push(button);
+        handles.push(handle);
+        Self { buttons, handles }
+    }
+
+    fn choice(&self, index: usize) -> Option<u64> {
+        self.handles.get(index).copied().flatten()
+    }
+}
 
 impl Workbench {
+    pub(super) fn modal_message(
+        &self,
+        message: host::ModalMessage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(host) = &self.host else { return };
+        let sender = host.sender.clone();
+        let id = message.request_id;
+        #[cfg(feature = "smoke")]
+        if smoke_test() && cx.try_global::<smoke::MessageProbe>().is_none() {
+            self.reply(id, false, Value::Null);
+            return;
+        }
+        let level = match message.level.as_str() {
+            "error" => PromptLevel::Critical,
+            "warn" => PromptLevel::Warning,
+            _ => PromptLevel::Info,
+        };
+        let actions = MessageActions::new(message.buttons);
+        let prompt = window.prompt(
+            level,
+            &message.text,
+            message.detail.as_deref(),
+            &actions.buttons,
+            cx,
+        );
+        cx.spawn_in(window, async move |_, _| {
+            let handle = prompt.await.ok().and_then(|i| actions.choice(i));
+            let _ = sender.send(json!({
+                "type":"result", "requestId":id, "ok":handle.is_some(), "value":handle
+            }));
+        })
+        .detach();
+    }
+
     pub(super) fn clipboard_request(
         &self,
         id: u64,
@@ -132,4 +205,56 @@ fn smoke_test() -> bool {
         && std::env::args_os()
             .nth(1)
             .is_some_and(|a| a == "--smoke-test")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn action(handle: u64, label: &str, close: bool) -> host::MessageButton {
+        host::MessageButton {
+            handle,
+            label: label.into(),
+            is_close_affordance: close,
+        }
+    }
+
+    #[test]
+    fn modal_buttons_move_close_last_without_renumbering_handles() {
+        let actions = MessageActions::new(vec![
+            action(0, "Earlier close", true),
+            action(2, "Keep", false),
+            action(4, "Stop", true),
+            action(5, "Keep", false),
+        ]);
+        assert_eq!(
+            actions.buttons,
+            [
+                PromptButton::new("Keep"),
+                PromptButton::new("Keep"),
+                PromptButton::cancel("Stop")
+            ]
+        );
+        assert_eq!(actions.choice(0), Some(2));
+        assert_eq!(actions.choice(1), Some(5));
+        assert_eq!(actions.choice(2), Some(4));
+        assert_eq!(actions.choice(3), None);
+    }
+
+    #[test]
+    fn modal_synthetic_buttons_do_not_select_an_extension_command() {
+        let empty = MessageActions::new(vec![]);
+        assert_eq!(empty.buttons, [PromptButton::ok("OK")]);
+        assert_eq!(empty.choice(0), None);
+        let choices = MessageActions::new(vec![action(0, "Cancel", false)]);
+        assert_eq!(
+            choices.buttons,
+            [PromptButton::new("Cancel"), PromptButton::cancel("Cancel")]
+        );
+        assert_eq!(choices.choice(0), Some(0));
+        assert_eq!(choices.choice(1), None);
+        let close = MessageActions::new(vec![action(0, "Dismiss", true)]);
+        assert_eq!(close.buttons, [PromptButton::cancel("Dismiss")]);
+        assert_eq!(close.choice(0), Some(0));
+    }
 }

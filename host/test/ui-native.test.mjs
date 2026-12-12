@@ -243,3 +243,65 @@ test('status placement, theme colors, inline glyphs and revision-bound action ar
   assert.deepEqual(await h.message(), [[true, 'warning', 42], [true, 'raw', 42], [true, 'custom', 42]]);
   await h.stop();
 });
+
+test('modal prompts preserve severity, detail, mnemonics, duplicate objects and the close affordance', async t => {
+  const { h, run } = await setup(t);
+  run('modal');
+  const info = await h.next('modalMessage');
+  assert.equal(info.level, 'info');
+  assert.equal(info.text, 'Sync complete');
+  assert.equal(info.detail, undefined);
+  assert.deepEqual(info.buttons, []);
+  h.result(info, null, false);
+  const warning = await h.next('modalMessage');
+  assert.equal(warning.level, 'warn');
+  assert.equal(warning.text, 'Save changes?');
+  assert.equal(warning.detail, 'Two copies remain.\nChoose one.');
+  const label = process.platform === 'win32' ? '&Save && exit' : 'Save & exit';
+  assert.deepEqual(warning.buttons, [
+    { label: 'Stay', handle: 0, isCloseAffordance: true },
+    { label, handle: 1, isCloseAffordance: false },
+    { label, handle: 2, isCloseAffordance: false },
+  ]);
+  h.result(warning, 2);
+  const failure = await h.next('modalMessage');
+  assert.equal(failure.level, 'error');
+  assert.equal(failure.buttons[0].isCloseAffordance, true);
+  h.result(failure, null, false);
+  assert.deepEqual(await h.message(), ['modal', true, 2, true]);
+  await h.stop();
+});
+
+test('modal string actions return the original value and synthetic cancellation returns undefined', async t => {
+  const { h, run } = await setup(t);
+  for (const [value, ok, expected] of [[0, true, '&&Open'], [1, true, 'More(&&M)'], [0, false, null], [99, true, null]]) {
+    run('modal', 'strings');
+    const message = await h.next('modalMessage');
+    assert.deepEqual(message.buttons.map(button => button.label),
+      process.platform === 'win32' ? ['&Open', 'More(&M)'] : ['Open', 'More']);
+    h.result(message, value, ok);
+    assert.equal(await h.message(), expected);
+  }
+  await h.stop();
+});
+
+test('modal messages share the native dialog queue while nonmodal prompts still use Quick Pick', async t => {
+  const { h, run } = await setup(t);
+  run('modal', 'serial');
+  const first = await h.next('modalMessage');
+  assert.equal(first.text, 'First');
+  run('modal', 'plain');
+  const pick = await h.next('pick');
+  assert.deepEqual(pick.items.map(item => item.label), ['Continue', 'Stop']);
+  h.result(pick, 1);
+  assert.equal(await h.message(), 'Stop');
+  h.result(first, 0);
+  const dialog = await h.next('fileDialog');
+  assert.ok(dialog.requestId > pick.requestId);
+  h.result(dialog, null, false);
+  const third = await h.next('modalMessage');
+  assert.equal(third.text, 'Third');
+  h.result(third, 0);
+  assert.deepEqual(await h.message(), ['Continue', null, 'Done']);
+  await h.stop();
+});

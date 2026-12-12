@@ -54,8 +54,11 @@ export async function launch(t, { dir, root, hosts, env }, ...extensions) {
         const { value, done } = await lines.next();
         if (done) assert.fail(`Expected ${type}. Queued ${JSON.stringify(queue)}. Log ${log}`);
         const event = JSON.parse(value);
-        if (event.level === 'error' && type !== 'error') assert.fail(event.text + '\n' + log);
-        if (event.level === 'error') event.type = 'error';
+        // A modal error is an interactive request awaiting an answer.
+        if (event.type === 'message' && event.level === 'error') {
+          if (type !== 'error') assert.fail(event.text + '\n' + log);
+          event.type = 'error';
+        }
         queue.push(event);
       }
       return queue.splice(queue.findIndex(item => item.type === type), 1)[0];

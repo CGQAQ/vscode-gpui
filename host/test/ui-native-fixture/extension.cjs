@@ -58,6 +58,26 @@ exports.activate = context => {
     } finally { source.dispose(); }
   });
 
+  register('modal', async mode => {
+    if (mode === 'plain') return window.showWarningMessage('Quick action', 'Continue', 'Stop');
+    if (mode === 'strings') return window.showInformationMessage('Pick one', { modal: true }, '&&Open', 'More(&&M)');
+    if (mode === 'serial') {
+      const first = window.showInformationMessage('First', { modal: true }, 'Continue');
+      const second = window.showOpenDialog();
+      const third = window.showInformationMessage('Third', { modal: true }, 'Done');
+      return Promise.all([first, second, third]);
+    }
+    const acknowledged = await window.showInformationMessage('Sync complete', { modal: true });
+    const actions = [{ title: 'Stay', isCloseAffordance: true }, { title: '&&Save & exit' }, { title: '&&Save & exit' }];
+    actions[2].self = actions[2]; // Never serialize the provider's opaque values.
+    const choice = await window.showWarningMessage('Save changes?', {
+      modal: true, detail: 'Two copies remain.\nChoose one.',
+    }, ...actions);
+    const dismiss = { title: 'Ignore', isCloseAffordance: true };
+    const failure = await window.showErrorMessage('Save failed', { modal: true }, dismiss, { title: 'Retry' });
+    return ['modal', acknowledged === undefined, actions.indexOf(choice), failure === dismiss];
+  });
+
   register('clipboard', async (operation, text) => {
     if (operation === 'write') return env.clipboard.writeText(text);
     return env.clipboard.readText();

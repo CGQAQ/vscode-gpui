@@ -355,6 +355,7 @@ impl Workbench {
                 text,
             } => self.clipboard_request(request_id, &operation, text, window, cx),
             Event::FileDialog(dialog) => self.file_dialog(dialog, window, cx),
+            Event::ModalMessage(message) => self.modal_message(message, window, cx),
             Event::Progress(progress) => {
                 if progress.done {
                     self.progress.remove(&progress.id);

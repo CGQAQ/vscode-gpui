@@ -5,6 +5,9 @@ use futures_util::FutureExt as _;
 #[cfg(any(target_os = "macos", windows))]
 #[path = "smoke/claude.rs"]
 mod claude;
+#[path = "smoke/modal.rs"]
+mod modal;
+pub(super) use modal::MessageProbe;
 #[path = "smoke/source_control.rs"]
 mod scm_test;
 use gpui::{App, Bounds, Keystroke, TaskExt, WindowBounds, WindowOptions, px, size};
@@ -449,6 +452,11 @@ pub(crate) fn run(cx: &mut App) {
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/quick-input-fixture"));
     }
+    if std::env::var_os("CODE_GPUI_MODAL_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/ui-native-fixture")];
+        modal::install(cx);
+    }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -633,6 +641,22 @@ async fn exercise(
         ($predicate:expr) => {
             wait_until!(view, cx, $predicate)
         };
+    }
+    if std::env::var_os("CODE_GPUI_MODAL_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.read_with(cx, |app, _| app.execute("uiTest.modal"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"["modal",true,2,true]"#)));
+        view.read_with(cx, |app, cx| {
+            assert!(app.picker.is_none());
+            modal::verify(cx);
+        });
+        println!(
+            "Verified modal prompts, severity, detail, button roles and original MessageItem identity."
+        );
+        return;
     }
     let draw = |cx: &mut gpui::AsyncApp, snapshot: &str| {
         handle
