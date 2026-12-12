@@ -23,6 +23,7 @@ mod reload;
 mod review;
 mod secondary;
 mod services;
+mod signatures;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
 mod source_control;
@@ -117,6 +118,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("install", "Extensions: Install VSIX for Workspace…", ""),
     ("vsix", "Extensions: Load from VSIX…", ""),
     ("complete", "Trigger Suggest", "ctrl-space"),
+    ("signature", "Trigger Parameter Hints", "cmd-shift-space"),
     ("insertSnippet", "Snippets: Insert Snippet", ""),
     ("languageMode", "Change Language Mode", "cmd-k m"),
     ("hover", "Show Hover", "cmd-k cmd-i"),
@@ -272,6 +274,7 @@ pub struct Workbench {
     search_task: Option<Task<()>>,
     query: Entity<InputState>,
     completion: completions::Completions,
+    signatures: signatures::Signatures,
     picker: Option<Picker>,
     choices: Vec<Choice>,
     selected: usize,
@@ -376,6 +379,7 @@ impl Workbench {
             search_task: None,
             query,
             completion: Default::default(),
+            signatures: Default::default(),
             picker: None,
             choices: vec![],
             selected: 0,
@@ -606,6 +610,7 @@ impl Workbench {
                 self.language_command(cmd.0, window, cx)
             }
             "complete" => self.complete(window, cx),
+            "signature" => self.request_signature(false, window, cx),
             "insertSnippet" => {
                 if self.active_path().is_some() && self.host.is_some() {
                     self.cancel_completion(cx);

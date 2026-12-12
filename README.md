@@ -68,6 +68,10 @@ Use **Tab** and **Shift+Tab** to move between snippet fields. Typing in one fiel
 
 Nested placeholders and transforms generally fall back to the default text. The editor rejects transforms on selected text to protect the selection.
 
+## See function parameters
+
+With a matching language extension loaded, type a trigger such as `(` in a saved file, or press **⇧⌘Space** to run **Trigger Parameter Hints**. The popup highlights the current argument and shows its documentation. Use **↑** and **↓** or the arrow buttons to cycle overloads. The popup updates as you edit arguments and move the caret. If a suggestion list is also open, **Escape** closes it first. Press **Escape** again to close the hint.
+
 ## Work in two editor groups
 
 Right-click a file in Explorer and choose **Open to the Side**. With two files open you can also press **⌘\\** to move the active tab to the right. If only one file is open, the new group starts with an untitled editor. Each file has a single editable tab and undo history. Opening an existing file to the side moves its tab.

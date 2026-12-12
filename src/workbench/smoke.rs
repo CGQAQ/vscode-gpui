@@ -96,6 +96,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/decorations-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/completion-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/signature-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/javascript-snippets"),
         ],
     };
@@ -814,6 +815,76 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!(
         "Verified linked and completion snippets, Tab, Shift+Tab, explicit final caret, Escape and undo."
+    );
+
+    let help_path = root.join("signatures.js");
+    fs::write(&help_path, "pair").unwrap();
+    view.downgrade()
+        .update_in(cx, |app, window, cx| {
+            assert!(app.open_file(
+                &help_path,
+                Some(Pos {
+                    line: 0,
+                    character: 4
+                }),
+                window,
+                cx
+            ));
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.signatures.open.contains('('));
+    let has_hint = |a: &Workbench, _: &App| {
+        a.signatures
+            .visible
+            .as_ref()
+            .is_some_and(|hint| hint.help.signatures.len() == 2)
+    };
+    key(cx, "(");
+    wait_for!(has_hint);
+    draw(cx, "signature-first");
+    click(cx, 479., 142.);
+    assert_eq!(
+        view.read_with(cx, |a, _| a.signatures.visible.as_ref().unwrap().index),
+        1
+    );
+    key(cx, "up");
+    key(cx, "down");
+    assert_eq!(
+        view.read_with(cx, |a, _| a.signatures.visible.as_ref().unwrap().index),
+        1
+    );
+    key(cx, "1");
+    key(cx, ",");
+    wait_for!(|a: &Workbench, _: &App| a
+        .signatures
+        .visible
+        .as_ref()
+        .is_some_and(|hint| hint.index == 1 && hint.help.active_parameter == Some(1)));
+    key(cx, "up");
+    draw(cx, "signature-second");
+    key(cx, "ctrl-space");
+    wait_for!(|a: &Workbench, cx: &App| a.completion.menu().is_some() && has_hint(a, cx));
+    draw(cx, "signature-suggest");
+    key(cx, "escape");
+    assert!(view.read_with(cx, has_hint));
+    key(cx, "escape");
+    assert!(!view.read_with(cx, has_hint));
+    key(cx, "cmd-shift-space");
+    wait_for!(has_hint);
+    key(cx, "escape");
+    view.read_with(cx, |a, _| a.execute("test.triggerSignature"));
+    wait_for!(has_hint);
+    key(cx, ")");
+    wait_for!(|a: &Workbench, _: &App| a.signatures.visible.is_none());
+    assert_eq!(
+        view.read_with(cx, |a, _| a.tabs[a.active].doc().unwrap().text.to_string()),
+        "pair(1,)"
+    );
+    key(cx, "cmd-s");
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!(
+        "Verified signature triggers, overloads, retriggers, completion coexistence and dismissal."
     );
 
     // Split the two existing text editors, then switch groups with the mouse,

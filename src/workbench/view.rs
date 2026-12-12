@@ -1,6 +1,7 @@
 mod debug;
 mod extension;
 mod gallery;
+mod hints;
 mod secondary;
 mod source_control;
 mod suggestions;
@@ -1681,8 +1682,13 @@ impl Render for Workbench {
                 )
             })
             .when_some(self.picker.as_ref(), |s, p| s.child(self.overlay(p, cx)))
-            .when_some(self.completion.menu(), |s, menu| {
-                s.child(self.suggestion_menu(menu, cx))
-            })
+            .when(
+                self.completion.menu().is_some() || self.signatures.visible.is_some(),
+                |s| {
+                    s.when_some(self.tabs.get(self.active).and_then(Tab::doc), |s, doc| {
+                        s.child(self.editor_overlays(doc.editor.clone(), cx))
+                    })
+                },
+            )
     }
 }

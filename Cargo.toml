@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.29.0"
+version = "0.30.0"
 edition = "2024"
 publish = false
 
@@ -11,6 +11,7 @@ gpui = { package = "gpui-pre", version = "=0.3.16" }
 gpui-kit = { version = "0.13.0", features = ["tree-sitter-rust", "tree-sitter-typescript", "tree-sitter-tsx", "tree-sitter-javascript", "tree-sitter-python", "tree-sitter-html", "tree-sitter-css", "tree-sitter-toml", "tree-sitter-markdown", "tree-sitter-bash", "tree-sitter-c", "tree-sitter-cpp", "tree-sitter-go", "tree-sitter-yaml"] }
 libc = "0.2"
 lsp-types = "0.97"
+markdown = "1"
 ignore = "0.4"
 regex = "1"
 portable-pty = "0.9"

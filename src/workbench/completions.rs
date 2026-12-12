@@ -315,7 +315,10 @@ impl Workbench {
             return false;
         }
         if key.key == "escape" {
-            return self.cancel_completion(cx);
+            // A hidden completion debounce must not swallow Escape while
+            // parameter hints are the only visible popup.
+            let menu = self.completion.menu().is_some();
+            return self.cancel_completion(cx) && (menu || self.signatures.visible.is_none());
         }
         let Some(Request {
             phase: Phase::Choosing(menu),

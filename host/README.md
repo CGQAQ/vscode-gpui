@@ -38,7 +38,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Editor | Live editor tabs and tab events, text diffs, range and whole-line decorations, closing clean tabs, saved file changes, active document and selection, range reveal, open and save requests, multi-buffer text edits and diagnostics |
 | Snippets | `contributes.snippets`, `editor.action.insertSnippet`, `TextEditor.insertSnippet`, snippet completion items, linked placeholders, Tab and Shift+Tab |
 | Languages | Contributed extensions, filenames, filename patterns and first-line rules, startup `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses the shipped grammars |
-| Language providers | Automatic and manual completions with lazy resolution, auto-imports and commands, formatting, Markdown hovers, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
+| Language providers | Automatic and manual completions with lazy resolution, auto-imports and commands, signature help with overloads and parameter documentation, formatting, Markdown hovers, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
 | Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor and Explorer context menus, editor title menu, ordered groups and nested submenus |
 | Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, the native picker, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items with leading Codicons, cancellable progress, clipboard consent, native file/folder dialogs and output |
@@ -55,13 +55,17 @@ User settings live under `CODE_GPUI_DATA_DIR/settings.json` and workspace settin
 
 The native bridge tracks two side-by-side editor groups and reports the primary selection per text editor. Each file has one editable tab. Completion lists support up to 2,000 items per request. The editor uses the insertion range when both insert and replace ranges are supplied. Automatic requests follow single-character typing after a 100 ms pause. Registered trigger characters take priority over word suggestions. The editor skips multi-cursor and composing input. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webviews retain state when hidden during a session. They do not restore across restarts. The host mirrors both group selections and the focused group. A request for a column beyond the second uses the right group. A request to close a group of tabs fails if any tab has unsaved changes or a notebook save is in progress. External HTTPS links require approval. Custom URL callbacks to the app are unavailable. Output channels share one log. Clipboard requests through the extension API require approval for each read and write. Native open dialogs validate file filters after selection. Save dialogs choose a local path and leave writing to the caller.
 
-The [language adapter](src/language.mjs) routes provider registrations and requests through Code - OSS. Extensions can also invoke `vscode.executeHoverProvider`, `vscode.executeDefinitionProvider`, `vscode.executeDeclarationProvider`, `vscode.executeTypeDefinitionProvider`, `vscode.executeImplementationProvider`, `vscode.executeReferenceProvider` and `vscode.executeDocumentRenameProvider`. Navigation opens local files only.
+The [language adapter](src/language.mjs) routes provider registrations and requests through Code - OSS. Extensions can also invoke `vscode.executeSignatureHelpProvider`, `vscode.executeHoverProvider`, `vscode.executeDefinitionProvider`, `vscode.executeDeclarationProvider`, `vscode.executeTypeDefinitionProvider`, `vscode.executeImplementationProvider`, `vscode.executeReferenceProvider` and `vscode.executeDocumentRenameProvider`. Navigation opens local files only.
 
 Text-only workspace edits check every open buffer version and compare staged disk snapshots for closed targets before changing any buffer. The editor opens affected files as dirty tabs and leaves saving to the user. Undo applies per editor. File operations, edits requiring confirmation, snippet edits in workspace transactions, and non-file resources are rejected as a unit.
 
 For [web extensions](https://code.visualstudio.com/api/extension-guides/web-extensions), the loader selects `main` when both entry points are present. Browser-only CommonJS bundles receive `require('vscode')`, worker-style globals, local asset fetch and file-based classic workers in Node threads. An extension entry runs in a Node VM context with the same privileges as other trusted extensions. This is not a security sandbox. Browser storage APIs, module workers, DOM APIs and a separate web host are unavailable.
 
 Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, advanced shell integration, task dependencies, compound debug sessions, notebook renderers, icon themes and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+
+### Signature help
+
+`languages.registerSignatureHelpProvider` supplies opening and retrigger characters. `editor.action.triggerParameterHints` opens the native hint manually. The bridge preserves a provider’s prior result and selected overload across edits for the next `SignatureHelpContext`. The native view displays up to 32 signatures with up to 48 parameters each. Parameter labels can be strings or UTF-16 offsets. The documentation renderer supports basic Markdown formatting and treats links and images as inert text.
 
 ### Snippets
 
@@ -105,6 +109,8 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
 | `debug` | `action` is `start` with an optional active `file`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `evaluate`, `frame` or `variables` with `id`, `toggle` with `path, line`, or `sync` with `points` |
 | `format`, `complete` | Both take `path`. Completion additionally takes `session, version, anchor, position` and optional `automatic, triggerCharacter` |
+| `signature` | `session, path, version, position, automatic, triggerCharacter?, previous?, activeSignature?` requests hints at a UTF-16 position. The previous visible session identifies retriggers |
+| `dismissSignature` | `session` cancels the query and releases its cached provider result |
 | `acceptCompletion`, `dismissCompletion` | Both take `session`. Acceptance uses the original zero-based `index` before filtering. Escape and superseding requests cancel the provider |
 | `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
 | `fileOperation` | `operation, path, newPath?, folder` reports a successful Explorer create, rename or move to Trash. Code - OSS publishes `workspace.onDidCreateFiles`, `onDidRenameFiles` or `onDidDeleteFiles` separately from raw file watchers |
@@ -146,6 +152,9 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
 | `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |
 | `debug` | `update.kind` is `state` with `name, status, reason?`, `points` with all source breakpoints, `stack` with `frames, selected`, `variables` with `parent, items`, or `output` with `text` |
+| `signatureTriggers` | `open, retrigger` contain the characters registered by providers |
+| `triggerSignature` | Request parameter hints for the focused editor |
+| `signatures` | `session, path, version, signatures, activeSignature, activeParameter` updates the current popup. An empty list hides it |
 | `triggerSuggest` | Request a suggestion list for the focused text editor |
 | `completions` | `session, path, version, items` returns `label, detail?, kind?` choices ordered by score and sort text for automatic suggestions. The host retains the provider list to resolve the selected item |
 | `completionEdit` | `requestId, session, path, version, text, position, tabstops?` replaces the buffer in one undo step if the accepted session and selection still match. Publish the new snapshot and caret before returning success so any follow-up command sees the change |

@@ -30,6 +30,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.cancel_completion(cx);
+        self.dismiss_signature(cx);
         self.active = ix.min(self.tabs.len().saturating_sub(1));
         self.groups.sync(self.tabs.len(), self.active);
         self.sync_panels();
@@ -248,14 +249,17 @@ impl Workbench {
                 match event {
                     InputEvent::Change => {
                         this.changed(ix, window, cx);
-                        if let Some((end, ch)) = typing.take()
-                            && ix == this.active
-                        {
-                            this.typed(end, ch, window, cx);
+                        let typed = typing.take();
+                        if ix == this.active {
+                            this.refresh_signature(typed.map(|(_, ch)| ch), window, cx);
+                            if let Some((end, ch)) = typed {
+                                this.typed(end, ch, window, cx);
+                            }
                         }
                     }
                     InputEvent::Blur if ix == this.active => {
                         this.cancel_completion(cx);
+                        this.dismiss_signature(cx);
                     }
                     _ => {}
                 }
@@ -305,6 +309,7 @@ impl Workbench {
             }
             if ix == this.active {
                 this.cancel_completion(cx);
+                this.refresh_signature(None, window, cx);
             }
             cx.notify();
         });

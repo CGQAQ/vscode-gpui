@@ -4,6 +4,7 @@ import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { createSignatures } from './signatures.mjs';
 import { createCompletions } from './completions.mjs';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { targetColumn } from './tabs.mjs';
@@ -94,6 +95,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   let visible = new Map();
   const decorations = createDecorations({ docs, send, visible: path => visible.has(path) });
   const formatters = new Map();
+  const signatures = createSignatures({ ext, docs, active: () => active, activate, providers, send });
   const completions = createCompletions({
     ext, docs, active: () => active, activate, providers, request, send, execute, snippetFiles,
   });
@@ -125,6 +127,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     const focused = next.has(selected) ? selected : null;
     if (focused !== active) delta.newActiveEditor = active = focused;
     completions.invalidate();
+    signatures.invalidate();
     if (Object.keys(moved).length) await ext.ExtHostEditors.$acceptEditorPositionData(moved);
     if (Object.keys(delta).length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
   }
@@ -153,6 +156,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     const previous = selection(prior ?? doc);
     Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition });
     completions.invalidate();
+    signatures.invalidate();
     const next = selection(doc);
     if (visible.has(event.path) && Object.keys(next).some(k => previous[k] !== next[k])) {
       await ext.ExtHostEditors.$acceptEditorPropertiesChanged(event.path, {
@@ -177,6 +181,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     // notification resolves. Their coordinates belong to this new snapshot.
     docs.set(path, event);
     completions.invalidate();
+    signatures.invalidate();
     if (!prev) {
       await focus(event.active ? path : active, {
         addedDocuments: [{
@@ -330,14 +335,14 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   }
 
   const { language, services, unregister, api, runApi } = createLanguage({
-    ext, docs, activate, send, request, execute, open, applyEdits, providers, active: () => active,
+    ext, docs, activate, send, request, execute, open, applyEdits, providers, signatures, active: () => active,
   });
 
   return {
     activeDocument: () => docs.get(active),
     virtual, text: path => docs.get(path)?.text,
     syncEditors,
-    format, save, open, completions, insertSnippet, language, api, runApi,
+    format, save, open, completions, signatures, insertSnippet, language, api, runApi,
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,
     events: {
@@ -419,7 +424,13 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         ...services,
         $registerDocumentFormattingSupport: (handle, selector) => { formatters.set(handle, selector); },
         $registerCompletionsProvider: completions.register,
-        $unregister(handle) { formatters.delete(handle); completions.unregister(handle); unregister(handle); },
+        $registerSignatureHelpProvider: signatures.register,
+        $unregister(handle) {
+          formatters.delete(handle);
+          completions.unregister(handle);
+          signatures.unregister(handle);
+          unregister(handle);
+        },
       },
     },
   };

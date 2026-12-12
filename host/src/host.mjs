@@ -100,6 +100,7 @@ const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
+  if (id === 'editor.action.triggerParameterHints') return send({ type: 'triggerSignature' });
   if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest' });
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
@@ -164,7 +165,7 @@ const services = {
     $getCommands: () => [...new Set([...commands, ...declared,
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
-      'editor.action.insertSnippet'])],
+      'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],
     $fireCommandActivationEvent: id => activate('onCommand:' + id),
     $executeCommand: (id, args) => execute(id, args?.value ?? args),
   },
@@ -267,6 +268,8 @@ const events = {
   format({ path }) { dispatch(docs.format(path)); },
   language(event) { dispatch(docs.language(event)); },
   debug(event) { dispatch(debug.action(event)); },
+  signature(event) { dispatch(docs.signatures.request(event)); },
+  dismissSignature: docs.signatures.dismiss,
   complete(event) { dispatch(docs.completions.complete(event)); },
   acceptCompletion(event) { dispatch(docs.completions.accept(event)); },
   dismissCompletion: docs.completions.dismiss,
@@ -284,6 +287,7 @@ for await (const line of input) {
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
 docs.completions.cancel();
+docs.signatures.cancel();
 tasks.shutdown();
 for (const finish of requests.values()) finish();
 await debug.shutdown()?.catch(report);

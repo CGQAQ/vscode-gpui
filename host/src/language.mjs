@@ -14,9 +14,10 @@ const api = new Map([
   ['_executeDeclarationProvider', 'declaration'], ['_executeReferenceProvider', 'references'],
   ['_executeDocumentRenameProvider', 'renameSymbol'],
   ['_executeLinkProvider', 'links'],
+  ['_executeSignatureHelpProvider', 'signature'],
 ]);
 
-export function createLanguage({ ext, docs, activate, send, request, execute, open, applyEdits, providers, active }) {
+export function createLanguage({ ext, docs, activate, send, request, execute, open, applyEdits, providers, signatures, active }) {
   const features = ext.ExtHostLanguageFeatures;
   const registries = {};
   const prepareRename = new Set();
@@ -88,6 +89,7 @@ export function createLanguage({ ext, docs, activate, send, request, execute, op
   async function runApi(id, [resource, pos, name]) {
     const feature = api.get(id);
     const path = await open(resource);
+    if (feature === 'signature') return signatures.execute(resource, pos, name);
     const doc = docs.get(path);
     await activate('onLanguage:' + doc.languageId);
     const handles = providers(registries[feature], doc);

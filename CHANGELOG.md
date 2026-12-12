@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.30.0
+
+Added native parameter hints for extension-provided functions. The hint follows the active argument and selected overload while typing. Use **⇧⌘Space** to request a hint, **↑** and **↓** to cycle signatures, and **Escape** to dismiss.
+
 ## 0.29.0
 
 Snippet choices now open beside the caret. Select an option to update every linked field and advance to the next tab stop. **Escape** closes the list, and **Control+Space** reopens it.

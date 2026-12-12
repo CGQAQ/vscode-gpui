@@ -1,0 +1,14 @@
+{
+  "publisher": "gpui",
+  "name": "signature-test",
+  "displayName": "Signature help provider test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"],
+  "contributes": {
+    "commands": [
+      { "command": "test.triggerSignature", "title": "Trigger Test Signature Help" }
+    ]
+  }
+}

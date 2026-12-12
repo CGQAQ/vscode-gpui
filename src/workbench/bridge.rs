@@ -97,6 +97,7 @@ impl Workbench {
     fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.host = None;
         self.cancel_completion(cx);
+        self.signatures = Default::default();
         self.last_tabs = None;
         self.progress.clear();
         self.decorations.clear(cx);
@@ -469,6 +470,19 @@ impl Workbench {
                 }
             }
             Event::TriggerSuggest => self.complete(window, cx),
+            Event::TriggerSignature => self.request_signature(false, window, cx),
+            Event::SignatureTriggers { open, retrigger } => {
+                self.signatures.open = open;
+                self.signatures.retrigger = retrigger;
+            }
+            Event::Signatures {
+                session,
+                path,
+                version,
+                help,
+            } => {
+                self.accept_signature(session, &path, version, help, window, cx);
+            }
             Event::Completions {
                 session,
                 path,

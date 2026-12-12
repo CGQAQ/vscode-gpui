@@ -389,6 +389,18 @@ pub enum Event {
         items: Vec<Problem>,
     },
     TriggerSuggest,
+    TriggerSignature,
+    SignatureTriggers {
+        open: String,
+        retrigger: String,
+    },
+    Signatures {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        #[serde(flatten)]
+        help: lsp_types::SignatureHelp,
+    },
     CompletionEdit(CompletionEdit),
     Completions {
         session: u64,

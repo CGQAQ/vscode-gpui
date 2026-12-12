@@ -99,6 +99,7 @@ impl Contributions {
             }
             let _ = owner.update(cx, |wb, cx| {
                 if wb.completion_key(&event.keystroke, window, cx)
+                    || wb.signature_key(&event.keystroke, window, cx)
                     || wb.snippet_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
                 {
@@ -500,6 +501,7 @@ impl Workbench {
             "workbench.action.terminal.toggleTerminal" => "terminal",
             "workbench.action.toggleSidebarVisibility" => "sidebar",
             "editor.action.triggerSuggest" => "complete",
+            "editor.action.triggerParameterHints" => "signature",
             "editor.action.insertSnippet" if arg.is_none() => "insertSnippet",
             "editor.action.formatDocument" => "format",
             "editor.action.showHover" => "hover",

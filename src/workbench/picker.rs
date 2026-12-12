@@ -116,6 +116,7 @@ impl Workbench {
             self.dismiss(window, cx)
         }
         self.cancel_completion(cx);
+        self.dismiss_signature(cx);
         self.query.update(cx, |q, cx| {
             // GPUI shapes the placeholder as one line. Multiline details are
             // rendered in full above the input, including workspace trust prompts.

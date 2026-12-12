@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1125,6 +1125,7 @@ dependencies = [
  "ignore",
  "libc",
  "lsp-types",
+ "markdown",
  "mime_guess",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",

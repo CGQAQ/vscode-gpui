@@ -27,11 +27,11 @@ fn symbol(kind: Option<u32>) -> char {
 }
 
 impl Workbench {
-    pub(super) fn suggestion_menu(
+    fn suggestion_menu(
         &self,
         menu: &completions::Menu,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> (Stateful<Div>, f32, f32) {
         let colors = theme::palette(cx);
         let session = menu.session;
         let rows = menu.items.len().min(10);
@@ -46,7 +46,6 @@ impl Workbench {
         } else {
             430.
         };
-        let editor = self.tabs[self.active].doc().unwrap().editor.clone();
         let list = uniform_list(
             "suggestions",
             menu.items.len(),
@@ -135,6 +134,23 @@ impl Workbench {
                 }
             }));
 
+        (popup, preferred_width, HEIGHT * rows as f32 + 2.)
+    }
+
+    pub(super) fn editor_overlays(
+        &self,
+        editor: Entity<EditorState>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let suggestions = self
+            .completion
+            .menu()
+            .map(|menu| self.suggestion_menu(menu, cx));
+        let hint = self
+            .signatures
+            .visible
+            .as_ref()
+            .map(|hint| self.parameter_hints(hint, cx));
         // Defer until after Editor prepaint so scrolling, wrapping and split
         // resizing use the same frame's geometry for paint and pointer events.
         deferred(
@@ -151,28 +167,59 @@ impl Workbench {
                     if !area.contains(&point(caret.left(), top + geometry.line_height() / 2.)) {
                         return None;
                     }
-                    let width = area.size.width.min(px(preferred_width));
-                    let height = px(HEIGHT * rows as f32 + 2.).min(above.max(below));
-                    if width <= px(0.) || height < px(HEIGHT) {
-                        return None;
+                    let mut layers = Vec::with_capacity(2);
+                    let (mut upper, mut lower) = (top - px(2.), bottom + px(2.));
+                    let place_x =
+                        |width| (caret.left() - px(4.)).clamp(area.left(), area.right() - width);
+                    if let Some((popup, preferred_width, preferred_height)) = suggestions {
+                        let width = area.size.width.min(px(preferred_width));
+                        let height = px(preferred_height).min(above.max(below));
+                        if width > px(0.) && height >= px(HEIGHT) {
+                            let y = if height <= below {
+                                lower += height + px(4.);
+                                bottom + px(2.)
+                            } else {
+                                upper -= height + px(4.);
+                                top - height - px(2.)
+                            };
+                            let mut layer = popup.w(width).h(height).into_any_element();
+                            layer.prepaint_as_root(
+                                point(place_x(width), y),
+                                size(width, height).map(AvailableSpace::Definite),
+                                window,
+                                cx,
+                            );
+                            layers.push(layer);
+                        }
                     }
-                    let x = (caret.left() - px(4.)).clamp(area.left(), area.right() - width);
-                    let y = if height <= below {
-                        bottom + px(2.)
-                    } else {
-                        top - height - px(2.)
-                    };
-                    let mut layer = popup.w(width).h(height).into_any_element();
-                    layer.prepaint_as_root(
-                        point(x, y),
-                        size(width, height).map(AvailableSpace::Definite),
-                        window,
-                        cx,
-                    );
-                    Some(layer)
+                    // Prefer the space above the caret for signature help. If
+                    // necessary, stack below the list without covering a row.
+                    if let Some(card) = hint {
+                        let available = (upper - area.top()).max(area.bottom() - lower);
+                        let width = area.size.width.min(px(465.));
+                        if available >= px(34.) && width > px(0.) {
+                            let mut layer = card
+                                .w(width)
+                                .max_h(available.min(px(215.)))
+                                .into_any_element();
+                            let measured = layer.layout_as_root(
+                                size(AvailableSpace::Definite(width), AvailableSpace::MinContent),
+                                window,
+                                cx,
+                            );
+                            let y = if upper - area.top() >= measured.height {
+                                upper - measured.height
+                            } else {
+                                lower
+                            };
+                            layer.prepaint_at(point(place_x(width), y), window, cx);
+                            layers.push(layer);
+                        }
+                    }
+                    Some(layers)
                 },
-                |_, layer: Option<AnyElement>, window, cx| {
-                    if let Some(mut layer) = layer {
+                |_, layers: Option<Vec<AnyElement>>, window, cx| {
+                    for mut layer in layers.into_iter().flatten() {
                         layer.paint(window, cx);
                     }
                 },
