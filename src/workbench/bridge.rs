@@ -95,6 +95,7 @@ impl Workbench {
     }
 
     fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.disconnect_saves(cx);
         self.host = None;
         self.cancel_completion(cx);
         self.refresh_inline(false, window, cx);
@@ -414,13 +415,18 @@ impl Workbench {
                 }
             }
             Event::SaveRequest { path, request_id } => {
-                let result = self
-                    .index(&path)
-                    .ok_or_else(|| anyhow::anyhow!("Document is closed"))
-                    .and_then(|ix| self.save(ix, None, window, cx));
-                self.reply(request_id, result.is_ok(), Value::Null);
-                result?;
+                if let Some(ix) = self.index(&path) {
+                    self.request_save(ix, saving::Reason::Extension(request_id), window, cx);
+                } else {
+                    self.reply(request_id, false, Value::Null);
+                }
             }
+            Event::PreparedSave {
+                path,
+                version,
+                session,
+                error,
+            } => self.prepared_save(path, session, version, error, window, cx),
             Event::Lookup(result) => self.lookup_result(result, window, cx),
             Event::WorkspaceEdit {
                 request_id,
@@ -430,6 +436,7 @@ impl Workbench {
                 self.reply(request_id, ok, Value::Null);
             }
             Event::Edit {
+                save_session,
                 selection,
                 path,
                 version,
@@ -439,7 +446,20 @@ impl Workbench {
             } => {
                 // Keep background edits in their own buffers without moving
                 // focus. Only the active text editor can start navigation.
-                let ok = if !tabstops.is_empty()
+                let ok = if let Some(session) = save_session {
+                    self.save_edit(
+                        session,
+                        host::Change {
+                            selection,
+                            path,
+                            version: Some(version),
+                            original: None,
+                            text,
+                        },
+                        window,
+                        cx,
+                    )
+                } else if !tabstops.is_empty()
                     && self.active_path() == Some(&path)
                     && matches!(self.tabs.get(self.active), Some(Tab::Doc(_)))
                 {

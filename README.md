@@ -50,6 +50,12 @@ Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or sh
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
 
+## Save automatically
+
+**File → Toggle Auto Save** switches delayed saves on or off for this window. For a persistent choice, set `files.autoSave` to `afterDelay`, `onFocusChange`, `onWindowChange` or `off` in user or workspace settings. `files.autoSaveDelay` defaults to 1,000 ms. Automatic saves apply to existing text files and respect conflict checks.
+
+With matching extensions, set `"editor.formatOnSave": true` and configure `editor.codeActionsOnSave` (for example `{"source.fixAll":"explicit"}`). Manual saves run enabled actions, formatting and extension save listeners. Focus and window saves run actions marked `always`. Delayed saves run listeners only. Save As, custom editors and notebooks keep their own save paths. Formatting modified lines only is unavailable.
+
 ## Recover a workspace
 
 Reopen the same folder to restore text tabs, unsaved drafts, selections, two editor groups, the split and sidebar widths, and word wrap. Choose **Keep and Close** when closing a window with unsaved text. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.

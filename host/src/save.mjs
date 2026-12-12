@@ -1,0 +1,150 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { URI } from 'vs/base/common/uri.js';
+import { SaveReason } from 'vs/workbench/common/editor.js';
+import { EditPositions } from './text-edits.mjs';
+
+const reasons = new Map([
+  ['manual', SaveReason.EXPLICIT], ['afterDelay', SaveReason.AUTO],
+  ['focusChange', SaveReason.FOCUS_CHANGE], ['windowChange', SaveReason.WINDOW_CHANGE],
+]);
+const contains = (parent, kind) => kind === parent || kind?.startsWith(parent + '.');
+
+function actions(setting, manual) {
+  const ordered = Array.isArray(setting);
+  const entries = ordered ? setting.map(kind => [kind, 'explicit']) : Object.entries(setting ?? {});
+  const requested = new Set(), excluded = [];
+  for (const [kind, mode] of entries) {
+    if (typeof kind !== 'string' || !kind) continue;
+    if (mode === 'never' || mode === false) excluded.push(kind);
+    if (mode === 'always' || (manual && (mode === 'explicit' || mode === true))) requested.add(kind);
+  }
+  const kinds = [...requested].filter(k => ![...requested].some(other => other !== k && contains(other, k)));
+  if (!ordered) kinds.sort((a, b) => +contains('source.fixAll', b) - +contains('source.fixAll', a));
+  return { kinds, excluded };
+}
+
+export function createSavePipeline({
+  ext, docs, providers, activate, configuration, actionProviders, applyEdits, execute, formatting, send,
+}) {
+  const features = ext.ExtHostLanguageFeatures;
+  const pending = new Map();
+  // Upstream will-save listeners use the ordinary workspace-edit RPC. The
+  // two ends run in this process, so keep the session on its async call chain
+  // instead of treating unrelated editor edits as part of a pending save.
+  const scope = new AsyncLocalStorage();
+
+  async function runActions(state, setting, manual) {
+    const { selectors, kinds: supported, resolve } = actionProviders;
+    const { kinds, excluded } = actions(setting, manual);
+    for (const only of kinds) {
+      for (const handle of providers(selectors, state.current())) {
+        const accepts = supported.get(handle);
+        if (accepts && !accepts.some(kind => contains(kind, only) || contains(only, kind))) continue;
+        const doc = state.current();
+        const range = new EditPositions(doc.text).textLength.toRange();
+        const list = await features.$provideCodeActions(handle, URI.file(doc.path), range, { only, trigger: 1 }, state.token);
+        if (!list) continue;
+        try {
+          // All ranges in this list were computed against the same snapshot.
+          const edits = [], commands = [];
+          for (const action of list.actions) {
+            if (action.disabled || !contains(only, action.kind) || excluded.some(k => contains(k, action.kind))) continue;
+            state.current();
+            const resolved = !action.edit && action.cacheId && resolve.has(handle)
+              ? await features.$resolveCodeAction(handle, action.cacheId, state.token) : {};
+            const edit = resolved.edit ?? action.edit;
+            if (edit) for (const change of edit.edits) edits.push(change);
+            const command = resolved.command ?? action.command;
+            if (command) commands.push(command);
+          }
+          if (!selectors.has(handle)) continue;
+          if (state.current().version !== doc.version || (edits.length && !await applyEdits(edits))) {
+            throw new Error('Cannot apply ' + only + ' to the document being saved');
+          }
+          for (const command of commands) {
+            state.current();
+            await execute(command.id, command.arguments);
+          }
+        } finally {
+          await features.$releaseCodeActions(handle, list.cacheId);
+        }
+      }
+    }
+  }
+
+  async function participate(state, reason) {
+    const { languageId, path } = state.current();
+    await Promise.all([activate('onLanguage:' + languageId), activate('onLanguage')]);
+    const { defaults, userLocal, workspace } = configuration;
+    const settings = defaults.merge(userLocal, workspace).override(languageId);
+    return scope.run(state, async () => {
+      // Like Code OSS, skip actions and formatting on timer-driven saves.
+      if (reason !== SaveReason.AUTO) {
+        await runActions(state, settings.getValue('editor.codeActionsOnSave'), reason === SaveReason.EXPLICIT);
+        if (settings.getValue('editor.formatOnSave') === true && settings.getValue('editor.formatOnSaveMode') !== 'modifications') {
+          await formatting.onSave(state.current(), settings, state.token);
+        }
+      }
+      state.current();
+      await ext.ExtHostDocumentSaveParticipant.$participateInSave(URI.file(path), reason);
+      state.current();
+    });
+  }
+
+  async function prepare({ path, version, session, reason }) {
+    pending.get(path)?.cancel();
+    const source = new CancellationTokenSource();
+    const { promise, reject } = Promise.withResolvers();
+    let expected = docs.get(path);
+    const state = {
+      session, token: source.token,
+      current() {
+        const doc = docs.get(path);
+        if (pending.get(path) !== state || source.token.isCancellationRequested || !doc || doc.version !== version ||
+            doc.text !== expected?.text || doc.languageId !== expected.languageId) {
+          throw new Error('Document changed during save');
+        }
+        return doc;
+      },
+      edited(text) {
+        const doc = docs.get(path);
+        if (!doc || doc.text !== text || doc.version <= version || doc.languageId !== expected.languageId) {
+          throw new Error('Document changed during save');
+        }
+        expected = doc;
+        version = doc.version;
+      },
+      cancel(message = 'Save cancelled') {
+        source.cancel();
+        reject(new Error(message));
+      },
+    };
+    pending.set(path, state);
+    const timer = setTimeout(() => state.cancel('Save participants timed out'), 8000);
+    const reply = { type: 'preparedSave', session, path };
+    try {
+      if (!reasons.has(reason)) throw new Error('Unknown save reason');
+      await Promise.race([participate(state, reasons.get(reason)), promise]);
+      state.current();
+    } catch (error) {
+      reply.error = error?.message || 'Could not prepare save';
+    } finally {
+      clearTimeout(timer);
+      if (pending.get(path) === state) pending.delete(path);
+      source.dispose(true);
+      send({ ...reply, version });
+    }
+  }
+
+  return {
+    prepare, participant: () => scope.getStore(),
+    cancel({ path, session }) {
+      const state = pending.get(path);
+      if (state && (session === undefined || state.session === session)) state.cancel();
+    },
+    shutdown() {
+      for (const state of pending.values()) state.cancel();
+    },
+  };
+}

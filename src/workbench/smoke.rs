@@ -49,7 +49,7 @@ pub(crate) fn run(cx: &mut App) {
         let timeout = if std::env::var_os("CODE_GPUI_LIVE_REGISTRY").is_some() {
             180 // search and details each have an additional 30-second wait
         } else {
-            120
+            160
         };
         std::thread::sleep(Duration::from_secs(timeout));
         eprintln!("Workbench smoke test timed out");
@@ -137,6 +137,27 @@ pub(crate) fn run(cx: &mut App) {
     .detach_and_log_err(cx);
 }
 
+macro_rules! wait_until {
+    ($view:expr, $cx:expr, $condition:expr) => {{
+        for _ in 0..120 {
+            if $view.read_with($cx, $condition) {
+                break;
+            }
+            $cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+        }
+        $view.read_with($cx, |app, cx| {
+            assert!(
+                ($condition)(app, cx),
+                "{}: {:?}",
+                stringify!($condition),
+                app.output
+            )
+        });
+    }};
+}
+
 async fn exercise(
     handle: gpui::AnyWindowHandle,
     view: Entity<Workbench>,
@@ -144,6 +165,11 @@ async fn exercise(
     file: PathBuf,
     cx: &mut gpui::AsyncApp,
 ) {
+    macro_rules! wait_for {
+        ($predicate:expr) => {
+            wait_until!(view, cx, $predicate)
+        };
+    }
     let draw = |cx: &mut gpui::AsyncApp, snapshot: &str| {
         handle
             .update(cx, |_, window, cx| {
@@ -166,26 +192,6 @@ async fn exercise(
             })
             .unwrap();
     };
-    macro_rules! wait_for {
-        ($condition:expr) => {{
-            for _ in 0..120 {
-                if view.read_with(cx, $condition) {
-                    break;
-                }
-                cx.background_executor()
-                    .timer(Duration::from_millis(40))
-                    .await;
-            }
-            view.read_with(cx, |app, cx| {
-                assert!(
-                    ($condition)(app, cx),
-                    "{}: {:?}",
-                    stringify!($condition),
-                    app.output
-                )
-            });
-        }};
-    }
     draw(cx, "");
     wait_for!(|a: &Workbench, _: &App| a.installed.len() == 1
         && a.extensions
@@ -217,6 +223,10 @@ async fn exercise(
                     && y.parse::<i32>().is_ok_and(|h| h.abs_diff(height) <= 3))));
             println!("Verified native split webview at {width} × {height} (±3 px).");
         }
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SAVE_PROBE").is_some() {
+        exercise_saving(view, root, cx).await;
         return;
     }
     key(cx, "cmd-shift-p");
@@ -334,6 +344,7 @@ async fn exercise(
     key(cx, "cmd-shift-z");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "ABC 😀\n");
     key(cx, "cmd-s");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
     assert_eq!(fs::read_to_string(&file).unwrap(), "ABC 😀\n");
     view.update(cx, |app, cx| {
         app.set_selection(
@@ -506,6 +517,7 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| !a.tabs[2].dirty());
     key(cx, "cmd-shift-z");
     key(cx, "cmd-s");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
     assert_eq!(fs::read_to_string(root.join("work/brief")).unwrap(), "z");
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
@@ -824,6 +836,7 @@ async fn exercise(
     );
     assert_eq!(fs::read_to_string(&snippets).unwrap(), "");
     key(cx, "cmd-s");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!(
@@ -894,6 +907,7 @@ async fn exercise(
         "pair(1,)"
     );
     key(cx, "cmd-s");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!(
@@ -2123,6 +2137,7 @@ async fn exercise(
     key(cx, "cmd-shift-z");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
     key(cx, "cmd-s");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
     assert_eq!(fs::read_to_string(&list).unwrap(), "- [x] Start\r\n");
     view.downgrade()
         .update_in(cx, |app, _, cx| app.choose_editor(cx))
@@ -2242,6 +2257,7 @@ async fn exercise(
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "fix 😀\n");
     key(cx, "cmd-alt-s");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.iter().all(|t| !t.dirty()));
     assert_eq!(fs::read_to_string(&target).unwrap(), "\u{feff}😀 new\r\n");
     assert_eq!(fs::read_to_string(&file).unwrap(), "fix 😀\n");
     println!(
@@ -2286,7 +2302,64 @@ async fn exercise(
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().language() == "rust");
     println!("Verified automatic reload, protected dirty edits and recovery via Save As.");
+    exercise_saving(view, root, cx).await;
     println!(
         "Verified VSIX activation, GPUI commands, document edits, save, completions, WKWebView, diagnostics and file search."
+    );
+}
+
+async fn exercise_saving(view: Entity<Workbench>, root: PathBuf, cx: &mut gpui::AsyncApp) {
+    macro_rules! wait_for {
+        ($predicate:expr) => {
+            wait_until!(view, cx, $predicate)
+        };
+    }
+    let sample = root.join("pipeline.js");
+    fs::write(&sample, "source").unwrap();
+    fs::create_dir_all(root.join(".vscode")).unwrap();
+    fs::write(
+        root.join(".vscode/settings.json"),
+        r#"{
+        "editor.formatOnSave":true,
+        "editor.codeActionsOnSave":{"source.fixAll":"explicit"},
+        "files.autoSave":"afterDelay",
+        "files.autoSaveDelay":120,
+    }"#,
+    )
+    .unwrap();
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            a.extension_paths =
+                vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/save-fixture")];
+            assert!(a.start_host(w, cx));
+            assert!(a.open_file(&sample, None, w, cx));
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.extensions.iter().any(|e| e.id == "gpui.save-test"));
+    view.downgrade()
+        .update_in(cx, |a, w, cx| a.save_active(false, w, cx))
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active]
+        .doc()
+        .is_some_and(|doc| !doc.dirty() && doc.text.as_ref() == "hook formatted fix source"));
+    assert_eq!(
+        fs::read_to_string(&sample).unwrap(),
+        "hook formatted fix source"
+    );
+    wait_for!(
+        |a: &Workbench, _: &App| a.settings.get("files.autoSave", "javascript") == "afterDelay"
+    );
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            let doc = a.tabs[a.active].doc().unwrap();
+            doc.editor.update(cx, |s, cx| s.replace_all("new", w, cx));
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active]
+        .doc()
+        .is_some_and(|doc| !doc.dirty() && doc.text.as_ref() == "hook new"));
+    assert_eq!(fs::read_to_string(&sample).unwrap(), "hook new");
+    println!(
+        "Verified manual fixes, formatting, will-save edits and delayed Auto Save through GPUI."
     );
 }

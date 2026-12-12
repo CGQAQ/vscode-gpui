@@ -299,6 +299,8 @@ const events = {
   fileOperation: event => fileOperation(ext, event),
   colorTheme(event) { dispatch(themes.apply(event)); },
   format({ path, selectionOnly }) { dispatch(docs.format(path, selectionOnly)); },
+  prepareSave(event) { dispatch(docs.saves.prepare(event)); },
+  cancelSave: docs.saves.cancel,
   language(event) { dispatch(docs.language(event)); },
   debug(event) { dispatch(debug.action(event)); },
   workspaceSymbols(event) { dispatch(docs.workspaceSymbols.request(event)); },

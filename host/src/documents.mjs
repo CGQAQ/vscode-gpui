@@ -1,6 +1,7 @@
 import { detectMode } from './modes.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createFormatting } from './formatting.mjs';
+import { createSavePipeline } from './save.mjs';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
@@ -107,7 +108,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     ext, docs, active: () => active, activate, providers, edit, options, send, request, configuration,
   });
   const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send });
-  const context = { ext, docs, active: () => active, activate, providers, send };
+  const context = { ext, docs, active: () => active, activate, providers, send, configuration };
   const documentSymbols = createDocumentSymbols(context);
   const selectionRanges = createSelectionRanges(context);
   const documentColors = createDocumentColors({ ...context, configuration });
@@ -257,11 +258,20 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   }
 
   async function edit(path, version, edits, opts = {}) {
+    const participant = saves.participant();
+    if (participant && participant.current().path !== path) return false;
     const doc = docs.get(path);
     if (!doc || doc.version !== version) return false;
     const { text, tabstops } = editTransaction(doc.text, edits, opts.setEndOfLine, path);
     if (text === doc.text && !tabstops) return true;
-    return (await request({ type: 'edit', path, version, text, tabstops, selection: opts.selection })).ok;
+    const result = await request({
+      type: 'edit', path, version, text, tabstops, selection: opts.selection, saveSession: participant?.session,
+    }, participant?.token);
+    if (participant) {
+      if (result.ok) participant.edited(text);
+      else participant.cancel('Save edit was rejected');
+    }
+    return result.ok;
   }
 
   async function insertSnippet(options) {
@@ -309,6 +319,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   }
 
   async function save(path = active) {
+    if (saves.participant()) return false;
     return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
 
@@ -323,6 +334,12 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       if (e.versionId != null && e.versionId !== versions.get(path)) return false;
       if (!groups.has(path)) groups.set(path, []);
       groups.get(path).push(e.textEdit);
+    }
+    const participant = saves.participant();
+    if (participant) {
+      const { path, version } = participant.current();
+      if (groups.size !== 1 || !groups.has(path)) return false;
+      return edit(path, version, groups.get(path));
     }
     const changes = [];
     for (const [path, group] of groups) {
@@ -348,20 +365,22 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     return (await request({ type: 'workspaceEdit', changes })).ok;
   }
 
-  const { language, services, unregister, api, runApi } = createLanguage({
-    ...context, request, execute, open, applyEdits, background, workspaceSymbols, formatting,
+  const { language, services, unregister, api, runApi, actionProviders } = createLanguage({
+    ...context, request, execute, open, applyEdits, background, workspaceSymbols, formatting, edit,
   });
+  const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting });
 
   return {
     activeDocument: () => docs.get(active),
     virtual, text: path => docs.get(path)?.text,
-    syncEditors,
+    syncEditors, saves,
     format: formatting.format, save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
     semanticTokens,
     codeLenses,
     selectionRanges, inlayHints, documentHighlights, insertSnippet, language, api, runApi,
     cancelQueries() {
+      saves.shutdown();
       for (const query of queries) query.cancel();
       workspaceSymbols.cancel();
     },
@@ -371,6 +390,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       document, selection: acceptSelection,
       blur: () => focus(null),
       async close({ path }) {
+        saves.cancel({ path });
         if (docs.delete(path)) await focus(path === active ? null : active, { removedDocuments: [URI.file(path)] });
       },
       async save({ path }) {

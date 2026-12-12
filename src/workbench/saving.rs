@@ -1,0 +1,355 @@
+//! One versioned save per file. Only edits carrying the current save session
+//! can advance its version. Ordinary typing cancels the save instead.
+use super::*;
+use settings::Settings;
+
+#[derive(Default)]
+pub(super) struct Saves {
+    next: u64,
+    pending: BTreeMap<PathBuf, Pending>,
+    delays: BTreeMap<PathBuf, Task<()>>,
+    applying: bool,
+    auto_override: Option<bool>,
+}
+
+struct Pending {
+    session: u64,
+    version: u64,
+    reason: Reason,
+    _timeout: Task<()>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Reason {
+    Manual,
+    Close,
+    Extension(u64),
+    Delay,
+    Blur,
+    Window,
+}
+
+impl Reason {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Delay => "afterDelay",
+            Self::Blur => "focusChange",
+            Self::Window => "windowChange",
+            _ => "manual",
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn watch_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let root = self.workspace.root.clone();
+        let Ok(user) = settings::profile() else {
+            return;
+        };
+        let files = [
+            user.join("settings.json"),
+            root.join(".vscode/settings.json"),
+        ];
+        let mut stamps = files.each_ref().map(|p| document::Stamp::read(p));
+        match Settings::load(&root) {
+            Ok(settings) => self.settings = settings,
+            Err(e) => self.message("warn", format!("Settings ignored. {e:#}"), cx),
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(500))
+                    .await;
+                let paths = files.clone();
+                let folder = root.clone();
+                let (next, updated) = cx
+                    .background_spawn(async move {
+                        let next = paths.each_ref().map(|p| document::Stamp::read(p));
+                        (next, (next != stamps).then(|| Settings::load(&folder)))
+                    })
+                    .await;
+                stamps = next;
+                if this
+                    .update(cx, |app, cx| match updated {
+                        Some(Ok(settings)) => {
+                            app.settings = settings;
+                            app.saves.auto_override = None;
+                            app.saves.delays.clear();
+                        }
+                        Some(Err(e)) => {
+                            app.message("warn", format!("Settings unchanged. {e:#}"), cx)
+                        }
+                        None => {}
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.observe_window_activation(window, |this, w, cx| {
+            if !w.is_window_active() {
+                for ix in 0..this.tabs.len() {
+                    this.auto_save(ix, Reason::Window, w, cx);
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn auto_mode(&self, language: &str) -> &str {
+        match self.saves.auto_override {
+            Some(true) => "afterDelay",
+            Some(false) => "off",
+            None => self
+                .settings
+                .get("files.autoSave", language)
+                .as_str()
+                .unwrap_or("off"),
+        }
+    }
+
+    pub(super) fn toggle_auto_save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let on = self.auto_mode("") == "off";
+        self.saves.auto_override = Some(on);
+        self.saves.delays.clear();
+        if on {
+            for ix in 0..self.tabs.len() {
+                self.auto_save(ix, Reason::Delay, w, cx);
+            }
+        }
+        self.message(
+            "info",
+            if on {
+                "Auto Save enabled for this window."
+            } else {
+                "Auto Save disabled for this window."
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn auto_save(
+        &mut self,
+        ix: usize,
+        reason: Reason,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Doc(doc)) = self.tabs.get(ix) else {
+            return;
+        };
+        let Some(path) = doc.path.clone() else { return };
+        if self.saves.applying {
+            return;
+        }
+        if reason == Reason::Delay {
+            self.cancel_save(&path);
+        }
+        let doc = self.tabs[ix].doc().unwrap();
+        if !doc.dirty() || doc.disk_warning || self.saves.pending.contains_key(&path) {
+            return;
+        }
+        let version = doc.version;
+        let mode = self.auto_mode(doc.language());
+        match (reason, mode) {
+            (Reason::Blur, "onFocusChange")
+            | (Reason::Window, "onWindowChange" | "onFocusChange") => {
+                if !doc.editor.read(cx).is_composing() {
+                    self.request_save(ix, reason, w, cx);
+                }
+            }
+            (Reason::Delay, "afterDelay") => {
+                let delay = self
+                    .settings
+                    .get("files.autoSaveDelay", doc.language())
+                    .as_u64()
+                    .unwrap_or(1000)
+                    .min(i32::MAX as u64);
+                self.saves.delays.insert(
+                    path.clone(),
+                    cx.spawn_in(w, async move |this, cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(delay))
+                            .await;
+                        let _ = this.update_in(cx, |app, w, cx| {
+                            if let Some(ix) = app.index(&path)
+                                && let Some(Tab::Doc(doc)) = app.tabs.get(ix)
+                                && doc.version == version
+                                && doc.dirty()
+                                && !doc.disk_warning
+                                && !doc.editor.read(cx).is_composing()
+                                && app.auto_mode(doc.language()) == "afterDelay"
+                            {
+                                app.request_save(ix, Reason::Delay, w, cx);
+                            }
+                        });
+                    }),
+                );
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn cancel_save(&mut self, path: &Path) {
+        self.saves.delays.remove(path);
+        if let Some(job) = self.saves.pending.remove(path) {
+            self.send(json!({"type":"cancelSave","path":path,"session":job.session}));
+            if let Reason::Extension(id) = job.reason {
+                self.reply(id, false, Value::Null);
+            }
+        }
+    }
+
+    pub(super) fn disconnect_saves(&mut self, cx: &mut Context<Self>) {
+        if !self.saves.pending.is_empty() {
+            self.saves.pending.clear();
+            self.message(
+                "warn",
+                "Save interrupted by an extension host restart. Save again to retry.",
+                cx,
+            );
+        }
+    }
+
+    pub(super) fn request_save(
+        &mut self,
+        ix: usize,
+        reason: Reason,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.host.is_some()
+            && let Some(Tab::Doc(doc)) = self.tabs.get(ix)
+            && let Some(path) = doc.path.clone()
+        {
+            let version = doc.version;
+            if self.saves.pending.contains_key(&path)
+                && let Reason::Extension(id) = reason
+            {
+                self.reply(id, false, Value::Null);
+                return;
+            }
+            self.cancel_save(&path);
+            self.saves.next += 1;
+            let session = self.saves.next;
+            let target = path.clone();
+            let timeout = cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_secs(12))
+                    .await;
+                let _ = this.update(cx, |app, cx| {
+                    if app
+                        .saves
+                        .pending
+                        .get(&target)
+                        .is_some_and(|p| p.session == session)
+                    {
+                        app.cancel_save(&target);
+                        app.message(
+                            "error",
+                            format!(
+                                "Save timed out for {}. Your edits are still open.",
+                                name(&target)
+                            ),
+                            cx,
+                        );
+                    }
+                });
+            });
+            self.send(json!({"type":"prepareSave","session":session,"path":path,"version":version,"reason":reason.name()}));
+            self.saves.pending.insert(
+                path,
+                Pending {
+                    session,
+                    version,
+                    reason,
+                    _timeout: timeout,
+                },
+            );
+        } else {
+            self.write_ready(ix, reason, w, cx);
+        }
+    }
+
+    fn write_ready(&mut self, ix: usize, reason: Reason, w: &mut Window, cx: &mut Context<Self>) {
+        let result = self.save(ix, None, w, cx);
+        if let Reason::Extension(id) = reason {
+            self.reply(id, result.is_ok(), Value::Null);
+        }
+        match result {
+            Err(err) => self.message("error", err.to_string(), cx),
+            Ok(()) if reason == Reason::Close => self.remove(ix, w, cx),
+            _ => {}
+        }
+    }
+
+    pub(super) fn save_edit(
+        &mut self,
+        session: u64,
+        change: host::Change,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let path = change.path.clone();
+        if !self
+            .saves
+            .pending
+            .get(&path)
+            .is_some_and(|p| p.session == session && Some(p.version) == change.version)
+        {
+            return false;
+        }
+        self.saves.applying = true;
+        let ok = self.workspace_edit(vec![change], w, cx);
+        self.saves.applying = false;
+        if ok
+            && let Some(doc) = self.index(&path).and_then(|ix| self.tabs[ix].doc())
+            && let Some(p) = self.saves.pending.get_mut(&path)
+        {
+            p.version = doc.version;
+        }
+        ok
+    }
+
+    pub(super) fn prepared_save(
+        &mut self,
+        path: PathBuf,
+        session: u64,
+        version: u64,
+        error: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self
+            .saves
+            .pending
+            .get(&path)
+            .is_some_and(|p| p.session == session)
+        {
+            return;
+        }
+        let job = self.saves.pending.remove(&path).unwrap();
+        if error.is_none()
+            && version == job.version
+            && let Some(ix) = self.index(&path)
+            && matches!(self.tabs.get(ix),Some(Tab::Doc(doc)) if doc.version==version && doc.editor.read(cx).value()==doc.text)
+        {
+            self.write_ready(ix, job.reason, w, cx);
+            return;
+        }
+        if let Reason::Extension(id) = job.reason {
+            self.reply(id, false, Value::Null);
+        }
+        self.message(
+            "error",
+            format!(
+                "Could not save {}. {}",
+                name(&path),
+                error.as_deref().unwrap_or("Document changed during save.")
+            ),
+            cx,
+        );
+    }
+}

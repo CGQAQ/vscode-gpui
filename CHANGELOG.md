@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.45.0
+
+Added delayed and focus-based Auto Save, format on save, source actions and extension save listeners for text documents. Save participants can update the target buffer before writing. Stale responses cannot overwrite new edits. Recovery releases its workspace lock explicitly on close.
+
 ## 0.44.0
 
 Reopen a folder to restore both groups of text tabs, selections, layout and unsaved edits. **Keep and Close** preserves text drafts without writing to the source files. Recovery keeps the original disk contents for conflict checks.

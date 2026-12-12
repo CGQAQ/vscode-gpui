@@ -25,9 +25,11 @@ mod notebook;
 mod picker;
 mod reload;
 mod review;
+mod saving;
 mod secondary;
 mod services;
 mod session;
+mod settings;
 mod signatures;
 mod smart_select;
 #[cfg(feature = "smoke")]
@@ -105,6 +107,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "shift-f7",
     ),
     ("highlight.trigger", "Trigger Symbol Highlight", ""),
+    ("autoSave", "File: Toggle Auto Save", ""),
     ("saveAll", "File: Save All", "cmd-alt-s"),
     ("close", "View: Close Editor", "cmd-w"),
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
@@ -269,6 +272,8 @@ pub struct Workbench {
     workspace: Workspace,
     tabs: Vec<Tab>,
     last_tabs: Option<Value>,
+    saves: saving::Saves,
+    settings: settings::Settings,
     session: Option<std::sync::Arc<session::Store>>,
     progress: BTreeMap<u64, host::Progress>,
     views: Vec<WebPane>,
@@ -377,6 +382,8 @@ impl Workbench {
             workspace: Workspace::new(launch.root),
             tabs: vec![],
             last_tabs: None,
+            saves: Default::default(),
+            settings: Default::default(),
             session: None,
             progress: Default::default(),
             views: vec![],
@@ -446,6 +453,7 @@ impl Workbench {
             toast: None,
             toast_task: None,
         };
+        this.watch_settings(window, cx);
         this.watch_files(window, cx);
         this.watch_git(cx);
         this.refresh_git(cx);
@@ -584,12 +592,11 @@ impl Workbench {
                 }
             }
             "revert" => self.revert(window, cx),
+            "autoSave" => self.toggle_auto_save(window, cx),
             "saveAll" => {
                 for ix in 0..self.tabs.len() {
-                    if self.tabs[ix].dirty()
-                        && let Err(e) = self.save(ix, None, window, cx)
-                    {
-                        self.message("error", e.to_string(), cx);
+                    if self.tabs[ix].dirty() {
+                        self.request_save(ix, saving::Reason::Manual, window, cx);
                     }
                 }
             }

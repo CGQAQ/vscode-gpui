@@ -74,16 +74,16 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     return handles;
   }
 
-  function provide(handle, doc, range, settings, selectionOnly = false) {
+  function provide(handle, doc, range, settings, selectionOnly = false, token = none) {
     const uri = URI.file(doc.path);
     const opts = typeof settings?.tabSize === 'number' && typeof settings.insertSpaces === 'boolean'
       ? settings : { tabSize: options.tabSize, insertSpaces: options.insertSpaces };
-    if (documents.has(handle)) return features.$provideDocumentFormattingEdits(handle, uri, opts, none);
+    if (documents.has(handle)) return features.$provideDocumentFormattingEdits(handle, uri, opts, token);
     if (selectionOnly && multiple.has(handle)) {
-      return features.$provideDocumentRangesFormattingEdits(handle, uri, [range], opts, none);
+      return features.$provideDocumentRangesFormattingEdits(handle, uri, [range], opts, token);
     }
     const target = range ?? new EditPositions(doc.text).textLength.toRange();
-    return features.$provideDocumentRangeFormattingEdits(handle, uri, target, opts, none);
+    return features.$provideDocumentRangeFormattingEdits(handle, uri, target, opts, token);
   }
 
   function current(doc) {
@@ -136,6 +136,24 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     }
   }
 
+  // Saving a background tab must never prompt or focus a formatter picker.
+  async function onSave(doc, settings, token) {
+    const handles = ordered(doc, false);
+    const preferred = settings.getValue('editor.defaultFormatter')?.toLowerCase?.();
+    const handle = preferred ? handles.find(h => owners.get(h) === preferred)
+      : handles.length === 1 ? handles[0] : undefined;
+    if (handle === undefined) {
+      if (handles.length) send({ type: 'message', level: 'warning',
+        text: 'Set editor.defaultFormatter to an available formatter for ' + doc.languageId + '.' });
+      return;
+    }
+    const edits = await provide(handle, doc, undefined, settings.getValue('editor'), false, token);
+    if (!edits?.length || !owners.has(handle)) return;
+    if (!current(doc) || !await edit(doc.path, doc.version, edits)) {
+      throw new Error('Document changed before formatting completed');
+    }
+  }
+
   // API queries return internal TextEdit DTOs for the upstream converter.
   // They can target a background file and never apply the proposed edits.
   async function execute(id, resource, rangeOrOptions, settings) {
@@ -158,7 +176,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
   }
 
   return {
-    services, format, execute, api: new Set([documentCommand, rangeCommand]),
+    services, format, onSave, execute, api: new Set([documentCommand, rangeCommand]),
     unregister(handle) {
       documents.delete(handle);
       ranges.delete(handle);

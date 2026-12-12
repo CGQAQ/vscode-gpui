@@ -63,6 +63,10 @@ For [web extensions](https://code.visualstudio.com/api/extension-guides/web-exte
 
 Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, advanced shell integration, task dependencies, compound debug sessions, notebook renderers, icon themes and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
+### Saving text files
+
+A `prepareSave` request carries the path, version, session and reason. Code actions and formatting can edit the file before `onWillSaveTextDocument` listeners run. Each edit needs a native acknowledgement and carries the session. The final `preparedSave` reply must match the current version. Typing, closure or timeout cancels the request. Participant edits are restricted to that document. The native app checks disk contents again before writing.
+
 ### Completion queries
 
 Extensions can call `vscode.executeCompletionItemProvider(uri, position, triggerCharacter?, itemResolveCount?)` for a local file. Provider results retain snippet templates, command arguments, insertion and replacement ranges, commit characters and additional edits. The command resolves up to the requested number of items after sorting. A query can load another file into a background tab without dismissing an existing suggestion list. The query itself does not accept a suggestion, edit the document or run the returned commands.

@@ -262,10 +262,13 @@ impl Workbench {
                             }
                         }
                     }
-                    InputEvent::Blur if ix == this.active => {
-                        this.cancel_inline(false, cx);
-                        this.cancel_completion(cx);
-                        this.dismiss_signature(cx);
+                    InputEvent::Blur => {
+                        this.auto_save(ix, saving::Reason::Blur, window, cx);
+                        if ix == this.active {
+                            this.cancel_inline(false, cx);
+                            this.cancel_completion(cx);
+                            this.dismiss_signature(cx);
+                        }
                     }
                     _ => {}
                 }
@@ -384,6 +387,7 @@ impl Workbench {
         }
         self.sync_diagnostics(cx);
         self.title(window);
+        self.auto_save(ix, saving::Reason::Delay, window, cx);
         cx.notify();
     }
 
@@ -424,6 +428,9 @@ impl Workbench {
             "The destination is open in another tab"
         );
         let saved = document::save(&path, &doc.text, &doc.saved, renamed)?;
+        if let Some(old) = doc.path.clone() {
+            self.cancel_save(&old);
+        }
         if renamed {
             self.cancel_inline(false, cx);
             self.detach_custom(ix, window, cx);
@@ -499,8 +506,8 @@ impl Workbench {
         };
         if save_as || doc.path.is_none() {
             self.prompt_save(self.active, false, window, cx);
-        } else if let Err(e) = self.save(self.active, None, window, cx) {
-            self.message("error", e.to_string(), cx);
+        } else {
+            self.request_save(self.active, saving::Reason::Manual, window, cx);
         }
     }
     fn prompt_save(&self, ix: usize, close: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -611,10 +618,7 @@ impl Workbench {
                         Ok(0) if this.tabs[i].doc().unwrap().path.is_none() => {
                             this.prompt_save(i, true, window, cx)
                         }
-                        Ok(0) => match this.save(i, None, window, cx) {
-                            Ok(()) => this.remove(i, window, cx),
-                            Err(e) => this.message("error", e.to_string(), cx),
-                        },
+                        Ok(0) => this.request_save(i, saving::Reason::Close, window, cx),
                         Ok(2) => this.remove(i, window, cx),
                         _ => {}
                     }
@@ -637,6 +641,7 @@ impl Workbench {
         if let Some(d) = tab.doc()
             && let Some(path) = &d.path
         {
+            self.cancel_save(path);
             self.layers.cancel(path, self.host.as_ref());
             self.send(json!({"type":"close","path":path}));
         }

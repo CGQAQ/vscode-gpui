@@ -367,6 +367,7 @@ pub enum Event {
         changes: Vec<Change>,
     },
     Edit {
+        save_session: Option<u64>,
         request_id: u64,
         selection: Option<EditSelection>,
         #[serde(default)]
@@ -380,6 +381,12 @@ pub enum Event {
         placement: Placement,
         request_id: u64,
         path: PathBuf,
+    },
+    PreparedSave {
+        path: PathBuf,
+        version: u64,
+        session: u64,
+        error: Option<String>,
     },
     SaveRequest {
         request_id: u64,

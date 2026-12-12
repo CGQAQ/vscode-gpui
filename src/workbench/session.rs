@@ -40,10 +40,18 @@ struct Snapshot {
 
 pub(super) struct Store {
     path: PathBuf,
-    _lock: File,
+    lock: File,
     // A background checkpoint may be waiting when the user discards changes.
     // Never allow an earlier checkpoint to overwrite the final decision.
     finished: Mutex<bool>,
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        // Release explicitly even if a concurrently spawned child temporarily
+        // holds a duplicate descriptor while starting up.
+        let _ = self.lock.unlock();
+    }
 }
 
 impl Store {
@@ -67,7 +75,7 @@ impl Store {
         Ok((
             Self {
                 path,
-                _lock: lock,
+                lock,
                 finished: Mutex::new(false),
             },
             previous,

@@ -153,6 +153,7 @@ fn main() -> Result<()> {
                     item("Save", "save"),
                     item("Save As…", "saveAs"),
                     item("Save All", "saveAll"),
+                    item("Toggle Auto Save", "autoSave"),
                     item("Revert File", "revert"),
                     item("Compare Active File with Saved", "compareSaved"),
                     MenuItem::separator(),

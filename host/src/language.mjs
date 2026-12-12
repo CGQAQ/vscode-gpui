@@ -38,6 +38,7 @@ export function createLanguage({
   const registries = {};
   const prepareRename = new Set();
   const resolveAction = new Set();
+  const actionKinds = new Map();
   const register = name => {
     const registry = registries[name] = new Map();
     return (handle, selector) => { registry.set(handle, selector); };
@@ -58,6 +59,7 @@ export function createLanguage({
     },
     $registerCodeActionSupport(handle, selector, metadata, label, extension, canResolve) {
       action(handle, selector);
+      actionKinds.set(handle, metadata?.providedKinds);
       if (canResolve) resolveAction.add(handle);
     },
   };
@@ -65,6 +67,7 @@ export function createLanguage({
     for (const registry of Object.values(registries)) registry.delete(handle);
     prepareRename.delete(handle);
     resolveAction.delete(handle);
+    actionKinds.delete(handle);
   }
 
   async function query(feature, handles, uri, pos, token) {
@@ -248,5 +251,6 @@ export function createLanguage({
       if (lookup && (id != null || current())) send(reply);
     }
   }
-  return { services, unregister, language, api, runApi };
+  const actionProviders = { selectors: registries.codeAction, kinds: actionKinds, resolve: resolveAction };
+  return { services, unregister, language, api, runApi, actionProviders };
 }
