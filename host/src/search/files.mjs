@@ -1,0 +1,162 @@
+import { constants } from 'node:fs';
+import { open, readdir, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { setImmediate as yieldTurn } from 'node:timers/promises';
+import { parse, parseExcludeExpression, evaluateExcludeTreeEntry } from 'vs/base/common/glob.js';
+import { URI } from 'vs/base/common/uri.js';
+import { IgnoreFile } from 'vs/workbench/services/search/common/ignoreFile.js';
+import { containingFolder, isWithin } from '../workspace.mjs';
+
+const filesExclude = { '**/.git': true, '**/.svn': true, '**/.hg': true, '**/.jj': true,
+  '**/.DS_Store': true, '**/Thumbs.db': true };
+const searchExclude = { '**/node_modules': true, '**/bower_components': true, '**/*.code-search': true };
+const slash = path => path.split(sep).join('/');
+const array = value => Array.isArray(value) ? value : [value];
+
+// Snapshot settings for this query, including resource-specific folder layers.
+function settings(configuration, folder, options) {
+  const layers = [configuration.defaults, configuration.userLocal, configuration.workspace,
+    configuration.folders[folder.index]?.[1]].filter(Boolean);
+  const read = key => layers.map(layer => layer.getValue(key)).filter(value => value !== undefined);
+  const excludes = Object.create(null);
+  if (!options.disregardExcludeSettings) {
+    Object.assign(excludes, filesExclude, ...read('files.exclude'));
+    if (!options.disregardSearchExcludeSettings) {
+      Object.assign(excludes, searchExclude, ...read('search.exclude'));
+    }
+  }
+  return {
+    excludes,
+    ignore: !(options.disregardIgnoreFiles ?? (read('search.useIgnoreFiles').at(-1) === false)),
+    follow: !(options.ignoreSymlinks ?? (read('search.followSymlinks').at(-1) === false)),
+    encoding: options.fileEncoding ?? read('files.encoding').at(-1) ?? 'utf8',
+  };
+}
+
+// Never derive a path to open from a glob. Match only names discovered under
+// the requested base. A symlink can point inside that base but never leave it.
+export async function readText(path, encoding, size) {
+  let file;
+  try {
+    file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const metadata = await file.stat();
+    if (!metadata.isFile() || metadata.size > size) return;
+    const bytes = Buffer.alloc(metadata.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    if (bytes[0] === 255 && bytes[1] === 254) encoding = 'utf-16le';
+    else if (bytes[0] === 254 && bytes[1] === 255) encoding = 'utf-16be';
+    const label = { utf8bom: 'utf-8', utf16le: 'utf-16le', utf16be: 'utf-16be' }[encoding] ?? encoding;
+    const text = new TextDecoder(label, { fatal: true }).decode(bytes.subarray(0, offset));
+    if (!text.includes('\0')) return text;
+  } catch {
+    // Files can disappear during traversal. Skip unreadable and binary files.
+  } finally {
+    await file?.close();
+  }
+}
+
+function explicitExcludes(options, ignoreCase) {
+  return (options.excludePattern ?? []).map(({ pattern, uri }) => {
+    const match = parse(pattern, { ignoreCase, trimForExclusions: true });
+    if (uri && uri.scheme !== 'file') return () => false;
+    const base = uri && URI.revive(uri).fsPath;
+    return (path, rel, name) => base
+      ? isWithin(base, path) && match(slash(relative(base, path)), name) : match(rel, name);
+  });
+}
+
+export async function* localFiles(workspace, configuration, folder, options, token, dirty) {
+  const pattern = options.includePattern ?? options.filePattern ?? '**/*';
+  const ignoreCase = options.ignoreGlobCase ?? (process.platform !== 'linux');
+  const patterns = array(pattern).filter(p => typeof p === 'string' && p.length <= 4096 && !isAbsolute(p))
+    .map(p => p.replace(/^\.\//, ''));
+  const includes = patterns.map(p => parse(p, { ignoreCase }));
+  const recursive = patterns.some(p => p.includes('/') || p.includes('**'));
+  if (!includes.length) return;
+  const excludes = explicitExcludes(options, ignoreCase);
+  const seen = new Set();
+  const extra = new Map();
+  for (const path of dirty?.keys() ?? []) {
+    const dir = dirname(path);
+    if (!extra.has(dir)) extra.set(dir, []);
+    extra.get(dir).push(basename(path));
+  }
+  let visits = 0;
+  const nested = new Set(workspace.folders.map(f => resolve(f.uri.fsPath)));
+  const roots = folder ? [URI.revive(folder)] : workspace.folders.map(f => f.uri);
+  for (const root of roots) {
+    if (token.isCancellationRequested) return;
+    if (root.scheme !== 'file') continue;
+    const base = resolve(root.fsPath);
+    const owner = containingFolder(workspace.folders, base);
+    if (!owner) continue;
+    const canonical = await realpath(base).catch(() => undefined);
+    if (!canonical || !isWithin(owner.uri.fsPath, canonical)) continue;
+    const config = settings(configuration, owner, options);
+    const rules = parseExcludeExpression(config.excludes, { ignoreCase, trimForExclusions: true });
+    const aliases = new Set();
+    const stack = [{ dir: base, actual: canonical, ancestors: new Set() }];
+    while (stack.length) {
+      if (token.isCancellationRequested) return;
+      const { dir, actual, ancestors, parent, hidden } = stack.pop();
+      if (ancestors.has(actual) || ancestors.size >= 128) continue;
+      // A symlink DAG can otherwise lead to exponentially many traversals.
+      if (actual !== dir) {
+        if (aliases.has(actual)) continue;
+        aliases.add(actual);
+      }
+      const entries = await readdir(actual, { withFileTypes: true }).catch(() => []);
+      const names = new Set(entries.map(entry => entry.name));
+      for (const name of extra.get(dir) ?? []) {
+        if (!names.has(name)) {
+          names.add(name);
+          entries.push({ name, isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false });
+        }
+      }
+      let ignore = parent;
+      if (config.ignore) {
+        for (const name of ['.gitignore', '.ignore', '.rgignore']) {
+          if (!names.has(name)) continue;
+          const content = await readText(join(actual, name), 'utf8', 128 * 1024);
+          const prefix = slash(relative(base, dir));
+          if (content) ignore = new IgnoreFile(content, prefix ? '/' + prefix + '/' : '/', ignore, ignoreCase);
+        }
+      }
+      const parents = new Set(ancestors).add(actual);
+      for (let entry of entries) {
+        if (++visits % 256 === 0) await yieldTurn();
+        if (token.isCancellationRequested) return;
+        const { name } = entry;
+        const path = join(dir, name);
+        const rel = slash(relative(base, path));
+        if (excludes.some(test => test(path, rel, name))) continue;
+        let target = join(actual, name);
+        if (entry.isSymbolicLink()) {
+          if (!config.follow) continue;
+          target = await realpath(target).catch(() => undefined);
+          if (!target || !isWithin(canonical, target)) continue;
+          entry = await stat(target).catch(() => undefined);
+          if (!entry) continue;
+        }
+        const isDirectory = entry.isDirectory();
+        const decision = evaluateExcludeTreeEntry(rules, {
+          path: rel, basename: name, isDirectory, isParentExcluded: !!hidden, hasSibling: sibling => names.has(sibling),
+          isHidden: () => ignore && !ignore.isPathIncludedInTraversal('/' + rel, isDirectory),
+        });
+        if (!decision.isVisited) continue;
+        if (isDirectory) {
+          if (!recursive || (!folder && nested.has(path))) continue;
+          stack.push({ dir: path, actual: target, parent: ignore, hidden: decision.isExcluded, ancestors: parents });
+        } else if (entry.isFile() && !seen.has(path) && includes.some(match => match(rel, name))) {
+          seen.add(path);
+          yield { path, target, encoding: config.encoding };
+        }
+      }
+    }
+  }
+}

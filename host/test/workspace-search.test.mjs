@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { launch, project } from './helpers.mjs';
+
+async function fixture(t, p, exercise, proposals = []) {
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    publisher: 'local', name: 'search', version: '1.0.0', engines: { vscode: '^1.90.0' }, main: 'test.cjs',
+    enabledApiProposals: proposals, contributes: { commands: [{ command: 'test.run', title: 'Search' }] },
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `
+    const v = require('vscode');
+    exports.activate = () => v.commands.registerCommand('test.run', async () => {
+      try {
+        const run = ${exercise};
+        v.window.showInformationMessage(JSON.stringify(await run(v, v.workspace)));
+      } catch (err) {
+        v.window.showInformationMessage(JSON.stringify({ error: err.message }));
+      }
+    });
+  `);
+  return launch(t, p, p.dir);
+}
+
+test('stable findFiles honors files.exclude, scoped globs, opt-outs and cancellation', async t => {
+  const p = project(t);
+  const files = ['hidden', 'node_modules', 'generated', 'out', '.git', '.vscode'];
+  for (const dir of files) {
+    mkdirSync(join(p.root, dir));
+    writeFileSync(join(p.root, dir, dir + '.js'), '');
+  }
+  writeFileSync(join(p.root, 'generated', 'generated.ts'), '');
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    'files.exclude': { '**/hidden': true, '**/*.js': { when: '$(basename).ts' }, '**/.git': false },
+    'search.exclude': { '**/out': true },
+  }));
+  symlinkSync(p.dir, join(p.root, 'outside'), 'junction');
+  symlinkSync(p.root, join(p.root, 'loop'), 'junction');
+  const h = await fixture(t, p, async (v, w) => {
+    const files = async (...args) => (await w.findFiles(...args)).map(u => w.asRelativePath(u)).sort();
+    const cts = new v.CancellationTokenSource();
+    cts.cancel();
+    return {
+      js: await files('**/*.js', '**/out'),
+      all: (await files('**/*.js', null)).length,
+      scope: await files(new v.RelativePattern(w.workspaceFolders[0], '*.js')),
+      limited: await files('**/*', undefined, 0),
+      canceled: await files('**/*', undefined, 8, cts.token),
+    };
+  });
+  h.command('test.run');
+  assert.deepEqual(await h.message(), {
+    js: ['.git/.git.js', '.vscode/.vscode.js', 'node_modules/node_modules.js', 'test.js'],
+    all: 7, scope: ['test.js'], limited: [], canceled: [],
+  });
+  await h.stop();
+});
+
+test('findFiles2 applies ignore files, exclude globs and case options', async t => {
+  const p = project(t);
+  for (const name of ['ignored.js', 'other.JS', 'custom.js']) writeFileSync(join(p.root, name), '');
+  writeFileSync(join(p.root, '.gitignore'), 'ignored.js\n');
+  const h = await fixture(t, p, async (v, w) => {
+    const options = { exclude: ['**/custom.js'], caseInsensitive: true, useIgnoreFiles: { local: true } };
+    return (await w.findFiles2(['**/*.js'], options)).map(u => w.asRelativePath(u)).sort();
+  }, ['findFiles2']);
+  h.command('test.run');
+  assert.deepEqual(await h.message(), ['other.JS', 'test.js']);
+  await h.stop();
+});
+
+test('findTextInFiles uses dirty buffers, UTF-16 ranges, context and workspace-wide limits', async t => {
+  const p = project(t);
+  const second = join(p.dir, 'second');
+  mkdirSync(second);
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify([
+    { path: p.root, name: 'App' }, { path: second, name: 'Library' },
+  ]) };
+  writeFileSync(join(second, 'other.js'), 'hello\n');
+  writeFileSync(join(p.root, 'binary.js'), 'hello\0');
+  writeFileSync(join(p.root, 'exclude.js'), 'hello');
+  const h = await fixture(t, p, async (v, w) => {
+    const ranges = items => items.map(r => [r.start.line, r.start.character, r.end.line, r.end.character]);
+    const search = async maxResults => {
+      const results = [];
+      const done = await w.findTextInFiles({ pattern: 'hello', isWordMatch: true }, {
+        include: '**/*.js', exclude: '**/exclude.js', maxResults, afterContext: 1,
+      }, r => results.push(r.ranges
+        ? [w.asRelativePath(r.uri), ranges(r.ranges), r.preview.text, ranges(r.preview.matches)]
+        : [r.lineNumber, r.text]));
+      return [done.limitHit, results];
+    };
+    const canceled = [];
+    const cts = new v.CancellationTokenSource();
+    await w.findTextInFiles({ pattern: 'hello' }, { exclude: '**/exclude.js' },
+      r => { canceled.push(w.asRelativePath(r.uri)); cts.cancel(); }, cts.token);
+    return [await search(3), await search(1), canceled];
+  }, ['findTextInFiles']);
+  h.send({ type: 'document', path: p.path, text: 'before\r\n🌈 hello HELLO helloworld\r\nafter',
+    languageId: 'javascript', version: 1, active: true, dirty: true });
+  h.command('test.run');
+  const first = ['App/test.js', [[1, 3, 1, 8]], '🌈 hello HELLO helloworld', [[0, 3, 0, 8]]];
+  assert.deepEqual(await h.message(), [
+    [false, [[0, 'before'], [first[0], [...first[1], [1, 9, 1, 14]], first[2], [...first[3], [0, 9, 0, 14]]],
+      [2, 'after'], ['Library/other.js', [[0, 0, 0, 5]], 'hello', [[0, 0, 0, 5]]], [1, '']]],
+    [true, [[0, 'before'], first, [2, 'after']]],
+    ['App/test.js'],
+  ]);
+  await h.stop();
+});
+
+test('findTextInFiles2 streams scoped multiline matches and clipped previews once', async t => {
+  const p = project(t);
+  writeFileSync(p.path, '12345678 alpha\r\nbeta and more\r\nALPHA\nbeta');
+  const h = await fixture(t, p, async (v, w) => {
+    const search = w.findTextInFiles2({ pattern: 'alpha\\nbeta', isRegExp: true, isCaseSensitive: true, isMultiline: true }, {
+      include: ['**/*.js', new v.RelativePattern(w.workspaceFolders[0], '*.js')],
+      previewOptions: { numMatchLines: 2, charsPerLine: 7 },
+    });
+    const hits = [];
+    for await (const r of search.results) {
+      const { sourceRange: s, previewRange: p } = r.ranges[0];
+      hits.push([s.start.line, s.start.character, s.end.line, s.end.character, p.start.character, p.end.character, r.previewText]);
+    }
+    return [(await search.complete).limitHit, hits];
+  }, ['findTextInFiles2', 'textSearchProvider2']);
+  h.command('test.run');
+  assert.deepEqual(await h.message(), [false, [[0, 9, 1, 4, 1, 4, ' alpha\nbeta an']]]);
+  await h.stop();
+});
+
+test('pathological regex is interrupted and the extension host remains responsive', async t => {
+  const p = project(t);
+  writeFileSync(p.path, 'a'.repeat(128) + 'x');
+  const h = await fixture(t, p, async (v, w) => {
+    let error;
+    try { await w.findTextInFiles({ pattern: '^(a+)+$', isRegExp: true }, {}, () => {}); }
+    catch (e) { error = e.message; }
+    return [error, (await w.findFiles('**/*.js')).length];
+  }, ['findTextInFiles']);
+  h.command('test.run');
+  assert.deepEqual(await h.message(), ['Workspace search regexp exceeded its time budget', 1]);
+  await h.stop();
+});
+
+test('explicit virtual roots use registered providers until disposed', async t => {
+  const p = project(t);
+  const h = await fixture(t, p, async (v, w) => {
+    const root = v.Uri.parse('memory:/folder');
+    const glob = new v.RelativePattern(root, '**/*.js');
+    const files = w.registerFileSearchProvider('memory', {
+      provideFileSearchResults(query, options) {
+        return ['a.js', 'b.js'].map(name => v.Uri.joinPath(options.folder, name));
+      },
+    });
+    const text = w.registerTextSearchProvider('memory', {
+      provideTextSearchResults(query, options, progress) {
+        const range = new v.Range(0, 0, 0, query.pattern.length);
+        progress.report({ uri: v.Uri.joinPath(options.folder, 'a.js'), ranges: range,
+          preview: { text: query.pattern, matches: range } });
+        return { limitHit: true };
+      },
+    });
+    const search = async () => {
+      const matches = [];
+      const uris = (await w.findFiles(glob, undefined, 1)).map(uri => uri.toString());
+      const done = await w.findTextInFiles({ pattern: 'hello' }, { include: glob },
+        r => matches.push([r.uri.toString(), r.preview.text]));
+      return [uris, matches, done.limitHit];
+    };
+    const result = await search();
+    files.dispose();
+    text.dispose();
+    return [result, await search()];
+  }, ['findTextInFiles', 'fileSearchProvider', 'textSearchProvider']);
+  h.command('test.run');
+  assert.deepEqual(await h.message(), [
+    [['memory:/folder/a.js'], [['memory:/folder/a.js', 'hello']], true],
+    [[], [], false],
+  ]);
+  await h.stop();
+});
+
+test('nested roots use their own file exclusions, including when the parent also contains them', async t => {
+  const p = project(t);
+  const nested = join(p.root, 'child');
+  mkdirSync(join(nested, '.vscode'), { recursive: true });
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify([
+    { path: p.root, name: 'App' }, { path: nested, name: 'Child' },
+  ]) };
+  writeFileSync(join(nested, '.vscode', 'settings.json'), JSON.stringify({ 'files.exclude': { '**/hidden.js': true } }));
+  writeFileSync(join(nested, 'hidden.js'), '');
+  writeFileSync(join(nested, 'visible.js'), '');
+  const h = await fixture(t, p, async (v, w) => (await w.findFiles('**/*.js')).map(u => w.asRelativePath(u)).sort());
+  h.command('test.run');
+  assert.deepEqual(await h.message(), ['App/test.js', 'Child/visible.js']);
+  await h.stop();
+});
+
+test('text search decodes BOMs, escapes literals and skips oversized or out-of-root resources', async t => {
+  const p = project(t);
+  writeFileSync(p.path, Buffer.from('\ufeff🌕 .+ 😊', 'utf16le'));
+  writeFileSync(join(p.root, 'large.js'), '.+'.repeat(1024 * 1024 + 1));
+  writeFileSync(join(p.dir, 'outside.js'), '.+');
+  symlinkSync(p.dir, join(p.root, 'outside'), 'junction');
+  const h = await fixture(t, p, async (v, w) => {
+    const hits = [];
+    const done = await w.findTextInFiles({ pattern: '.+' }, {
+      include: '**/*.js', previewOptions: { charsPerLine: 2, matchLines: 1 },
+    }, r => hits.push([w.asRelativePath(r.uri), r.ranges[0].start.character, r.preview.text]));
+    return [done.limitHit, hits];
+  }, ['findTextInFiles']);
+  h.command('test.run');
+  assert.deepEqual(await h.message(), [false, [['test.js', 3, '.+']]]);
+  await h.stop();
+});

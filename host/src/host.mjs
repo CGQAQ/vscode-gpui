@@ -12,7 +12,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isWithin } from './workspace.mjs';
+import { createSearch } from './search/index.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
@@ -234,32 +234,7 @@ async function execute(id, args = []) {
   return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
 }
 
-async function findFiles(folder, options, token) {
-  const bases = folder ? [filePath(folder)] : init.workspace.folders.map(item => item.uri.fsPath);
-  const pattern = options.includePattern ?? options.filePattern ?? '**/*';
-  const exclude = (options.excludePattern ?? []).map(item => item.pattern);
-  if (!options.disregardExcludeSettings) exclude.push('**/.git/**', '**/node_modules/**');
-  const files = new Set();
-  const limit = options.maxResults ?? Infinity;
-  for (const cwd of bases) {
-    if (token.isCancellationRequested || files.size >= limit) break;
-    // Reject direct parent and absolute escapes before starting the scan.
-    // Activation can supply several patterns, only some of which may apply.
-    const patterns = (Array.isArray(pattern) ? pattern : [pattern])
-      .filter(glob => isWithin(cwd, resolve(cwd, glob)));
-    if (!patterns.length) continue;
-    for await (const path of fs.glob(patterns, { cwd, exclude })) {
-      if (token.isCancellationRequested) break;
-      const absolute = resolve(cwd, path);
-      // Brace expansion can also introduce parent segments.
-      if (!isWithin(cwd, absolute)) continue;
-      if (!files.has(absolute) && (await fs.stat(absolute).catch(() => null))?.isFile()) files.add(absolute);
-      if (files.size >= limit) break;
-    }
-  }
-  return Array.from(files, path => URI.file(path));
-}
-
+const search = createSearch({ workspace: init.workspace, configuration, docs, ext });
 const extensionError = (id, error) => report(new Error(`${id.value}: ${error.message}`));
 const services = {
   ...docs.services, ...ui.services,
@@ -292,14 +267,7 @@ const services = {
     $executeCommand: (id, args) => execute(id, args?.value ?? args),
   },
   MainThreadWorkspace: {
-    $startFileSearch: findFiles,
-    async $checkExists(folders, includes, token) {
-      for (const folder of folders) {
-        const found = await findFiles(folder, { includePattern: includes, maxResults: 1 }, token);
-        if (found.length) return true;
-      }
-      return false;
-    },
+    ...search.methods,
     async $save(uri, options) {
       if (options?.saveAs) return;
       return await docs.save(uri.scheme === 'file' ? filePath(uri) : 'virtual:' + URI.revive(uri).toString()) ? uri : undefined;
@@ -324,7 +292,7 @@ const services = {
   MainThreadQuickDiff: scm.quick.service,
   MainThreadTesting: testing.service,
   MainThreadDebugService: debug.service,
-  MainThreadSearch: { $registerTextSearchProvider() {} },
+  MainThreadSearch: search.service,
   MainThreadTask: tasks.service,
   MainThreadTerminalService: terminals.service,
   MainThreadTerminalShellIntegration: terminals.shellService,

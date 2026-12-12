@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.149.0
+
+Workspace searches use folder-specific settings, ignore files and Code - OSS glob matching. Text search for eligible extensions streams UTF-16 ranges and previews, includes unsaved text, honors cancellation and supports explicit virtual-folder queries.
+
 ## 0.148.0
 
 Extensions can query code actions, prepare a rename, delegate recursive navigation and discover notebook serializers through VS Code commands. Registered command aliases are discoverable, and stale provider results are canceled when a document changes.

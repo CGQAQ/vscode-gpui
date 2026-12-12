@@ -481,6 +481,7 @@ export function createDocuments({ applyNotebookEdits, folders, ext, request, sen
     },
     activeDocument: () => docs.get(active) ?? virtualEditor(active),
     virtual, text: path => docs.get(path)?.text,
+    dirtyFiles: () => new Map([...docs].filter(([, doc]) => doc.dirty).map(([path, doc]) => [path, doc.text])),
     editorDocument, visibleEditors: () => visible,
     syncEditors, saves,
     async prepareExplorer(event) {
