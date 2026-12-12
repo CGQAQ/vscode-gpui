@@ -198,9 +198,18 @@ impl Workbench {
     }
 
     pub(super) fn move_choice(&mut self, previous: bool, cx: &mut Context<Self>) {
+        if self
+            .picker
+            .as_ref()
+            .and_then(Picker::input)
+            .is_some_and(|input| input.options.disabled)
+        {
+            return;
+        }
         let count = self.choices.len();
         if count > 0 {
             self.selected = (self.selected + if previous { count - 1 } else { 1 }) % count;
+            self.choice_focused();
             self.choice_scroll
                 .scroll_to_item(self.selected, ScrollStrategy::Nearest);
             cx.notify();

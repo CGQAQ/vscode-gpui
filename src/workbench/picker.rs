@@ -206,9 +206,15 @@ impl Workbench {
     }
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.picker.take() {
-            Some(Picker::Extension { request_id, .. }) => {
+            Some(Picker::Extension {
+                request_id, input, ..
+            }) => {
                 self.clear_masked_input(window, cx);
-                self.reply(request_id, false, Value::Null)
+                if let Some(live) = input.options.live {
+                    self.quick_event(live, "hide", Value::Null);
+                } else {
+                    self.reply(request_id, false, Value::Null);
+                }
             }
             Some(Picker::WorkspaceSymbols { session, .. }) => {
                 self.send(json!({"type":"dismissWorkspaceSymbols", "session":session}))
@@ -440,14 +446,37 @@ impl Workbench {
                 }
             }
             Picker::Extension {
-                items: Some(items), ..
+                items: Some(items),
+                input,
+                ..
             } => {
+                let options = &input.options;
                 for item in items {
-                    add(
-                        item.handle,
-                        &item.label,
-                        item.description.as_deref().unwrap_or(""),
-                    );
+                    let rank = score(&item.label, query)
+                        .or_else(|| {
+                            item.description
+                                .as_deref()
+                                .filter(|_| options.match_description != Some(false))
+                                .and_then(|s| score(s, query))
+                                .map(|n| n + 2048)
+                        })
+                        .or_else(|| {
+                            item.detail
+                                .as_deref()
+                                .filter(|_| options.match_detail)
+                                .and_then(|s| score(s, query))
+                                .map(|n| n + 4096)
+                        })
+                        .or_else(|| item.always_show.then_some(usize::MAX));
+                    if let Some(rank) = rank {
+                        list.push(Choice {
+                            glyph: None,
+                            index: item.handle,
+                            title: item.label.clone(),
+                            detail: item.description.clone().unwrap_or_default(),
+                            score: if options.keep_order { 0 } else { rank },
+                        });
+                    }
                 }
             }
             Picker::Locations { targets, .. } => {
@@ -469,13 +498,23 @@ impl Workbench {
             Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. }
         ) {
             list.sort_by_key(|c| c.score);
-            if picker.checked().is_none() && !matches!(picker, Picker::Editors(_)) {
+            if !matches!(picker, Picker::Editors(_) | Picker::Extension { .. }) {
                 list.truncate(200);
             }
         }
         self.choices = list;
-        self.selected = 0;
-        self.choice_scroll.scroll_to_item(0, ScrollStrategy::Top);
+        let active = picker.input().and_then(|input| input.options.active);
+        self.selected = active
+            .and_then(|id| self.choices.iter().position(|row| row.index == id))
+            .unwrap_or(0);
+        if !picker
+            .input()
+            .is_some_and(|input| input.options.keep_scroll)
+        {
+            self.choice_scroll
+                .scroll_to_item(self.selected, ScrollStrategy::Top);
+        }
+        self.choice_focused();
         cx.notify();
     }
 
@@ -487,16 +526,25 @@ impl Workbench {
     ) -> bool {
         let Some(Picker::Extension {
             checked: Some(checked),
+            input,
             ..
         }) = &mut self.picker
         else {
             return false;
         };
+        if input.options.disabled {
+            return true;
+        }
         if let Some(choice) = self.choices.get(ix) {
             if !checked.remove(&choice.index) {
                 checked.insert(choice.index);
             }
             self.selected = ix;
+            let change = input.options.live.map(|live| (live, json!(checked)));
+            self.choice_focused();
+            if let Some((live, value)) = change {
+                self.quick_event(live, "selection", value);
+            }
             window.focus(&self.query.focus_handle(cx), cx);
             cx.notify();
         }
@@ -507,6 +555,9 @@ impl Workbench {
         if let Some(Picker::Extension { input, .. }) = &mut self.picker
             && !input.can_accept()
         {
+            return;
+        }
+        if self.accept_live_input(ix, cx) {
             return;
         }
         let item = self.choices.get(ix).map(|choice| choice.index);

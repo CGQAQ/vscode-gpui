@@ -8,6 +8,9 @@
     "commands": [
       { "command": "quick.testInput", "title": "Test Input Validation" },
       { "command": "quick.testMasked", "title": "Test Masked Input" },
+      { "command": "quick.testLivePick", "title": "Test Dynamic Picker" },
+      { "command": "quick.testLiveBox", "title": "Test Dynamic Input" },
+      { "command": "quick.testPreview", "title": "Test Picker Preview" },
       { "command": "quick.cancel", "title": "Cancel Test Input" }
     ]
   }

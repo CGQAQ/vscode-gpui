@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.138.0
+
+Extensions can update a native Quick Pick or Input Box while it is open. Added active item previews, grouped results, detail matching, multi-step prompts, toolbar and item actions, and protection against clicks on replaced items.
+
 ## 0.137.0
 
 Extension input boxes now support default selections, masked fields and live validation. Errors stay in the input box for correction. Enter waits for validation of the latest edit.

@@ -13,14 +13,18 @@ pub(super) struct State {
 }
 
 impl State {
-    pub fn new(options: host::PickOptions) -> Self {
+    pub fn new(mut options: host::PickOptions) -> Self {
         Self {
+            validation: options.validation.take(),
             options,
             ..Self::default()
         }
     }
 
     pub fn can_accept(&mut self) -> bool {
+        if self.options.disabled {
+            return false;
+        }
         if self.pending {
             self.accept = true;
             return false;
@@ -49,6 +53,109 @@ pub(super) fn selection(value: &str, selection: Option<[usize; 2]>) -> std::ops:
 }
 
 impl Workbench {
+    pub(super) fn live_input(&self) -> Option<host::LiveInput> {
+        self.picker.as_ref()?.input()?.options.live
+    }
+
+    pub(super) fn open_extension_input(
+        &mut self,
+        picker: Picker,
+        value: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let options = &picker.input().unwrap().options;
+        let range = options.selection;
+        let select_default =
+            options.live.is_none() || options.live.is_some_and(|live| live.opening);
+        if let Some(live) = options.live
+            && !live.opening
+        {
+            // Updates are patches to a visible lifetime. Never reopen a
+            // dismissed picker or replace the user's in-flight typing.
+            if !self
+                .live_input()
+                .is_some_and(|old| old.session == live.session && old.revision <= live.revision)
+            {
+                return;
+            }
+            let hint = picker.prompt();
+            self.query.update(cx, |q, cx| {
+                q.set_masked(options.password, window, cx);
+                q.set_placeholder(
+                    if hint.contains(['\n', '\r']) {
+                        String::new()
+                    } else {
+                        hint.to_owned()
+                    },
+                    window,
+                    cx,
+                );
+                if let Some(value) = value {
+                    q.set_value(value, window, cx);
+                }
+            });
+            self.picker = Some(picker);
+            self.filter(cx);
+        } else {
+            self.pick_with_query(picker, value.as_deref().unwrap_or_default(), window, cx);
+        }
+        if range.is_some() || select_default {
+            self.query.update(cx, |q, cx| {
+                q.set_selected_range(selection(&q.value(), range), cx)
+            });
+        }
+    }
+
+    pub(super) fn quick_event(&self, live: host::LiveInput, action: &str, value: Value) {
+        self.send(json!({"type":"quickInput","session":live.session,"revision":live.revision,"action":action,"value":value}));
+    }
+
+    pub(super) fn choice_focused(&self) {
+        let Some(Picker::Extension {
+            input,
+            items: Some(_),
+            ..
+        }) = &self.picker
+        else {
+            return;
+        };
+        let active = self.choices.get(self.selected).map(|row| row.index);
+        if let Some(live) = input.options.live {
+            self.quick_event(live, "active", json!(active.as_slice()));
+        } else if let (Some(id), Some(handle)) = (input.options.focus_id, active) {
+            self.send(json!({"type":"focusPick","id":id,"handle":handle}));
+        }
+    }
+
+    pub(super) fn accept_live_input(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
+        let Some(live) = self.live_input() else {
+            return false;
+        };
+        if let Some(Picker::Extension {
+            checked,
+            items: Some(_),
+            ..
+        }) = &self.picker
+        {
+            if let Some(checked) = checked {
+                self.quick_event(live, "selection", json!(checked));
+            } else {
+                let Some(choice) = self.choices.get(ix) else {
+                    return true;
+                };
+                self.selected = ix;
+                self.choice_focused();
+                self.quick_event(live, "selection", json!([choice.index]));
+            }
+        }
+        // The extension can change steps, update its validation message or
+        // keep the picker open. Only hide() or user dismissal ends it.
+        self.quick_event(live, "accept", Value::Null);
+        cx.notify();
+        true
+    }
+
     pub(super) fn clear_masked_input(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.query.read(cx).presentation().is_masked() {
             self.query.update(cx, |q, cx| {

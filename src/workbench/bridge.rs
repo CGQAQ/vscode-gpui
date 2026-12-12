@@ -708,6 +708,14 @@ impl Workbench {
             Event::InputValidated { id, revision, validation } => {
                 self.input_validated(id, revision, validation, window, cx);
             }
+            Event::CloseQuickInput { session } => {
+                if self.live_input().is_some_and(|live| live.session == session) {
+                    self.picker = None;
+                    self.clear_masked_input(window, cx);
+                    self.focus_editor(window, cx);
+                    cx.notify();
+                }
+            }
             Event::Pick {
                 request_id,
                 title,
@@ -717,23 +725,15 @@ impl Workbench {
                 can_pick_many,
                 options,
             } => {
-                let range = initial_value.as_deref().map(|s| quick_input::selection(s, options.selection));
-                self.pick_with_query(
-                    Picker::Extension {
-                        checked: picker::checked_handles(can_pick_many, items.as_deref()),
-                        request_id,
-                        title,
-                        placeholder,
-                        items,
-                        input: Box::new(quick_input::State::new(*options)),
-                    },
-                    initial_value.as_deref().unwrap_or_default(),
-                    window,
-                    cx,
-                );
-                if let Some(range) = range {
-                    self.query.update(cx, |q, cx| q.set_selected_range(range, cx));
-                }
+                let picker = Picker::Extension {
+                    checked: picker::checked_handles(can_pick_many, items.as_deref()),
+                    request_id,
+                    title,
+                    placeholder,
+                    items,
+                    input: Box::new(quick_input::State::new(*options)),
+                };
+                self.open_extension_input(picker, initial_value, window, cx);
             }
             Event::TriggerSuggest => self.complete(window, cx),
             Event::RefreshInlineCompletions { enabled } => self.refresh_inline(enabled, window, cx),

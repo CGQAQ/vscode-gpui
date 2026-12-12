@@ -269,7 +269,9 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
         launch.extensions.clear();
     }
-    if std::env::var_os("CODE_GPUI_QUICK_INPUT_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_QUICK_INPUT_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_LIVE_INPUT_PROBE").is_some()
+    {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/quick-input-fixture")];
     }
@@ -704,6 +706,70 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_LIVE_INPUT_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.quick-input-test"));
+        view.read_with(cx, |app, _| app.execute("quick.testLivePick"));
+        wait_for!(|app: &Workbench, _: &App| app.live_input().is_some()
+            && app.selected == 1
+            && app.choices.len() == 3);
+        draw(cx, "live-picker");
+        key(cx, "space");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_none()
+            && app
+                .output
+                .iter()
+                .any(|line| line.contains("accepted Alpha,Beta")));
+        view.read_with(cx, |app, _| app.execute("quick.testLivePick"));
+        wait_for!(|app: &Workbench, _: &App| app.live_input().is_some());
+        key(cx, "x");
+        wait_for!(
+            |app: &Workbench, cx: &App| app.query.read(cx).value().as_ref() == "x"
+                && app.choices.len() == 2
+                && app.choices[0].title == "Gamma"
+        );
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_none()
+            && app
+                .output
+                .iter()
+                .any(|line| line.contains("accepted Gamma")));
+        view.read_with(cx, |app, _| app.execute("quick.testLiveBox"));
+        wait_for!(|app: &Workbench, cx: &App| app.live_input().is_some()
+            && app.query.read(cx).selected_range() == (0..3));
+        key(cx, "enter");
+        key(cx, "x");
+        wait_for!(|app: &Workbench, _: &App| app
+            .picker
+            .as_ref()
+            .and_then(Picker::input)
+            .is_some_and(|input| input.validation.is_none()));
+        key(cx, "enter");
+        wait_for!(
+            |app: &Workbench, cx: &App| app.query.read(cx).value().as_ref() == "next"
+                && app.query.read(cx).selected_range() == (2..4)
+        );
+        key(cx, "escape");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_none()
+            && app.output.iter().any(|line| line.contains("box hidden")));
+        view.read_with(cx, |app, _| app.execute("quick.testPreview"));
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 2 && app.picker.is_some());
+        key(cx, "down");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_none()
+            && app
+                .output
+                .iter()
+                .any(|line| line.contains("preview") && line.contains(",1"))
+            && app
+                .output
+                .iter()
+                .any(|line| line.contains("picked") && line.contains(",1")));
+        println!(
+            "Verified live updates, selections, correction, multi-step input, cancellation and item preview."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_QUICK_INPUT_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.quick-input-test"));
         view.read_with(cx, |app, _| app.execute("quick.testInput"));

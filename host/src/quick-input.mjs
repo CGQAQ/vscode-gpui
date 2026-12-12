@@ -1,13 +1,11 @@
+import { choices, liveInputs, valueSelection } from './live-input.mjs';
+
 // MainThreadQuickOpen owns native prompts. Extension objects and validator
 // functions stay with ExtHostQuickOpen in the Code - OSS process.
-function selection(range) {
-  if (Array.isArray(range) && range.length === 2 && range.every(Number.isSafeInteger)) {
-    return range.map(n => Math.max(0, n));
-  }
-}
-
 export function createQuickInput({ request, ext, send }) {
+  const live = liveInputs({ ext, send });
   const waiting = new Map();
+  let focusedPick;
   let nextInput = 0;
   let current;
   async function validate(value) {
@@ -36,8 +34,10 @@ export function createQuickInput({ request, ext, send }) {
   }
 
   const service = {
+    ...live.service,
     // VS Code may start a picker before the extension's item promise resolves.
     async $show(instance, options, token) {
+      focusedPick = undefined;
       let cancellation;
       const items = await new Promise(resolve => {
         waiting.set(instance, resolve);
@@ -47,18 +47,21 @@ export function createQuickInput({ request, ext, send }) {
       waiting.delete(instance);
       if (!items || token.isCancellationRequested) return;
       const many = options.canPickMany === true;
-      const choices = items.filter(item => item.type !== 'separator').map(({ handle, label, description, picked }) =>
-        ({ handle, label, description, picked: many && picked === true ? true : undefined }));
+      const rows = choices(items, many);
+      focusedPick = { instance, rows };
       const { ok, value } = await request({
         type: 'pick', title: options.title, placeholder: options.placeHolder || options.prompt,
-        items: choices, canPickMany: many || undefined,
+        items: rows, canPickMany: many || undefined,
+        options: { focusId: instance, matchDescription: !!options.matchOnDescription,
+          matchDetail: !!options.matchOnDetail, ignoreFocusOut: !!options.ignoreFocusLost },
       }, token);
+      if (focusedPick?.instance === instance) focusedPick = undefined;
       if (!ok) return;
-      if (!many) return choices.find(item => item.handle === value)?.handle;
+      if (!many) return rows.find(item => item.handle === value)?.handle;
       if (!Array.isArray(value)) return;
       // Handles index the original array, which can have gaps for separators.
       const handles = new Set(value);
-      return choices.filter(item => handles.has(item.handle)).map(item => item.handle);
+      return rows.filter(item => handles.has(item.handle)).map(item => item.handle);
     },
     $setItems(instance, items) { waiting.get(instance)?.(items); },
     $setError(instance) { waiting.get(instance)?.(undefined); },
@@ -72,7 +75,7 @@ export function createQuickInput({ request, ext, send }) {
           type: 'pick', title: options.title, placeholder: options.placeHolder,
           initialValue: options.value, options: {
             prompt: options.prompt, password: options.password,
-            selection: selection(options.valueSelection), ignoreFocusOut: options.ignoreFocusOut,
+            selection: valueSelection(options.valueSelection), ignoreFocusOut: options.ignoreFocusOut,
             validator: hasValidator ? session.id : undefined,
           },
         }, token);
@@ -87,5 +90,12 @@ export function createQuickInput({ request, ext, send }) {
       }
     },
   };
-  return { service, events: { validateInput } };
+  function focusPick({ id, handle }) {
+    if (focusedPick?.instance === id && focusedPick.handle !== handle &&
+        focusedPick.rows.some(item => item.handle === handle)) {
+      focusedPick.handle = handle;
+      return ext.ExtHostQuickOpen.$onItemSelected(handle);
+    }
+  }
+  return { service, events: { validateInput, focusPick, quickInput: live.onEvent } };
 }

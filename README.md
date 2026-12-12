@@ -102,7 +102,9 @@ Press **⌘F** on macOS or **Ctrl+F** on Windows in a terminal to search its out
 
 Run **Terminal: Create New Terminal (With Profile)** to choose a profile contributed by a loaded extension. In extension-created terminals, hover over a link and press **⌘** or **Control** while clicking to follow it. The regular local shell stays separate from extension link providers.
 
-## Choose multiple items in an extension
+## Extension prompts and Quick Picks
+
+Extensions can update choices while you type, preview the highlighted item and show multiple steps in one prompt. Use the arrow keys to move between matches. Some extensions add a Back button, toolbar actions or buttons next to individual items.
 
 Extension input boxes can select part of an initial value and validate edits as you type. Press **Enter** to submit or **Escape** to cancel. A validation error keeps the box open for correction. Password prompts mask the text and block copying. Only enter sensitive information when you trust the requesting extension. Its validation function can receive edits as you type.
 

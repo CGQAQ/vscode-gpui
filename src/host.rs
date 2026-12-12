@@ -329,7 +329,30 @@ pub struct PickItem {
     pub picked: bool,
     pub label: String,
     pub description: Option<String>,
+    pub detail: Option<String>,
+    pub group: Option<String>,
+    #[serde(default, rename = "alwaysShow")]
+    pub always_show: bool,
+    #[serde(default)]
+    pub buttons: Vec<PickButton>,
 }
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickButton {
+    pub handle: i32,
+    pub tooltip: String,
+    pub icon: Option<char>,
+    pub icon_id: Option<String>,
+    pub checked: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub struct LiveInput {
+    pub session: u64,
+    pub revision: u64,
+    pub opening: bool,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PickOptions {
@@ -338,6 +361,17 @@ pub struct PickOptions {
     pub password: bool,
     pub ignore_focus_out: bool,
     pub validator: Option<u64>,
+    pub live: Option<LiveInput>,
+    pub focus_id: Option<u64>,
+    pub match_description: Option<bool>,
+    pub match_detail: bool,
+    pub keep_order: bool,
+    pub keep_scroll: bool,
+    pub disabled: bool,
+    pub busy: bool,
+    pub active: Option<usize>,
+    pub buttons: Vec<PickButton>,
+    pub validation: Option<InputValidation>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -693,6 +727,9 @@ pub enum Event {
         id: u64,
         revision: u64,
         validation: Option<InputValidation>,
+    },
+    CloseQuickInput {
+        session: u64,
     },
     DismissPick {
         request_id: u64,

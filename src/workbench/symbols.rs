@@ -176,6 +176,9 @@ impl Workbench {
     pub(super) fn query_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.input_changed(cx);
         let query = self.query.read(cx).value();
+        if let Some(live) = self.live_input() {
+            self.quick_event(live, "value", json!(query.as_ref()));
+        }
         if self.editor_query(&query, window, cx) {
             return;
         }

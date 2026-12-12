@@ -2157,9 +2157,43 @@ impl Workbench {
         Some(self.tab_icon(&self.tabs[ix], cx))
     }
 
+    fn quick_button(
+        &self,
+        button: &host::PickButton,
+        item: Option<usize>,
+        live: host::LiveInput,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let handle = button.handle;
+        let glyph = button.icon.and_then(icons::codicon);
+        let svg = self.product_icons.get(
+            button.icon_id.as_deref().unwrap_or_default(),
+            glyph.as_deref().unwrap_or(if handle == -1 {
+                icons::ARROW_LEFT
+            } else {
+                icons::ELLIPSIS
+            }),
+        );
+        tool_button(SharedString::from(format!("quick-{item:?}-{handle}")), button.tooltip.clone(), cx)
+            .child(icon(svg, 15., colors.text))
+            .when(button.checked == Some(true), |s| s.bg(rgb(colors.selected)))
+            .on_click(cx.listener(move |app,_,_,cx| {
+                cx.stop_propagation();
+                if app.live_input() != Some(live) {return;}
+                let mut message = json!({"type":"quickInput","session":live.session,"revision":live.revision,"action":"button","handle":handle});
+                if let Some(id) = item {message["item"] = json!(id);}
+                app.send(message);
+            }))
+    }
+
     fn overlay(&self, picker: &Picker, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let height = (self.choices.len().min(12) * 25) as f32;
+        let live = self.live_input();
+        let tall = matches!(picker, Picker::Extension { items: Some(items), .. }
+            if items.iter().any(|item| item.detail.is_some() || item.group.is_some()));
+        let row_height = if tall { 43. } else { 25. };
+        let height = self.choices.len().min(if tall { 8 } else { 12 }) as f32 * row_height;
         let mut picker_view = col()
             .id("picker")
             .w(relative(0.67))
@@ -2184,11 +2218,35 @@ impl Workbench {
         if let Picker::Breakpoint(edit) = picker {
             picker_view = picker_view.child(div().pb(px(6.)).child(edit.title()));
         }
-        if let Picker::Extension {
-            title: Some(title), ..
-        } = picker
+        if let Picker::Extension { title, input, .. } = picker
+            && (title.is_some() || input.options.busy || !input.options.buttons.is_empty())
         {
-            picker_view = picker_view.child(div().pb(px(6.)).child(title.clone()));
+            let mut header = row().pb(px(6.)).gap(px(4.));
+            if let Some(live) = live {
+                for back in input.options.buttons.iter().filter(|b| b.handle == -1) {
+                    header = header.child(self.quick_button(back, None, live, cx));
+                }
+            }
+            header = header.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(title.clone().unwrap_or_default()),
+            );
+            if input.options.busy {
+                header = header.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(rgb(colors.dim))
+                        .child("Working…"),
+                );
+            }
+            if let Some(live) = live {
+                for button in input.options.buttons.iter().filter(|b| b.handle != -1) {
+                    header = header.child(self.quick_button(button, None, live, cx));
+                }
+            }
+            picker_view = picker_view.child(header);
         }
         if picker.prompt().contains(['\n', '\r']) {
             picker_view = picker_view.child(
@@ -2212,6 +2270,7 @@ impl Workbench {
                 .when(matches!(picker, Picker::Commands), |s| s.child(">"))
                 .child(
                     Input::new(&self.query)
+                        .disabled(picker.input().is_some_and(|input| input.options.disabled))
                         .appearance(false)
                         .bordered(false)
                         .focus_bordered(false)
@@ -2250,10 +2309,25 @@ impl Workbench {
                             .map(|ix| {
                                 let choice = &this.choices[ix];
                                 let active = ix == this.selected;
+                                let item = match &this.picker {
+                                    Some(Picker::Extension {
+                                        items: Some(items), ..
+                                    }) => items.iter().find(|item| item.handle == choice.index),
+                                    _ => None,
+                                };
+                                let subtitle = item
+                                    .map(|item| {
+                                        [item.group.as_deref(), item.detail.as_deref()]
+                                            .into_iter()
+                                            .flatten()
+                                            .collect::<Vec<_>>()
+                                            .join(" · ")
+                                    })
+                                    .unwrap_or_default();
                                 row()
                                     .id(ix)
                                     .w_full()
-                                    .h(px(25.))
+                                    .h(px(row_height))
                                     .px(px(7.))
                                     .gap(px(9.))
                                     .rounded(px(3.))
@@ -2302,7 +2376,24 @@ impl Workbench {
                                             },
                                         ))
                                     })
-                                    .child(div().truncate().child(choice.title.clone()))
+                                    .child(
+                                        col()
+                                            .min_w_0()
+                                            .child(div().truncate().child(choice.title.clone()))
+                                            .when(!subtitle.is_empty(), |s| {
+                                                s.child(
+                                                    div()
+                                                        .truncate()
+                                                        .text_size(px(11.))
+                                                        .text_color(rgb(if active {
+                                                            colors.active_text
+                                                        } else {
+                                                            colors.dim
+                                                        }))
+                                                        .child(subtitle),
+                                                )
+                                            }),
+                                    )
                                     .child(spacer())
                                     .child(
                                         div()
@@ -2316,7 +2407,21 @@ impl Workbench {
                                             }))
                                             .child(choice.detail.clone()),
                                     )
+                                    .when_some(live.zip(item), |mut s, (live, item)| {
+                                        for button in &item.buttons {
+                                            s = s.child(this.quick_button(
+                                                button,
+                                                Some(item.handle),
+                                                live,
+                                                cx,
+                                            ));
+                                        }
+                                        s
+                                    })
                                     .on_click(cx.listener(move |this, _, w, cx| {
+                                        if this.live_input() != live {
+                                            return;
+                                        }
                                         if !this.toggle_choice(ix, w, cx) {
                                             this.choose(ix, w, cx)
                                         }

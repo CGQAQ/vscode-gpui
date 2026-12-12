@@ -20,7 +20,7 @@ test('quick picks preserve initial checks and original item identity through sep
   assert.equal(first.canPickMany, true);
   assert.deepEqual(first.items, [
     { handle: 0, label: 'Alpha', picked: true },
-    { handle: 2, label: 'Beta' },
+    { handle: 2, label: 'Beta', group: 'Other' },
     { handle: 3, label: 'Alpha', description: 'Another', picked: true },
   ]);
   h.result(first, [3, 2, 2, 1, 98]);
