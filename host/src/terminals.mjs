@@ -1,6 +1,7 @@
 import { TerminalExitReason as Reason } from 'vs/platform/terminal/common/terminal.js';
 import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
 import { basename, resolve } from 'node:path';
+import { shellIntegration } from './terminal-shell.mjs';
 import { filePath } from './documents.mjs';
 import { containingFolder, namedFolder } from './workspace.mjs';
 
@@ -62,6 +63,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
     entries.delete(term.id);
     entries.delete(term.alias);
     try {
+      await term.integration?.close(code);
       if (active === term) await select(undefined);
       if (term.custom && reason !== Reason.Process) await api.$acceptProcessShutdown(term.id, true);
     } catch (error) { report(error); }
@@ -126,8 +128,13 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
         if (value !== process.env[key] || Object.hasOwn(env, key)) env[key] = value;
       }
     }
+    try {
+      term.integration = shellIntegration(term, config, env, ext.ExtHostTerminalShellIntegration, input);
+    } catch (error) {
+      send({ type: 'message', level: 'warn', text: 'Terminal shell integration unavailable: ' + error.message });
+    }
     term.opened = true;
-    emit(term, 'open', { name, custom: term.custom, cwd, shell: config.shellPath, linkProvider,
+    emit(term, 'open', { name, integration: term.integration?.launch, custom: term.custom, cwd, shell: config.shellPath, linkProvider,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],
       env, strict: !!config.strictEnv, message: config.initialText });
     await api.$acceptTerminalOpened(term.id, alias, name, { name });
@@ -181,6 +188,12 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
 
   return {
     task,
+    async shutdown() {
+      await Promise.allSettled([...new Set(entries.values())].map(term => term.integration?.close()));
+    },
+    shellService: {
+      $executeCommand(id, line) { entries.get(id)?.integration?.execute(line); },
+    },
     async chooseProfile() {
       if (!profiles.length) {
         send({ type: 'message', level: 'info', text: 'No loaded extensions contribute terminal profiles.' });
@@ -215,6 +228,12 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
       const term = entries.get(id);
       if (op === 'select') return select(term);
       if (!term || term.task) return;
+      if (op === 'shellOutput') {
+        if (term.integration && typeof event.data === 'string') {
+          await term.integration.write(Buffer.from(event.data, 'base64'));
+        }
+        return;
+      }
       if (op === 'links') {
         dispatch(provideLinks(term, event));
         return;

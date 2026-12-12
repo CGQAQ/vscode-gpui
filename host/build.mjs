@@ -45,6 +45,7 @@ await build({
   format: 'esm',
   target: 'node24',
   platform: 'node',
+  loader: { '.sh': 'text', '.zsh': 'text' },
   packages: 'external',
   alias: { vs: resolve(source, 'src/vs') },
   tsconfigRaw: { compilerOptions: { experimentalDecorators: true } },

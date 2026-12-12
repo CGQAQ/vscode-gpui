@@ -262,6 +262,7 @@ const services = {
   MainThreadSearch: { $registerTextSearchProvider() {} },
   MainThreadTask: tasks.service,
   MainThreadTerminalService: terminals.service,
+  MainThreadTerminalShellIntegration: terminals.shellService,
 };
 for (const [name, service] of Object.entries(services)) rpc.set(MainContext[name], service);
 
@@ -391,6 +392,7 @@ tasks.shutdown();
 testing.shutdown();
 trees.shutdown();
 for (const finish of requests.values()) finish();
+await terminals.shutdown().catch(report);
 await debug.shutdown()?.catch(report);
 await Promise.race([Promise.allSettled(pending), delay(250, null, { ref: false })]);
 host.terminate('Workbench disconnected');

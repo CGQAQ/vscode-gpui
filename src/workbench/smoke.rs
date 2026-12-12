@@ -433,6 +433,25 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    #[cfg(unix)]
+    if std::env::var_os("CODE_GPUI_SHELL_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.update(cx, |app, _| app.execute("fixture.integrated"));
+        wait_for!(|app: &Workbench, cx: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#""integrated":true"#))
+            && app
+                .active_terminal()
+                .is_some_and(|term| term.read(cx).contents().contains("Result 42")));
+        draw(cx, "shell-integration");
+        view.update(cx, |app, _| app.execute("fixture.dispose"));
+        wait_for!(|app: &Workbench, _: &App| app.active_terminal().is_none());
+        println!(
+            "Verified extension shell integration with native PTY, command output, working directory and exit status."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_FOLDING_PROBE").is_some() {
         let sample = root.join("fold.js");
         let text = "first();\nsecond();\nthird();\nlast();";

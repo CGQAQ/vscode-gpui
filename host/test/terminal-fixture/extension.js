@@ -48,6 +48,38 @@ exports.activate = context => {
       terminal.sendText(windows ? 'echo hello' : 'hello');
       terminal.processId.then(pid => message({ pid }));
     }),
+    command('fixture.integrated', () => {
+      const cwd = vscode.workspace.workspaceFolders[0].uri.fsPath;
+      const session = terminal = vscode.window.createTerminal({
+        name: 'Integration', shellPath: '/bin/bash', cwd,
+        env: { HOME: cwd, HISTFILE: null, BASH_ENV: null, PROMPT_COMMAND: null },
+      });
+      let run;
+      const ready = vscode.window.onDidChangeTerminalShellIntegration(({ terminal, shellIntegration }) => {
+        if (terminal !== session || !shellIntegration.cwd || run) return;
+        ready.dispose();
+        run = shellIntegration.executeCommand('printf "Result %s\\n" 42');
+      });
+      let stream;
+      const start = vscode.window.onDidStartTerminalShellExecution(({ execution }) => {
+        if (execution !== run) return;
+        start.dispose();
+        stream = (async () => {
+          let output = '';
+          for await (const chunk of execution.read()) output += chunk;
+          return output;
+        })();
+      });
+      const end = vscode.window.onDidEndTerminalShellExecution(async ({ execution, exitCode }) => {
+        if (execution !== run) return;
+        end.dispose();
+        const output = await stream;
+        message({ integrated: output?.trim() === 'Result 42' && execution.cwd?.fsPath === cwd &&
+          exitCode === 0 && execution.commandLine.isTrusted, output, exitCode });
+      });
+      context.subscriptions.push(session, ready, start, end);
+      session.show();
+    }),
     command('fixture.env', (strictEnv, cwd) => {
       const env = context.environmentVariableCollection;
       env.append('TEST_GPUI', '-appended');

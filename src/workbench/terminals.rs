@@ -5,6 +5,7 @@ use crate::{
     host::terminals::{Action, TerminalEvent},
     terminal::TerminalEvent as FromTerminal,
 };
+use base64::prelude::*;
 use gpui::{Div, div, px, rgb};
 
 #[derive(Default)]
@@ -194,6 +195,7 @@ impl Workbench {
                     this.send(match event {
                         FromTerminal::Links { session, line } => json!({"type":"terminal","op":"links","id":id,"session":session,"line":line}),
                         FromTerminal::ActivateLink { session, link } => json!({"type":"terminal","op":"activateLink","id":id,"session":session,"link":link}),
+                        FromTerminal::ShellOutput(data) => json!({"type":"terminal","op":"shellOutput","id":id,"data":BASE64_STANDARD.encode(data)}),
                         FromTerminal::Input(text) => json!({"type":"terminal","op":"input","id":id,"text":text}),
                         FromTerminal::Resize { rows, columns } => json!({"type":"terminal","op":"resize","id":id,"rows":rows,"columns":columns}),
                         FromTerminal::Exit(code) => json!({"type":"terminal","op":"exit","id":id,"code":code}),

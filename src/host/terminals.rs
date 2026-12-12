@@ -14,12 +14,20 @@ pub struct Launch {
     pub cwd: PathBuf,
     pub custom: bool,
     pub shell: Option<PathBuf>,
+    pub integration: Option<ShellIntegration>,
     pub args: Vec<String>,
     pub env: BTreeMap<String, Option<String>>,
     pub strict: bool,
     pub message: Option<String>,
     #[serde(default, rename = "linkProvider")]
     pub link_provider: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ShellIntegration {
+    pub shell: PathBuf,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, Option<String>>,
 }
 
 #[derive(Debug, Deserialize)]

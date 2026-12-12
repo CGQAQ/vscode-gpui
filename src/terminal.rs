@@ -101,15 +101,19 @@ struct Session {
 }
 
 impl Session {
-    fn start(root: &Path, size: PtySize) -> anyhow::Result<(Self, async_channel::Receiver<()>)> {
-        Self::spawn(root, size, CommandBuilder::new_default_prog())
+    fn start(
+        root: &Path,
+        size: PtySize,
+    ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
+        Self::spawn(root, size, CommandBuilder::new_default_prog(), false)
     }
 
     fn spawn(
         root: &Path,
         size: PtySize,
         mut command: CommandBuilder,
-    ) -> anyhow::Result<(Self, async_channel::Receiver<()>)> {
+        shell_integration: bool,
+    ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
         anyhow::ensure!(root.is_dir(), "Terminal working directory is unavailable");
         let pair = native_pty_system().openpty(size)?;
         let mut reader = pair.master.try_clone_reader()?;
@@ -142,7 +146,7 @@ impl Session {
             Replies(input.clone()),
         )));
         let output = parser.clone();
-        let (invalidate, changed) = async_channel::bounded(1);
+        let (invalidate, changed) = async_channel::bounded(if shell_integration { 32 } else { 1 });
         thread::spawn(move || {
             let mut buf = [0; 8192];
             loop {
@@ -150,8 +154,15 @@ impl Session {
                     Ok(0) => break,
                     Ok(len) => {
                         output.lock().unwrap().process(&buf[..len]);
-                        if matches!(
-                            invalidate.try_send(()),
+                        // Only opted-in extension PTYs stream bytes. Preserve
+                        // boundaries and backpressure off the UI thread, without
+                        // copying private terminal output to the extension host.
+                        if shell_integration {
+                            if invalidate.send_blocking(buf[..len].to_vec()).is_err() {
+                                break;
+                            }
+                        } else if matches!(
+                            invalidate.try_send(Vec::new()),
                             Err(async_channel::TrySendError::Closed(_))
                         ) {
                             break;
@@ -221,7 +232,7 @@ impl Terminal {
     fn from_session(
         restart_dir: Option<PathBuf>,
         session: Session,
-        changed: Option<async_channel::Receiver<()>>,
+        changed: Option<async_channel::Receiver<Vec<u8>>>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
@@ -247,10 +258,18 @@ impl Terminal {
         })
     }
 
-    fn watch(changed: async_channel::Receiver<()>, cx: &mut Context<Self>) {
+    fn watch(changed: async_channel::Receiver<Vec<u8>>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            while changed.recv().await.is_ok() {
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+            while let Ok(data) = changed.recv().await {
+                if this
+                    .update(cx, |_, cx| {
+                        if !data.is_empty() {
+                            cx.emit(TerminalEvent::ShellOutput(data));
+                        }
+                        cx.notify();
+                    })
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -680,7 +699,7 @@ mod tests {
             command.args(["/d", "/q"]);
             command
         };
-        let (session, changed) = Session::spawn(&path, size, command).unwrap();
+        let (session, changed) = Session::spawn(&path, size, command, false).unwrap();
         #[cfg(windows)]
         session.input.send("cd\rexit\r".to_string()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -689,6 +708,10 @@ mod tests {
         }
         let contents = session.parser.lock().unwrap().screen().contents();
         assert!(changed.is_closed(), "Terminal did not close: {contents:?}");
+        assert!(
+            changed.try_recv().unwrap().is_empty(),
+            "private terminal output was forwarded"
+        );
         #[cfg(windows)]
         assert!(
             contents
@@ -698,6 +721,32 @@ mod tests {
         );
         #[cfg(unix)]
         assert_eq!(contents, path.to_string_lossy());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn extension_pty_delivers_raw_shell_output_before_eof() {
+        use std::time::{Duration, Instant};
+
+        let root = tempfile::tempdir().unwrap();
+        let mut command = CommandBuilder::new("/bin/sh");
+        command.args([
+            "-c",
+            r"printf '\033]633;C\007'; printf 'héllo'; printf '\033]633;D;7\007'",
+        ]);
+        let (_session, changed) =
+            Session::spawn(root.path(), PtySize::default(), command, true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut bytes = Vec::new();
+        while Instant::now() < deadline {
+            match changed.try_recv() {
+                Ok(chunk) => bytes.extend_from_slice(&chunk),
+                Err(async_channel::TryRecvError::Empty) => thread::sleep(Duration::from_millis(5)),
+                Err(async_channel::TryRecvError::Closed) => break,
+            }
+        }
+        assert!(changed.is_closed());
+        assert_eq!(bytes, "\x1b]633;C\x07héllo\x1b]633;D;7\x07".as_bytes());
     }
 
     #[test]

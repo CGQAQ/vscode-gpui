@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.91.0
+
+Extensions can run commands in interactive system Bash and Zsh terminals and follow execution events, working directory, streamed output and exit status. The native terminal streams bytes from eligible extension terminals only.
+
 ## 0.90.0
 
 Review up to 32 completed test runs in the Testing view. Select earlier output and failures, return to live results, rerun a selection or rerun failed tests. Extensions receive aggregated results from the same runs.

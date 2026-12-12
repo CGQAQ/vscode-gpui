@@ -9,6 +9,7 @@
     "commands": [
       { "command": "fixture.pty", "title": "Open sample pseudoterminal" },
       { "command": "fixture.shell", "title": "Open sample process terminal" },
+      { "command": "fixture.integrated", "title": "Exercise integrated terminal shell" },
       { "command": "fixture.env", "title": "Inspect terminal environment" },
       { "command": "fixture.dispose", "title": "Dispose sample terminal" },
       { "command": "fixture.watch", "title": "Start custom watcher" },

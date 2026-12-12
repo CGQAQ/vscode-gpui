@@ -3,6 +3,7 @@ use crate::host::terminals::Launch;
 
 pub enum TerminalEvent {
     Input(String),
+    ShellOutput(Vec<u8>),
     Links { session: u64, line: String },
     ActivateLink { session: u64, link: u64 },
     Resize { rows: u16, columns: u16 },
@@ -47,18 +48,23 @@ impl Terminal {
                 let default = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
                 default.into()
             });
-            let mut command = CommandBuilder::new(shell);
-            command.args(&config.args);
+            let integration = config.integration.as_ref().filter(|_| !config.strict);
+            let mut command = CommandBuilder::new(integration.map_or(&shell, |i| &i.shell));
+            command.args(integration.map_or(&config.args, |i| &i.args));
             if config.strict {
                 command.env_clear();
             }
-            for (name, value) in &config.env {
+            for (name, value) in config
+                .env
+                .iter()
+                .chain(integration.into_iter().flat_map(|i| &i.env))
+            {
                 match value {
                     Some(value) => command.env(name, value),
                     None => command.env_remove(name),
                 }
             }
-            let (session, changed) = Session::spawn(&cwd, size, command)?;
+            let (session, changed) = Session::spawn(&cwd, size, command, integration.is_some())?;
             (session, Some(changed))
         };
         if let Some(text) = &config.message {
