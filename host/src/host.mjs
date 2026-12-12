@@ -92,7 +92,6 @@ const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });
 
-const trees = createTrees({ ext, views, send, execute, dispatch });
 const custom = createCustomEditors({
   ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: init.workspace.folders,
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
@@ -101,7 +100,11 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
-const menus = createMenus({ info, init, configuration, send, scmChanged: () => scm.refreshMenus(), activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions });
+const menus = createMenus({
+  info, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions,
+  scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
+});
+const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate });
 const terminals = createTerminals({
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
   report, activate, request, extensions: init.extensions.allExtensions,

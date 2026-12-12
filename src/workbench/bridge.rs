@@ -380,6 +380,11 @@ impl Workbench {
                     scroll.scroll_to_item(row, ScrollStrategy::Nearest);
                 }
             }
+            Event::TreeMenus { id, token, actions } => {
+                if let Some((tree, _)) = self.trees.iter_mut().find(|(t, _)| t.id == id && t.token == token) {
+                    tree.actions = actions;
+                }
+            }
             Event::DisposeTree { id } => {
                 if let Some(ix) = self.trees.iter().position(|(tree, _)| tree.id == id) {
                     self.trees.remove(ix);

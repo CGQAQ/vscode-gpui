@@ -349,6 +349,10 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/links-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_TREE_MENUS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/tree-menu-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_TREE_DRAG_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/tree-drag-fixture")];
@@ -3457,6 +3461,70 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_RENDERER_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         exercise_renderer(handle, &view, &root, cx).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TREE_MENUS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.read_with(cx, |app, _| app.execute("tools.list.focus"));
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Tree(0))
+                && app.trees[0].0.rows.len() == 3
+        );
+        draw(cx, "");
+        let (title, item) = view.read_with(cx, |app, _| {
+            let tree = &app.trees[0].0;
+            let title = menus::TreeTarget::new(tree, None);
+            let item = menus::TreeTarget::new(tree, Some(1));
+            assert!(!app.tree_menu(&title).is_empty());
+            assert!(!app.tree_menu(&item).is_empty());
+            assert_eq!(tree.actions[1].primary.len(), 2);
+            assert_eq!(tree.actions[1].context[1].children.len(), 1);
+            (title, item)
+        });
+        // Select the first row, click its last inline icon and invoke a
+        // nested context action on another row without changing focus.
+        click(cx, 108., 81.);
+        wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selected.is_some());
+        draw(cx, "tree-actions");
+        click(cx, 282., 81.);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#"["run","Build",true,0,"Build"]"#)));
+        for (target, id, expected) in [
+            (
+                item.clone(),
+                "tools.inspect",
+                r#"["inspect","Check",true,0,"Build"]"#,
+            ),
+            (
+                title,
+                "tools.focused",
+                r#"["focused","Build",true,0,"Build"]"#,
+            ),
+        ] {
+            handle
+                .update(cx, |_, w, cx| {
+                    w.dispatch_action(
+                        Box::new(menus::TreeCommand {
+                            target,
+                            id: id.into(),
+                        }),
+                        cx,
+                    )
+                })
+                .unwrap();
+            wait_for!(|app: &Workbench, _: &App| app.output.iter().any(|s| s.contains(expected)));
+        }
+        view.read_with(cx, |app, _| app.execute("tools.lock"));
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.trees[0].0.actions[1].primary.as_slice(), [action] if action.enabled == 0)
+        );
+        view.read_with(cx, |app, _| app.execute("tools.replace"));
+        wait_for!(|app: &Workbench, _: &App| app.tree_menu(&item).is_empty());
+        println!(
+            "Verified tree inline clicks, native menus, original provider identity, live conditions and stale menu rejection."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_TREE_DRAG_PROBE").is_some() {

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.139.0
+
+Extension tree views now show title actions, inline row buttons and grouped context menus with submenus. Actions observe context changes and receive the original tree item. Stale actions are discarded after a refresh or disposal.
+
 ## 0.138.0
 
 Extensions can update a native Quick Pick or Input Box while it is open. Added active item previews, grouped results, detail matching, multi-step prompts, toolbar and item actions, and protection against clicks on replaced items.

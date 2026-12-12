@@ -75,7 +75,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ info, init, configuration, send, activeDocument, activeDiff = () => undefined, views, viewActions, scmChanged }) {
+export function createMenus({ info, init, configuration, send, activeDocument, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged }) {
   const custom = new Map();
   const expressions = new Map();
   const commands = new Map(info.flatMap(ext => ext.commands.map(c => [c.id, c.title])));
@@ -107,7 +107,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     return [doc?.path, doc?.languageId, activeDiff()?.modified, doc?.uri?.toString(), doc?.writable];
   };
 
-  function refresh(explorer, scm, tab) {
+  function refresh(explorer, scope, tab) {
     const [file, editorLanguage, diffUri, virtualUri, writable] = active();
     const readonly = !!diffUri || !!virtualUri && !writable;
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
@@ -120,13 +120,13 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     const folder = resource?.scheme === 'file' && configuration.folders.length
       ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
     const folderSettings = folder && configuration.folders[folder.index][1];
-    if (!explorer && !scm && !tab) last = [file, language, diffUri, virtualUri, writable];
+    if (!explorer && !scope && !tab) last = [file, language, diffUri, virtualUri, writable];
     const masks = new Map();
     // Precompute the small set of local editor states. GPUI can then handle
     // selection changes, dirty buffers and focus synchronously on keydown or
     // right click, while Code - OSS parses and evaluates the real when clauses.
-    const contexts = Array.from({ length: scm || tab ? 1 : 32 }, (_, i) => {
-      const focus = scm || tab ? 3 : (i >> 2) & 3;
+    const contexts = Array.from({ length: scope || tab ? 1 : 32 }, (_, i) => {
+      const focus = scope || tab ? 3 : (i >> 2) & 3;
       const editor = !explorer && !!(diff || editorPath) && focus === 0;
       const dirty = !readonly && !!editorPath && !!(i & 2);
       const values = {
@@ -149,7 +149,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       if (tab) Object.assign(values, tabKeys(tab, resource));
       return {
         getValue(key) {
-          if (scm && Object.hasOwn(scm.values, key)) return scm.values[key];
+          if (scope && Object.hasOwn(scope.values, key)) return scope.values[key];
           if (Object.hasOwn(values, key)) return values[key];
           if (key.startsWith('config.')) return setting(configuration, key.slice(7), language, folderSettings);
           return custom.get(key);
@@ -189,14 +189,14 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
           if (children.length) items.push({ title: labels.get(entry.submenu), visible, children, ...order });
         } else if (commands.has(entry.command)) {
           const id = entry.command;
-          const action = scm || (provider && name === 'editor/title') ? viewActions.get(id) : undefined;
+          const action = scope || (provider && name === 'editor/title') ? viewActions.get(id) : undefined;
           items.push({ id, title: commands.get(id), ...action, visible, enabled: enabled(id), ...order });
         }
       }
       return items.sort(compare);
     }
     if (tab) return build('editor/title/context');
-    if (scm) return build(scm.name);
+    if (scope) return build(scope.name);
     if (explorer) {
       send({ type: 'explorerMenu', id: explorer.id, items: build('explorer/context') });
       return;
@@ -226,6 +226,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
         .sort(compare).map(({ id, title, icon, iconId }) => ({ id, title, icon, iconId }));
       secondary.push({ viewId, title, extensionId, actions: actions.length ? actions : undefined });
     }
+    treeChanged?.();
     const serialized = JSON.stringify(secondary);
     if (publishedViews !== serialized) {
       publishedViews = serialized;
@@ -263,6 +264,12 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       const context = { groupId: tab.groupId, editorIndex: tab.editorIndex };
       return uri ? [uri, context] : [context];
     },
+    tree(name, values) {
+      const view = views.get(values.view + '.focus');
+      if (!menus.has(name) || (view && !visibleViews.has(view))) return [];
+      return refresh(undefined, { name, values });
+    },
+    enabledCommand,
     scm: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     changed() {
       if (!last || active().some((value, i) => value !== last[i])) refresh();

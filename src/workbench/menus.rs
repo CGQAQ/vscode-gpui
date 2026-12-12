@@ -1,5 +1,6 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
 mod scm;
+mod tree;
 mod user;
 use super::*;
 use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};
@@ -7,6 +8,7 @@ use gpui_kit::component::{input, native_menu::NativeMenu};
 use host::{Binding, MenuEntry, Menus};
 pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
+pub(super) use tree::{TreeCommand, TreeTarget};
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]

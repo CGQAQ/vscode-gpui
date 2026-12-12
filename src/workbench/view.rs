@@ -12,6 +12,7 @@ mod status;
 mod suggestions;
 mod tab_drag;
 mod testing;
+mod tree_actions;
 mod tree_drag;
 use super::*;
 use gpui::{
@@ -584,6 +585,12 @@ impl Workbench {
                         )
                     })
                     .child(spacer())
+                    .map(|s| match self.sidebar {
+                        Sidebar::Tree(ix) => {
+                            s.children(self.tree_buttons(&self.trees[ix].0, None, cx))
+                        }
+                        _ => s,
+                    })
                     .when(self.sidebar == Sidebar::Hierarchy, |s| {
                         let page = &self.hierarchy.as_ref().unwrap().page;
                         let close = if page.calls {
@@ -744,6 +751,7 @@ impl Workbench {
                             .child(div().truncate().child(item.label.clone()))
                             .when_some(item.description.clone(), |s,d| s.child(div().text_color(rgb(colors.dim)).truncate().child(d)))
                             .when_some(item.tooltip.clone(), |s,t| s.tooltip(move |w,cx| Tooltip::new(t.clone()).build(w,cx)))
+                            .map(|s| this.tree_row_actions(s, tree, row, cx))
                             .map(|s| tree_drag::source(s, tree, item, cx))
                             .map(|s| tree_drag::target(s, tree, Some(item), cx))
                             .on_click(cx.listener(move |this,_,_,_| this.send(open.clone())))
@@ -2542,6 +2550,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::add_data))
             .on_action(cx.listener(Self::run_menu))
             .on_action(cx.listener(Self::run_scm_menu))
+            .on_action(cx.listener(Self::run_tree_menu))
             .on_action(cx.listener(Self::run_scm_compare))
             .on_action(
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),

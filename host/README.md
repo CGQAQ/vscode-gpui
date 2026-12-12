@@ -54,7 +54,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | [Tasks](../docs/tasks.md) | JSONC tasks from all folders and saved workspaces, parallel and sequential dependencies, compound tasks, `promptString`, `pickString`, reviewed command inputs and command variables, background readiness, single-line and multiline problem matchers, extension providers, shell, process and custom executions, lifecycle events and cancellation |
 | Testing | Test controllers, lazy discovery, profile selection by kind, run, debug, coverage counts, cancellation, output and failure messages. Continuous profiles, per-test cancellation, 32 in-session results, reruns and test observer events. Detailed historical coverage requires a non-continuous run. |
 | Terminals | Per-pane scrollback search, seven `workbench.action.terminal` Find commands for the active extension terminal, Split groups with `location.parentTerminal`, independent pane input, focus and dimensions, Bash and Zsh shell integration for extension terminals, working directory picker, scoped environment updates, contributed profile picker, link providers in extension-owned terminals, processes and pseudoterminals, session-scoped environment variable collections for new processes, input, output, resize and lifecycle events |
-| Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal, single-row drag and drop between compatible extension trees and disposal |
+| Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal, title and item menus, single-row drag and drop between compatible extension trees and disposal |
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain or Windows DPAPI |
 | [Notebooks](../docs/notebooks.md) | Serializers, document-only opens, group placement, active and visible editor notifications, selections and range reveal, Save As to a new file of the same type, editable cells, notebook-only `workspace.applyEdit` transactions across open notebooks, controllers, execution, cancellation, text, Markdown, PNG, JPEG, renderer inheritance, renderer APIs, static and kernel preloads, dependency selection and messaging |
 | Custom editors | Local text and binary models, selectors, Reopen Editor With, Save As, save, undo, redo and provider backups |
@@ -135,6 +135,8 @@ Visible local files in trusted workspaces also share comparisons with the native
 
 The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title` and `explorer/context` items. The editor’s **…** menu lists all visible title items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus.
 
+[Extension trees](src/tree-menus.mjs) support `view/title` and `view/item/context`. The host evaluates `view` and `viewItem` using the tree ID and the row’s `TreeItem.contextValue`. Up to three Codicon actions appear in the header (`navigation`) or on a hovered or selected row (`inline`). Remaining actions and submenus are available in the header overflow menu or the row’s context menu. Item commands receive the original provider element, and title commands receive the focused element when one exists. Selection is limited to one item.
+
 Supported contexts cover platform constants, trusted local folders, file and language information, focus, selection, dirty state, Explorer resource type, `config.*` values and extension-defined keys set with `vscode.commands.executeCommand('setContext', key, value)`. Other keys may be undefined. Shortcuts use logical keys with per-platform overrides and a five-second chord timeout. Physical scan codes, custom keyboard layouts, modifier-only shortcuts, user keybinding files, arbitrary image icons and alternate commands are outside this implementation.
 
 ### Color themes
@@ -180,6 +182,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `colorTheme` | `id, kind, persist?` updates the Code - OSS color theme and optionally saves the ID in user settings |
 | `tabs` | `active, tabs, groups` describes the layout. Each group has a one-based `id`, ordered `indices` into the global tab list, a count of leading `pinned` tabs and a global `active` index. The count determines `Tab.isPinned` for each tab. The optional global `preview` index determines `Tab.isPreview`. Tabs have stable IDs, titles, dirty flags and typed inputs. An active index of -1 means no active tab |
 | `cancelProgress` | `id` requests cancellation of a running operation |
+| `treeAction` | `action: "menu"`, tree `id`, snapshot `token`, optional row `handle` and `command`. The host rechecks conditions and ignores stale targets. |
 | `panelFocus` | `id` is the current panel or null. `editors` lists visible panel IDs by group, `columns` maps panel IDs to zero-based columns, and `sidebar` and `secondary` identify the visible views in each side bar. Send before `blur` or the new active document |
 | `webviewMessage`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |
 | `result` | `requestId, ok, value?` replies to an open, edit, save request or picker |
@@ -206,6 +209,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `lookup` | `id?, path, version, feature, markdown?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |
 | `selection` | `path, anchor, activePosition` requests the native selection |
 | `pick` | `requestId, title?, placeholder?, initialValue?, items?, canPickMany?`. Return the selected numeric handle, an array of checked handles for a multi-select picker, or a string when items are absent. Cancel with `ok: false` |
+| `tree`, `treeMenus` | Tree snapshot `token` and `actions` tables. Table zero belongs to the header. Each row’s `menu` selects its table. A menu update with the same token preserves the rows. |
 | `secondaryViews` | `views` lists available secondary webviews with `viewId, title, extensionId, actions?`. Each action has `id, title` and an optional `icon` containing a single Codicon character |
 | `secondaryBar` | `visible?` sets visibility or toggles the secondary side bar when omitted |
 | `clipboard`, `fileDialog` | `requestId, operation` asks for a clipboard read or write, or a native path selection |

@@ -277,7 +277,14 @@ pub struct FileDialog {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct TreeActions {
+    pub primary: Vec<MenuEntry>,
+    pub context: Vec<MenuEntry>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct TreeRow {
+    pub menu: usize,
     pub resource: bool,
     pub handle: String,
     pub label: String,
@@ -292,6 +299,10 @@ pub struct TreeRow {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Tree {
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub actions: Vec<TreeActions>,
     pub version: u64,
     pub drag_types: Vec<String>,
     pub drop_types: Vec<String>,
@@ -607,6 +618,11 @@ pub enum Event {
         tree: Tree,
         show: bool,
         reveal: Option<String>,
+    },
+    TreeMenus {
+        id: String,
+        token: String,
+        actions: Vec<TreeActions>,
     },
     DisposeTree {
         id: String,

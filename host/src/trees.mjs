@@ -1,10 +1,11 @@
 import { basename } from 'node:path';
+import { treeMenus } from './tree-menus.mjs';
 import { treeDragOptions, treeDrags } from './tree-drag.mjs';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 
 // Items and converted command arguments live in the extension host. GPUI
 // receives only the current visible rows and returns opaque item handles.
-export function createTrees({ ext, views, send, execute, dispatch }) {
+export function createTrees({ ext, views, send, execute, dispatch, menus, activate }) {
   const api = ext.ExtHostTreeViews;
   const trees = new Map();
   const drags = treeDrags(api, trees, dispatch);
@@ -19,7 +20,8 @@ export function createTrees({ ext, views, send, execute, dispatch }) {
     const { id, title, description, message, badge, rows, selected } = tree;
     if (tree.opened && trees.get(id) === tree) {
       send({ type: 'tree', show, reveal, tree: { id, title: [title, description, badge].filter(Boolean).join(' · '),
-        message, rows, selected, version: tree.version, dragTypes: tree.dragTypes, dropTypes: tree.dropTypes } });
+        message, rows, selected, token: tree.menu?.token, actions: tree.menu?.actions,
+        version: tree.version, dragTypes: tree.dragTypes, dropTypes: tree.dropTypes } });
     }
   }
   async function rebuild(tree, show, reveal) {
@@ -27,6 +29,7 @@ export function createTrees({ ext, views, send, execute, dispatch }) {
     const revision = ++tree.revision;
     const rows = [];
     const items = new Map();
+    const menu = treeMenus(tree, menus, send, () => visible === tree.id);
     async function walk(parent, depth) {
       if (depth > 64) return;
       const result = await api.$getChildren(tree.id, parent ? [parent] : undefined);
@@ -38,7 +41,7 @@ export function createTrees({ ext, views, send, execute, dispatch }) {
         const branch = !!collapsibleState;
         const expanded = branch && (tree.expanded.get(handle) ?? collapsibleState === 2);
         rows.push({
-          handle, branch, expanded, depth, resource: !!resourceUri, checked: checkbox?.isChecked,
+          handle, menu: menu.index(item), branch, expanded, depth, resource: !!resourceUri, checked: checkbox?.isChecked,
           label: item.label?.label ?? basename(resourceUri?.path || handle),
           description: typeof description === 'string' ? description : undefined,
           tooltip: typeof tooltip === 'string' ? tooltip : tooltip?.value,
@@ -47,15 +50,18 @@ export function createTrees({ ext, views, send, execute, dispatch }) {
       }
     }
     await walk(undefined, 0);
-    if (revision !== tree.revision) return;
+    if (revision !== tree.revision || trees.get(tree.id) !== tree) return;
     drags.invalidate(tree);
-    Object.assign(tree, { rows, items, version: ++generation });
+    Object.assign(tree, { rows, items, menu, renderedRevision: revision, version: ++generation });
+    menu.refresh();
     publish(tree, show, reveal);
   }
   async function focus(id) {
     if (id === visible) return;
     const previous = visible;
     visible = id;
+    trees.get(previous)?.menu?.refresh();
+    trees.get(id)?.menu?.refresh();
     if (previous && trees.has(previous)) await api.$setVisible(previous, false);
     if (id && trees.has(id)) await api.$setVisible(id, true);
   }
@@ -71,8 +77,23 @@ export function createTrees({ ext, views, send, execute, dispatch }) {
     await rebuild(tree, false, handle);
     if (handle && options?.select) await api.$setSelectionAndFocus(id, [handle], handle);
   }
+  async function runMenu(event) {
+    // Provider refreshes can reuse IDs even for entirely different elements.
+    // Recheck the snapshot and context after activating a command contribution.
+    function argument() {
+      const tree = trees.get(event.id);
+      if (tree?.menu && tree.menu.token === event.token && tree.renderedRevision === tree.revision) {
+        return tree.menu.argument(event);
+      }
+    }
+    if (!argument()) return;
+    await activate('onCommand:' + event.command);
+    const arg = argument();
+    if (arg) await ext.ExtHostCommands.$executeContributedCommand(event.command, arg);
+  }
   async function act(event) {
     const { id, handle, action } = event;
+    if (action === 'menu') return runMenu(event);
     if (action === 'drag') return drags.start(event);
     if (action === 'drop') return drags.drop(event);
     if (action === 'dragEnd') return drags.end(event.operation);
@@ -104,6 +125,9 @@ export function createTrees({ ext, views, send, execute, dispatch }) {
 
   return {
     show, act, focus, shutdown: drags.shutdown,
+    refreshMenus() {
+      for (const tree of trees.values()) tree.menu?.refresh();
+    },
     service: {
       $registerTreeViewDataProvider(id, options = {}) {
         trees.set(id, { id, revision: 0, version: ++generation, ...treeDragOptions(id, options),

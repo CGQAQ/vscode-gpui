@@ -1,0 +1,109 @@
+use super::*;
+
+/// A provider can reuse both the row number and handle after a refresh.
+/// The token identifies one complete snapshot, even across host restarts.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::workbench) struct TreeTarget {
+    id: String,
+    token: String,
+    row: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(in crate::workbench) struct TreeCommand {
+    pub target: TreeTarget,
+    pub id: String,
+}
+
+impl TreeTarget {
+    pub(in crate::workbench) fn new(tree: &host::Tree, row: Option<usize>) -> Self {
+        Self {
+            id: tree.id.clone(),
+            token: tree.token.clone(),
+            row,
+        }
+    }
+
+    fn resolve<'a>(
+        &self,
+        tree: &'a host::Tree,
+    ) -> Option<(&'a host::TreeActions, Option<&'a str>)> {
+        if self.id != tree.id || self.token.is_empty() || self.token != tree.token {
+            return None;
+        }
+        let item = match self.row {
+            Some(row) => Some(tree.rows.get(row)?),
+            None => None,
+        };
+        let actions = tree.actions.get(item.map_or(0, |row| row.menu))?;
+        Some((actions, item.map(|row| row.handle.as_str())))
+    }
+}
+
+impl Workbench {
+    fn current_tree(&self) -> Option<&host::Tree> {
+        let Sidebar::Tree(ix) = self.sidebar else {
+            return None;
+        };
+        self.sidebar_visible.then_some(&self.trees.get(ix)?.0)
+    }
+
+    pub(in crate::workbench) fn tree_menu(&self, target: &TreeTarget) -> NativeMenu {
+        let Some((actions, _)) = self.current_tree().and_then(|tree| target.resolve(tree)) else {
+            return NativeMenu::new();
+        };
+        Contributions::build_menu(&actions.context, 1, &|item, id| {
+            (
+                item.title.clone(),
+                Box::new(TreeCommand {
+                    target: target.clone(),
+                    id: id.to_owned(),
+                }),
+            )
+        })
+    }
+
+    pub(in crate::workbench) fn run_tree_menu(
+        &mut self,
+        action: &TreeCommand,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.require_trust(cx) {
+            return;
+        }
+        let Some(tree) = self.current_tree() else {
+            return;
+        };
+        if let Some((_, handle)) = action.target.resolve(tree) {
+            self.send(json!({
+                "type":"treeAction", "action":"menu", "id":tree.id,
+                "token":tree.token, "handle":handle, "command":action.id
+            }));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_resolves_clicked_row_and_rejects_reused_handles() {
+        let mut tree: host::Tree = serde_json::from_value(json!({
+            "id":"sample", "token":"first", "version":2, "title":"Tree",
+            "dragTypes":[], "dropTypes":[],
+            "actions":[{"primary":[],"context":[]},{"primary":[],"context":[]}],
+            "rows":[{"menu":1,"handle":"42","label":"Item","depth":0,"branch":false,"expanded":false,"resource":false}]
+        })).unwrap();
+        let title = TreeTarget::new(&tree, None);
+        let row = TreeTarget::new(&tree, Some(0));
+        assert_eq!(title.resolve(&tree).unwrap().1, None);
+        assert_eq!(row.resolve(&tree).unwrap().1, Some("42"));
+        assert!(TreeTarget::new(&tree, Some(1)).resolve(&tree).is_none());
+        tree.token = "second".to_owned();
+        assert!(row.resolve(&tree).is_none());
+        assert!(title.resolve(&tree).is_none());
+    }
+}

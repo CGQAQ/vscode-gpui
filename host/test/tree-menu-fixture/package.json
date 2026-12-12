@@ -1,0 +1,39 @@
+{
+  "name": "tree-menu-fixture",
+  "publisher": "local",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "views": { "explorer": [{ "id": "tools.list", "name": "Workspace Tools" }] },
+    "commands": [
+      { "command": "tools.edit", "title": "Edit Tool", "icon": "$(edit)", "enablement": "!tools.locked && viewItem == tool" },
+      { "command": "tools.run", "title": "Run Tool", "icon": "$(play)" },
+      { "command": "tools.copy", "title": "Copy Name" },
+      { "command": "tools.inspect", "title": "Inspect Tool" },
+      { "command": "tools.favorite", "title": "Favorite", "icon": "$(star)" },
+      { "command": "tools.focused", "title": "Show Focused Tool" },
+      { "command": "tools.group", "title": "Edit Group" },
+      { "command": "tools.wrong", "title": "Wrong View" }
+    ],
+    "submenus": [{ "id": "tools.more", "label": "More" }],
+    "menus": {
+      "view/title": [
+        { "command": "tools.favorite", "when": "view == tools.list", "group": "navigation" },
+        { "command": "tools.focused", "when": "view == tools.list && !viewItem" }
+      ],
+      "view/item/context": [
+        { "command": "tools.run", "when": "view == tools.list && viewItem == tool && !tools.locked", "group": "inline@2" },
+        { "command": "tools.edit", "when": "view == tools.list && viewItem == tool", "group": "inline@1" },
+        { "command": "tools.copy", "when": "view == tools.list && viewItem == tool", "group": "inline@3" },
+        { "submenu": "tools.more", "when": "view == tools.list && viewItem == tool && !tools.locked", "group": "z" },
+        { "command": "tools.group", "when": "view == tools.list && viewItem == group" },
+        { "command": "tools.wrong", "when": "view == tools.other" }
+      ],
+      "tools.more": [
+        { "command": "tools.inspect", "when": "viewItem == tool" },
+        { "command": "tools.group", "when": "viewItem == group" }
+      ]
+    }
+  }
+}
