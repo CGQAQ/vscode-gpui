@@ -52,6 +52,20 @@ Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or sh
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
 
+## Preferences and keyboard shortcuts
+
+Press **⌘,** or click the gear to search common settings. Choose **User** or **Workspace** before changing a value. Changes apply to the selected scope immediately. Use **Open JSON** to edit other options, including language overrides. The editor honors `editor.tabSize` and `editor.insertSpaces`.
+
+**⌘K then ⌘S** opens the profile’s `keybindings.json`. For example, use the array below to add a two-step shortcut. Saved changes reload automatically.
+
+```json
+[
+    { "key": "cmd+k cmd+u", "command": "workbench.action.files.newUntitledFile" }
+]
+```
+
+User shortcuts can override native and extension bindings. Use a leading minus on the command ID to remove a matching binding. Common focus, language, selection, dirty state, resource and OS conditions work in `when`. Scan codes and the full set of VS Code context expressions are unavailable.
+
 ## Save automatically
 
 **File → Toggle Auto Save** switches delayed saves on or off for this window. For a persistent choice, set `files.autoSave` to `afterDelay`, `onFocusChange`, `onWindowChange` or `off` in user or workspace settings. `files.autoSaveDelay` defaults to 1,000 ms. Automatic saves apply to existing text files and respect conflict checks.

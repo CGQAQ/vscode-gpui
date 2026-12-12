@@ -12,7 +12,7 @@ pub(super) fn profile() -> Result<PathBuf> {
 
 // Strip JSONC comments and trailing commas outside strings. Preserve offsets so
 // that a syntax error still identifies the original location.
-fn jsonc(raw: &str) -> Result<Value> {
+fn stripped(raw: &str) -> Result<Vec<u8>> {
     let mut text = raw.trim_start_matches('\u{feff}').as_bytes().to_vec();
     let mut i = 0;
     let mut comma = None;
@@ -64,7 +64,11 @@ fn jsonc(raw: &str) -> Result<Value> {
             }
         }
     }
-    Ok(serde_json::from_slice(&text)?)
+    Ok(text)
+}
+
+fn jsonc(raw: &str) -> Result<Value> {
+    Ok(serde_json::from_slice(&stripped(raw)?)?)
 }
 
 pub(super) fn read(path: &Path, default: Value) -> Result<Value> {
@@ -111,6 +115,24 @@ impl Settings {
     }
 }
 
+impl Settings {
+    pub fn tab_size(&self, language: &str) -> TabSize {
+        TabSize {
+            tab_size: self
+                .get("editor.tabSize", language)
+                .as_u64()
+                .unwrap_or(4)
+                .clamp(1, 32) as usize,
+            hard_tabs: self.get("editor.insertSpaces", language) == false,
+        }
+    }
+}
+
+pub(super) struct Page {
+    pub filter: Entity<InputState>,
+    pub workspace: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,5 +157,212 @@ mod tests {
         };
         assert_eq!(s.get("files.autoSave", "rust"), "onFocusChange");
         assert_eq!(s.get("files.autoSave", "go"), "afterDelay");
+    }
+}
+
+// Locate top-level properties in the comment-masked copy. Change only the
+// requested value, preserving other properties, comments, BOM and line endings.
+fn updated(raw: &str, key: &str, value: &Value) -> Result<String> {
+    let raw = if raw.trim().is_empty() { "{}\n" } else { raw };
+    let plain = stripped(raw)?;
+    let mut expected: Value = serde_json::from_slice(&plain)?;
+    expected
+        .as_object_mut()
+        .context("Settings must be an object")?
+        .insert(key.into(), value.clone());
+    let mut i = 0;
+    let skip = |i: &mut usize| {
+        while plain.get(*i).is_some_and(u8::is_ascii_whitespace) {
+            *i += 1;
+        }
+    };
+    skip(&mut i);
+    i += 1;
+    let mut insert = i;
+    let mut found = None;
+    let mut empty = true;
+    loop {
+        skip(&mut i);
+        if plain[i] == b'}' {
+            break;
+        }
+        if !empty {
+            i += 1;
+            skip(&mut i);
+        }
+        let mut keys = serde_json::Deserializer::from_slice(&plain[i..]).into_iter::<String>();
+        let name = keys.next().context("Missing key")??;
+        i += keys.byte_offset();
+        skip(&mut i);
+        i += 1;
+        skip(&mut i);
+        let mut values =
+            serde_json::Deserializer::from_slice(&plain[i..]).into_iter::<serde::de::IgnoredAny>();
+        values.next().context("Missing setting")??;
+        let end = i + values.byte_offset();
+        if name == key {
+            ensure!(
+                found.is_none(),
+                "Duplicate key. Edit settings.json directly."
+            );
+            found = Some(i..end);
+        }
+        empty = false;
+        i = end;
+        insert = end;
+    }
+    let mut result = raw.to_string();
+    if let Some(range) = found {
+        result.replace_range(range, &value.to_string());
+    } else {
+        let prefix = if empty { "" } else { "," };
+        let suffix = if raw[insert..].starts_with('}') {
+            "\n"
+        } else {
+            ""
+        };
+        result.insert_str(
+            insert,
+            &format!("{prefix}\n    {}: {value}{suffix}", json!(key)),
+        );
+    }
+    ensure!(
+        jsonc(&result)? == expected,
+        "Could not update settings safely"
+    );
+    Ok(result)
+}
+
+impl Workbench {
+    pub(super) fn show_preferences(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let ix = if let Some(ix) = self.tabs.iter().position(|t| matches!(t, Tab::Settings(_))) {
+            ix
+        } else {
+            let filter = cx.new(|cx| InputState::new(w, cx).placeholder("Search settings"));
+            cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify())
+                .detach();
+            self.tabs.push(Tab::Settings(Page {
+                filter,
+                workspace: false,
+            }));
+            self.tabs.len() - 1
+        };
+        self.activate(ix, false, w, cx);
+        if let Tab::Settings(page) = &self.tabs[ix] {
+            w.focus(&page.filter.focus_handle(cx), cx);
+        }
+    }
+
+    fn preference_path(&self, kind: &str) -> Result<PathBuf> {
+        let dir = if kind == "settings.workspace" {
+            let dir = self.workspace.root.join(".vscode");
+            ensure!(
+                !dir.is_symlink(),
+                "Cannot write settings through a symbolic link"
+            );
+            dir
+        } else {
+            profile()?
+        };
+        let path = dir.join(if kind == "keybindings" {
+            "keybindings.json"
+        } else {
+            "settings.json"
+        });
+        ensure!(
+            !path.is_symlink(),
+            "Cannot write settings through a symbolic link"
+        );
+        fs::create_dir_all(dir)?;
+        Ok(path)
+    }
+
+    pub(super) fn open_preference_file(
+        &mut self,
+        kind: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let result = (|| -> Result<()> {
+            let path = self.preference_path(kind)?;
+            if !path.try_exists()? {
+                document::save(
+                    &path,
+                    if kind == "keybindings" {
+                        "[\n]\n"
+                    } else {
+                        "{\n}\n"
+                    },
+                    &Default::default(),
+                    true,
+                )?;
+            }
+            self.open_text(&path, Default::default(), w, cx);
+            Ok(())
+        })();
+        if let Err(e) = result {
+            self.message("error", format!("Could not open preferences. {e:#}"), cx);
+        }
+    }
+
+    pub(super) fn set_preference(
+        &mut self,
+        workspace: bool,
+        key: &str,
+        value: Value,
+        cx: &mut Context<Self>,
+    ) {
+        let result = (|| -> Result<()> {
+            let path = self.preference_path(if workspace {
+                "settings.workspace"
+            } else {
+                "settings.user"
+            })?;
+            if let Some(ix) = self.index(&path.canonicalize().unwrap_or(path.clone())) {
+                ensure!(
+                    !self.tabs[ix].dirty(),
+                    "Save or revert your settings.json edits first."
+                );
+            }
+            let new = !path.try_exists()?;
+            let file = if new {
+                document::FileContents::default()
+            } else {
+                document::read(&path)?
+            };
+            let next = updated(&file.text, key, &value)?;
+            let snapshot = jsonc(&next)?;
+            document::save(&path, &next, &file, new)?;
+            if workspace {
+                self.settings.workspace = snapshot;
+            } else {
+                self.settings.user = snapshot;
+            }
+            self.apply_settings(cx);
+            Ok(())
+        })();
+        if let Err(e) = result {
+            self.message("error", format!("Could not update preferences. {e:#}"), cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod preference_tests {
+    use super::*;
+    #[test]
+    fn preserves_jsonc_and_nested_properties() {
+        let s = "{\n  // prefs\n  \"[rust]\": {\"editor.tabSize\": 8,},\n  \"editor.tabSize\": 2, // comment\n}";
+        let t = updated(s, "editor.tabSize", &json!(4)).unwrap();
+        assert_eq!(t, s.replace(": 2,", ": 4,"));
+        let u = updated(&t, "editor.insertSpaces", &json!(true)).unwrap();
+        assert!(u.contains("// comment"));
+        assert_eq!(jsonc(&u).unwrap()["editor.insertSpaces"], true);
+        assert_eq!(
+            jsonc(&updated("{}", "a", &json!("b")).unwrap()).unwrap(),
+            json!({"a":"b"})
+        );
+        assert!(updated(r#"{"a":2, "a":1}"#, "a", &json!(4)).is_err());
+        assert!(updated("{", "a", &json!(4)).is_err());
     }
 }

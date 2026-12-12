@@ -74,8 +74,7 @@ impl Workbench {
                     .update(cx, |app, cx| match updated {
                         Some(Ok(settings)) => {
                             app.settings = settings;
-                            app.saves.auto_override = None;
-                            app.saves.delays.clear();
+                            app.apply_settings(cx);
                         }
                         Some(Err(e)) => {
                             app.message("warn", format!("Settings unchanged. {e:#}"), cx)
@@ -97,6 +96,16 @@ impl Workbench {
             }
         })
         .detach();
+    }
+
+    pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
+        self.saves.auto_override = None;
+        self.saves.delays.clear();
+        for doc in self.tabs.iter().filter_map(Tab::doc) {
+            let tab = self.settings.tab_size(doc.language());
+            doc.editor.update(cx, |e, cx| e.set_tab_size(tab, cx));
+        }
+        cx.notify();
     }
 
     fn auto_mode(&self, language: &str) -> &str {

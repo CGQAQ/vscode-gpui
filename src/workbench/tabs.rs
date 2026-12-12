@@ -12,6 +12,7 @@ impl Tab {
             Self::Custom(editor) => format!("custom:{}", editor.pane.id),
             Self::Web(pane) => format!("web:{}", pane.id),
             Self::Notebook(book) => format!("notebook:{}", book.id),
+            Self::Settings(_) => "settings".into(),
             Self::Extension(page) => format!("extension:{}", page.listing.id),
         }
     }
@@ -29,6 +30,7 @@ impl Tab {
             Self::Notebook(book) => {
                 json!({"kind":"notebook","path":book.path,"viewType":book.view_type})
             }
+            Self::Settings(_) => json!({"kind":"settings"}),
             Self::Extension(_) => json!({"kind":"extension"}),
         };
         item["id"] = self.tab_id().into();

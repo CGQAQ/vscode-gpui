@@ -245,12 +245,7 @@ impl Workbench {
                         "highlight.trigger" if diff => continue,
                         _ => title,
                     };
-                    let shortcut = key
-                        .replace("cmd-", "⌘")
-                        .replace("ctrl-", "⌃")
-                        .replace("shift-", "⇧")
-                        .replace("alt-", "⌥")
-                        .to_uppercase();
+                    let shortcut = self.palette_shortcut(id, key, cx);
                     add(i, title, &shortcut);
                 }
                 for (i, (cmd, key)) in self.palette_entries(cx).enumerate() {

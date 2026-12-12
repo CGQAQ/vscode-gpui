@@ -3,6 +3,7 @@ mod extension;
 mod gallery;
 mod hints;
 mod inline_toolbar;
+mod preferences;
 mod search;
 mod secondary;
 mod source_control;
@@ -386,8 +387,8 @@ impl Workbench {
                 .cursor_pointer()
                 .hover(|s| s.text_color(rgb(colors.activity_text)))
                 .child(icon(icons::SETTINGS_GEAR, 24., colors.activity_dim))
-                .tooltip(|w, cx| Tooltip::new("Command Palette").build(w, cx))
-                .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("commands"), w, cx))),
+                .tooltip(|w, cx| Tooltip::new("Settings").build(w, cx))
+                .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("settings"), w, cx))),
         )
     }
 
@@ -712,6 +713,7 @@ impl Workbench {
             let active = self.groups.selected(group) == Some(ix);
             let glyph = match tab {
                 Tab::Diff(..) => icon(icons::DIFF, 16., colors.link),
+                Tab::Settings(_) => icon(icons::SETTINGS_GEAR, 16., colors.link),
                 Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link),
                 Tab::Notebook(_) => icon(icons::CODE, 16., colors.added),
                 Tab::Web(_) | Tab::Custom(_) => icon(icons::PREVIEW, 16., colors.link),
@@ -914,6 +916,7 @@ impl Workbench {
         let owner = cx.weak_entity();
         match tab {
             Tab::Diff(editor, _) => area.child(editor.render(cx)),
+            Tab::Settings(page) => area.child(self.preferences_view(page, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Custom(editor) => area.child(editor.view(cx)),
             Tab::Notebook(book) => area.child(book.render(cx)),

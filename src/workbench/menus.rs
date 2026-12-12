@@ -1,4 +1,5 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
+mod user;
 use super::*;
 use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};
 use gpui_kit::component::{input, native_menu::NativeMenu};
@@ -77,6 +78,8 @@ struct Pending {
 
 pub(super) struct Contributions {
     state: Option<Menus>,
+    user: user::Bindings,
+    palette_keys: user::Keys,
     palette_focus: u16,
     shortcuts: Vec<Shortcut>,
     pending: Option<Pending>,
@@ -111,6 +114,8 @@ impl Contributions {
         });
         Self {
             state: None,
+            user: user::Bindings::watch(window, cx),
+            palette_keys: user::Keys::default(),
             palette_focus: 0,
             shortcuts: vec![],
             pending: None,
@@ -224,6 +229,26 @@ impl Workbench {
         1 << index
     }
 
+    pub(super) fn palette_shortcut(&self, id: &str, default: &str, cx: &App) -> String {
+        let bindings = &self.contributions.user;
+        let ctx = &self.contributions.palette_keys;
+        if let Some(label) = bindings.label(ctx, id) {
+            return label.to_owned();
+        }
+        let os = cx.platform_info().os;
+        let Some(keys) = parse_strokes(&user::native_keys(default, os), os) else {
+            return String::new();
+        };
+        let same = |strokes: &[KeybindingKeystroke]| strokes == keys;
+        if bindings.matched(ctx, same).is_some() || bindings.blocked(ctx, same).is_some() {
+            return String::new();
+        }
+        keys.iter()
+            .map(|k| k.inner().display(os).to_string())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     pub(super) fn palette_entries<'a>(
         &'a self,
         cx: &App,
@@ -235,7 +260,26 @@ impl Workbench {
             .filter_map(move |cmd| {
                 let state = self.contributions.state.as_ref()?;
                 let enabled = *state.palette.get(&cmd.id)?;
-                (enabled & mask != 0).then(|| (cmd, self.contributions.shortcut(&cmd.id, mask)))
+                let keys = &self.contributions.palette_keys;
+                let bindings = &self.contributions.user;
+                (enabled & mask != 0).then(|| {
+                    let label = bindings.label(keys, &cmd.id).or_else(|| {
+                        self.contributions
+                            .shortcuts
+                            .iter()
+                            .rev()
+                            .find(|s| {
+                                s.binding.id == cmd.id
+                                    && s.binding.enabled & mask != 0
+                                    && !bindings.removed(keys, s)
+                                    && bindings
+                                        .matched(keys, |strokes| strokes == s.strokes)
+                                        .is_none()
+                            })
+                            .map(|s| s.label.as_str())
+                    });
+                    (cmd, label)
+                })
             })
     }
 
@@ -494,51 +538,20 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let native = match id {
-            "workbench.action.showCommands" => "commands",
-            "workbench.action.quickOpen" => "quick",
-            "workbench.action.gotoSymbol" => "gotoSymbol",
-            "workbench.action.showAllSymbols" => "showAllSymbols",
-            "workbench.action.splitEditor" | "workbench.action.splitEditorRight" => "split",
-            "workbench.action.focusFirstEditorGroup" => "group.first",
-            "workbench.action.focusSecondEditorGroup" => "group.second",
-            "workbench.action.joinAllGroups" => "group.join",
-            "workbench.action.files.save" => "save",
-            "workbench.action.files.saveAll" => "saveAll",
-            "workbench.action.closeActiveEditor" => "close",
-            "workbench.action.findInFiles" => "search",
-            "workbench.action.replaceInFiles" => "search.replace",
-            "workbench.action.terminal.toggleTerminal" => "terminal",
-            "workbench.action.toggleSidebarVisibility" => "sidebar",
-            "editor.action.smartSelect.expand" | "editor.action.smartSelect.grow" => {
-                "expandSelection"
-            }
-            "editor.action.smartSelect.shrink" => "shrinkSelection",
-            "editor.action.wordHighlight.next" => "navigate.next",
-            "editor.action.wordHighlight.prev" => "navigate.prev",
-            "editor.action.wordHighlight.trigger" => "highlight.trigger",
-            "editor.action.triggerSuggest" => "complete",
-            "editor.action.inlineSuggest.trigger" => "inline.trigger",
-            "editor.action.triggerParameterHints" => "signature",
-            "editor.action.insertSnippet" if arg.is_none() => "insertSnippet",
-            "editor.action.formatDocument" => "format",
-            "editor.action.formatSelection" => "formatSelection",
-            "editor.action.showHover" => "hover",
-            "editor.action.revealDefinition" => "definition",
-            "editor.action.goToReferences" => "references",
-            "editor.action.rename" => "renameSymbol",
-            "editor.action.quickFix" => "codeAction",
-            _ => {
-                let args: Vec<Value> = arg.into_iter().collect();
-                self.send(json!({"type":"command","id":id,"args":args,"resource":resource}));
-                return;
-            }
-        };
-        self.command(&Cmd(native), window, cx);
+        if let Some(native) = user::alias(id)
+            && !(id == "editor.action.insertSnippet" && arg.is_some())
+        {
+            self.command(&Cmd(native), window, cx);
+        } else {
+            let args: Vec<Value> = arg.into_iter().collect();
+            self.send(json!({"type":"command","id":id,"args":args,"resource":resource}));
+        }
     }
 
     pub(super) fn show_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.contributions.palette_focus = self.binding_focus(window, cx);
+        self.contributions.palette_keys =
+            user::Keys::new(self, self.contributions.palette_focus, window, cx);
         self.pick(Picker::Commands, window, cx);
     }
 
@@ -570,7 +583,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.contributions.shortcuts.is_empty()
+        if (self.contributions.shortcuts.is_empty() && self.contributions.user.is_empty())
             || self.picker.is_some()
             || self.explorer.edit.is_some()
         {
@@ -578,7 +591,14 @@ impl Workbench {
             return false;
         }
         let focus = window.focused(cx);
-        let mask = self.menu_mask(self.binding_focus(window, cx), cx);
+        let kind = self.binding_focus(window, cx);
+        let mask = self.menu_mask(kind, cx);
+        let bindings = &self.contributions.user;
+        let ctx = if bindings.is_empty() {
+            user::Keys::default()
+        } else {
+            user::Keys::new(self, kind, window, cx)
+        };
         let mut pressed = self
             .contributions
             .pending
@@ -597,13 +617,12 @@ impl Workbench {
                     .zip(keys)
                     .all(|(key, target)| key.should_match(target))
         };
-        if let Some(shortcut) = self
-            .contributions
-            .shortcuts
-            .iter()
-            .rev()
-            .find(|s| s.binding.enabled & mask != 0 && matches(&s.strokes))
-        {
+        let custom = bindings.matched(&ctx, matches);
+        if let Some(shortcut) = custom.or_else(|| {
+            self.contributions.shortcuts.iter().rev().find(|s| {
+                s.binding.enabled & mask != 0 && matches(&s.strokes) && !bindings.removed(&ctx, s)
+            })
+        }) {
             if pressed.len() < shortcut.strokes.len() {
                 self.contributions.pending = Some(Pending {
                     strokes: pressed,
@@ -613,15 +632,38 @@ impl Workbench {
             } else {
                 let id = shortcut.binding.id.clone();
                 let arg = shortcut.binding.args.clone();
-                self.invoke_binding(&id, arg, None, window, cx);
+                if custom.is_some()
+                    && let Some(action) = user::input_action(&id)
+                {
+                    window.dispatch_action(action, cx);
+                } else if custom.is_some()
+                    && let Some(&(native, _, _)) = COMMANDS.iter().find(|e| e.0 == id)
+                {
+                    self.command(&Cmd(native), window, cx);
+                } else if !id.is_empty() {
+                    self.invoke_binding(&id, arg, None, window, cx);
+                }
+            }
+            return true;
+        }
+        // Removed native chords must still reserve their shared prefix, or
+        // GPUI's global keymap could dispatch the removed command.
+        if let Some(len) = bindings.blocked(&ctx, matches) {
+            if pressed.len() < len {
+                self.contributions.pending = Some(Pending {
+                    strokes: pressed,
+                    focus,
+                    started: Instant::now(),
+                });
             }
             return true;
         }
         if pressed.len() > 1 {
             // A contributed chord may share its prefix with a native chord.
+            let os = cx.platform_info().os;
             for &(id, _, keys) in COMMANDS {
                 if keys.contains(' ')
-                    && let Some(strokes) = parse_strokes(keys, cx.platform_info().os)
+                    && let Some(strokes) = parse_strokes(&user::native_keys(keys, os), os)
                     && pressed.len() == strokes.len()
                     && matches(&strokes)
                 {

@@ -1,0 +1,256 @@
+use super::*;
+
+struct Setting {
+    key: &'static str,
+    title: &'static str,
+    help: &'static str,
+    values: &'static [&'static str],
+}
+
+// The first entry is the built-in default.
+const SETTINGS: &[Setting] = &[
+    Setting {
+        key: "files.autoSave",
+        title: "Files · Auto Save",
+        help: "Save existing text files on a timer or when focus changes.",
+        values: &["off", "afterDelay", "onFocusChange", "onWindowChange"],
+    },
+    Setting {
+        key: "files.autoSaveDelay",
+        title: "Files · Auto Save Delay",
+        help: "Milliseconds of inactivity before a delayed save.",
+        values: &["1000", "500", "2000", "5000"],
+    },
+    Setting {
+        key: "editor.tabSize",
+        title: "Editor · Tab Size",
+        help: "Number of spaces in one indentation level.",
+        values: &["4", "2", "8"],
+    },
+    Setting {
+        key: "editor.insertSpaces",
+        title: "Editor · Insert Spaces",
+        help: "Use spaces for indentation when pressing Tab.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.formatOnSave",
+        title: "Editor · Format On Save",
+        help: "Use the language formatter before saving a document.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.formatOnType",
+        title: "Editor · Format On Type",
+        help: "Format when you type a character requested by your formatter.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.inlineSuggest.enabled",
+        title: "Editor · Inline Suggestions",
+        help: "Show suggestions from language extensions as you type.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.inlineSuggest.showToolbar",
+        title: "Editor · Inline Suggestion Toolbar",
+        help: "Choose when the inline suggestion controls appear.",
+        values: &["onHover", "always", "never"],
+    },
+    Setting {
+        key: "editor.suggest.insertMode",
+        title: "Editor · Suggest Insert Mode",
+        help: "Keep or replace a word’s suffix when accepting a completion.",
+        values: &["insert", "replace"],
+    },
+    Setting {
+        key: "editor.codeLens",
+        title: "Editor · CodeLens",
+        help: "Show extension actions above the code they apply to.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.inlayHints.enabled",
+        title: "Editor · Inlay Hints",
+        help: "Show type and parameter hints alongside your code.",
+        values: &["on", "off"],
+    },
+    Setting {
+        key: "editor.colorDecorators",
+        title: "Editor · Color Decorators",
+        help: "Preview color literals in the text editor.",
+        values: &["true", "false"],
+    },
+];
+
+impl Workbench {
+    pub(super) fn preferences_view(&self, page: &settings::Page, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let workspace = page.workspace;
+        let query = page.filter.read(cx).value().to_lowercase();
+        let mut controls = row()
+            .gap(px(18.))
+            .border_b_1()
+            .border_color(rgb(colors.border));
+        for (name, scope) in [("User", false), ("Workspace", true)] {
+            controls = controls.child(
+                row()
+                    .id(name)
+                    .h(px(36.))
+                    .cursor_pointer()
+                    .when(workspace == scope, |s| {
+                        s.border_b_2()
+                            .border_color(rgb(colors.accent))
+                            .text_color(rgb(colors.bright))
+                    })
+                    .child(name)
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if let Some(Tab::Settings(page)) = app.tabs.get_mut(app.active) {
+                            page.workspace = scope;
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        controls = controls.child(spacer()).child(
+            div()
+                .id("open-settings-json")
+                .text_color(rgb(colors.link))
+                .cursor_pointer()
+                .hover(|s| s.underline())
+                .child("Open JSON")
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    app.open_preference_file(
+                        if workspace {
+                            "settings.workspace"
+                        } else {
+                            "settings.user"
+                        },
+                        w,
+                        cx,
+                    );
+                })),
+        );
+        let mut list = col()
+            .id("settings-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll();
+        let mut count = 0;
+        for item in SETTINGS {
+            let key = item.key;
+            let label = format!("{} {} {}", item.title, key, item.help).to_lowercase();
+            if !query.split_whitespace().all(|term| label.contains(term)) {
+                continue;
+            }
+            count += 1;
+            let value = if workspace {
+                self.settings.workspace.get(key)
+            } else {
+                None
+            }
+            .or_else(|| self.settings.user.get(key));
+            let current = value
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| v.to_string())
+                })
+                .unwrap_or_else(|| item.values[0].into());
+            let mut options = row().gap(px(4.)).flex_wrap();
+            for (i, &choice) in item.values.iter().enumerate() {
+                let active = current == choice;
+                let title = match choice {
+                    "true" => "On",
+                    "false" => "Off",
+                    "afterDelay" => "After Delay",
+                    "onFocusChange" => "On Focus Change",
+                    "onWindowChange" => "On Window Change",
+                    "onHover" => "On Hover",
+                    _ => choice,
+                };
+                options = options.child(
+                    row()
+                        .id((key, i))
+                        .px(px(10.))
+                        .h(px(25.))
+                        .rounded(px(2.))
+                        .cursor_pointer()
+                        .text_size(px(12.))
+                        .bg(rgb(if active { colors.button } else { colors.input }))
+                        .text_color(rgb(if active {
+                            colors.button_text
+                        } else {
+                            colors.text
+                        }))
+                        .hover(|s| {
+                            s.bg(rgb(if active {
+                                colors.button_hover
+                            } else {
+                                colors.hover
+                            }))
+                        })
+                        .child(title)
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            let value =
+                                serde_json::from_str(choice).unwrap_or_else(|_| json!(choice));
+                            app.set_preference(workspace, key, value, cx);
+                        })),
+                );
+            }
+            if !item.values.contains(&current.as_str()) {
+                options = options.child(
+                    div()
+                        .text_color(rgb(colors.dim))
+                        .child(format!("Custom · {current}")),
+                );
+            }
+            let overridden = !workspace && self.settings.workspace.get(key).is_some();
+            list = list.child(
+                col()
+                    .flex_shrink_0()
+                    .py(px(13.))
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(colors.bright))
+                            .child(item.title),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(colors.dim))
+                            .child(item.help),
+                    )
+                    .child(options)
+                    .when(overridden, |s| {
+                        s.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(rgb(colors.link))
+                                .child("Overridden in Workspace"),
+                        )
+                    }),
+            );
+        }
+        if count == 0 {
+            list = list.child(
+                div()
+                    .mt(px(22.))
+                    .child("No matching settings. Open JSON for other preferences."),
+            );
+        }
+        col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .px(px(26.))
+            .pt(px(22.))
+            .gap(px(9.))
+            .text_size(px(13.))
+            .child(Input::new(&page.filter).cleanable(true))
+            .child(controls)
+            .child(list)
+    }
+}

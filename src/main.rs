@@ -140,6 +140,8 @@ fn main() -> Result<()> {
             cx.set_menus([
                 Menu::new("Code GPUI").items([
                     item("Command Palette…", "commands"),
+                    item("Settings…", "settings"),
+                    item("Keyboard Shortcuts (JSON)…", "keybindings"),
                     item("Color Theme…", "theme"),
                     MenuItem::separator(),
                     item("Quit Code GPUI", "quit"),

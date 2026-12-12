@@ -1,0 +1,572 @@
+//! User keybindings come from the profile only. Project files never get to
+//! bind arbitrary commands to the user's keystrokes.
+use super::*;
+use gpui::KeyBindingContextPredicate as Predicate;
+
+#[derive(Default)]
+pub(super) struct Bindings(Vec<Rule>);
+
+struct Rule {
+    shortcut: Shortcut,
+    when: Option<Predicate>,
+    remove: bool,
+    removes_default: bool,
+}
+
+fn chord(key: &str) -> Option<String> {
+    let mut strokes = Vec::new();
+    for part in key.split_whitespace() {
+        let mut rest = part;
+        let mut stroke = String::new();
+        while let Some((modifier, next)) = rest.split_once('+') {
+            if rest == "+" {
+                break;
+            }
+            stroke.push_str(match modifier {
+                "meta" | "cmd" | "win" | "super" => "cmd-",
+                "ctrl" | "control" => "ctrl-",
+                "shift" => "shift-",
+                "alt" | "option" => "alt-",
+                _ => return None,
+            });
+            rest = next;
+        }
+        stroke.push_str(match rest {
+            "" | "ctrl" | "cmd" | "shift" | "alt" => return None,
+            "esc" => "escape",
+            "return" => "enter",
+            "arrowleft" => "left",
+            "arrowright" => "right",
+            "arrowup" => "up",
+            "arrowdown" => "down",
+            _ if rest.starts_with('[') && rest.len() > 1 => return None,
+            _ => rest,
+        });
+        strokes.push(stroke);
+    }
+    (!strokes.is_empty()).then(|| strokes.join(" "))
+}
+
+pub(super) fn native_keys(key: &str, os: OperatingSystem) -> String {
+    if os == OperatingSystem::Mac {
+        key.to_owned()
+    } else {
+        key.replace("cmd-", "ctrl-")
+    }
+}
+
+fn default_matches(shortcut: &Shortcut, os: OperatingSystem) -> bool {
+    let id = canonical(&shortcut.binding.id);
+    let matches = |keys: &str| {
+        parse_strokes(&native_keys(keys, os), os).is_some_and(|keys| keys == shortcut.strokes)
+    };
+    (id == "commands" && matches("f1"))
+        || COMMANDS
+            .iter()
+            .any(|(command, _, keys)| *command == id && matches(keys))
+        || matches(match id {
+            "undo" => "cmd-z",
+            "redo" => "cmd-shift-z",
+            "editor.action.selectAll" => "cmd-a",
+            "editor.action.clipboardCutAction" => "cmd-x",
+            "editor.action.clipboardCopyAction" => "cmd-c",
+            "editor.action.clipboardPasteAction" => "cmd-v",
+            "actions.find" => "cmd-f",
+            "editor.action.startFindReplaceAction" => "cmd-alt-f",
+            _ => return false,
+        })
+}
+
+fn normalized(value: &str) -> String {
+    value.replace('.', "_dot_")
+}
+
+impl Rule {
+    fn parse(value: &Value, os: OperatingSystem) -> Option<Self> {
+        let id = value.get("command")?.as_str()?;
+        let remove = id.starts_with('-');
+        let key = chord(&value.get("key")?.as_str()?.to_ascii_lowercase())?;
+        let shortcut = Shortcut::parse(
+            Binding {
+                id: id.strip_prefix('-').unwrap_or(id).to_owned(),
+                args: value.get("args").cloned(),
+                key,
+                enabled: u16::MAX,
+            },
+            os,
+        )?;
+        let when = match value.get("when") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.trim().is_empty() => None,
+            Some(Value::String(s)) if s.len() <= 512 => {
+                // GPUI understands the boolean/equality subset of VS Code
+                // when expressions. Keep extensions' own conditions in Code OSS.
+                let expr = normalized(s)
+                    .replace(['\'', '"'], "")
+                    .replace("===", "==")
+                    .replace("!==", "!=");
+                Some(Predicate::parse(&expr).ok()?)
+            }
+            _ => return None,
+        };
+        let removes_default = remove && default_matches(&shortcut, os);
+        Some(Self {
+            shortcut,
+            when,
+            remove,
+            removes_default,
+        })
+    }
+
+    fn applies(&self, ctx: &Keys) -> bool {
+        self.when
+            .as_ref()
+            .is_none_or(|when| ctx.evaluate(when) == Some(true))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Keys {
+    focus: u16,
+    lang: Option<String>,
+    extension: Option<String>,
+    scheme: Option<&'static str>,
+    selection: bool,
+    multiple: bool,
+    dirty: bool,
+    diff: bool,
+    snippet: bool,
+    suggest: bool,
+    explorer: bool,
+    sidebar: bool,
+    panel: bool,
+}
+
+impl Keys {
+    pub(super) fn new(wb: &Workbench, focus: u16, window: &Window, cx: &App) -> Self {
+        let tab = wb.tabs.get(wb.active);
+        let doc = tab.and_then(Tab::doc);
+        let state = doc.map(|d| d.editor.read(cx));
+        let path = doc.and_then(|d| d.path.as_deref());
+        Self {
+            focus,
+            lang: doc.map(|d| normalized(d.language())),
+            extension: path
+                .and_then(Path::extension)
+                .map(|ext| normalized(&format!(".{}", ext.to_string_lossy()))),
+            scheme: doc.map(|_| if path.is_some() { "file" } else { "untitled" }),
+            selection: state.is_some_and(|s| !s.selected_range().is_empty()),
+            multiple: state.is_some_and(|s| s.selections().len() > 1),
+            dirty: tab.is_some_and(Tab::dirty),
+            diff: wb.diff_uri().is_some(),
+            snippet: doc.is_some_and(|d| d.snippet.is_some()),
+            suggest: wb.completion.menu().is_some(),
+            explorer: wb.explorer.focus.is_focused(window),
+            sidebar: wb.sidebar_visible,
+            panel: wb.bottom_visible,
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<&str> {
+        let yes = match key {
+            "editorFocus" | "editorTextFocus" => self.focus == 0,
+            "inputFocus" | "textInputFocus" => self.focus <= 1,
+            "searchInputBoxFocus" => self.focus == 1,
+            "terminalFocus" => self.focus == 2,
+            "editorHasSelection" => self.selection,
+            "editorHasMultipleSelections" => self.multiple,
+            "editorIsOpen" => self.scheme.is_some() || self.diff,
+            "editorReadonly" | "activeEditorIsReadonly" | "isInDiffEditor" => self.diff,
+            "activeEditorIsDirty" => self.dirty,
+            "activeEditorIsUntitled" => self.scheme == Some("untitled"),
+            "editorLangId" | "resourceLangId" => return Some(self.lang.as_deref().unwrap_or("")),
+            "resourceExtname" => return Some(self.extension.as_deref().unwrap_or("")),
+            "resourceScheme" => return Some(self.scheme.unwrap_or("")),
+            "inSnippetMode" => self.snippet,
+            "suggestWidgetVisible" => self.suggest,
+            "explorerViewletFocus" | "filesExplorerFocus" => self.explorer,
+            "sideBarVisible" => self.sidebar,
+            "panelVisible" => self.panel,
+            "isMac" => cfg!(target_os = "macos"),
+            "isLinux" => cfg!(target_os = "linux"),
+            "isWindows" => cfg!(target_os = "windows"),
+            "true" => true,
+            "false" => false,
+            _ => return None,
+        };
+        Some(if yes { "true" } else { "false" })
+    }
+
+    // An unsupported context must not turn into an unconditional shortcut
+    // even if the context occurs under a negation.
+    fn evaluate(&self, expr: &Predicate) -> Option<bool> {
+        use Predicate::*;
+        Some(match expr {
+            Identifier(k) => !matches!(self.get(k)?, "" | "false"),
+            Equal(k, v) => self.get(k)? == v.as_ref(),
+            NotEqual(k, v) => self.get(k)? != v.as_ref(),
+            Not(a) => !self.evaluate(a)?,
+            And(a, b) => self.evaluate(a)? && self.evaluate(b)?,
+            Or(a, b) => self.evaluate(a)? || self.evaluate(b)?,
+            Descendant(..) => return None,
+        })
+    }
+}
+
+impl Bindings {
+    fn load(path: &Path, os: OperatingSystem) -> anyhow::Result<Self> {
+        let value = settings::read(path, json!([]))?;
+        let entries = value
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("Expected an array in keybindings.json"))?;
+        Ok(Self(
+            entries.iter().filter_map(|v| Rule::parse(v, os)).collect(),
+        ))
+    }
+
+    pub(super) fn watch(window: &Window, cx: &mut Context<Workbench>) -> Self {
+        let Ok(profile) = settings::profile() else {
+            return Self::default();
+        };
+        let path = profile.join("keybindings.json");
+        let os = cx.platform_info().os;
+        let mut stamp = document::Stamp::read(&path);
+        let initial = Self::load(&path, os).unwrap_or_else(|e| {
+            cx.defer_in(window, move |wb, _, cx| {
+                wb.message("warn", format!("Keyboard shortcuts ignored. {e:#}"), cx)
+            });
+            Self::default()
+        });
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(500))
+                    .await;
+                let file = path.clone();
+                let (next, update) = cx
+                    .background_spawn(async move {
+                        let next = document::Stamp::read(&file);
+                        (next, (next != stamp).then(|| Self::load(&file, os)))
+                    })
+                    .await;
+                stamp = next;
+                if this
+                    .update(cx, |wb, cx| match update {
+                        Some(Ok(bindings)) => {
+                            wb.contributions.pending = None;
+                            wb.contributions.user = bindings;
+                            if matches!(wb.picker, Some(Picker::Commands)) {
+                                wb.filter(cx);
+                            }
+                            cx.notify();
+                        }
+                        Some(Err(e)) => {
+                            wb.message("warn", format!("Keyboard shortcuts unchanged. {e:#}"), cx)
+                        }
+                        None => {}
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        initial
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(super) fn matched(
+        &self,
+        ctx: &Keys,
+        matches: impl Fn(&[KeybindingKeystroke]) -> bool,
+    ) -> Option<&Shortcut> {
+        self.0
+            .iter()
+            .rev()
+            .find(|r| !r.remove && matches(&r.shortcut.strokes) && r.applies(ctx))
+            .map(|r| &r.shortcut)
+    }
+
+    pub(super) fn removed(&self, ctx: &Keys, shortcut: &Shortcut) -> bool {
+        self.0.iter().any(|r| {
+            r.remove
+                && r.shortcut.binding.id == shortcut.binding.id
+                && r.shortcut.strokes == shortcut.strokes
+                && r.applies(ctx)
+        })
+    }
+
+    pub(super) fn blocked(
+        &self,
+        ctx: &Keys,
+        matches: impl Fn(&[KeybindingKeystroke]) -> bool,
+    ) -> Option<usize> {
+        self.0
+            .iter()
+            .find(|r| r.removes_default && matches(&r.shortcut.strokes) && r.applies(ctx))
+            .map(|r| r.shortcut.strokes.len())
+    }
+
+    pub(super) fn label(&self, ctx: &Keys, id: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .rev()
+            .find(|r| {
+                !r.remove
+                    && canonical(&r.shortcut.binding.id) == id
+                    && r.applies(ctx)
+                    && self
+                        .matched(ctx, |strokes| strokes == r.shortcut.strokes)
+                        .is_some_and(|winner| std::ptr::eq(winner, &r.shortcut))
+            })
+            .map(|r| r.shortcut.label.as_str())
+    }
+}
+
+pub(super) fn alias(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "workbench.action.showCommands" => "commands",
+        "workbench.action.quickOpen" => "quick",
+        "workbench.action.gotoSymbol" => "gotoSymbol",
+        "workbench.action.showAllSymbols" => "showAllSymbols",
+        "workbench.action.splitEditor" | "workbench.action.splitEditorRight" => "split",
+        "workbench.action.focusFirstEditorGroup" => "group.first",
+        "workbench.action.focusSecondEditorGroup" => "group.second",
+        "workbench.action.joinAllGroups" => "group.join",
+        "workbench.action.files.save" => "save",
+        "workbench.action.files.saveAll" => "saveAll",
+        "workbench.action.closeActiveEditor" => "close",
+        "workbench.action.findInFiles" => "search",
+        "workbench.action.replaceInFiles" => "search.replace",
+        "workbench.action.terminal.toggleTerminal" => "terminal",
+        "workbench.action.toggleSidebarVisibility" => "sidebar",
+        "editor.action.smartSelect.expand" | "editor.action.smartSelect.grow" => "expandSelection",
+        "editor.action.smartSelect.shrink" => "shrinkSelection",
+        "editor.action.wordHighlight.next" => "navigate.next",
+        "editor.action.wordHighlight.prev" => "navigate.prev",
+        "editor.action.wordHighlight.trigger" => "highlight.trigger",
+        "editor.action.triggerSuggest" => "complete",
+        "editor.action.inlineSuggest.trigger" => "inline.trigger",
+        "editor.action.triggerParameterHints" => "signature",
+        "editor.action.insertSnippet" => "insertSnippet",
+        "editor.action.formatDocument" => "format",
+        "editor.action.formatSelection" => "formatSelection",
+        "editor.action.showHover" => "hover",
+        "editor.action.revealDefinition" => "definition",
+        "editor.action.goToReferences" => "references",
+        "editor.action.rename" => "renameSymbol",
+        "editor.action.quickFix" => "codeAction",
+
+        "workbench.action.openSettings" => "settings",
+        "workbench.action.openSettingsJson" => "settings.user",
+        "workbench.action.openWorkspaceSettingsFile" => "settings.workspace",
+        "workbench.action.openGlobalKeybindingsFile" | "workbench.action.openGlobalKeybindings" => {
+            "keybindings"
+        }
+        "workbench.action.files.newUntitledFile" => "new",
+        "workbench.action.files.openFile" => "open",
+        "workbench.action.files.openFolder" => "folder",
+        "workbench.action.files.saveAs" => "saveAs",
+        "workbench.action.files.revert" => "revert",
+        "workbench.action.files.toggleAutoSave" => "autoSave",
+        "workbench.action.selectTheme" => "theme",
+        "workbench.action.toggleAuxiliaryBar" => "secondary",
+        "workbench.action.togglePanel" => "panel",
+        "workbench.action.showNextEditor" | "workbench.action.nextEditor" => "next",
+        "workbench.action.showPreviousEditor" | "workbench.action.previousEditor" => "previous",
+        "workbench.action.navigateBack" => "back",
+        "workbench.action.navigateForward" => "forward",
+        "workbench.action.gotoLine" => "line",
+        "workbench.view.explorer" => "explorer",
+        "workbench.view.scm" => "scm",
+        "workbench.view.extensions" => "extensions",
+        "workbench.view.debug" => "debug.view",
+        "workbench.action.tasks.runTask" => "runTask",
+        "workbench.action.tasks.build" => "buildTask",
+        "workbench.action.tasks.test" => "testTask",
+        "workbench.action.tasks.terminate" => "stopTask",
+        "workbench.action.debug.start" | "workbench.action.debug.continue" => "debug.start",
+        "workbench.action.debug.stop" => "debug.stop",
+        "workbench.action.debug.pause" => "debug.pause",
+        "workbench.action.debug.stepOver" => "debug.next",
+        "workbench.action.debug.stepInto" => "debug.stepIn",
+        "workbench.action.debug.stepOut" => "debug.stepOut",
+        "editor.debug.action.toggleBreakpoint" => "debug.toggle",
+        "editor.action.toggleWordWrap" => "wrap",
+        "editor.action.goToDeclaration" | "editor.action.revealDeclaration" => "declaration",
+        "editor.action.goToTypeDefinition" => "typeDefinition",
+        "editor.action.goToImplementation" => "implementation",
+        "workbench.action.editor.changeLanguageMode" => "languageMode",
+        "workbench.actions.view.problems" => "problems",
+        "workbench.action.output.toggleOutput" => "output",
+        _ => return None,
+    })
+}
+
+fn canonical(id: &str) -> &str {
+    alias(id).unwrap_or(id)
+}
+
+pub(super) fn input_action(id: &str) -> Option<Box<dyn gpui::Action>> {
+    Some(match id {
+        "undo" => Box::new(input::Undo),
+        "redo" => Box::new(input::Redo),
+        "editor.action.selectAll" => Box::new(input::SelectAll),
+        "editor.action.clipboardCutAction" => Box::new(input::Cut),
+        "editor.action.clipboardCopyAction" => Box::new(input::Copy),
+        "editor.action.clipboardPasteAction" => Box::new(input::Paste),
+        "actions.find" => Box::new(input::Search),
+        "editor.action.startFindReplaceAction" => Box::new(input::Replace),
+        "cursorHome" => Box::new(input::MoveToStartOfLine),
+        "cursorEnd" => Box::new(input::MoveToEndOfLine),
+        "cursorWordLeft" => Box::new(input::MoveToPreviousWord),
+        "cursorWordRight" => Box::new(input::MoveToNextWord),
+        "deleteWordLeft" => Box::new(input::DeleteToPreviousWordStart),
+        "deleteWordRight" => Box::new(input::DeleteToNextWordEnd),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const MAC: OperatingSystem = OperatingSystem::Mac;
+
+    fn bindings(value: Value) -> Bindings {
+        Bindings(
+            value
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| Rule::parse(v, MAC).unwrap())
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn user_shortcuts_preserve_args_and_resolve_from_last_to_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keybindings.json");
+        assert!(Bindings::load(&path, MAC).unwrap().is_empty());
+        std::fs::write(
+            &path,
+            r#"[
+            // User-defined chord shared between a native and an extension command.
+            {"key":"CMD+K cmd+f","command":"workbench.action.files.save"},
+            {"key":"cmd+k cmd+f","command":"demo.insert","args":{"text":"🦀"},
+             "when":"editorTextFocus && !editorReadonly && editorLangId == 'rust'"},
+        ]"#,
+        )
+        .unwrap();
+        let b = Bindings::load(&path, MAC).unwrap();
+        let chord = parse_strokes("cmd-k cmd-f", MAC).unwrap();
+        let mut ctx = Keys {
+            lang: Some("rust".into()),
+            ..Default::default()
+        };
+        let ext = b.matched(&ctx, |s| s == chord).unwrap();
+        assert_eq!(ext.binding.id, "demo.insert");
+        assert_eq!(ext.binding.args, Some(json!({"text":"🦀"})));
+        assert_eq!(b.label(&ctx, "demo.insert"), Some(ext.label.as_str()));
+        assert_eq!(b.label(&ctx, "save"), None);
+        ctx.diff = true;
+        assert_eq!(
+            b.matched(&ctx, |s| s == chord).unwrap().binding.id,
+            "workbench.action.files.save"
+        );
+        assert!(b.label(&ctx, "save").is_some());
+        std::fs::write(&path, r#"[{"bad":1}"#).unwrap();
+        assert!(Bindings::load(&path, MAC).is_err());
+    }
+
+    #[test]
+    fn removes_only_a_matching_command_and_key_under_its_condition() {
+        let b = bindings(json!([
+            {"key":"cmd+k cmd+t", "command":"-workbench.action.selectTheme"},
+            {"key":"cmd+s", "command":"-demo.save", "when":"activeEditorIsDirty"},
+            {"key":"cmd+b", "command":"-workbench.action.files.save"}
+        ]));
+        let mut ctx = Keys::default();
+        let save = parse_strokes("cmd-s", MAC).unwrap();
+        assert!(b.blocked(&ctx, |keys| keys == save).is_none());
+        assert_eq!(
+            b.blocked(&ctx, |keys| Keystroke::parse("cmd-k")
+                .unwrap()
+                .should_match(&keys[0])),
+            Some(2)
+        );
+        let extension = |id: &str| {
+            Shortcut::parse(
+                Binding {
+                    id: id.to_owned(),
+                    key: "cmd-s".into(),
+                    args: None,
+                    enabled: 0xffff,
+                },
+                MAC,
+            )
+            .unwrap()
+        };
+        assert!(!b.removed(&ctx, &extension("demo.save")));
+        ctx.dirty = true;
+        assert!(b.removed(&ctx, &extension("demo.save")));
+        assert!(!b.removed(&ctx, &extension("demo.other")));
+        assert_eq!(
+            b.blocked(&ctx, |keys| keys == parse_strokes("cmd-b", MAC).unwrap()),
+            None
+        );
+    }
+
+    #[test]
+    fn when_supports_grouping_and_ignores_unknown_contexts_even_under_negation() {
+        let ctx = Keys {
+            focus: 1,
+            extension: Some(normalized(".rs")),
+            ..Default::default()
+        };
+        let matches = |when: &str| {
+            Rule::parse(
+                &json!({
+                    "key": "cmd+s", "command": "save", "when": when,
+                }),
+                MAC,
+            )
+            .is_some_and(|r| r.applies(&ctx))
+        };
+        assert!(matches(
+            "(editorTextFocus || searchInputBoxFocus) && resourceExtname == .rs"
+        ));
+        assert!(matches("inputFocus && resourceExtname != .js"));
+        assert!(!matches("terminalFocus"));
+        assert!(!matches("!unknownProvider"));
+        assert!(!matches("editorTextFocus ||"));
+        assert!(!matches("!unsupported =~ /something/"));
+    }
+
+    #[test]
+    fn punctuation_and_os_variants_follow_the_gpui_keymap() {
+        assert_eq!(chord("ctrl+- alt++").as_deref(), Some("ctrl-- alt-+"));
+        assert_eq!(
+            chord("cmd+shift+[ option+arrowleft").as_deref(),
+            Some("cmd-shift-[ alt-left")
+        );
+        assert!(chord("meta+").is_none());
+        assert!(chord("cmd+[KeyB]").is_none());
+        let value = json!({"command":"-workbench.action.files.save","key":"ctrl+s"});
+        assert!(!Rule::parse(&value, MAC).unwrap().removes_default);
+        assert!(
+            Rule::parse(&value, OperatingSystem::Linux)
+                .unwrap()
+                .removes_default
+        );
+        assert_eq!(alias("workbench.action.openSettings"), Some("settings"));
+        assert_eq!(
+            alias("workbench.action.openGlobalKeybindingsFile"),
+            Some("keybindings")
+        );
+    }
+}

@@ -71,6 +71,22 @@ pub struct Cmd(pub &'static str);
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("commands", "View: Show All Commands", "cmd-shift-p"),
     ("quick", "Go to File…", "cmd-p"),
+    ("settings", "Preferences: Open Settings", "cmd-,"),
+    (
+        "settings.user",
+        "Preferences: Open User Settings (JSON)",
+        "",
+    ),
+    (
+        "settings.workspace",
+        "Preferences: Open Workspace Settings (JSON)",
+        "",
+    ),
+    (
+        "keybindings",
+        "Preferences: Open Keyboard Shortcuts (JSON)",
+        "cmd-k cmd-s",
+    ),
     ("theme", "Preferences: Color Theme", "cmd-k cmd-t"),
     ("line", "Go to Line/Column…", "ctrl-g"),
     (
@@ -241,6 +257,7 @@ enum Tab {
     Doc(Box<Document>),
     Diff(Box<diff::DiffEditor>, u64),
     Extension(Box<details::ExtensionPage>),
+    Settings(settings::Page),
     Web(Box<WebPane>),
     Custom(Box<custom::CustomEditor>),
     Notebook(Box<notebook::Notebook>),
@@ -250,7 +267,11 @@ impl Tab {
         match self {
             Self::Doc(doc) => Some(doc),
             Self::Custom(editor) => editor.document.as_deref(),
-            Self::Diff(..) | Self::Web(_) | Self::Notebook(_) | Self::Extension(_) => None,
+            Self::Diff(..)
+            | Self::Web(_)
+            | Self::Notebook(_)
+            | Self::Extension(_)
+            | Self::Settings(_) => None,
         }
     }
     fn title(&self) -> &str {
@@ -258,6 +279,7 @@ impl Tab {
             Self::Doc(doc) => &doc.title,
             Self::Diff(editor, _) => &editor.title,
             Self::Extension(page) => &page.title,
+            Self::Settings(_) => "Settings",
             Self::Web(view) => &view.title,
             Self::Notebook(book) => &book.title,
             Self::Custom(editor) => &editor.pane.title,
@@ -565,6 +587,10 @@ impl Workbench {
                 .editor_menu(true, cx)
                 .show(window.mouse_position(), window, cx),
             "commands" => self.show_commands(window, cx),
+            "settings" => self.show_preferences(window, cx),
+            "settings.user" | "settings.workspace" | "keybindings" => {
+                self.open_preference_file(cmd.0, window, cx)
+            }
             "theme" => self.pick(Picker::Themes, window, cx),
             "quick" => self.quick_open("", window, cx),
             "expandSelection" | "shrinkSelection" => {

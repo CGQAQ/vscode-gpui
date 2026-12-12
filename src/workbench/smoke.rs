@@ -2490,6 +2490,60 @@ async fn exercise_saving(
         .unwrap()
         .text
         .ends_with("    };"));
+    handle
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            w.dispatch_keystroke(Keystroke::parse("cmd-,").unwrap(), cx);
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| matches!(
+        app.tabs.get(app.active),
+        Some(Tab::Settings(_))
+    ));
+    handle
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            w.render_to_image()
+                .unwrap()
+                .save("target/smoke/settings.png")
+                .unwrap();
+        })
+        .unwrap();
+    view.update(cx, |app, cx| {
+        app.set_preference(true, "editor.tabSize", json!(2), cx)
+    });
+    assert_eq!(
+        settings::Settings::load(&root)
+            .unwrap()
+            .tab_size("javascript")
+            .tab_size,
+        2
+    );
+    if std::env::var_os("CODE_GPUI_BINDINGS_PROBE").is_some() {
+        let keys = settings::profile().unwrap().join("keybindings.json");
+        fs::File::create_new(&keys)
+            .unwrap()
+            .write_all(
+                br#"[{"key":"cmd+k cmd+u","command":"workbench.action.files.newUntitledFile"}]"#,
+            )
+            .unwrap();
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_shortcut("new", "cmd-n", cx)
+            .contains(' '));
+        for key in ["cmd-k", "cmd-u"] {
+            handle
+                .update(cx, |_, w, cx| {
+                    w.draw(cx).clear(cx);
+                    w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                })
+                .unwrap();
+        }
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|d| d.path.is_none()));
+        println!("Verified live user chord loading and command dispatch.");
+    }
+    println!("Verified the Settings tab and a persistent workspace indentation change.");
     println!("Verified provider-linked edits and on-type formatting.");
     println!(
         "Verified manual fixes, formatting, will-save edits and delayed Auto Save through GPUI."

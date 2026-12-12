@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.50.0
+
+Search and change user or workspace preferences with **⌘,**. Edit profile shortcuts in **⌘K then ⌘S**. Custom chords and overrides reload without restarting. Native editors follow indentation settings.
+
 ## 0.49.0
 
 Check for updates in extension details. Install newer versions and required dependencies from Open VSX with a package review. Existing archives stay in place until the host confirms the expected extension IDs and versions.

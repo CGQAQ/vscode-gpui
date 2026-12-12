@@ -217,10 +217,7 @@ impl Workbench {
             EditorState::new(window, cx)
                 .language(document::grammar(lang))
                 .soft_wrap(self.wrap)
-                .tab_size(TabSize {
-                    tab_size: 4,
-                    hard_tabs: false,
-                })
+                .tab_size(self.settings.tab_size(lang))
                 .default_value(text.clone())
         });
         self.attach_language(&editor, cx);
