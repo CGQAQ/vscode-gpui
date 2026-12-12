@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.113.0
+
+Explorer renames and moves can update JavaScript and TypeScript imports and re-exports. Inspect edits before moving the file, including changes to unopened files. Each workspace folder uses its own project and language settings.
+
 ## 0.112.0
 
 Extensions can propose edits before a file is created, renamed or deleted. Inspect the proposed changes, apply or skip them, or cancel the file operation. A changed document prevents stale edits from landing.

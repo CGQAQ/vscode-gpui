@@ -1998,6 +1998,40 @@ async fn exercise(
         eprintln!(
             "Verified automatic TypeScript activation and native completion with no installed extensions."
         );
+        let module = root.join("math.ts");
+        let dest = root.join("numbers.ts");
+        let importer = root.join("app.ts");
+        let before = "import { two } from './math';\nconsole.log(two);";
+        fs::write(&module, "export const two = 2;").unwrap();
+        fs::write(&importer, before).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&importer, None, w, cx));
+                app.edit_entry(module.clone(), false, true, w, cx);
+            })
+            .unwrap();
+        for ch in ["n", "u", "m", "b", "e", "r", "s", "enter"] {
+            key(cx, ch);
+        }
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. }))
+                && app
+                    .choices
+                    .iter()
+                    .any(|c| c.title == "Apply Additional Edits")
+        );
+        assert!(module.is_file() && !dest.exists());
+        draw(cx, "typescript-move");
+        key(cx, "enter");
+        let after = before.replace("./math", "./numbers");
+        wait_for!(|app: &Workbench, _: &App| dest.is_file()
+            && app
+                .index(&importer)
+                .and_then(|i| app.tabs[i].doc())
+                .is_some_and(|doc| doc.dirty() && doc.text.as_str() == after));
+        assert!(!module.exists());
+        assert_eq!(fs::read_to_string(&importer).unwrap(), before);
+        println!("Verified reviewed import updates in an unsaved editor after Explorer rename.");
         return;
     }
     wait_for!(|a: &Workbench, _: &App| a.installed.len() == 1

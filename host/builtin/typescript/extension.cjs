@@ -11,6 +11,8 @@ const kinds = new Map([
 ]);
 const selector = [...kinds.keys()].map(language => ({ language, scheme: 'file' }));
 const supported = doc => doc.uri.scheme === 'file' && kinds.has(doc.languageId);
+const sourceExtensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+const ignoredDirectories = ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/out/**', '**/build/**'];
 const display = parts => ts.displayPartsToString(parts);
 const spanRange = (doc, span) => new v.Range(doc.positionAt(span.start), doc.positionAt(span.start + span.length));
 const preferences = {
@@ -30,7 +32,7 @@ const fileKey = file => process.platform === 'win32' ? v.Uri.file(file).fsPath :
 function project(root, diagnostics) {
   const lib = path.dirname(ts.getDefaultLibFilePath({}));
   const open = new Map();
-  let revision = 0, service, timer, options, roots = [], reload = false;
+  let revision = 0, service, timer, options, roots = [], reload = false, configuredProject = false;
 
   // A nested workspace folder owns its own project, even when the outer
   // tsconfig includes **/*.ts. Check both lexical and resolved paths to keep
@@ -96,27 +98,35 @@ function project(root, diagnostics) {
       }, file => file);
   }
 
+  function projectFiles(files) {
+    const names = [];
+    let bytes = 0;
+    for (const file of files) {
+      const stat = disk(file);
+      if (!stat || !owns(file)) continue;
+      bytes += stat.size;
+      if (names.length === 512 || bytes > 16 * 1024 * 1024) break;
+      names.push(file);
+    }
+    return names;
+  }
+
   function configure() {
+    configuredProject = false;
     let configured = {};
     roots = [];
     for (const file of ['tsconfig.json', 'jsconfig.json']) {
       const target = path.join(root, file);
       const text = readFile(target);
       if (text === undefined) continue;
+      configuredProject = true;
       const { config } = ts.parseConfigFileTextToJson(target, text);
       if (config && typeof config === 'object' && !Array.isArray(config)) {
         const parsed = ts.parseJsonConfigFileContent(config, {
           ...host, readDirectory, useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
         }, root, {}, target);
         configured = parsed.options;
-        let bytes = 0;
-        for (const fileName of parsed.fileNames) {
-          const stat = disk(fileName);
-          if (!stat || !owns(fileName)) continue;
-          bytes += stat.size;
-          if (roots.length === 512 || bytes > 16 * 1024 * 1024) break;
-          roots.push(fileName);
-        }
+        roots = projectFiles(parsed.fileNames);
       }
       break;
     }
@@ -184,6 +194,43 @@ function project(root, diagnostics) {
     };
     return new v.Location(v.Uri.file(fileName), new v.Range(at(textSpan.start), at(textSpan.start + textSpan.length)));
   }
+  function editsForMove(from, to) {
+    if (!owns(from) || !owns(to) || [from, to].some(file => path.relative(root, file).split(path.sep).includes('node_modules'))) return [];
+    const source = disk(from, true) ? readDirectory(from, sourceExtensions, ignoredDirectories, ['**/*'])[0] : from;
+    if (!source || !sourceExtensions.includes(path.extname(source).toLowerCase())) return [];
+    const language = /\.[cm]?jsx?$/i.test(source) ? 'javascript' : 'typescript';
+    if (v.workspace.getConfiguration(language, v.Uri.file(source)).get('updateImportsOnFileMove.enabled') === 'never') return [];
+    if (reload) configure();
+    // Unconfigured projects normally contain only open files and their
+    // dependencies. Include unopened importers only for this refactoring.
+    const previous = roots;
+    if (!configuredProject) {
+      roots = projectFiles(readDirectory(root, sourceExtensions, ignoredDirectories, ['**/*']));
+      revision++;
+    }
+    try {
+      const changes = service.getEditsForFileRename(ts.normalizePath(from), ts.normalizePath(to), {}, preferences);
+      const result = [];
+      for (const change of changes) {
+        if (change.isNewFile || !canRename(change.fileName)) return;
+        for (const { span, newText } of change.textChanges) {
+          const target = location({ fileName: change.fileName, textSpan: span });
+          if (!target) return;
+          result.push({ uri: target.uri, range: target.range, newText });
+        }
+      }
+      return result;
+    } finally {
+      if (previous !== roots) { roots = previous; revision++; }
+    }
+  }
+  function canRename(file) {
+    if (!owns(file) || path.relative(root, file).split(path.sep).includes('node_modules')) return false;
+    // A closed importer may have changed before the file watcher ran.
+    // Never apply offsets derived from a stale compiler snapshot.
+    const source = service.getProgram().getSourceFile(file);
+    return source && source.text === readFile(file);
+  }
   return {
     get service() {
       if (reload) configure();
@@ -191,13 +238,7 @@ function project(root, diagnostics) {
     },
     location, update, close, changed,
     dispose() { clearTimeout(timer); service.dispose(); },
-    canRename(file) {
-      if (!owns(file) || path.relative(root, file).split(path.sep).includes('node_modules')) return false;
-      // A closed importer may have changed before the file watcher ran.
-      // Never apply offsets derived from a stale compiler snapshot.
-      const source = service.getProgram().getSourceFile(file);
-      return source && source.text === readFile(file);
-    },
+    canRename, editsForMove,
   };
 }
 
@@ -228,8 +269,34 @@ function projects(context) {
     }
   }
   const changed = (uri, structure) => states.get(folderOf(uri))?.changed(uri, structure);
+  function updateImports(files) {
+    const edit = new v.WorkspaceEdit();
+    const seen = new Map();
+    for (const { oldUri, newUri } of files) {
+      if (oldUri.scheme !== 'file' || newUri.scheme !== 'file') continue;
+      const root = folderOf(oldUri);
+      const state = root && states.get(root);
+      if (!state || folderOf(newUri) !== root) continue;
+      const changes = state.editsForMove(oldUri.fsPath, newUri.fsPath);
+      if (!changes) return;
+      for (const { uri, range, newText } of changes) {
+        const key = JSON.stringify([uri.toString(), range.start.line, range.start.character, range.end.line, range.end.character]);
+        if (seen.has(key)) {
+          if (seen.get(key) !== newText) return;
+          continue;
+        }
+        seen.set(key, newText);
+        edit.replace(uri, range, newText);
+      }
+    }
+    if (seen.size) return edit;
+  }
   const watcher = v.workspace.createFileSystemWatcher('**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,json}');
   context.subscriptions.push(
+    v.workspace.onWillRenameFiles(event => event.waitUntil(Promise.resolve().then(() => updateImports(event.files)))),
+    v.workspace.onDidRenameFiles(({ files }) => {
+      for (const { oldUri, newUri } of files) { changed(oldUri, true); changed(newUri, true); }
+    }),
     diagnostics, watcher, watcher.onDidCreate(uri => changed(uri, true)),
     watcher.onDidDelete(uri => changed(uri, true)), watcher.onDidChange(changed),
     v.workspace.onDidOpenTextDocument(update), v.workspace.onDidCloseTextDocument(close),

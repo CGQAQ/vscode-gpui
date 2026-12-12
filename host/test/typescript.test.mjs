@@ -288,3 +288,81 @@ test('changing a nested tsconfig reloads that folder without clearing diagnostic
   assert.deepEqual(await errors(), [main.path, nested.path]);
   await h.stop();
 });
+
+async function renameFiles(h, root, before, after, apply = true) {
+  h.send({ type: 'prepareFileOperation', session: 73, operation: 'rename', path: join(root, before), newPath: join(root, after) });
+  if (apply) {
+    const request = await h.next('pick');
+    assert.match(request.items[0].description, /TypeScript/);
+    h.result(request, 1);
+  }
+  return (await h.next('fileOperationReady')).changes;
+}
+
+test('file rename updates open dirty imports and unopened reexports using the original UTF-16 positions', async t => {
+  const source = "/* 😀 */ import { two } from './math';\r\nconsole.log(two);";
+  const other = "export { two } from './math';\n";
+  const { h, root, edit } = await editor(t, write => {
+    write('math.ts', 'export const two = 2;');
+    write('app.ts', '// saved text');
+    write('index.ts', other);
+    write('tsconfig.json', '{"include":["*.ts"]}');
+  });
+  const doc = edit('app.ts', source);
+  await h.next('mode');
+  const changes = await renameFiles(h, root, 'math.ts', 'numbers.ts');
+  assert.deepEqual(changes.find(c => c.path === doc.path), {
+    path: doc.path, version: doc.version, text: source.replace('./math', './numbers'),
+  });
+  assert.deepEqual(changes.find(c => c.path === join(root, 'index.ts')), {
+    path: join(root, 'index.ts'), original: other, text: other.replace('./math', './numbers'),
+  });
+  assert.equal(readFileSync(doc.path, 'utf8'), '// saved text');
+  await h.stop();
+});
+
+test('unconfigured JS folder moves discover closed importers without editing build outputs', async t => {
+  const { h, root, edit } = await editor(t, (write, root) => {
+    mkdirSync(join(root, 'lib'));
+    mkdirSync(join(root, 'dist'));
+    write('lib/math.js', 'export const two = 2;');
+    write('main.js', "import { two } from './lib/math.js';");
+    write('dist/out.js', "import { two } from '../lib/math.js';");
+  });
+  edit('lib/math.js', 'export const two = 2;');
+  await h.next('mode');
+  const changes = await renameFiles(h, root, 'lib', 'utils');
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].path, join(root, 'main.js'));
+  assert.equal(changes[0].text, "import { two } from './utils/math.js';");
+  await h.stop();
+});
+
+test('file move respects the TypeScript never setting', async t => {
+  const source = "import { two } from './math'; console.log(two);";
+  const { h, root, edit } = await editor(t, (write, root) => {
+    mkdirSync(join(root, '.vscode'));
+    write('.vscode/settings.json', '{"typescript.updateImportsOnFileMove.enabled":"never"}');
+    write('math.ts', 'export const two = 2;');
+    write('app.ts', source);
+  });
+  edit('app.ts', source);
+  await h.next('mode');
+  assert.deepEqual(await renameFiles(h, root, 'math.ts', 'numbers.ts', false), []);
+  await h.stop();
+});
+
+test('a JavaScript folder move honors the JavaScript opt-out', async t => {
+  const source = "import { two } from './lib/math.js'; console.log(two);";
+  const { h, root, edit } = await editor(t, (write, root) => {
+    mkdirSync(join(root, '.vscode'));
+    mkdirSync(join(root, 'lib'));
+    write('.vscode/settings.json', '{"javascript.updateImportsOnFileMove.enabled":"never"}');
+    write('lib/math.js', 'export const two = 2;');
+    write('app.js', source);
+  });
+  edit('app.js', source);
+  await h.next('mode');
+  assert.deepEqual(await renameFiles(h, root, 'lib', 'utils', false), []);
+  await h.stop();
+});

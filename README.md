@@ -144,6 +144,8 @@ Review the replacements, then confirm a single match or all matches. Changes ope
 
 Open a saved JS, JSX, TS or TSX file to start the bundled TypeScript language service. Type a dot after an object or press **Control+Space** for members. Hover, signatures, definitions, references, rename, diagnostics, quick fixes, auto-import and Organize Imports work with unsaved edits. Each workspace folder uses its own root `tsconfig.json` or `jsconfig.json`. A nested workspace folder has its own project. Without a config, the service follows open files and their imports.
 
+With a JS or TS file open in the folder, rename or move a file or directory in Explorer to review import and re-export updates. Choose **Apply Additional Edits** to leave the changes in unsaved tabs. Choose **Continue Without Edits** to move only the file. Set `typescript.updateImportsOnFileMove.enabled` or `javascript.updateImportsOnFileMove.enabled` to `"never"` to opt out.
+
 To use a different provider, set `"codeGPUI.typescript.enabled": false` in settings and reopen the folder. `--disable-extensions` also disables this service.
 
 ## Accept code suggestions

@@ -1,3 +1,4 @@
+import { raceTimeout } from 'vs/base/common/async.js';
 import { applyResources, prepareExplorer } from './resource-edits.mjs';
 import { createDocumentLinks } from './document-links.mjs';
 import { detectMode } from './modes.mjs';
@@ -135,6 +136,7 @@ function editTransaction(source, edits, endOfLine, path) {
 
 export function createDocuments({ folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
   const docs = new Map();
+  const activating = new Set();
   const virtual = createVirtualDocuments({ ext, activate, change, send, request });
   const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
   let active = null;
@@ -289,8 +291,9 @@ export function createDocuments({ folders, ext, request, send, languages, activa
         await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
       }
       // An activation handler can itself wait for an edit acknowledgement.
-      activate('onLanguage:' + languageId).catch(report);
-      activate('onLanguage').catch(report);
+      const activation = Promise.all([activate('onLanguage:' + languageId), activate('onLanguage')]).catch(report);
+      activating.add(activation);
+      activation.finally(() => activating.delete(activation));
     }
   }
 
@@ -469,7 +472,13 @@ export function createDocuments({ folders, ext, request, send, languages, activa
     virtual, text: path => docs.get(path)?.text,
     editorDocument, visibleEditors: () => visible,
     syncEditors, saves,
-    prepareExplorer: event => prepareExplorer(event, resourceContext(versionsOfDocuments())),
+    async prepareExplorer(event) {
+      const state = resourceContext(versionsOfDocuments());
+      // An immediate F2 after opening a file can reach the extension host
+      // before its language providers have registered their file listeners.
+      if (activating.size) await raceTimeout(Promise.all([...activating]), 2000);
+      return prepareExplorer(event, state);
+    },
     format: formatting.format, save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
     semanticTokens,
