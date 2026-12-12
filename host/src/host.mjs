@@ -1,0 +1,195 @@
+// Both ends of the private, versioned Code - OSS RPC channel run in this
+// process. The native workbench only needs the small JSON protocol below.
+import 'vs/workbench/api/common/extHost.common.services.js';
+import 'vs/workbench/api/node/extHost.node.services.js';
+import { ExtensionHostMain } from 'vs/workbench/api/common/extensionHostMain.js';
+import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol.js';
+import { MainContext, ExtHostContext } from 'vs/workbench/api/common/extHost.protocol.js';
+import { Emitter } from 'vs/base/common/event.js';
+import { URI } from 'vs/base/common/uri.js';
+import { existsSync, promises as fs } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
+import { setup } from './extensions.mjs';
+import { createDocuments, filePath } from './documents.mjs';
+import { createUI } from './ui.mjs';
+
+// The upstream console forwarder replaces both stream.write methods. Preserve
+// the actual pipes first, and reserve stdout exclusively for framed messages.
+const write = process.stdout.write.bind(process.stdout);
+const stderr = process.stderr.write.bind(process.stderr);
+process.stdout.write = stderr;
+const send = message => write(JSON.stringify(message) + '\n');
+const log = text => stderr(String(text) + '\n');
+function report(error) {
+  const text = error?.message ?? String(error);
+  if (error?.stack) log(error.stack);
+  send({ type: 'message', level: 'error', text });
+}
+process.on('unhandledRejection', error => log(error?.stack || error));
+
+let sequence = 0;
+let disconnected = false;
+const requests = new Map();
+function request(message, token) {
+  if (disconnected || token?.isCancellationRequested) return Promise.resolve({ ok: false });
+  const requestId = ++sequence;
+  return new Promise(resolve => {
+    const finish = reply => {
+      requests.delete(requestId);
+      clearTimeout(timer);
+      cancellation?.dispose();
+      resolve(reply ?? { ok: false });
+    };
+    const timer = message.type === 'pick' ? undefined : setTimeout(finish, 30000);
+    const cancellation = token?.onCancellationRequested(() => finish());
+    requests.set(requestId, finish);
+    send({ ...message, requestId });
+  });
+}
+
+const [workspaceArg, ...roots] = process.argv.slice(2);
+if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
+const workspace = resolve(workspaceArg);
+const { info, views, init, configuration, languages, storage } = setup(workspace, roots, report);
+
+const toMain = new Emitter();
+const toHost = new Emitter();
+const rpc = new RPCProtocol({
+  onMessage: toMain.event, send: packet => queueMicrotask(() => toHost.fire(packet)),
+}, null, null);
+const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
+const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
+const docs = createDocuments({ ext, request, send, languages, activate, report });
+const ui = createUI({ ext, request, send, log, workspace });
+
+const commands = new Set();
+const declared = info.flatMap(extension => extension.commands.map(command => command.id));
+async function execute(id, args = []) {
+  if (views.has(id)) {
+    const view = views.get(id);
+    await activate('onView:' + view.viewId);
+    return ui.showView(view);
+  }
+  if (id === 'workbench.action.files.save') return docs.save();
+  if (id === 'editor.action.formatDocument') return docs.format();
+  if (id === 'vscode.open' || id === '_workbench.open') return docs.open(args[0], true);
+  if (id === 'setContext') return; // Context keys do not affect the native palette yet.
+  await activate('onCommand:' + id);
+  return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
+}
+
+async function findFiles(folder, options, token) {
+  const cwd = folder ? filePath(folder) : workspace;
+  const pattern = options.includePattern ?? options.filePattern ?? '**/*';
+  const exclude = (options.excludePattern ?? []).map(item => item.pattern);
+  if (!options.disregardExcludeSettings) exclude.push('**/.git/**', '**/node_modules/**');
+  const files = [];
+  for await (const path of fs.glob(pattern, { cwd, exclude })) {
+    if (token.isCancellationRequested || files.length >= (options.maxResults ?? Infinity)) break;
+    const absolute = join(cwd, path);
+    if ((await fs.stat(absolute).catch(() => null))?.isFile()) files.push(URI.file(absolute));
+  }
+  return files;
+}
+
+const extensionError = (id, error) => report(new Error(`${id.value}: ${error.message}`));
+const services = {
+  ...docs.services, ...ui.services,
+  MainThreadStorage: storage,
+  MainThreadCommands: {
+    $registerCommand(id) { commands.add(id); },
+    $unregisterCommand(id) { commands.delete(id); },
+    $getCommands: () => [...new Set([...commands, ...declared])],
+    $fireCommandActivationEvent: id => activate('onCommand:' + id),
+    $executeCommand: (id, args) => execute(id, args?.value ?? args),
+  },
+  MainThreadWorkspace: {
+    $startFileSearch: findFiles,
+    async $checkExists(folders, includes, token) {
+      for (const folder of folders) {
+        const found = await findFiles(folder, { includePattern: includes, maxResults: 1 }, token);
+        if (found.length) return true;
+      }
+      return false;
+    },
+    async $save(uri, options) {
+      return !options?.saveAs && await docs.save(filePath(uri)) ? uri : undefined;
+    },
+    $isResourceTrusted: () => true,
+    $requestWorkspaceTrust: () => true,
+    $resolveProxy: () => undefined,
+    $loadCertificates: () => [],
+  },
+  MainThreadExtensionService: {
+    $getExtension: id => init.extensions.allExtensions.find(e => e.identifier.value.toLowerCase() === id.toLowerCase()),
+    $onExtensionActivationError: extensionError, $onExtensionRuntimeError: extensionError,
+    $setPerformanceMarks() {}, $onWillActivateExtension() {}, $onDidActivateExtension() {},
+  },
+  MainThreadConsole: { $logExtensionHostMessage: event => { log(event.arguments); } },
+  MainThreadErrors: { $onUnexpectedError: report },
+  MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
+  MainThreadWindow: { $getInitialState: () => ({ isFocused: true, isActive: true }) },
+  MainThreadFileSystem: { $ensureActivation() {} }, // The Node host supplies local fs.
+  // Registration notifications sent by the host at startup.
+  MainThreadLanguageModelTools: { $getTools: () => [] },
+  MainThreadDebugService: { $registerDebugTypes() {} },
+  MainThreadSearch: { $registerTextSearchProvider() {} },
+  MainThreadTask: { $registerTaskSystem() {}, $registerSupportedExecutions() {} },
+  MainThreadTerminalService: { $registerProcessSupport() {} },
+};
+for (const [name, service] of Object.entries(services)) rpc.set(MainContext[name], service);
+
+const host = new ExtensionHostMain({
+  onMessage: toHost.event, send: packet => queueMicrotask(() => toMain.fire(packet)),
+}, init, {
+  pid: process.pid,
+  exit(code) {
+    // Give Code - OSS's pending workspace lock write time to finish before
+    // its synchronous process-exit hook removes the lock.
+    process.exitCode = code;
+    setTimeout(() => process.exit(code), 100).unref();
+  },
+  fsExists: async path => existsSync(path), fsRealpath: fs.realpath,
+}, null);
+
+await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
+await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
+await ext.ExtHostWorkspace.$initializeWorkspace({
+  ...init.workspace, folders: [{ uri: URI.file(workspace), index: 0, name: init.workspace.name }],
+}, 1, true);
+send({ type: 'ready', extensions: info });
+
+const pending = new Set();
+function dispatch(task) {
+  pending.add(task);
+  task.catch(report).finally(() => pending.delete(task));
+}
+
+const events = {
+  ...docs.events, ...ui.events,
+  // A contributed view retains the text editor context just as it would
+  // when opened in a sidebar. A standalone webview panel takes it over.
+  blur() { if (!ui.isViewFocused()) return docs.events.blur(); },
+  result: reply => requests.get(reply.requestId)?.(reply),
+  // Commands may wait for responses from the same pipe. Never block the
+  // state queue on them. Document updates are ordered before the next result.
+  command({ id, args }) { dispatch(execute(id, args)); },
+  format({ path }) { dispatch(docs.format(path)); },
+  complete(event) { dispatch(docs.complete(event)); },
+};
+const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+for await (const line of input) {
+  try {
+    const event = JSON.parse(line);
+    if (!Object.hasOwn(events, event.type)) throw new Error('Unknown workbench event ' + event.type);
+    await events[event.type](event);
+  } catch (error) { report(error); }
+}
+// Commands already dispatched may finish without a client, but outstanding
+// native requests can no longer be answered. Keep teardown bounded.
+disconnected = true;
+for (const finish of requests.values()) finish();
+await Promise.race([Promise.allSettled(pending), delay(250, null, { ref: false })]);
+host.terminate('Workbench disconnected');

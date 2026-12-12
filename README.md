@@ -1,0 +1,88 @@
+# Code GPUI
+
+A native macOS editor for exploring VS Code compatibility. Rust and GPUI own the workbench, buffers, keyboard handling and terminal. A bundled Node.js 24 process runs the Code - OSS 1.150.0 extension host on demand. Scripted extension panels and sidebar views use macOS WKWebView.
+
+**Status** This is a working prototype with partial API coverage. Read the [extension compatibility matrix](host/README.md#compatibility) before depending on a particular extension.
+
+![GPUI workbench showing a Rust file in the native editor](docs/editor.png)
+
+## Try the local build
+
+From this directory, launch the bundled app with a saved Rust file and the [example extension](examples/workbench-extension).
+
+```sh
+"dist/Code GPUI.app/Contents/MacOS/code-gpui" . src/main.rs --extension examples/workbench-extension
+```
+
+1. Select a word, press **⇧⌘P**, and run **GPUI: Uppercase Selection**. Undo with **⌘Z**.
+2. Run **GPUI: Inspect Active Document**. The inspector opens a native WebKit panel. Select different text in the file, return to the inspector and press **Refresh**.
+3. Open a saved `.txt` file. Type `TO` and run **Trigger Suggest** to complete `TODO: `. **Format Document** trims trailing whitespace in plain text files.
+
+Launch with a folder alone to use the editor without a Node process. In the Extensions view, choose **Load Extension Directory…** or **Load from VSIX…**. Each command-line `--extension` takes one extension root or local VSIX. Load dependencies explicitly. Extensions are enabled for this session. Loading another extension in the UI restarts the host and closes extension panels.
+
+**Trust matters.** The host reports the workspace as trusted. Extensions can read files and run commands as your user. Only load extensions you trust in a workspace you trust. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
+
+## Build from source
+
+Use macOS with Xcode and the Metal toolchain, Rust via rustup, and Node.js 24 with npm. The project pins Rust 1.100.0. The first host build uses curl and tar to fetch and verify the pinned upstream sources.
+
+```sh
+# Native editor only
+cargo run --locked -- . src/main.rs
+
+# Enable extensions for development
+npm ci --prefix host
+npm run build --prefix host
+cargo run --locked -- . src/main.rs --extension examples/workbench-extension
+
+# Build the standalone local macOS bundle
+cargo build --locked --release
+scripts/package-macos.sh
+node scripts/smoke-package.mjs
+```
+
+See [packaging notes](scripts/README.md) for runtime lookup and signing. The generated app is signed ad hoc for local use.
+
+## Keyboard shortcuts
+
+| Action | macOS |
+| --- | --- |
+| Command Palette | ⇧⌘P or F1 |
+| Quick Open | ⌘P |
+| Go to Line/Column | ⌃G |
+| Open file / folder in a new window | ⌘O / ⇧⌘O |
+| New file / save / Save As | ⌘N / ⌘S / ⇧⌘S |
+| Find in editor / workspace | ⌘F / ⇧⌘F |
+| Explorer / Extensions | ⇧⌘E / ⇧⌘X |
+| Toggle sidebar / bottom panel | ⌘B / ⌘J |
+| Toggle integrated terminal | Control and backtick |
+| Problems / Output | ⇧⌘M / ⇧⌘U |
+| Format Document / Trigger Suggest | ⇧⌥F / ⌃Space |
+| Toggle word wrap | ⌥Z |
+
+![Command Palette in a GPUI window](docs/palette.png)
+
+## Architecture and limits
+
+- [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. Git operations are read-only. The terminal supports one session.
+- [Documents](src/document.rs) support UTF-8 text up to 16 MiB. The save path checks the original bytes before replacement, preserves a UTF-8 BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. There is no automatic reload for external changes or session recovery. Workspace search returns the first hit per line, up to 500 lines, and skips files over 5 MiB.
+- [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host sees one active file-backed editor and its primary selection. Unsaved untitled buffers stay local until saved.
+- [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON messages, session state and theme variables. Native webviews currently require macOS.
+- Full parity still requires more workbench services, including debugger and task integration, custom trees and editors, notebooks, authentication, remote and browser hosts, extension-contributed menus and themes, and broader language features. There is no Marketplace client. Large extensions may fail to activate or call unsupported services.
+
+## Verification
+
+```sh
+cargo test --locked
+cargo clippy --locked --all-targets --features smoke -- -D warnings
+npm test --prefix host
+npm run test:upstream --prefix host
+
+# Requires a macOS desktop session
+cargo run --locked --example webview_smoke
+CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
+```
+
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives keyboard shortcuts and tests editing, formatting, saving, completions, diagnostics, search, a sidebar view and a panel message round trip. It renders screenshots into `target/smoke`.
+
+The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

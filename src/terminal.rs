@@ -1,0 +1,601 @@
+//! A PTY running the user's shell, drawn as styled rows in the GPUI workbench.
+//! Only opening the terminal starts a process. Hiding it preserves the session.
+
+use gpui::{
+    App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, FontStyle,
+    FontWeight, HighlightStyle, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, Point, ScrollEvent, StyledText, UnderlineStyle, Window, div, font,
+    prelude::*, px, rgb,
+};
+use gpui_kit::component::input;
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use std::{
+    io::{ErrorKind, Read, Write},
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, mpsc},
+    thread,
+};
+use vt100::{Color, Parser, Screen};
+
+const FONT: &str = if cfg!(target_os = "macos") {
+    "Menlo"
+} else if cfg!(windows) {
+    "Consolas"
+} else {
+    "monospace"
+};
+const FONT_SIZE: f32 = 13.;
+const LINE: f32 = 18.;
+const BG: u32 = 0x181818;
+const FG: u32 = 0xcccccc;
+
+struct Replies(mpsc::Sender<String>);
+
+impl vt100::Callbacks for Replies {
+    // Cursor position queries are common during shell prompt initialization.
+    fn unhandled_csi(
+        &mut self,
+        screen: &mut Screen,
+        prefix: Option<u8>,
+        _: Option<u8>,
+        params: &[&[u16]],
+        suffix: char,
+    ) {
+        if prefix.is_none() && suffix == 'n' && params == [&[6_u16]] {
+            let (row, col) = screen.cursor_position();
+            let _ = self.0.send(format!("\x1b[{};{}R", row + 1, col + 1));
+        }
+    }
+}
+
+struct Session {
+    master: Box<dyn MasterPty + Send>,
+    child: Option<Box<dyn Child + Send + Sync>>,
+    input: mpsc::Sender<String>,
+    parser: Arc<Mutex<Parser<Replies>>>,
+}
+
+impl Session {
+    fn start(root: &Path, size: PtySize) -> anyhow::Result<(Self, async_channel::Receiver<()>)> {
+        Self::spawn(root, size, CommandBuilder::new_default_prog())
+    }
+
+    fn spawn(
+        root: &Path,
+        size: PtySize,
+        mut command: CommandBuilder,
+    ) -> anyhow::Result<(Self, async_channel::Receiver<()>)> {
+        anyhow::ensure!(root.is_dir(), "Terminal working directory is unavailable");
+        let pair = native_pty_system().openpty(size)?;
+        let mut reader = pair.master.try_clone_reader()?;
+        let mut writer = pair.master.take_writer()?;
+        command.cwd(root);
+        command.env("TERM", "xterm-256color");
+        command.env("COLORTERM", "truecolor");
+        command.env("TERM_PROGRAM", "code-gpui");
+        let child = pair.slave.spawn_command(command)?;
+        drop(pair.slave);
+
+        let (input, keys) = mpsc::channel::<String>();
+        thread::spawn(move || {
+            for text in keys {
+                if writer.write_all(text.as_bytes()).is_err() {
+                    break;
+                }
+            }
+        });
+
+        // Keep PTY reads, ANSI parsing, and potentially blocking writes off
+        // the UI thread. One pending redraw covers all buffered output.
+        let parser = Arc::new(Mutex::new(Parser::new_with_callbacks(
+            size.rows,
+            size.cols,
+            3000,
+            Replies(input.clone()),
+        )));
+        let output = parser.clone();
+        let (invalidate, changed) = async_channel::bounded(1);
+        thread::spawn(move || {
+            let mut buf = [0; 8192];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(len) => {
+                        output.lock().unwrap().process(&buf[..len]);
+                        if matches!(
+                            invalidate.try_send(()),
+                            Err(async_channel::TrySendError::Closed(_))
+                        ) {
+                            break;
+                        }
+                    }
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+        Ok((
+            Self {
+                master: pair.master,
+                child: Some(child),
+                input,
+                parser,
+            },
+            changed,
+        ))
+    }
+
+    fn close(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            // Some platforms give the shell a grace period after SIGHUP.
+            thread::spawn(move || {
+                if let Ok(None) = child.try_wait() {
+                    let _ = child.kill();
+                }
+                let _ = child.wait();
+            });
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+type Position = (u16, u16);
+
+pub struct Terminal {
+    root: PathBuf,
+    focus: FocusHandle,
+    session: Session,
+    bounds: Bounds<Pixels>,
+    advance: Pixels,
+    scroll_remainder: f32,
+    anchor: Option<Position>,
+    selection: Range<Position>,
+}
+
+impl Terminal {
+    pub fn open(root: &Path, window: &mut Window, cx: &mut App) -> anyhow::Result<Entity<Self>> {
+        let (session, changed) = Session::start(root, PtySize::default())?;
+        let text = window.text_system();
+        let advance = text
+            .layout_width(text.resolve_font(&font(FONT)), px(FONT_SIZE), '0')
+            .max(px(1.));
+        Ok(cx.new(|cx| {
+            Self::watch(changed, cx);
+            Self {
+                root: root.to_owned(),
+                focus: cx.focus_handle(),
+                session,
+                bounds: Bounds::default(),
+                advance,
+                scroll_remainder: 0.,
+                anchor: None,
+                selection: (0, 0)..(0, 0),
+            }
+        }))
+    }
+
+    fn watch(changed: async_channel::Receiver<()>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            while changed.recv().await.is_ok() {
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.session.close();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn size(&self) -> PtySize {
+        PtySize {
+            rows: ((self.bounds.size.height / px(LINE)) as u16).max(2),
+            cols: ((self.bounds.size.width / self.advance) as u16).max(2),
+            pixel_width: f32::from(self.advance).round() as u16,
+            pixel_height: LINE as u16,
+        }
+    }
+
+    fn resize(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.bounds = bounds;
+        let size = self.size();
+        let mut parser = self.session.parser.lock().unwrap();
+        if parser.screen().size() == (size.rows, size.cols) {
+            return;
+        }
+        let _ = self.session.master.resize(size);
+        parser.screen_mut().set_size(size.rows, size.cols);
+        self.selection = (0, 0)..(0, 0);
+        self.anchor = None;
+        let weak = cx.weak_entity();
+        window.on_next_frame(move |_, cx| {
+            let _ = weak.update(cx, |_, cx| cx.notify());
+        });
+    }
+
+    fn position(&self, point: Point<Pixels>) -> Position {
+        let local = point - self.bounds.origin;
+        let size = self.size();
+        let row = ((local.y / px(LINE)) as u16).min(size.rows - 1);
+        let col = ((local.x / self.advance).round() as u16).min(size.cols);
+        (row, col)
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        let key = stroke.key.as_str();
+        let m = stroke.modifiers;
+        let clipboard = m.platform || m.control && m.shift;
+        if self.session.child.is_none() && key == "enter" {
+            match Session::start(&self.root, self.size()) {
+                Ok((session, changed)) => {
+                    self.session = session;
+                    Self::watch(changed, cx);
+                    self.selection = (0, 0)..(0, 0);
+                }
+                Err(_) => window.play_system_bell(),
+            }
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        if clipboard && key == "c" {
+            self.copy(&input::Copy, window, cx);
+        } else if clipboard && key == "v" {
+            self.paste(&input::Paste, window, cx);
+        } else {
+            let application_cursor = self
+                .session
+                .parser
+                .lock()
+                .unwrap()
+                .screen()
+                .application_cursor();
+            let Some(text) = encode_key(stroke, application_cursor) else {
+                return;
+            };
+            self.send(text, cx);
+        }
+        cx.stop_propagation();
+    }
+
+    fn copy(&mut self, _: &input::Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.selection.is_empty() {
+            let (a, b) = (self.selection.start, self.selection.end);
+            let text = self
+                .session
+                .parser
+                .lock()
+                .unwrap()
+                .screen()
+                .contents_between(a.0, a.1, b.0, b.1);
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn paste(&mut self, _: &input::Paste, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            let bracketed = self
+                .session
+                .parser
+                .lock()
+                .unwrap()
+                .screen()
+                .bracketed_paste();
+            self.send(paste(text, bracketed), cx);
+        }
+    }
+
+    fn send(&mut self, text: String, cx: &mut Context<Self>) {
+        self.session
+            .parser
+            .lock()
+            .unwrap()
+            .screen_mut()
+            .set_scrollback(0);
+        let _ = self.session.input.send(text);
+        self.selection = (0, 0)..(0, 0);
+        cx.notify();
+    }
+
+    fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_remainder += event.delta.pixel_delta(px(LINE)).y / px(LINE);
+        let delta = self.scroll_remainder.trunc() as isize;
+        self.scroll_remainder -= delta as f32;
+        if delta != 0 {
+            let mut parser = self.session.parser.lock().unwrap();
+            let screen = parser.screen_mut();
+            screen.set_scrollback(screen.scrollback().saturating_add_signed(delta));
+            self.selection = (0, 0)..(0, 0);
+            cx.notify();
+        }
+        cx.stop_propagation();
+    }
+}
+
+impl Focusable for Terminal {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Terminal {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let closed = self.session.child.is_none();
+        let parser = self.session.parser.lock().unwrap();
+        let screen = parser.screen();
+        let show_cursor = !closed
+            && !screen.hide_cursor()
+            && screen.scrollback() == 0
+            && self.focus.is_focused(window);
+        let cursor = show_cursor.then(|| screen.cursor_position());
+        let rows = (0..screen.size().0).map(|row| {
+            div()
+                .h(px(LINE))
+                .child(render_row(screen, row, cursor, &self.selection))
+        });
+        div()
+            .size_full()
+            .overflow_hidden()
+            .relative()
+            .px(px(16.))
+            .py(px(5.))
+            .bg(rgb(BG))
+            .text_color(rgb(FG))
+            .font_family(FONT)
+            .text_size(px(FONT_SIZE))
+            .line_height(px(LINE))
+            .whitespace_nowrap()
+            .key_context("Terminal")
+            .track_focus(&self.focus)
+            .cursor(CursorStyle::IBeam)
+            .on_action(cx.listener(Self::copy))
+            .on_action(cx.listener(Self::paste))
+            .on_key_down(cx.listener(Self::key_down))
+            .on_scroll(cx.listener(Self::scroll))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus, cx);
+                    let at = this.position(e.position);
+                    this.anchor = Some(at);
+                    this.selection = at..at;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                if let Some(a) = this.anchor {
+                    let b = this.position(e.position);
+                    this.selection = a.min(b)..a.max(b);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.anchor = None),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.anchor = None),
+            )
+            .on_children_prepainted(cx.processor(
+                |this, bounds: Vec<Bounds<Pixels>>, window, cx| this.resize(bounds[0], window, cx),
+            ))
+            .child(div().size_full().overflow_hidden().children(rows))
+            .when(closed, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .w_full()
+                        .px(px(16.))
+                        .bg(rgb(0x252526))
+                        .child("Shell exited. Press Enter to restart."),
+                )
+            })
+    }
+}
+
+fn paste(text: String, bracketed: bool) -> String {
+    // A pasted escape must not be able to terminate bracketed paste early.
+    let text = text
+        .replace(['\x1b', '\0'], "")
+        .replace("\r\n", "\n")
+        .replace('\n', "\r");
+    if bracketed {
+        format!("\x1b[200~{text}\x1b[201~")
+    } else {
+        text
+    }
+}
+
+fn encode_key(stroke: &Keystroke, application_cursor: bool) -> Option<String> {
+    let m = stroke.modifiers;
+    if m.platform {
+        return None;
+    }
+    let key = stroke.key.as_str();
+    if m.control && key.len() == 1 {
+        let byte = key.as_bytes()[0].to_ascii_uppercase();
+        if (b'@'..=b'_').contains(&byte) {
+            return Some(char::from(byte & 0x1f).to_string());
+        }
+        return None;
+    }
+    let bytes = match key {
+        "enter" => "\r",
+        "backspace" => "\x7f",
+        "escape" => "\x1b",
+        "tab" if m.shift => "\x1b[Z",
+        "tab" => "\t",
+        "space" if m.control => "\0",
+        "space" => " ",
+        "delete" => "\x1b[3~",
+        "pageup" => "\x1b[5~",
+        "pagedown" => "\x1b[6~",
+        "up" | "down" | "left" | "right" | "home" | "end" => {
+            let code = match key {
+                "up" => 'A',
+                "down" => 'B',
+                "right" => 'C',
+                "left" => 'D',
+                "home" => 'H',
+                _ => 'F',
+            };
+            let mods = 1 + u8::from(m.shift) + 2 * u8::from(m.alt) + 4 * u8::from(m.control);
+            let prefix = if application_cursor { 'O' } else { '[' };
+            return Some(if mods == 1 {
+                format!("\x1b{prefix}{code}")
+            } else {
+                format!("\x1b[1;{mods}{code}")
+            });
+        }
+        _ => stroke
+            .key_char
+            .as_deref()
+            .or_else(|| (key.chars().count() == 1).then_some(key))?,
+    };
+    Some(bytes.to_owned())
+}
+
+fn render_row(
+    screen: &Screen,
+    row: u16,
+    cursor: Option<Position>,
+    selection: &Range<Position>,
+) -> StyledText {
+    let mut text = String::new();
+    let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+    for col in 0..screen.size().1 {
+        let Some(cell) = screen.cell(row, col) else {
+            break;
+        };
+        if cell.is_wide_continuation() {
+            continue;
+        }
+        let start = text.len();
+        text.push_str(if cell.has_contents() {
+            cell.contents()
+        } else {
+            " "
+        });
+        let mut fg = color(cell.fgcolor(), FG);
+        let mut bg = color(cell.bgcolor(), BG);
+        if cell.inverse() {
+            std::mem::swap(&mut fg, &mut bg);
+        }
+        if cursor == Some((row, col)) {
+            (fg, bg) = (BG, FG);
+        } else if selection.contains(&(row, col)) {
+            bg = 0x264f78;
+        }
+        let style = HighlightStyle {
+            color: Some(rgb(fg).into()),
+            background_color: (bg != BG).then(|| rgb(bg).into()),
+            font_weight: cell.bold().then_some(FontWeight::BOLD),
+            font_style: cell.italic().then_some(FontStyle::Italic),
+            underline: cell.underline().then_some(UnderlineStyle {
+                thickness: px(1.),
+                ..Default::default()
+            }),
+            fade_out: cell.dim().then_some(0.45),
+            ..Default::default()
+        };
+        if let Some((range, previous)) = runs.last_mut()
+            && *previous == style
+        {
+            range.end = text.len();
+        } else {
+            runs.push((start..text.len(), style));
+        }
+    }
+    StyledText::new(text).with_highlights(runs)
+}
+
+fn color(value: Color, default: u32) -> u32 {
+    const ANSI: [u32; 16] = [
+        0x000000, 0xcd3131, 0x0dbc79, 0xe5e510, 0x2472c8, 0xbc3fbc, 0x11a8cd, 0xe5e5e5, 0x666666,
+        0xf14c4c, 0x23d18b, 0xf5f543, 0x3b8eea, 0xd670d6, 0x29b8db, 0xffffff,
+    ];
+    match value {
+        Color::Default => default,
+        Color::Rgb(r, g, b) => u32::from_be_bytes([0, r, g, b]),
+        Color::Idx(n @ 0..=15) => ANSI[n as usize],
+        Color::Idx(n @ 16..=231) => {
+            let i = n - 16;
+            let level = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
+            u32::from_be_bytes([0, level(i / 36), level(i / 6 % 6), level(i % 6)])
+        }
+        Color::Idx(n) => (8 + 10 * u32::from(n - 232)) * 0x010101,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_a_real_pty_in_the_requested_directory() {
+        use std::time::{Duration, Instant};
+
+        // Invoke pwd directly to avoid loading the user's shell configuration.
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().canonicalize().unwrap();
+        let size = PtySize {
+            cols: 256,
+            ..Default::default()
+        };
+        let (session, changed) =
+            Session::spawn(&path, size, CommandBuilder::new("/bin/pwd")).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !changed.is_closed() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            session.parser.lock().unwrap().screen().contents(),
+            path.to_string_lossy()
+        );
+    }
+
+    #[test]
+    fn sends_control_and_cursor_keys_without_eating_window_shortcuts() {
+        let key = |stroke, application| encode_key(&Keystroke::parse(stroke).unwrap(), application);
+        assert_eq!(key("ctrl-c", false).as_deref(), Some("\x03"));
+        assert_eq!(key("cmd-p", false), None);
+        assert_eq!(key("left", false).as_deref(), Some("\x1b[D"));
+        assert_eq!(key("up", true).as_deref(), Some("\x1bOA"));
+        assert_eq!(key("ctrl-right", false).as_deref(), Some("\x1b[1;5C"));
+    }
+
+    #[test]
+    fn wraps_bracketed_pastes_and_normalizes_line_breaks() {
+        assert_eq!(paste("a\r\nb\n".into(), false), "a\rb\r");
+        assert_eq!(
+            paste("a\x1b[201~b".into(), true),
+            "\x1b[200~a[201~b\x1b[201~"
+        );
+    }
+
+    #[test]
+    fn responds_to_cursor_queries_and_maps_ansi_colors() {
+        let (input, keys) = mpsc::channel();
+        let mut parser = Parser::new_with_callbacks(4, 40, 10, Replies(input));
+        parser.process(b"\x1b[38;5;196mred\x1b[0m\r\n> \x1b[6n");
+        assert_eq!(keys.try_recv().unwrap(), "\x1b[2;3R");
+        let screen = parser.screen();
+        assert_eq!(color(screen.cell(0, 0).unwrap().fgcolor(), FG), 0xff0000);
+        assert_eq!(screen.contents_between(0, 0, 1, 1), "red\n>");
+        assert_eq!(color(Color::Idx(255), FG), 0xeeeeee);
+        assert_eq!(color(Color::Rgb(1, 2, 3), FG), 0x010203);
+    }
+}

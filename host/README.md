@@ -1,0 +1,76 @@
+# Node extension host
+
+This workbench loads explicitly selected desktop extensions in a Node.js child process. The [Code - OSS 1.150.0 extension host](https://github.com/microsoft/vscode/tree/1.150.0/src/vs/workbench/api) provides the actual `vscode` module, activation, API objects and extension lifecycle. GPUI owns the workbench and buffers. Native webviews render extension HTML.
+
+**Trust both the extension and the workspace before launching.** Extensions can read files, start processes and use the network with your account's privileges. The child process isolates the UI from extension failures but provides no security sandbox. The workspace is reported as trusted. There is no automatic scan of your VS Code profile, workspace extension recommendations or marketplace.
+
+## Build and test
+
+From the repository root, use Node.js 24, npm, curl and tar.
+
+```sh
+npm ci --prefix host
+npm run build --prefix host
+npm test --prefix host
+cargo run -- . --extension examples/workbench-extension
+```
+
+Open a saved file and run **GPUI: Inspect Active Document** from the Command Palette. Pass `--extension` again for other trusted extension directories or VSIX files. A directory must contain the manifest, compiled entry point and any runtime dependencies. The Rust launcher extracts VSIX files for the session. The host never runs an extension's install scripts.
+
+The first build fetches the pinned GitHub source archive and verifies its SHA-256. Subsequent builds use `host/.cache`. The generated `host/dist/host.mjs` includes the [Microsoft MIT notice](CODE-OSS-LICENSE.txt). Keep the production npm dependencies next to `dist` when packaging. See [macOS packaging](../scripts/README.md). Use `CODE_GPUI_NODE` to select a Node executable in development. Storage defaults to `~/.code-gpui` and can be relocated with `CODE_GPUI_DATA_DIR`.
+
+The local tests launch the real process with temporary workspaces and isolated state. A separate optional network test downloads checksum-pinned manifests and TypeScript entry points from [Microsoft's extension samples](https://github.com/microsoft/vscode-extension-samples/tree/ea85cf9019d7d777b666445e6988a712096e0cd9), compiles them with esbuild and runs them unmodified in one host.
+
+```sh
+npm run test:upstream --prefix host
+```
+
+It checks Hello World, completion suggestions, Cat Coding webview messages and Calico Colors view activation plus editor edits. This test exercises the host protocol. Rendering and resource loading require a native webview.
+
+## Compatibility
+
+The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extensionHostMain.ts) with a second upstream RPC endpoint in the same process. Both sides share one version of the [private protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Two build adapters route output to the workbench and generate `vscode-resource://local/…` URLs for native webviews. The upstream API surface is broader than the services implemented by this workbench.
+
+| Area | Implemented scope |
+| --- | --- |
+| Activation | CommonJS and ES modules, manifest commands, startup, language events, webview views and explicitly supplied dependencies |
+| Workspace | One local folder, local filesystem, basic glob search, configuration defaults and startup JSONC settings, workspace and global extension state |
+| Editor | Saved file tabs, changes, active document and selection, open and save requests, single-buffer text edits, basic snippets, diagnostics, manual completions and formatting |
+| UI | Notifications, action prompts, single-choice quick picks, plain text input, status items and output |
+| Webviews | Panels, contributed views via `<viewId>.focus` in the sidebar, script options, local resource roots, JSON messages, visibility, reveal and disposal |
+
+The native bridge currently tracks one visible editor and one selection. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Multi-file transactions are rejected. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webview restore across restarts and binary postMessage payloads are unavailable. Output channels share one log.
+
+Other gaps include browser-only extensions, remote hosts, extension menus and context keys, custom tree views, authentication and secret storage, language service features beyond the table, extension-controlled terminals, debugging, notebooks, theming and custom editors. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+
+## GPUI protocol
+
+One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdout. Console logs are forwarded on stderr. Closing stdin starts extension deactivation. All coordinates use zero-based lines and UTF-16 characters. Paths are absolute. The numeric `requestId` correlates workbench replies. IDs for commands, panels and status entries are strings.
+
+| From GPUI | Fields and behavior |
+| --- | --- |
+| `document` | `path, text, languageId, version, dirty, active, anchor, activePosition` opens or updates a snapshot |
+| `selection` | `path, anchor, activePosition` where both positions contain `line, character` |
+| `save`, `close` | `path` identifies the saved or closed document |
+| `blur` | No active text editor, except while a contributed view has focus |
+| `command` | `id, args` activates and executes a command |
+| `format`, `complete` | Both take `path`. Completion additionally takes `version, position` |
+| `panelFocus` | `id` is the current panel or null and `sidebar` identifies the visible contributed view. Send before `blur` or the new active document |
+| `webviewMessage`, `dispose` | `id` identifies the panel. Messages include `message` |
+| `result` | `requestId, ok, value?` replies to an open, edit, save request or picker |
+
+| From the host | Fields and behavior |
+| --- | --- |
+| `ready` | `extensions` lists `id, name, version, commands`. Each command has `id, title` |
+| `message`, `output` | `text`. Messages include `level` of `info`, `warn` or `error` |
+| `open`, `saveRequest` | `requestId, path` requests a native open or save |
+| `edit` | `requestId, path, version, text` proposes a full replacement against an exact base version |
+| `selection` | `path, anchor, activePosition` requests the native selection |
+| `pick` | `requestId, title?, placeholder?, items?`. Return the selected numeric handle, or a string when items are absent. Cancel with `ok: false` |
+| `panel` | `id, title, html, enableScripts, roots, viewId?` creates or updates a webview |
+| `postMessage`, `reveal`, `dispose` | `id` identifies the panel. Messages include `message` |
+| `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
+| `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |
+| `completions` | `path, version, items` returns `label, detail?, insertText, start, end` suggestions |
+
+GPUI validates proposed edits against the current buffer version. For successful opens, edits and saves, send the matching document or save event before the result. This keeps a command awaiting an edit synchronized with the updated document. Workbench state changes are serialized, while commands and provider calls may wait for replies on the same pipe.

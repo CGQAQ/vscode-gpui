@@ -1,0 +1,42 @@
+//! A panel is a GPUI element. GPUI handles clipping, keyboard routing, overlays,
+//! and hiding the underlying NSView when a different tab is selected.
+use anyhow::Result;
+use gpui::{AnyElement, App, Window};
+use serde_json::Value;
+use std::path::PathBuf;
+
+#[cfg(target_os = "macos")]
+#[path = "webview/macos.rs"]
+mod macos;
+
+#[cfg(target_os = "macos")]
+pub use macos::Panel;
+
+#[cfg(not(target_os = "macos"))]
+pub enum Panel {}
+
+#[cfg(not(target_os = "macos"))]
+impl Panel {
+    pub fn new(
+        _: &mut Window,
+        _: &mut App,
+        _: &str,
+        _: bool,
+        _: Vec<PathBuf>,
+        _: impl Fn(Value) + 'static,
+    ) -> Result<Self> {
+        anyhow::bail!("Native webview panels currently require macOS")
+    }
+
+    pub fn set_html(&mut self, _: &str) -> Result<()> {
+        match *self {}
+    }
+
+    pub fn element(&self) -> AnyElement {
+        match *self {}
+    }
+
+    pub fn post_message(&self, _: &Value) -> Result<()> {
+        match *self {}
+    }
+}

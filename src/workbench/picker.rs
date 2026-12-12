@@ -1,0 +1,287 @@
+use super::*;
+
+pub(super) enum Picker {
+    Commands,
+    Files,
+    Line,
+    Extension {
+        request_id: u64,
+        title: Option<String>,
+        placeholder: Option<String>,
+        items: Option<Vec<host::PickItem>>,
+    },
+    Completions {
+        path: PathBuf,
+        version: u64,
+        items: Vec<host::Completion>,
+    },
+}
+
+impl Picker {
+    pub(super) fn prompt(&self) -> &str {
+        match self {
+            Self::Commands => "Type the name of a command to run",
+            Self::Files => "Search files by name",
+            Self::Line => "Go to Line/Column (e.g. 15:3)",
+            Self::Extension { placeholder, .. } => placeholder.as_deref().unwrap_or(""),
+            Self::Completions { .. } => "Select a suggestion",
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Choice {
+    pub title: String,
+    pub detail: String,
+    index: usize,
+    score: usize,
+}
+
+fn score(label: &str, query: &str) -> Option<usize> {
+    if query.is_empty() {
+        return Some(0);
+    }
+    let label = label.to_lowercase();
+    if let Some(at) = label.find(query) {
+        return Some(at);
+    }
+    let mut tail = label.as_str();
+    for needle in query.chars() {
+        let index = tail.find(needle)?;
+        tail = &tail[index + needle.len_utf8()..];
+    }
+    Some(1024 + label.len() - tail.len())
+}
+
+impl Workbench {
+    pub(super) fn run_search(&mut self, cx: &mut Context<Self>) {
+        let query = self.search.read(cx).value();
+        self.search_task = None;
+        self.matches.clear();
+        self.searching = !query.is_empty();
+        cx.notify();
+        if !self.searching {
+            return;
+        }
+        let root = self.workspace.root.clone();
+        self.search_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(220))
+                .await;
+            let hits = cx
+                .background_spawn(async move { workspace::search(&root, &query) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.searching = false;
+                this.matches = hits;
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(super) fn quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick(Picker::Files, window, cx);
+        let root = self.workspace.root.clone();
+        let index = cx.background_spawn(async move { workspace::list_files(&root) });
+        cx.spawn(async move |this, cx| {
+            let files = index.await;
+            let _ = this.update(cx, |this, cx| {
+                this.quick_files = files;
+                if matches!(this.picker, Some(Picker::Files)) {
+                    this.filter(cx)
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn pick(&mut self, picker: Picker, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.is_some() {
+            self.dismiss(window, cx)
+        }
+        self.query.update(cx, |q, cx| {
+            q.set_placeholder(picker.prompt().to_string(), window, cx);
+            q.set_value("", window, cx);
+            q.focus(window, cx);
+        });
+        self.picker = Some(picker);
+        self.filter(cx);
+    }
+    pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Picker::Extension { request_id, .. }) = self.picker.take() {
+            self.reply(request_id, false, Value::Null);
+        }
+        self.focus_editor(window, cx);
+        cx.notify();
+    }
+
+    fn contributions(&self) -> impl Iterator<Item = &host::Contribution> {
+        self.extensions.iter().flat_map(|ext| &ext.commands)
+    }
+    pub(super) fn filter(&mut self, cx: &mut Context<Self>) {
+        let Some(picker) = &self.picker else { return };
+        let query = self.query.read(cx).value().to_lowercase();
+        let mut list = vec![];
+        let mut add = |i, title: &str, detail: &str| {
+            let key =
+                score(title, &query).or_else(|| score(detail, &query).map(|rank| rank + 2048));
+            if let Some(score) = key {
+                list.push(Choice {
+                    index: i,
+                    title: title.to_owned(),
+                    detail: detail.to_owned(),
+                    score,
+                });
+            }
+        };
+        match picker {
+            Picker::Commands => {
+                for (i, (_, title, key)) in COMMANDS.iter().enumerate() {
+                    let shortcut = key
+                        .replace("cmd-", "⌘")
+                        .replace("ctrl-", "⌃")
+                        .replace("shift-", "⇧")
+                        .replace("alt-", "⌥")
+                        .to_uppercase();
+                    add(i, title, &shortcut);
+                }
+                for (i, cmd) in self.contributions().enumerate() {
+                    add(COMMANDS.len() + i, &cmd.title, &cmd.id)
+                }
+            }
+            Picker::Files => {
+                for (i, path) in self.quick_files.iter().enumerate() {
+                    let relative = path.strip_prefix(&self.workspace.root).unwrap_or(path);
+                    add(i, &name(path), &relative.to_string_lossy());
+                    if query.is_empty() && i >= 199 {
+                        break;
+                    }
+                }
+            }
+            Picker::Extension {
+                items: Some(items), ..
+            } => {
+                for item in items {
+                    add(
+                        item.handle,
+                        &item.label,
+                        item.description.as_deref().unwrap_or(""),
+                    );
+                }
+            }
+            Picker::Completions { items, .. } => {
+                for (ix, item) in items.iter().enumerate() {
+                    add(ix, &item.label, item.detail.as_deref().unwrap_or(""));
+                }
+            }
+            _ => {}
+        }
+        list.sort_by_key(|c| c.score);
+        list.truncate(200);
+        self.choices = list;
+        self.selected = 0;
+        self.choice_scroll.scroll_to_item(0, ScrollStrategy::Top);
+        cx.notify();
+    }
+
+    pub(super) fn choose(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let item = self.choices.get(ix).map(|choice| choice.index);
+        let query = self.query.read(cx).value();
+        let Some(picker) = self.picker.take() else {
+            return;
+        };
+        self.focus_editor(window, cx);
+        match picker {
+            Picker::Commands => {
+                if let Some(i) = item {
+                    if let Some((id, _, _)) = COMMANDS.get(i) {
+                        self.command(&Cmd(id), window, cx)
+                    } else if let Some(cmd) = self.contributions().nth(i - COMMANDS.len()) {
+                        self.execute(&cmd.id);
+                    }
+                }
+            }
+            Picker::Files => {
+                if let Some(path) = item.and_then(|ix| self.quick_files.get(ix)).cloned() {
+                    self.open_file(&path, None, window, cx);
+                }
+            }
+            Picker::Line => {
+                let mut nums = query
+                    .split(':')
+                    .map(|s| s.trim().parse::<usize>().unwrap_or(1).saturating_sub(1));
+                let pos = Pos {
+                    line: nums.next().unwrap_or_default(),
+                    character: nums.next().unwrap_or_default(),
+                };
+                self.set_selection(self.active, pos, pos, cx);
+            }
+            Picker::Extension {
+                request_id, items, ..
+            } => {
+                if items.is_none() {
+                    self.reply(request_id, true, json!(query.as_ref()));
+                } else {
+                    self.reply(request_id, item.is_some(), json!(item));
+                }
+            }
+            Picker::Completions {
+                path,
+                version,
+                items,
+            } => {
+                if let Some(entry) = item.and_then(|ix| items.get(ix))
+                    && self.active_path() == Some(&path)
+                    && let Some(doc) = self.tabs[self.active].doc()
+                    && doc.version == version
+                {
+                    self.set_selection(self.active, entry.start, entry.end, cx);
+                    doc.editor
+                        .update(cx, |s, cx| s.replace(entry.insert_text.clone(), window, cx));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn capture(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = event.keystroke.key.as_str();
+        let count = self.choices.len();
+        if self.picker.is_some() {
+            match key {
+                "escape" => self.dismiss(window, cx),
+                "enter" => self.choose(self.selected, window, cx),
+                "up" | "down" if count > 0 => {
+                    self.selected =
+                        (self.selected + if key == "up" { count - 1 } else { 1 }) % count;
+                    self.choice_scroll
+                        .scroll_to_item(self.selected, ScrollStrategy::Nearest);
+                }
+                _ => return,
+            }
+        } else if key == "escape" && self.toast.is_some() {
+            self.toast = None
+        } else {
+            return;
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn direct_match_beats_subsequence() {
+        assert!(score("RUST", "rust") < score("run set", "rust"));
+        assert_eq!(score("draft", "dft"), Some(1029));
+        assert!(score("中文", "文中").is_none());
+    }
+}

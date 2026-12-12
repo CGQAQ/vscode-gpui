@@ -1,0 +1,35 @@
+//! Microsoft Codicons, see assets/codicons/LICENSE.
+pub const ADD: &[u8] = include_bytes!("../../assets/codicons/add.svg");
+pub const ARROW_LEFT: &[u8] = include_bytes!("../../assets/codicons/arrow-left.svg");
+pub const ARROW_RIGHT: &[u8] = include_bytes!("../../assets/codicons/arrow-right.svg");
+pub const BELL: &[u8] = include_bytes!("../../assets/codicons/bell.svg");
+pub const CHEVRON_DOWN: &[u8] = include_bytes!("../../assets/codicons/chevron-down.svg");
+pub const CHEVRON_RIGHT: &[u8] = include_bytes!("../../assets/codicons/chevron-right.svg");
+pub const CIRCLE_FILLED: &[u8] = include_bytes!("../../assets/codicons/circle-filled.svg");
+pub const CLOSE: &[u8] = include_bytes!("../../assets/codicons/close.svg");
+pub const CODE: &[u8] = include_bytes!("../../assets/codicons/code.svg");
+pub const ELLIPSIS: &[u8] = include_bytes!("../../assets/codicons/ellipsis.svg");
+pub const ERROR: &[u8] = include_bytes!("../../assets/codicons/error.svg");
+pub const EXTENSIONS: &[u8] = include_bytes!("../../assets/codicons/extensions.svg");
+pub const FILE: &[u8] = include_bytes!("../../assets/codicons/file.svg");
+pub const FILES: &[u8] = include_bytes!("../../assets/codicons/files.svg");
+pub const FOLDER_OPENED: &[u8] = include_bytes!("../../assets/codicons/folder-opened.svg");
+pub const GEAR: &[u8] = include_bytes!("../../assets/codicons/gear.svg");
+pub const GIT_BRANCH: &[u8] = include_bytes!("../../assets/codicons/git-branch.svg");
+pub const GO_TO_FILE: &[u8] = include_bytes!("../../assets/codicons/go-to-file.svg");
+pub const INFO: &[u8] = include_bytes!("../../assets/codicons/info.svg");
+pub const JSON: &[u8] = include_bytes!("../../assets/codicons/json.svg");
+pub const LAYOUT_PANEL: &[u8] = include_bytes!("../../assets/codicons/layout-panel.svg");
+pub const LAYOUT_SIDEBAR_LEFT: &[u8] =
+    include_bytes!("../../assets/codicons/layout-sidebar-left.svg");
+pub const MARKDOWN: &[u8] = include_bytes!("../../assets/codicons/markdown.svg");
+pub const NEW_FILE: &[u8] = include_bytes!("../../assets/codicons/new-file.svg");
+pub const PREVIEW: &[u8] = include_bytes!("../../assets/codicons/preview.svg");
+pub const REFRESH: &[u8] = include_bytes!("../../assets/codicons/refresh.svg");
+pub const REMOTE: &[u8] = include_bytes!("../../assets/codicons/remote.svg");
+pub const SEARCH: &[u8] = include_bytes!("../../assets/codicons/search.svg");
+pub const SETTINGS_GEAR: &[u8] = include_bytes!("../../assets/codicons/settings-gear.svg");
+pub const SOURCE_CONTROL: &[u8] = include_bytes!("../../assets/codicons/source-control.svg");
+pub const TERMINAL: &[u8] = include_bytes!("../../assets/codicons/terminal.svg");
+pub const TRASH: &[u8] = include_bytes!("../../assets/codicons/trash.svg");
+pub const WARNING: &[u8] = include_bytes!("../../assets/codicons/warning.svg");

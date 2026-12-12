@@ -1,0 +1,331 @@
+use super::*;
+use host::Event;
+
+impl Workbench {
+    pub(super) fn send(&self, value: Value) {
+        if let Some(host) = &self.host {
+            host.send(value);
+        }
+    }
+
+    pub(super) fn reply(&self, request: u64, ok: bool, value: Value) {
+        self.send(json!({"type":"result","requestId":request,"ok":ok,"value":value}));
+    }
+
+    pub(super) fn execute(&self, id: &str) {
+        self.send(json!({"type":"command","id":id,"args":[]}));
+    }
+
+    pub(super) fn complete(&mut self, cx: &mut Context<Self>) {
+        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
+            && doc.path.is_some()
+            && self.host.is_some()
+        {
+            self.send(json!({"type":"complete","path":doc.path,"version":doc.version,"position":doc.selection.1}));
+        } else {
+            self.message(
+                "info",
+                "Open a saved document and load a completion provider first.",
+                cx,
+            )
+        }
+    }
+
+    pub(super) fn start_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.extension_paths.is_empty() {
+            return;
+        }
+        let (host, events) = match Host::start(&self.workspace.root, &self.extension_paths) {
+            Ok(pair) => pair,
+            Err(err) => {
+                self.message("error", format!("{err:#}"), cx);
+                self.extension_paths.pop();
+                return;
+            }
+        };
+        self.host_task = None;
+        self.clear_host(window, cx);
+        self.host = Some(host);
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            if let Some(doc) = tab.doc()
+                && doc.path.is_some()
+            {
+                self.send(doc.snapshot(ix == self.active))
+            }
+        }
+        self.host_task = Some(cx.spawn_in(window, async move |this, cx| {
+            while let Ok(event) = events.recv().await {
+                if this
+                    .update_in(cx, |this, window, cx| {
+                        if let Err(e) = this.handle(event, window, cx) {
+                            this.message("error", e.to_string(), cx);
+                        }
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.host = None;
+        self.extensions.clear();
+        self.problems.clear();
+        self.sync_diagnostics(cx);
+        if matches!(self.sidebar, Sidebar::Contributed(_)) {
+            self.sidebar = Sidebar::Extensions;
+        }
+        self.views.clear();
+        self.status.clear();
+        for i in (0..self.tabs.len()).rev() {
+            if matches!(self.tabs[i], Tab::Web(_)) {
+                self.remove(i, window, cx);
+            }
+        }
+    }
+
+    fn handle(
+        &mut self,
+        event: Event,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        match event {
+            Event::Ready { extensions } => {
+                self.log(format!(
+                    "Extension host started with {} extension(s).",
+                    extensions.len()
+                ));
+                self.extensions = extensions;
+                if matches!(self.picker, Some(Picker::Commands)) {
+                    self.filter(cx)
+                }
+            }
+            Event::Stopped => {
+                self.clear_host(window, cx);
+                self.message(
+                    "error",
+                    "The extension host stopped. See Output for details.",
+                    cx,
+                );
+            }
+            Event::Output { text } => self.log(text),
+            Event::Message { level, text } => self.message(&level, text, cx),
+            Event::Status { id, text, command } => {
+                if text.is_empty() {
+                    self.status.remove(&id);
+                } else {
+                    self.status.insert(id, (text, command));
+                }
+            }
+            Event::Diagnostics { items } => {
+                self.problems = items;
+                self.sync_diagnostics(cx);
+            }
+            Event::Open { path, request_id } => {
+                let ok = self.open_file(&path, None, window, cx);
+                self.reply(request_id, ok, Value::Null);
+            }
+            Event::Selection {
+                path,
+                anchor,
+                active_position,
+            } => {
+                if let Some(ix) = self.index(&path) {
+                    self.set_selection(ix, anchor, active_position, cx);
+                }
+            }
+            Event::SaveRequest { path, request_id } => {
+                let result = self
+                    .index(&path)
+                    .ok_or_else(|| anyhow::anyhow!("Document is closed"))
+                    .and_then(|ix| self.save(ix, None, window, cx));
+                self.reply(request_id, result.is_ok(), Value::Null);
+                result?;
+            }
+            Event::Edit {
+                path,
+                version,
+                text,
+                request_id,
+            } => {
+                // Acknowledge only after sending the new document version to Code - OSS.
+                if let Some(ix) = self.index(&path)
+                    && let Some(doc) = self.tabs[ix].doc()
+                    && doc.version == version
+                    && !text.contains('\0')
+                    && text.len() <= 16 * 1024 * 1024
+                {
+                    let (a, b) = doc.selection;
+                    doc.editor.update(cx, |state, cx| {
+                        state.replace_all(text.replace("\r\n", "\n"), window, cx)
+                    });
+                    self.set_selection(ix, a, b, cx);
+                    self.changed(ix, window, cx);
+                    self.reply(request_id, true, Value::Null);
+                } else {
+                    self.reply(request_id, false, Value::Null)
+                }
+            }
+            Event::Pick {
+                request_id,
+                title,
+                placeholder,
+                items,
+            } => {
+                self.pick(
+                    Picker::Extension {
+                        request_id,
+                        title,
+                        placeholder,
+                        items,
+                    },
+                    window,
+                    cx,
+                );
+            }
+            Event::Completions {
+                path,
+                version,
+                items,
+            } => {
+                if self.active_path() == Some(&path)
+                    && self.tabs[self.active].doc().unwrap().version == version
+                {
+                    if items.is_empty() {
+                        self.message("info", "No suggestions.", cx)
+                    } else {
+                        self.pick(
+                            Picker::Completions {
+                                path,
+                                version,
+                                items,
+                            },
+                            window,
+                            cx,
+                        )
+                    }
+                }
+            }
+            Event::Panel {
+                id,
+                title,
+                html,
+                enable_scripts,
+                roots,
+                view_id,
+            } => {
+                let tab = self.panel_index(&id);
+                let side = self.views.iter().position(|v| v.id == id);
+                let existing = if let Some(ix) = side {
+                    Some(&mut self.views[ix])
+                } else if let Some(ix) = tab
+                    && let Tab::Web(view) = &mut self.tabs[ix]
+                {
+                    Some(view)
+                } else {
+                    None
+                };
+                // A change in script permission or resource roots needs a fresh WKWebView.
+                if let Some(view) = existing
+                    && view.scripts == enable_scripts
+                    && view.roots == roots
+                {
+                    view.title = title;
+                    if view.html != html {
+                        view.panel.set_html(&html)?;
+                        view.html = html;
+                    }
+                    self.title(window);
+                } else {
+                    let sender = self.host.as_ref().unwrap().sender.clone();
+                    let handle = id.clone();
+                    let panel = Panel::new(
+                        window,
+                        cx,
+                        &html,
+                        enable_scripts,
+                        roots.clone(),
+                        move |message| {
+                            let _ = sender.send(
+                                json!({"type":"webviewMessage","id":handle,"message":message}),
+                            );
+                        },
+                    )?;
+                    let pane = WebPane {
+                        id,
+                        title,
+                        panel,
+                        scripts: enable_scripts,
+                        roots,
+                        html,
+                    };
+                    if let Some(ix) = side {
+                        self.views[ix] = pane;
+                    } else if let Some(ix) = tab {
+                        self.tabs[ix] = Tab::Web(pane);
+                    } else if view_id.is_some() {
+                        self.views.push(pane);
+                        self.show_side(Sidebar::Contributed(self.views.len() - 1), window, cx);
+                    } else {
+                        self.tabs.push(Tab::Web(pane));
+                        self.activate(self.tabs.len() - 1, false, window, cx);
+                    }
+                }
+            }
+            Event::PostMessage { id, message } => {
+                if let Some(view) = self.views.iter().find(|v| v.id == id) {
+                    view.panel.post_message(&message)?;
+                } else if let Some(ix) = self.panel_index(&id)
+                    && let Tab::Web(view) = &self.tabs[ix]
+                {
+                    view.panel.post_message(&message)?;
+                }
+            }
+            Event::Reveal { id } => {
+                if let Some(ix) = self.views.iter().position(|v| v.id == id) {
+                    self.show_side(Sidebar::Contributed(ix), window, cx);
+                } else if let Some(ix) = self.panel_index(&id) {
+                    self.activate(ix, false, window, cx);
+                }
+            }
+            Event::Dispose { id } => {
+                if let Some(ix) = self.views.iter().position(|v| v.id == id) {
+                    self.views.remove(ix);
+                    if let Sidebar::Contributed(active) = self.sidebar {
+                        self.sidebar = if active == ix {
+                            Sidebar::Explorer
+                        } else {
+                            Sidebar::Contributed(active - usize::from(active > ix))
+                        };
+                    }
+                    self.sync_panels();
+                } else if let Some(ix) = self.panel_index(&id) {
+                    self.remove(ix, window, cx)
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn sync_panels(&self) {
+        let id = match self.tabs.get(self.active) {
+            Some(Tab::Web(view)) => Some(&view.id),
+            _ => None,
+        };
+        let side = match self.sidebar {
+            Sidebar::Contributed(ix) if self.sidebar_visible => Some(&self.views[ix].id),
+            _ => None,
+        };
+        self.send(json!({"type":"panelFocus","id":id,"sidebar":side}));
+    }
+
+    fn panel_index(&self, key: &str) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|tab| matches!(tab,Tab::Web(view) if view.id==key))
+    }
+}

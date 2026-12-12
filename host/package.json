@@ -1,0 +1,23 @@
+{
+  "name": "gpui-extension-host",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:upstream": "node --test test/upstream.mjs"
+  },
+  "dependencies": {
+    "@vscode/proxy-agent": "0.46.0",
+    "http-proxy-agent": "7.0.2",
+    "https-proxy-agent": "7.0.6",
+    "minimist": "1.2.8",
+    "undici": "7.30.5",
+    "vscode-regexpp": "3.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.7"
+  }
+}

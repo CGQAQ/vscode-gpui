@@ -1,0 +1,260 @@
+//! The native side of the Code - OSS bridge. Never block GPUI on an extension.
+mod queue;
+
+use crate::document::Pos;
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use serde_json::Value;
+use std::{
+    env,
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+
+#[derive(Debug, Deserialize)]
+pub struct Extension {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub commands: Vec<Contribution>,
+}
+#[derive(Debug, Deserialize)]
+pub struct Contribution {
+    pub id: String,
+    pub title: String,
+}
+#[derive(Debug, Deserialize)]
+pub struct PickItem {
+    pub handle: usize,
+    pub label: String,
+    pub description: Option<String>,
+}
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Completion {
+    pub label: String,
+    pub detail: Option<String>,
+    pub insert_text: String,
+    pub start: Pos,
+    pub end: Pos,
+}
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Problem {
+    pub path: PathBuf,
+    pub line: usize,
+    pub character: usize,
+    pub end_line: usize,
+    pub end_character: usize,
+    pub severity: String,
+    pub message: String,
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Event {
+    Ready {
+        extensions: Vec<Extension>,
+    },
+    Message {
+        level: String,
+        text: String,
+    },
+    Output {
+        text: String,
+    },
+    Status {
+        id: String,
+        text: String,
+        command: Option<String>,
+    },
+    Edit {
+        request_id: u64,
+        path: PathBuf,
+        version: u64,
+        text: String,
+    },
+    Open {
+        request_id: u64,
+        path: PathBuf,
+    },
+    SaveRequest {
+        request_id: u64,
+        path: PathBuf,
+    },
+    Selection {
+        path: PathBuf,
+        anchor: Pos,
+        active_position: Pos,
+    },
+    Pick {
+        request_id: u64,
+        title: Option<String>,
+        placeholder: Option<String>,
+        items: Option<Vec<PickItem>>,
+    },
+    Panel {
+        view_id: Option<String>,
+        id: String,
+        title: String,
+        html: String,
+        enable_scripts: bool,
+        roots: Vec<PathBuf>,
+    },
+    PostMessage {
+        id: String,
+        message: Value,
+    },
+    Dispose {
+        id: String,
+    },
+    Reveal {
+        id: String,
+    },
+    Diagnostics {
+        items: Vec<Problem>,
+    },
+    Completions {
+        path: PathBuf,
+        version: u64,
+        items: Vec<Completion>,
+    },
+    Stopped,
+}
+
+pub struct Host {
+    child: Arc<Mutex<Child>>,
+    pub sender: queue::Sender,
+    _archives: Vec<tempfile::TempDir>,
+}
+
+impl Host {
+    pub fn start(
+        root: &Path,
+        extensions: &[PathBuf],
+    ) -> Result<(Self, async_channel::Receiver<Event>)> {
+        let exe = env::current_exe()?;
+        let dir = exe.parent().unwrap();
+        let bundled = dir.join("../Resources/host/dist/host.mjs");
+        let host = if bundled.is_file() {
+            bundled
+        } else {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("host/dist/host.mjs")
+        };
+        ensure!(
+            host.is_file(),
+            "Build the extension host with npm ci --prefix host && npm run build --prefix host"
+        );
+        let node = if dir.join("node").is_file() {
+            dir.join("node")
+        } else {
+            env::var_os("CODE_GPUI_NODE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| "node".into())
+        };
+        let mut command = Command::new(node);
+        command.arg(host).arg(root);
+        let mut archives = Vec::new();
+        for path in extensions {
+            let extension = if path.is_file() {
+                let dir = crate::vsix::extract(path)?;
+                let root = dir.path().to_owned();
+                archives.push(dir);
+                root
+            } else {
+                path.clone()
+            };
+            ensure!(
+                extension.join("package.json").is_file(),
+                "Missing package.json in {}",
+                path.display()
+            );
+            command.arg(extension);
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .context("Could not start the extension host with Node.js 24")?;
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let (tx, events) = async_channel::bounded(512);
+        let stalled = child.clone();
+        let warning = tx.clone();
+        let (sender, input) = queue::channel(move || {
+            // The writer may be stuck in a full OS pipe. Killing the sidecar
+            // releases that write and the stdout reader reports Stopped.
+            let _ = warning.try_send(Event::Output {
+                text: "Extension host stopped consuming document updates. Input queue full.".into(),
+            });
+            if let Ok(mut child) = stalled.try_lock() {
+                let _ = child.kill();
+            }
+        });
+        thread::spawn(move || {
+            let _ = input.write_to(stdin);
+        });
+        let log = tx.clone();
+        thread::spawn(move || {
+            for text in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if log.send_blocking(Event::Output { text }).is_err() {
+                    break;
+                }
+            }
+        });
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                let event = serde_json::from_str(&line).unwrap_or_else(|err| Event::Output {
+                    text: format!("Host protocol error: {err}"),
+                });
+                if tx.send_blocking(event).is_err() {
+                    return;
+                }
+            }
+            let _ = tx.send_blocking(Event::Stopped);
+        });
+        Ok((
+            Self {
+                child,
+                sender,
+                _archives: archives,
+            },
+            events,
+        ))
+    }
+    pub fn send(&self, value: Value) {
+        let _ = self.sender.send(value);
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        // Drop all senders on shutdown to deliver EOF. Reap even an unresponsive host.
+        let child = self.child.clone();
+        let dirs = std::mem::take(&mut self._archives);
+        thread::spawn(move || {
+            let _dirs = dirs;
+            let mut child = child.lock().unwrap();
+            for _ in 0..25 {
+                if let Ok(Some(_)) = child.try_wait() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(40));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        });
+    }
+}

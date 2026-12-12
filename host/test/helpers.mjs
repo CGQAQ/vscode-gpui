@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createInterface } from 'node:readline';
+
+export function project(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'code-gpui-test-')));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const root = join(dir, 'project');
+  mkdirSync(root);
+  const path = join(root, 'test.js');
+  writeFileSync(path, 'source');
+  return { dir, root, path };
+}
+
+export async function launch(t, { dir, root }, ...extensions) {
+  const child = spawn(process.execPath, ['dist/host.mjs', root, ...extensions], {
+    env: { ...process.env, CODE_GPUI_DATA_DIR: join(dir, 'state') },
+  });
+  t.after(() => { if (child.exitCode == null) child.kill(); });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let log = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { log += chunk; });
+  const queue = [];
+  async function next(type) {
+    const timeout = setTimeout(() => child.kill(), 5000);
+    try {
+      while (!queue.some(event => event.type === type)) {
+        const { value, done } = await lines.next();
+        if (done) assert.fail(`Expected ${type}. Queued ${JSON.stringify(queue)}. Log ${log}`);
+        const event = JSON.parse(value);
+        if (event.level === 'error' && type !== 'error') assert.fail(event.text + '\n' + log);
+        if (event.level === 'error') event.type = 'error';
+        queue.push(event);
+      }
+      return queue.splice(queue.findIndex(item => item.type === type), 1)[0];
+    } finally { clearTimeout(timeout); }
+  }
+  const send = event => child.stdin.write(JSON.stringify(event) + '\n');
+  const ready = await next('ready');
+  return {
+    send, next, ready,
+    command: id => send({ type: 'command', id, args: [] }),
+    result: (request, value, ok = true) => send({ type: 'result', requestId: request.requestId, ok, value }),
+    message: async () => JSON.parse((await next('message')).text),
+    async stop() {
+      child.stdin.end();
+      const [code] = await once(child, 'close');
+      assert.equal(code, 0, log);
+      assert.doesNotMatch(log, /Unknown (method|actor)|Error:/);
+      return log;
+    },
+  };
+}
+

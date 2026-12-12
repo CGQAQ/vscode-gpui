@@ -1,0 +1,217 @@
+//! Send the latest editor state without blocking GPUI on the extension host.
+use serde_json::Value;
+use std::{
+    collections::VecDeque,
+    io::{self, BufWriter, Write},
+    sync::{Arc, Mutex, mpsc},
+};
+
+// A blocked child can still accumulate snapshots separated by commands.
+// Fail closed before allowing an unbounded backlog or skipping a command.
+const MAX_TEXT_BYTES: usize = 128 * 1024 * 1024;
+const MAX_MESSAGES: usize = 1024;
+
+#[derive(Default)]
+struct Pending {
+    messages: VecDeque<Value>,
+    text_bytes: usize,
+    closed: bool,
+}
+
+fn text_bytes(value: &Value) -> usize {
+    value
+        .get("text")
+        .and_then(Value::as_str)
+        .map_or(0, str::len)
+}
+
+impl Pending {
+    fn push(&mut self, mut event: Value) -> bool {
+        // A document snapshot includes its selection. Merge only at the tail
+        // so commands, results, saves, tab changes and all other events are
+        // guaranteed to observe the state immediately preceding them.
+        if let Some(last) = self.messages.back_mut()
+            && let Some(path) = event.get("path").and_then(Value::as_str)
+            && last.get("path").and_then(Value::as_str) == Some(path)
+        {
+            match (last["type"].as_str(), event["type"].as_str()) {
+                (Some("document"), Some("selection")) => {
+                    last["anchor"] = event["anchor"].take();
+                    last["activePosition"] = event["activePosition"].take();
+                    return true;
+                }
+                (Some("document"), Some("document"))
+                    if last["active"] == event["active"]
+                        && last["languageId"] == event["languageId"] =>
+                {
+                    self.text_bytes -= text_bytes(last);
+                    self.messages.pop_back();
+                }
+                (Some("selection"), Some("selection" | "document")) => {
+                    self.messages.pop_back();
+                }
+                _ => {}
+            }
+        }
+        self.text_bytes += text_bytes(&event);
+        if self.text_bytes > MAX_TEXT_BYTES || self.messages.len() >= MAX_MESSAGES {
+            self.closed = true;
+            self.messages.clear();
+            return false;
+        }
+        self.messages.push_back(event);
+        true
+    }
+
+    fn pop(&mut self) -> Option<Value> {
+        let event = self.messages.pop_front()?;
+        self.text_bytes -= text_bytes(&event);
+        Some(event)
+    }
+}
+
+#[derive(Clone)]
+pub struct Sender {
+    pending: Arc<Mutex<Pending>>,
+    wake: mpsc::SyncSender<()>,
+    overflow: Arc<dyn Fn() + Send + Sync>,
+}
+
+pub(super) struct Input {
+    pending: Arc<Mutex<Pending>>,
+    wake: mpsc::Receiver<()>,
+}
+
+pub(super) fn channel(overflow: impl Fn() + Send + Sync + 'static) -> (Sender, Input) {
+    // The notification carries no data. One outstanding wakeup is enough.
+    // Dropping the last sender also wakes the writer so it can close stdin.
+    let (tx, rx) = mpsc::sync_channel(1);
+    let pending = Arc::new(Mutex::new(Pending::default()));
+    (
+        Sender {
+            pending: pending.clone(),
+            wake: tx,
+            overflow: Arc::new(overflow),
+        },
+        Input { pending, wake: rx },
+    )
+}
+
+impl Sender {
+    pub fn send(&self, value: Value) -> Result<(), ()> {
+        let mut pending = self.pending.lock().unwrap();
+        if pending.closed {
+            return Err(());
+        }
+        if !pending.push(value) {
+            drop(pending);
+            (self.overflow)();
+            return Err(());
+        }
+        drop(pending);
+        match self.wake.try_send(()) {
+            Ok(()) | Err(mpsc::TrySendError::Full(())) => Ok(()),
+            Err(mpsc::TrySendError::Disconnected(())) => Err(()),
+        }
+    }
+}
+
+impl Input {
+    pub(super) fn write_to(self, writer: impl Write) -> io::Result<()> {
+        let mut out = BufWriter::with_capacity(64 * 1024, writer);
+        while self.wake.recv().is_ok() {
+            loop {
+                // Never hold the queue lock while serializing or writing.
+                let next = self.pending.lock().unwrap().pop();
+                let Some(value) = next else { break };
+                serde_json::to_writer(&mut out, &value)?;
+                out.write_all(b"\n")?;
+                out.flush()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Input {
+    fn drop(&mut self) {
+        let mut pending = self.pending.lock().unwrap();
+        pending.closed = true;
+        pending.messages.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn doc(path: &str, version: usize) -> Value {
+        json!({"type":"document","path":path,"text":"x\ny","version":version,"active":true})
+    }
+
+    fn drain(events: Vec<Value>) -> Vec<Value> {
+        let (sender, input) = channel(|| panic!("unexpected overflow"));
+        for event in events {
+            sender.send(event).unwrap();
+        }
+        drop(sender);
+        let mut bytes = Vec::new();
+        input.write_to(&mut bytes).unwrap();
+        assert_eq!(bytes.last(), Some(&b'\n'));
+        String::from_utf8(bytes)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn typing_and_cursor_updates_share_one_pending_snapshot() {
+        let mut events = Vec::new();
+        for version in 1..=2000 {
+            events.push(doc("/a", version));
+            events
+                .push(json!({"type":"selection","path":"/a","anchor":0,"activePosition":version}));
+        }
+        let mut last = doc("/a", 2000);
+        last["anchor"] = json!(0);
+        last["activePosition"] = json!(2000);
+        assert_eq!(drain(events), vec![last]);
+    }
+
+    #[test]
+    fn preserve_control_messages_and_document_boundaries() {
+        for kind in [
+            "command",
+            "result",
+            "save",
+            "close",
+            "webviewMessage",
+            "complete",
+            "format",
+        ] {
+            let barrier = json!({"type":kind,"path":"/a"});
+            let events = vec![
+                doc("/a", 1),
+                barrier,
+                doc("/a", 2),
+                doc("/b", 3),
+                doc("/a", 4),
+            ];
+            assert_eq!(drain(events.clone()), events);
+        }
+    }
+
+    #[test]
+    fn overflow_stops_delivery_instead_of_silently_dropping_an_edit() {
+        let (tx, rx) = mpsc::channel();
+        let (sender, _input) = channel(move || tx.send(()).unwrap());
+        for _ in 0..MAX_MESSAGES {
+            sender.send(json!({"type":"command"})).unwrap();
+        }
+        assert!(sender.send(doc("/a", 1)).is_err());
+        assert!(sender.send(doc("/a", 2)).is_err());
+        assert_eq!(rx.try_iter().count(), 1);
+    }
+}

@@ -1,0 +1,487 @@
+use super::*;
+use anyhow::{Context as _, Result, ensure};
+use std::process::Command;
+
+impl Workbench {
+    pub(super) fn active_path(&self) -> Option<&Path> {
+        self.tabs.get(self.active)?.doc()?.path.as_deref()
+    }
+    pub(super) fn index(&self, path: &Path) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|tab| tab.doc().and_then(|d| d.path.as_deref()) == Some(path))
+    }
+    pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
+            window.focus(&doc.editor.focus_handle(cx), cx)
+        } else {
+            window.focus(&self.focus, cx)
+        }
+    }
+    pub(super) fn activate(
+        &mut self,
+        ix: usize,
+        remember: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.active = ix.min(self.tabs.len().saturating_sub(1));
+        self.sync_panels();
+        if !self.tabs.is_empty() {
+            self.tab_scroll.scroll_to_item(self.active);
+        }
+        self.title(window);
+        self.focus_editor(window, cx);
+        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
+            && let Some(path) = &doc.path
+        {
+            if remember && self.history.get(self.history_index) != Some(path) {
+                self.history.truncate(self.history_index + 1);
+                self.history.push(path.clone());
+                self.history_index = self.history.len() - 1;
+            }
+            self.workspace.reveal(path);
+            if let Some(row) = self
+                .workspace
+                .rows()
+                .iter()
+                .position(|row| row.path == *path)
+            {
+                self.tree_scroll
+                    .scroll_to_item(row, ScrollStrategy::Nearest);
+            }
+            if let Some(host) = &self.host {
+                host.send(doc.snapshot(true))
+            }
+        } else {
+            self.send(json!({"type":"blur"}));
+        }
+        cx.notify()
+    }
+
+    pub(super) fn navigate(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self
+            .history_index
+            .checked_add_signed(if back { -1 } else { 1 })
+        else {
+            return;
+        };
+        if let Some(path) = self.history.get(index).cloned() {
+            let previous = self.history_index;
+            self.history_index = index;
+            if !self.open_file(&path, None, window, cx) {
+                self.history_index = previous;
+            }
+        }
+    }
+
+    pub(super) fn open_file(
+        &mut self,
+        path: &Path,
+        position: Option<Pos>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let ix = if let Some(ix) = self.index(&path) {
+            ix
+        } else {
+            let contents = match document::read(&path) {
+                Ok(content) => content,
+                Err(err) => {
+                    self.message("error", format!("{} • {err}", name(&path)), cx);
+                    return false;
+                }
+            };
+            self.add_doc(Some(path), contents, window, cx)
+        };
+        self.activate(ix, true, window, cx);
+        if let Some(point) = position {
+            self.set_selection(ix, point, point, cx);
+        }
+        true
+    }
+
+    pub(super) fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.untitled += 1;
+        let ix = self.add_doc(None, Default::default(), window, cx);
+        self.activate(ix, true, window, cx);
+    }
+    fn add_doc(
+        &mut self,
+        path: Option<PathBuf>,
+        saved: document::FileContents,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let lang = path
+            .as_deref()
+            .map(document::language)
+            .unwrap_or("plaintext");
+        let title = path
+            .as_deref()
+            .map(name)
+            .unwrap_or_else(|| format!("Untitled-{}", self.untitled));
+        let text = saved.text.clone();
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(document::grammar(lang))
+                .soft_wrap(self.wrap)
+                .tab_size(TabSize {
+                    tab_size: 4,
+                    hard_tabs: false,
+                })
+                .default_value(text.clone())
+        });
+        let changes = cx.subscribe_in(
+            &editor,
+            window,
+            |this, editor, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Change)
+                    && let Some(ix) = this.editor_index(editor)
+                {
+                    this.changed(ix, window, cx);
+                }
+            },
+        );
+        let selection = cx.observe(&editor, |this, editor, cx| {
+            let Some(Tab::Doc(doc)) = this.tabs.get_mut(this.active) else {
+                return;
+            };
+            if doc.editor != editor {
+                return;
+            }
+            let next = doc.current_selection(cx);
+            if next == doc.selection {
+                return;
+            }
+            doc.selection = next;
+            if let Some(host) = &this.host
+                && let Some(path) = &doc.path
+            {
+                host.send(
+                    json!({"type":"selection","path":path,"anchor":next.0,"activePosition":next.1}),
+                );
+            }
+            cx.notify();
+        });
+        // Reopening the same path must invalidate responses from its previous editor.
+        self.version += 1;
+        self.tabs.push(Tab::Doc(Box::new(Document {
+            path,
+            title,
+            editor,
+            version: self.version,
+            saved,
+            text,
+            selection: Default::default(),
+            _subscriptions: vec![changes, selection],
+        })));
+        self.sync_diagnostics(cx);
+        self.tabs.len() - 1
+    }
+
+    pub(super) fn set_selection(&self, ix: usize, anchor: Pos, at: Pos, cx: &mut Context<Self>) {
+        if let Some(doc) = self.tabs.get(ix).and_then(Tab::doc) {
+            doc.editor.update(cx, |state, cx| {
+                let a = anchor.byte(state.text());
+                let b = at.byte(state.text());
+                state.set_selected_range_with_direction(a.min(b)..a.max(b), a > b, cx);
+            })
+        }
+    }
+
+    pub(super) fn changed(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Tab::Doc(doc) = &mut self.tabs[ix] else {
+            return;
+        };
+        let text = doc.editor.read(cx).value();
+        if doc.text == text {
+            return;
+        }
+        doc.text = text;
+        self.version += 1;
+        doc.version = self.version;
+        doc.selection = doc.current_selection(cx);
+        if let Some(host) = &self.host
+            && doc.path.is_some()
+        {
+            host.send(doc.snapshot(self.active == ix))
+        }
+        self.sync_diagnostics(cx);
+        self.title(window);
+        cx.notify();
+    }
+
+    fn editor_index(&self, editor: &Entity<EditorState>) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|tab| tab.doc().is_some_and(|d| d.editor == *editor))
+    }
+
+    pub(super) fn save(
+        &mut self,
+        ix: usize,
+        destination: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let doc = self
+            .tabs
+            .get(ix)
+            .and_then(Tab::doc)
+            .context("No document selected")?;
+        let target = destination
+            .as_deref()
+            .or(doc.path.as_deref())
+            .context("Use Save As for untitled files")?;
+        let path = target.canonicalize().unwrap_or_else(|_| target.into());
+        let renamed = Some(&path) != doc.path.as_ref();
+        ensure!(
+            !renamed || self.index(&path).is_none(),
+            "The destination is open in another tab"
+        );
+        let saved = document::save(&path, &doc.text, &doc.saved, renamed)?;
+        let Tab::Doc(doc) = &mut self.tabs[ix] else {
+            unreachable!()
+        };
+        if renamed {
+            if let Some(host) = &self.host
+                && let Some(old) = &doc.path
+            {
+                host.send(json!({"type":"close","path":old}));
+            }
+            doc.path = Some(path.clone());
+            doc.title = name(&path);
+            let lang = document::grammar(doc.language());
+            doc.editor.update(cx, |s, cx| s.set_highlighter(lang, cx));
+            self.workspace.refresh();
+            self.workspace.reveal(&path);
+        }
+        doc.saved = saved;
+        if let Some(host) = &self.host {
+            if renamed {
+                host.send(doc.snapshot(ix == self.active))
+            }
+            host.send(json!({"type":"save","path":path}))
+        }
+        self.sync_diagnostics(cx);
+        self.title(window);
+        self.refresh_git(cx);
+        cx.notify();
+        Ok(())
+    }
+    pub(super) fn save_active(
+        &mut self,
+        save_as: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+            return;
+        };
+        if save_as || doc.path.is_none() {
+            self.prompt_save(self.active, false, window, cx);
+        } else if let Err(e) = self.save(self.active, None, window, cx) {
+            self.message("error", e.to_string(), cx);
+        }
+    }
+    fn prompt_save(&self, ix: usize, close: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.tabs.get(ix).and_then(Tab::doc) else {
+            return;
+        };
+        let editor = doc.editor.clone();
+        let root = doc
+            .path
+            .as_deref()
+            .and_then(Path::parent)
+            .unwrap_or(&self.workspace.root);
+        let prompt = cx.prompt_for_new_path(root, Some(&doc.title));
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(path))) = prompt.await {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if let Some(ix) = this.editor_index(&editor) {
+                        match this.save(ix, Some(path), window, cx) {
+                            Err(e) => this.message("error", e.to_string(), cx),
+                            Ok(()) if close => this.remove(ix, window, cx),
+                            _ => {}
+                        }
+                    }
+                });
+            }
+        })
+        .detach()
+    }
+
+    pub(super) fn prompt(&self, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let files = matches!(kind, "open" | "vsix");
+        let pick = cx.prompt_for_paths(PathPromptOptions {
+            files,
+            directories: !files,
+            multiple: kind == "open",
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = pick.await else { return };
+            for path in paths {
+                if matches!(kind,"load"|"vsix") {
+                    let Ok(reply) = cx.update(|window,cx| {
+                        window.prompt(
+                            PromptLevel::Warning,
+                            &format!("Trust {} and this workspace?",name(&path)),
+                            Some(concat!(
+                                "Extensions run as your user and can execute code from this workspace. ",
+                                "Loading restarts the extension host and closes its panels."
+                            )),
+                            &["Load Extension","Cancel"],cx)
+                    }) else {return};
+                    if !matches!(reply.await,Ok(0)){return}
+                }
+                let _=this.update_in(cx,|this,window,cx| match kind {
+                    "open"=>{this.open_file(&path,None,window,cx);}
+                    "folder"=>crate::open(Launch{root:path,files:vec![],extensions:vec![]},cx),
+                    _=>{
+                        let path=path.canonicalize().unwrap_or(path);
+                        if !this.extension_paths.contains(&path){this.extension_paths.push(path);}
+                        this.start_host(window,cx);
+                        this.show_side(Sidebar::Extensions,window,cx);
+                    }
+                });
+            }
+        }).detach();
+    }
+
+    pub(super) fn request_close(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tabs.iter().any(Tab::dirty) {
+            window.remove_window();
+            return;
+        }
+        let ask = window.prompt(
+            PromptLevel::Warning,
+            "Close this window and discard unsaved changes?",
+            Some("Cancel to return and save your files."),
+            &["Cancel", "Discard Changes"],
+            cx,
+        );
+        cx.spawn_in(window, async move |_, cx| {
+            if matches!(ask.await, Ok(1)) {
+                let _ = cx.update(|window, _| window.remove_window());
+            }
+        })
+        .detach();
+    }
+    pub(super) fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(ix) else { return };
+        if let Some(doc) = tab.doc().filter(|d| d.dirty()) {
+            let editor = doc.editor.clone();
+            let ask = window.prompt(
+                PromptLevel::Warning,
+                &format!("Save changes to {}?", doc.title),
+                Some("Your changes will be lost if you don't save them."),
+                &["Save", "Cancel", "Don't Save"],
+                cx,
+            );
+            cx.spawn_in(window, async move |this, cx| {
+                let answer = ask.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let Some(i) = this.editor_index(&editor) else {
+                        return;
+                    };
+                    match answer {
+                        Ok(0) if this.tabs[i].doc().unwrap().path.is_none() => {
+                            this.prompt_save(i, true, window, cx)
+                        }
+                        Ok(0) => match this.save(i, None, window, cx) {
+                            Ok(()) => this.remove(i, window, cx),
+                            Err(e) => this.message("error", e.to_string(), cx),
+                        },
+                        Ok(2) => this.remove(i, window, cx),
+                        _ => {}
+                    }
+                });
+            })
+            .detach();
+        } else {
+            if let Tab::Web(WebPane { id, .. }) = tab {
+                self.send(json!({"type":"dispose","id":id}))
+            }
+            self.remove(ix, window, cx);
+        }
+    }
+    pub(super) fn remove(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Tab::Doc(d) = self.tabs.remove(ix)
+            && let Some(path) = &d.path
+        {
+            self.send(json!({"type":"close","path":path}));
+        }
+        self.activate(
+            self.active - usize::from(ix < self.active),
+            false,
+            window,
+            cx,
+        )
+    }
+
+    pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        let root = self.workspace.root.clone();
+        let task = cx.background_spawn(async move { Git::load(&root) });
+        self.git_task = Some(cx.spawn(async move |this, cx| {
+            let git = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.git = git;
+                cx.notify();
+            });
+        }));
+    }
+}
+
+impl Git {
+    fn load(root: &Path) -> Self {
+        let mut git = Git::default();
+        let Ok(result) = Command::new("git")
+            .current_dir(root)
+            .args([
+                "--no-optional-locks",
+                "-c",
+                "core.fsmonitor=false",
+                "status",
+                "-bz",
+                "--no-renames",
+                "--untracked-files=all",
+                "--",
+                ".",
+            ])
+            .output()
+        else {
+            return git;
+        };
+        if !result.status.success() {
+            return git;
+        }
+        // Porcelain -z paths are relative to the repository root even from a subfolder.
+        let repo = root
+            .ancestors()
+            .find(|p| p.join(".git").exists())
+            .unwrap_or(root);
+        for entry in result.stdout.split(|b| *b == 0) {
+            if entry.len() < 4 {
+                continue;
+            }
+            let path = String::from_utf8_lossy(&entry[3..]);
+            if entry.starts_with(b"## ") {
+                git.branch = path
+                    .split("...")
+                    .next()
+                    .unwrap_or_default()
+                    .trim_start_matches("No commits yet on ")
+                    .to_string();
+            } else {
+                let status = String::from_utf8_lossy(&entry[..2])
+                    .trim()
+                    .replace("??", "U");
+                git.changes.push((repo.join(path.as_ref()), status));
+            }
+        }
+        git
+    }
+}

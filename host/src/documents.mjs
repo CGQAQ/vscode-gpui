@@ -1,0 +1,279 @@
+import { URI } from 'vs/base/common/uri.js';
+import { CancellationToken } from 'vs/base/common/cancellation.js';
+import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
+import { Range } from 'vs/editor/common/core/range.js';
+import { score } from 'vs/editor/common/languageSelector.js';
+import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
+import { CompletionItemInsertTextRule } from 'vs/editor/common/languages.js';
+import { ISuggestDataDtoField as field, ISuggestResultDtoField as list } from 'vs/workbench/api/common/extHost.protocol.js';
+
+const start = { line: 0, character: 0 };
+const options = {
+  tabSize: 4, indentSize: 4, originalIndentSize: 'tabSize', insertSpaces: true, cursorStyle: 1, lineNumbers: 1,
+};
+const eol = text => text.includes('\r\n') ? '\r\n' : '\n';
+
+export function filePath(resource) {
+  const uri = URI.revive(resource);
+  if (uri?.scheme !== 'file') throw new Error('Only local files are supported');
+  return uri.fsPath;
+}
+
+function selection({ anchor = start, activePosition = anchor }) {
+  return {
+    selectionStartLineNumber: anchor.line + 1, selectionStartColumn: anchor.character + 1,
+    positionLineNumber: activePosition.line + 1, positionColumn: activePosition.character + 1,
+  };
+}
+
+// Both APIs use UTF-16. Keep CRLF and surrogate pairs intact when deriving
+// the changed span from two full snapshots.
+function change(before, after) {
+  let left = 0;
+  let right = 0;
+  const n = Math.min(before.length, after.length);
+  while (left < n && before[left] === after[left]) left++;
+  if (left && /[\r\uD800-\uDBFF]/.test(before[left - 1])) left--;
+  while (right < n - left && before.at(-right - 1) === after.at(-right - 1)) right++;
+  if (right && /[\n\uDC00-\uDFFF]/.test(before.at(-right))) right--;
+  const positions = new PositionOffsetTransformer(before);
+  return {
+    range: Range.fromPositions(positions.getPosition(left), positions.getPosition(before.length - right)),
+    rangeOffset: left, rangeLength: before.length - left - right,
+    text: after.slice(left, after.length - right),
+  };
+}
+
+function editedText(source, edits, endOfLine) {
+  const positions = new PositionOffsetTransformer(source);
+  const replacements = edits.map(({ range, text, eol }) => {
+    if (eol !== undefined) endOfLine = eol;
+    const offsets = positions.getOffsetRange(Range.lift(range));
+    return { start: offsets.start, end: offsets.endExclusive, text: text ?? '' };
+  });
+  replacements.sort((a, b) => a.start - b.start || a.end - b.end);
+  let cursor = 0;
+  const chunks = [];
+  for (const { start, end, text } of replacements) {
+    if (start < cursor) throw new Error('Overlapping extension edits');
+    chunks.push(source.slice(cursor, start), text);
+    cursor = end;
+  }
+  chunks.push(source.slice(cursor));
+  const newline = endOfLine === undefined ? eol(source) : endOfLine === 1 ? '\r\n' : '\n';
+  return chunks.join('').replace(/\r\n|\r|\n/g, newline);
+}
+
+export function createDocuments({ ext, request, send, languages, activate, report }) {
+  const docs = new Map();
+  const formatters = new Map();
+  const completions = new Map();
+  let active = null;
+
+  async function focus(path, delta = {}) {
+    if (active !== path) {
+      delta.newActiveEditor = path;
+      if (active) delta.removedEditors = [active];
+      if (path) {
+        const doc = docs.get(path);
+        delta.addedEditors = [{
+          id: path, documentUri: URI.file(path), options, editorPosition: 0,
+          selections: [selection(doc)], visibleRanges: [new PositionOffsetTransformer(doc.text).textLength.toRange()],
+        }];
+      }
+      active = path;
+    }
+    if (Object.keys(delta).length) {
+      await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
+    }
+  }
+
+  async function acceptSelection(event) {
+    const doc = docs.get(event.path);
+    if (!doc) return;
+    const previous = selection(doc);
+    Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition });
+    const next = selection(doc);
+    if (event.path === active && Object.keys(next).some(k => previous[k] !== next[k])) {
+      await ext.ExtHostEditors.$acceptEditorPropertiesChanged(event.path, {
+        selections: { selections: [next], source: 'keyboard' }, visibleRanges: null, options: null,
+      });
+    }
+  }
+
+  async function document(event) {
+    const { path, text, version, languageId, dirty } = event;
+    const uri = URI.file(path);
+    const prev = docs.get(path);
+    const changedLanguage = prev?.languageId !== languageId;
+    if (prev && prev.version > version) return;
+    if (!prev) {
+      docs.set(path, event);
+      await focus(event.active ? path : active, {
+        addedDocuments: [{
+          uri, versionId: version, lines: text.split(/\r\n|\r|\n/), EOL: eol(text),
+          languageId, isDirty: dirty, encoding: 'utf8',
+        }],
+      });
+    } else {
+      if (changedLanguage) await ext.ExtHostDocuments.$acceptModelLanguageChanged(uri, languageId);
+      if (prev.version !== version || prev.text !== text) {
+        await ext.ExtHostDocuments.$acceptModelChanged(uri, {
+          versionId: version, changes: [change(prev.text, text)], eol: eol(text),
+        }, dirty);
+      } else if (prev.dirty !== dirty) {
+        await ext.ExtHostDocuments.$acceptDirtyStateChanged(uri, dirty);
+      }
+      await acceptSelection(event);
+      docs.set(path, event);
+      if (event.active) await focus(path);
+    }
+    if (changedLanguage) {
+      if (!languages.has(languageId)) {
+        languages.add(languageId);
+        await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
+      }
+      // An activation handler can itself wait for an edit acknowledgement.
+      activate('onLanguage:' + languageId).catch(report);
+      activate('onLanguage').catch(report);
+    }
+  }
+
+  async function open(resource, show = false) {
+    const path = filePath(resource);
+    if (!docs.has(path) || (show && active !== path)) {
+      if (!(await request({ type: 'open', path })).ok || !docs.has(path)) throw new Error('Cannot open ' + path);
+    }
+    return path;
+  }
+
+  async function edit(path, version, edits, opts = {}) {
+    const doc = docs.get(path);
+    if (!doc || doc.version !== version) return false;
+    const text = editedText(doc.text, edits, opts.setEndOfLine);
+    if (text === doc.text) return true;
+    return (await request({ type: 'edit', path, version, text })).ok;
+  }
+
+  function providers(registry, doc) {
+    const uri = URI.file(doc.path);
+    return [...registry].map(([handle, selector]) => [handle, score(selector, uri, doc.languageId, true)])
+      .filter(([, rank]) => rank > 0).sort((a, b) => b[1] - a[1]).map(([handle]) => handle);
+  }
+
+  async function complete({ path, version, position }) {
+    const doc = docs.get(path);
+    if (!doc || doc.version !== version) return;
+    await activate('onLanguage:' + doc.languageId);
+    const items = [];
+    const pos = { lineNumber: position.line + 1, column: position.character + 1 };
+    const features = ext.ExtHostLanguageFeatures;
+    for (const handle of providers(completions, doc)) {
+      const result = await features.$provideCompletionItems(
+        handle, URI.file(path), pos, { triggerKind: 0 }, CancellationToken.None);
+      if (!result) continue;
+      try {
+        for (const dto of result[list.completions]) {
+          const label = dto[field.label].label ?? dto[field.label];
+          const ranges = dto[field.range] ?? result[list.defaultRanges];
+          const range = ranges.insert ?? ranges;
+          let insertText = dto[field.insertText] ?? label;
+          if (dto[field.insertTextRules] & CompletionItemInsertTextRule.InsertAsSnippet) {
+            insertText = SnippetParser.asInsertText(insertText);
+          }
+          items.push({
+            label, detail: dto[field.detail] ?? dto[field.label].detail, insertText,
+            start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
+            end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
+          });
+        }
+      } finally {
+        if (typeof result.x === 'number') await features.$releaseCompletionItems(handle, result.x);
+      }
+    }
+    if (docs.get(path)?.version === version) send({ type: 'completions', path, version, items });
+  }
+
+  async function format(path = active) {
+    const doc = docs.get(path);
+    if (!doc) throw new Error('Open a document to format it');
+    await activate('onLanguage:' + doc.languageId);
+    const uri = URI.file(path);
+    const [handle] = providers(formatters, doc);
+    if (handle === undefined) throw new Error('No formatter registered for ' + doc.languageId);
+    const edits = await ext.ExtHostLanguageFeatures.$provideDocumentFormattingEdits(
+      handle, uri, { tabSize: options.tabSize, insertSpaces: options.insertSpaces }, CancellationToken.None);
+    if (edits?.length && !await edit(path, doc.version, edits)) {
+      throw new Error('Document changed before formatting completed');
+    }
+  }
+
+  async function save(path = active) {
+    return !!path && (await request({ type: 'saveRequest', path })).ok;
+  }
+
+  return {
+    format, save, open, complete,
+    events: {
+      document, selection: acceptSelection,
+      blur: () => focus(null),
+      async close({ path }) {
+        if (docs.delete(path)) await focus(path === active ? null : active, { removedDocuments: [URI.file(path)] });
+      },
+      async save({ path }) {
+        const doc = docs.get(path);
+        if (doc) {
+          doc.dirty = false;
+          await ext.ExtHostDocuments.$acceptModelSaved(URI.file(path));
+        }
+      },
+    },
+    services: {
+      MainThreadDocuments: {
+        $tryOpenDocument: async uri => URI.file(await open(uri)),
+        $trySaveDocument: uri => save(filePath(uri)),
+      },
+      MainThreadTextEditors: {
+        $tryApplyEdits: edit,
+        $tryInsertSnippet(path, version, template, ranges) {
+          const text = SnippetParser.asInsertText(template);
+          return edit(path, version, ranges.map(range => ({ range, text })));
+        },
+        async $tryShowTextDocument(resource, opts) {
+          const path = await open(resource, true);
+          const range = opts?.selection;
+          if (range) send({
+            type: 'selection', path,
+            anchor: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
+            activePosition: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
+          });
+          return path;
+        },
+        $trySetSelections(path, [s]) {
+          if (s) send({
+            type: 'selection', path,
+            anchor: { line: s.selectionStartLineNumber - 1, character: s.selectionStartColumn - 1 },
+            activePosition: { line: s.positionLineNumber - 1, character: s.positionColumn - 1 },
+          });
+        },
+      },
+      MainThreadBulkEdits: {
+        async $tryApplyWorkspaceEdit({ value: { edits } }) {
+          if (!edits.length) return true;
+          if (!edits.every(e => e.textEdit && !e.textEdit.insertAsSnippet && e.resource?.scheme === 'file')) return false;
+          const path = filePath(edits[0].resource);
+          // The native transaction covers one buffer. Never partially apply a multi-file edit.
+          if (edits.some(e => filePath(e.resource) !== path)) return false;
+          const version = docs.get(path)?.version;
+          if (edits.some(e => e.versionId != null && e.versionId !== version)) return false;
+          return edit(path, version, edits.map(e => e.textEdit));
+        },
+      },
+      MainThreadLanguageFeatures: {
+        $registerDocumentFormattingSupport: (handle, selector) => { formatters.set(handle, selector); },
+        $registerCompletionsProvider: (handle, selector) => { completions.set(handle, selector); },
+        $unregister(handle) { formatters.delete(handle); completions.delete(handle); },
+      },
+    },
+  };
+}

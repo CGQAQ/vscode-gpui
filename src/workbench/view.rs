@@ -1,0 +1,1247 @@
+use super::*;
+use gpui::{
+    Div, FontWeight, MouseButton, MouseMoveEvent, Stateful, WindowControlArea, div, px, relative,
+    rgb, uniform_list,
+};
+use gpui_kit::component::{
+    input::{Editor, GutterStyle, Input},
+    tooltip::Tooltip,
+};
+
+const CHROME: u32 = 0x181818;
+const EDITOR: u32 = 0x1f1f1f;
+const BORDER: u32 = 0x2b2b2b;
+const TEXT: u32 = 0xcccccc;
+const DIM: u32 = 0x9d9d9d;
+const BLUE: u32 = 0x0078d4;
+const LINK: u32 = 0x4daafc;
+const HOVER: u32 = 0x2a2d2e;
+const SELECT: u32 = 0x37373d;
+const WHITE: u32 = 0xf2f2f2;
+
+fn row() -> Div {
+    div().flex().flex_row().items_center()
+}
+fn col() -> Div {
+    div().flex().flex_col()
+}
+fn spacer() -> Div {
+    div().flex_1()
+}
+fn icon(glyph: &[u8], size: f32) -> gpui::Svg {
+    gpui::svg()
+        .data(glyph)
+        .size(px(size))
+        .flex_shrink_0()
+        .text_color(rgb(TEXT))
+}
+fn file_icon(path: &Path) -> gpui::Svg {
+    let (symbol, color) = match document::language(path) {
+        "rust" => (icons::GEAR, 0xe6a578),
+        "python" => (icons::CODE, 0xf0c96b),
+        "json" | "jsonc" | "toml" | "yaml" => (icons::JSON, 0xe2bc65),
+        "markdown" => (icons::MARKDOWN, 0x519aba),
+        "typescript" | "typescriptreact" => (icons::CODE, 0x519aba),
+        "javascript" | "javascriptreact" => (icons::CODE, 0xcbcb41),
+        "css" => (icons::CODE, 0x519aba),
+        "html" | "xml" => (icons::CODE, 0xe37933),
+        "shellscript" => (icons::TERMINAL, 0x89d185),
+        "go" | "c" | "cpp" => (icons::CODE, 0x75beff),
+        _ => (icons::FILE, 0xa8a8a8),
+    };
+    icon(symbol, 16.).text_color(rgb(color))
+}
+fn tool(
+    id: &'static str,
+    glyph: &[u8],
+    title: &'static str,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    row()
+        .id(id)
+        .size(px(23.))
+        .flex_shrink_0()
+        .justify_center()
+        .rounded(px(4.))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(0x343434)).text_color(rgb(WHITE)))
+        .child(icon(glyph, 16.))
+        .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+        .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
+}
+fn label(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .truncate()
+        .child(text.into())
+}
+fn button(id: &'static str, text: &'static str, cx: &mut Context<Workbench>) -> Stateful<Div> {
+    row()
+        .id(id)
+        .h(px(26.))
+        .px(px(10.))
+        .text_size(px(12.))
+        .justify_center()
+        .bg(rgb(BLUE))
+        .text_color(rgb(WHITE))
+        .rounded(px(2.))
+        .hover(|s| s.bg(rgb(0x026ec1)))
+        .cursor_pointer()
+        .child(text)
+        .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
+}
+fn list_row(ix: usize, selected: bool) -> Stateful<Div> {
+    row()
+        .id(ix)
+        .w_full()
+        .h(px(22.))
+        .gap(px(5.))
+        .pr(px(8.))
+        .cursor_pointer()
+        .overflow_hidden()
+        .when(selected, |s| s.bg(rgb(SELECT)))
+        .when(!selected, |s| s.hover(|s| s.bg(rgb(HOVER))))
+}
+fn severity(level: &str) -> gpui::Svg {
+    let (glyph, color) = match level {
+        "error" => (icons::ERROR, 0xf48771),
+        "warn" => (icons::WARNING, 0xcca700),
+        _ => (icons::INFO, 0x75beff),
+    };
+    icon(glyph, 15.).text_color(rgb(color))
+}
+
+impl Workbench {
+    fn titlebar(&self, cx: &mut Context<Self>) -> Div {
+        row()
+            .h(px(35.))
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(rgb(BORDER))
+            .window_control_area(WindowControlArea::Drag)
+            .child(spacer())
+            .child(
+                row()
+                    .gap(px(1.))
+                    .child(
+                        tool("back", icons::ARROW_LEFT, "Go Back", cx)
+                            .when(self.history_index == 0, |s| s.opacity(0.35)),
+                    )
+                    .child(
+                        tool("forward", icons::ARROW_RIGHT, "Go Forward", cx)
+                            .when(self.history_index + 1 >= self.history.len(), |s| {
+                                s.opacity(0.35)
+                            }),
+                    ),
+            )
+            .child(
+                row()
+                    .id("center-command")
+                    .w(relative(0.39))
+                    .max_w(px(610.))
+                    .mx(px(10.))
+                    .gap(px(7.))
+                    .h(px(23.))
+                    .justify_center()
+                    .bg(rgb(0x222222))
+                    .border_1()
+                    .border_color(rgb(0x404040))
+                    .rounded(px(6.))
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(0x2e2e2e)).border_color(rgb(0x666666)))
+                    .child(icon(icons::SEARCH, 14.))
+                    .child(div().truncate().child(name(&self.workspace.root)))
+                    .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("quick"), w, cx))),
+            )
+            .child(spacer())
+            .child(
+                row()
+                    .gap(px(3.))
+                    .mr(px(9.))
+                    .child(tool(
+                        "sidebar",
+                        icons::LAYOUT_SIDEBAR_LEFT,
+                        "Toggle Primary Side Bar",
+                        cx,
+                    ))
+                    .child(tool("panel", icons::LAYOUT_PANEL, "Toggle Panel", cx)),
+            )
+    }
+
+    fn activities(&self, cx: &mut Context<Self>) -> Div {
+        let mut rail = col()
+            .w(px(48.))
+            .flex_shrink_0()
+            .border_r_1()
+            .border_color(rgb(BORDER));
+        for (id, glyph, title, side) in [
+            ("explorer", icons::FILES, "Explorer", Sidebar::Explorer),
+            ("search", icons::SEARCH, "Search", Sidebar::Search),
+            ("scm", icons::SOURCE_CONTROL, "Source Control", Sidebar::Git),
+            (
+                "extensions",
+                icons::EXTENSIONS,
+                "Extensions",
+                Sidebar::Extensions,
+            ),
+        ] {
+            let active = self.sidebar_visible && self.sidebar == side;
+            rail = rail.child(
+                row()
+                    .id(id)
+                    .w_full()
+                    .h(px(48.))
+                    .relative()
+                    .border_l_2()
+                    .border_color(rgb(if active { BLUE } else { CHROME }))
+                    .pr(px(2.))
+                    .justify_center()
+                    .cursor_pointer()
+                    .text_color(rgb(if active { WHITE } else { 0x868686 }))
+                    .hover(|s| s.text_color(rgb(WHITE)))
+                    .child(icon(glyph, 24.).text_color(rgb(if active { WHITE } else { 0x929292 })))
+                    .when(side == Sidebar::Git && !self.git.changes.is_empty(), |s| {
+                        s.child(
+                            row()
+                                .absolute()
+                                .right(px(5.))
+                                .bottom(px(6.))
+                                .h(px(16.))
+                                .min_w(px(16.))
+                                .px(px(4.))
+                                .justify_center()
+                                .rounded_full()
+                                .bg(rgb(BLUE))
+                                .text_size(px(10.))
+                                .text_color(rgb(WHITE))
+                                .child(self.git.changes.len().to_string()),
+                        )
+                    })
+                    .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        if active {
+                            this.command(&Cmd("sidebar"), w, cx)
+                        } else {
+                            this.show_side(side, w, cx)
+                        }
+                    })),
+            );
+        }
+        for (ix, view) in self.views.iter().enumerate() {
+            let side = Sidebar::Contributed(ix);
+            let active = self.sidebar_visible && self.sidebar == side;
+            let title = view.title.clone();
+            rail = rail.child(
+                row()
+                    .id(("view", ix))
+                    .w_full()
+                    .h(px(48.))
+                    .border_l_2()
+                    .border_color(rgb(if active { BLUE } else { CHROME }))
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(icon(icons::PREVIEW, 24.).text_color(rgb(if active {
+                        WHITE
+                    } else {
+                        DIM
+                    })))
+                    .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        if active {
+                            this.command(&Cmd("sidebar"), w, cx)
+                        } else {
+                            this.show_side(side, w, cx)
+                        }
+                    })),
+            );
+        }
+        rail.child(spacer()).child(
+            row()
+                .id("manage")
+                .h(px(48.))
+                .justify_center()
+                .text_color(rgb(DIM))
+                .cursor_pointer()
+                .hover(|s| s.text_color(rgb(WHITE)))
+                .child(icon(icons::SETTINGS_GEAR, 24.))
+                .tooltip(|w, cx| Tooltip::new("Command Palette").build(w, cx))
+                .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("commands"), w, cx))),
+        )
+    }
+
+    fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+        let (title, body) = match self.sidebar {
+            Sidebar::Explorer => ("EXPLORER", self.tree(cx)),
+            Sidebar::Search => ("SEARCH", self.search_results(cx)),
+            Sidebar::Git => ("SOURCE CONTROL", self.changes(cx)),
+            Sidebar::Extensions => ("EXTENSIONS", self.extensions_view(cx)),
+            Sidebar::Contributed(ix) => {
+                let view = &self.views[ix];
+                (
+                    view.title.as_str(),
+                    div().flex_1().min_h_0().child(view.panel.element()),
+                )
+            }
+        };
+        col()
+            .w(px(self.sidebar_width))
+            .flex_shrink_0()
+            .min_h_0()
+            .overflow_hidden()
+            .relative()
+            .border_r_1()
+            .border_color(rgb(BORDER))
+            .child(
+                row()
+                    .h(px(35.))
+                    .flex_shrink_0()
+                    .pl(px(20.))
+                    .pr(px(8.))
+                    .gap(px(2.))
+                    .child(div().text_size(px(11.)).truncate().child(title.to_string()))
+                    .child(spacer())
+                    .when(self.sidebar == Sidebar::Explorer, |s| {
+                        s.child(tool("new", icons::NEW_FILE, "New Text File", cx))
+                    })
+                    .when(
+                        matches!(
+                            self.sidebar,
+                            Sidebar::Explorer | Sidebar::Search | Sidebar::Git
+                        ),
+                        |s| s.child(tool("refresh", icons::REFRESH, "Refresh", cx)),
+                    )
+                    .when(self.sidebar == Sidebar::Extensions, |s| {
+                        s.child(tool("load", icons::ADD, "Load Extension Directory", cx))
+                    }),
+            )
+            .child(body)
+            .child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(4.))
+                    .id("sidebar-edge")
+                    .cursor_col_resize()
+                    .hover(|s| s.bg(rgb(BLUE)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, _| this.resizing = Some(true)),
+                    ),
+            )
+    }
+
+    fn tree(&self, cx: &mut Context<Self>) -> Div {
+        col()
+            .flex_1()
+            .min_h_0()
+            .child(
+                row()
+                    .id("root")
+                    .h(px(22.))
+                    .flex_shrink_0()
+                    .pl(px(3.))
+                    .gap(px(2.))
+                    .cursor_pointer()
+                    .child(icon(
+                        if self.expanded {
+                            icons::CHEVRON_DOWN
+                        } else {
+                            icons::CHEVRON_RIGHT
+                        },
+                        16.,
+                    ))
+                    .child(label(name(&self.workspace.root).to_uppercase()))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.expanded = !this.expanded;
+                        cx.notify();
+                    })),
+            )
+            .when(self.expanded, |s| {
+                s.child(
+                    uniform_list(
+                        "tree",
+                        self.workspace.rows().len(),
+                        cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                            range
+                                .map(|ix| {
+                                    let entry = &this.workspace.rows()[ix];
+                                    let path = entry.path.clone();
+                                    let dir = entry.is_dir;
+                                    let selected = this.active_path() == Some(&path);
+                                    let status = this
+                                        .git
+                                        .changes
+                                        .iter()
+                                        .find(|(p, _)| p == &path)
+                                        .map(|(_, s)| s.as_str());
+                                    let color = match status {
+                                        Some("U" | "A") => 0x73c991,
+                                        Some(_) => 0xe2c08d,
+                                        _ => TEXT,
+                                    };
+                                    list_row(ix, selected)
+                                        .pl(px(10. + 12. * entry.depth as f32))
+                                        .text_color(rgb(color))
+                                        .when(dir, |s| {
+                                            s.child(icon(
+                                                if entry.expanded {
+                                                    icons::CHEVRON_DOWN
+                                                } else {
+                                                    icons::CHEVRON_RIGHT
+                                                },
+                                                16.,
+                                            ))
+                                        })
+                                        .when(!dir, |s| {
+                                            s.child(div().ml(px(12.)).child(file_icon(&path)))
+                                        })
+                                        .child(div().truncate().flex_1().child(name(&path)))
+                                        .when_some(status, |s, text| {
+                                            s.child(label(text.to_string()))
+                                        })
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            if dir {
+                                                this.workspace.toggle(&path);
+                                                cx.notify()
+                                            } else {
+                                                this.open_file(&path, None, window, cx);
+                                            }
+                                        }))
+                                })
+                                .collect()
+                        }),
+                    )
+                    .track_scroll(&self.tree_scroll)
+                    .flex_1()
+                    .min_h_0(),
+                )
+            })
+    }
+
+    fn search_results(&self, cx: &mut Context<Self>) -> Div {
+        let count = self.matches.len();
+        let info = if self.searching {
+            "Searching…".to_string()
+        } else if self.search.read(cx).value().is_empty() {
+            String::new()
+        } else if count == workspace::MAX_MATCHES {
+            format!("First {count} matching lines")
+        } else {
+            format!("{count} matching lines")
+        };
+        col()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .mx(px(12.))
+                    .child(Input::new(&self.search).cleanable(true)),
+            )
+            .child(
+                div()
+                    .mx(px(14.))
+                    .my(px(8.))
+                    .text_size(px(12.))
+                    .text_color(rgb(DIM))
+                    .child(info),
+            )
+            .child(
+                uniform_list(
+                    "search-results",
+                    count,
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .map(|ix| {
+                                let hit = &this.matches[ix];
+                                let path = hit.path.clone();
+                                let pos = Pos {
+                                    line: hit.line,
+                                    character: hit.column,
+                                };
+                                col()
+                                    .id(ix)
+                                    .w_full()
+                                    .h(px(48.))
+                                    .px(px(12.))
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(rgb(HOVER)))
+                                    .child(row().gap(px(5.)).child(file_icon(&path)).child(
+                                        div().truncate().child(format!(
+                                            "{}:{}",
+                                            name(&path),
+                                            pos.line + 1
+                                        )),
+                                    ))
+                                    .child(
+                                        div()
+                                            .ml(px(21.))
+                                            .truncate()
+                                            .text_color(rgb(DIM))
+                                            .text_size(px(12.))
+                                            .child(hit.text.trim().to_string()),
+                                    )
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.open_file(&path, Some(pos), w, cx);
+                                    }))
+                            })
+                            .collect()
+                    }),
+                )
+                .flex_1()
+                .min_h_0(),
+            )
+    }
+
+    fn changes(&self, cx: &mut Context<Self>) -> Div {
+        let text = if self.git.branch.is_empty() {
+            "No Git repository found.".into()
+        } else if self.git.changes.is_empty() {
+            "No changes.".into()
+        } else {
+            format!("CHANGES   {}", self.git.changes.len())
+        };
+        col()
+            .flex_1()
+            .min_h_0()
+            .child(div().px(px(15.)).py(px(6.)).text_size(px(12.)).child(text))
+            .child(
+                uniform_list(
+                    "changes",
+                    self.git.changes.len(),
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .map(|ix| {
+                                let (path, status) = this.git.changes[ix].clone();
+                                list_row(ix, false)
+                                    .pl(px(16.))
+                                    .child(file_icon(&path))
+                                    .child(div().truncate().flex_1().child(name(&path)))
+                                    .child(label(status).text_color(rgb(0xe2c08d)))
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.open_file(&path, None, w, cx);
+                                    }))
+                            })
+                            .collect()
+                    }),
+                )
+                .flex_1(),
+            )
+    }
+
+    fn extensions_view(&self, cx: &mut Context<Self>) -> Div {
+        let mut view = col()
+            .gap(px(8.))
+            .px(px(13.))
+            .pt(px(4.))
+            .child(button("load", "Load Extension Directory…", cx))
+            .child(button("vsix", "Load from VSIX…", cx))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(DIM))
+                    .child("Only load trusted extensions. They can run code as your user."),
+            )
+            .child(label(format!("LOADED   {}", self.extensions.len())).mt(px(10.)));
+        for ext in &self.extensions {
+            view = view.child(
+                row().gap(px(8.)).child(icon(icons::EXTENSIONS, 25.)).child(
+                    col()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(ext.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(rgb(DIM))
+                                .truncate()
+                                .child(format!("{}  {}", ext.id, ext.version)),
+                        ),
+                ),
+            );
+            for cmd in &ext.commands {
+                let id = cmd.id.clone();
+                view = view.child(
+                    div()
+                        .id(SharedString::from(format!("ext-{id}")))
+                        .text_color(rgb(LINK))
+                        .cursor_pointer()
+                        .hover(|s| s.underline())
+                        .child(cmd.title.clone())
+                        .on_click(cx.listener(move |this, _, _, _| this.execute(&id))),
+                );
+            }
+        }
+        col()
+            .flex_1()
+            .min_h_0()
+            .child(div().id("extension-list").overflow_y_scroll().child(view))
+    }
+}
+
+impl Workbench {
+    fn tabs_view(&self, cx: &mut Context<Self>) -> Div {
+        let mut tabs = row()
+            .id("tabs")
+            .track_scroll(&self.tab_scroll)
+            .h_full()
+            .flex_1()
+            .min_w_0()
+            .overflow_x_scroll();
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            let active = self.active == ix;
+            let glyph = match tab {
+                Tab::Web(_) => icon(icons::PREVIEW, 16.).text_color(rgb(LINK)),
+                Tab::Doc(doc) => file_icon(doc.path.as_deref().unwrap_or(Path::new(""))),
+            };
+            let dirty = tab.dirty();
+            tabs = tabs.child(
+                row()
+                    .id(ix)
+                    .group("editor-tab")
+                    .relative()
+                    .h_full()
+                    .flex_shrink_0()
+                    .pl(px(10.))
+                    .pr(px(5.))
+                    .gap(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .text_color(rgb(if active { WHITE } else { DIM }))
+                    .bg(rgb(if active { EDITOR } else { CHROME }))
+                    .border_r_1()
+                    .border_color(rgb(BORDER))
+                    .when(active, |s| {
+                        s.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .right_0()
+                                .h(px(1.))
+                                .bg(rgb(BLUE)),
+                        )
+                    })
+                    .when(!active, |s| s.hover(|s| s.bg(rgb(HOVER))))
+                    .child(glyph)
+                    .child(
+                        div()
+                            .max_w(px(240.))
+                            .truncate()
+                            .child(tab.title().to_owned()),
+                    )
+                    .child(
+                        row()
+                            .id(("close", ix))
+                            .size(px(20.))
+                            .justify_center()
+                            .rounded(px(4.))
+                            .when(!active && !dirty, |s| {
+                                s.invisible().group_hover("editor-tab", |s| s.visible())
+                            })
+                            .hover(|s| s.bg(rgb(0x414141)))
+                            .child(icon(
+                                if dirty {
+                                    icons::CIRCLE_FILLED
+                                } else {
+                                    icons::CLOSE
+                                },
+                                if dirty { 11. } else { 15. },
+                            ))
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                cx.stop_propagation();
+                                this.close(ix, w, cx)
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, true, w, cx))),
+            );
+        }
+        row()
+            .h(px(35.))
+            .flex_shrink_0()
+            .bg(rgb(CHROME))
+            .child(tabs)
+            .child(
+                row()
+                    .px(px(7.))
+                    .gap(px(3.))
+                    .child(tool("new", icons::ADD, "New Text File", cx))
+                    .child(tool("commands", icons::ELLIPSIS, "Show All Commands", cx)),
+            )
+    }
+    fn editor_view(&self, cx: &mut Context<Self>) -> Div {
+        let mut area = col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .bg(rgb(EDITOR));
+        let Some(tab) = self.tabs.get(self.active) else {
+            return area.child(self.welcome(cx));
+        };
+        area = area.child(self.tabs_view(cx));
+        match tab {
+            Tab::Web(WebPane { panel, .. }) => {
+                area.child(div().flex_1().min_h_0().size_full().child(panel.element()))
+            }
+            Tab::Doc(doc) => {
+                let mut crumbs = row()
+                    .h(px(23.))
+                    .flex_shrink_0()
+                    .px(px(14.))
+                    .gap(px(4.))
+                    .overflow_hidden()
+                    .text_size(px(12.))
+                    .text_color(rgb(0xb6b6b6));
+                if let Some(path) = &doc.path {
+                    let relative = path.strip_prefix(&self.workspace.root).unwrap_or(path);
+                    if let Some(dir) = relative.parent() {
+                        for part in dir.iter() {
+                            crumbs = crumbs
+                                .child(part.to_string_lossy().into_owned())
+                                .child(icon(icons::CHEVRON_RIGHT, 14.));
+                        }
+                    }
+                    crumbs = crumbs.child(file_icon(path));
+                }
+                area.child(crumbs.child(doc.title.clone())).child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .pl(px(10.))
+                        .overflow_hidden()
+                        .child(
+                            Editor::new(&doc.editor)
+                                .appearance(false)
+                                .bordered(false)
+                                .size_full()
+                                .text_color(rgb(0xd4d4d4))
+                                .text_size(px(13.))
+                                .line_height(px(20.))
+                                .gutter_style(
+                                    GutterStyle::default()
+                                        .with_gap(px(10.))
+                                        .with_line_number_color(rgb(0x858585).into())
+                                        .with_active_line_number_color(rgb(TEXT).into()),
+                                ),
+                        ),
+                )
+            }
+        }
+    }
+
+    fn welcome(&self, cx: &mut Context<Self>) -> Div {
+        let mut start = col()
+            .gap(px(5.))
+            .w(px(260.))
+            .child(div().text_size(px(18.)).mb(px(8.)).child("Start"));
+        for (id, symbol, text) in [
+            ("new", icons::NEW_FILE, "New File…"),
+            ("open", icons::FILE, "Open File…"),
+            ("folder", icons::FOLDER_OPENED, "Open Folder…"),
+            ("quick", icons::GO_TO_FILE, "Go to File…"),
+            ("extensions", icons::EXTENSIONS, "Extensions…"),
+        ] {
+            start = start.child(
+                row()
+                    .id(id)
+                    .gap(px(8.))
+                    .text_color(rgb(LINK))
+                    .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .child(icon(symbol, 17.).text_color(rgb(LINK)))
+                    .child(text)
+                    .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
+            );
+        }
+        let mut shortcuts = col()
+            .gap(px(13.))
+            .flex_1()
+            .child(div().text_size(px(18.)).child("Keyboard Shortcuts"));
+        for (id, text, key) in [
+            ("commands", "Show All Commands", "⇧⌘P"),
+            ("quick", "Go to File", "⌘P"),
+            ("search", "Find in Files", "⇧⌘F"),
+            ("terminal", "Toggle Terminal", "⌃\u{60}"),
+        ] {
+            shortcuts = shortcuts.child(
+                row()
+                    .id(SharedString::from(format!("welcome-{id}")))
+                    .gap(px(16.))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(rgb(WHITE)))
+                    .child(div().truncate().child(text))
+                    .child(spacer())
+                    .child(row().gap(px(3.)).children(key.chars().map(|key| {
+                        row()
+                            .h(px(21.))
+                            .min_w(px(21.))
+                            .justify_center()
+                            .rounded(px(3.))
+                            .bg(rgb(0x323232))
+                            .border_b_1()
+                            .border_color(rgb(0x515151))
+                            .child(key.to_string())
+                    })))
+                    .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
+            );
+        }
+        col()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .px(px(24.))
+            .child(
+                col()
+                    .w_full()
+                    .max_w(px(660.))
+                    .pb(px(68.))
+                    .child(
+                        div()
+                            .text_size(px(36.))
+                            .line_height(px(49.))
+                            .font_weight(FontWeight::LIGHT)
+                            .child("Code GPUI"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(22.))
+                            .line_height(px(32.))
+                            .text_color(rgb(DIM))
+                            .mb(px(36.))
+                            .child(name(&self.workspace.root)),
+                    )
+                    .child(
+                        row()
+                            .items_start()
+                            .gap(px(34.))
+                            .child(start)
+                            .child(shortcuts),
+                    ),
+            )
+    }
+
+    fn bottom_view(&self, cx: &mut Context<Self>) -> Div {
+        let mut strip = row().h(px(35.)).px(px(18.)).gap(px(22.)).flex_shrink_0();
+        for (i, (tab, title)) in [
+            (Bottom::Problems, "PROBLEMS"),
+            (Bottom::Output, "OUTPUT"),
+            (Bottom::Terminal, "TERMINAL"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let selected = self.bottom == tab;
+            strip = strip.child(
+                row()
+                    .id(("bottom", i))
+                    .h(px(24.))
+                    .gap(px(6.))
+                    .text_size(px(11.))
+                    .cursor_pointer()
+                    .text_color(rgb(if selected { WHITE } else { DIM }))
+                    .border_b_1()
+                    .border_color(rgb(if selected { BLUE } else { CHROME }))
+                    .child(title)
+                    .when(tab == Bottom::Problems && !self.problems.is_empty(), |s| {
+                        s.child(
+                            div()
+                                .bg(rgb(BLUE))
+                                .rounded_full()
+                                .px(px(4.))
+                                .child(self.problems.len().to_string()),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, w, cx| this.show_bottom(tab, w, cx))),
+            );
+        }
+        strip = strip
+            .child(spacer())
+            .when(self.bottom == Bottom::Terminal, |s| {
+                s.child(
+                    row()
+                        .id("kill")
+                        .cursor_pointer()
+                        .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
+                        .child(icon(icons::TRASH, 15.))
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.terminal = None;
+                            this.bottom_visible = false;
+                            this.focus_editor(w, cx);
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(tool("panel", icons::CLOSE, "Close Panel", cx));
+        let body = match self.bottom {
+            Bottom::Terminal => div()
+                .size_full()
+                .px(px(14.))
+                .pb(px(4.))
+                .children(self.terminal.clone())
+                .into_any_element(),
+            Bottom::Output => div()
+                .id("output-body")
+                .px(px(18.))
+                .overflow_y_scroll()
+                .size_full()
+                .font_family("Menlo")
+                .text_size(px(12.))
+                .children(self.output.iter().map(|line| div().child(line.clone())))
+                .into_any_element(),
+            Bottom::Problems if self.problems.is_empty() => div()
+                .px(px(18.))
+                .child("No problems have been detected in the workspace.")
+                .into_any_element(),
+            Bottom::Problems => uniform_list(
+                "problems",
+                self.problems.len(),
+                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .map(|ix| {
+                            let p = &this.problems[ix];
+                            let path = p.path.clone();
+                            let pos = Pos {
+                                line: p.line,
+                                character: p.character,
+                            };
+                            list_row(ix, false)
+                                .pl(px(18.))
+                                .child(severity(&p.severity))
+                                .child(div().truncate().child(p.message.clone()))
+                                .child(div().text_color(rgb(DIM)).child(format!(
+                                    "{}  {}:{}:{}",
+                                    p.source.as_deref().unwrap_or(""),
+                                    name(&path),
+                                    p.line + 1,
+                                    p.character + 1
+                                )))
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.open_file(&path, Some(pos), w, cx);
+                                }))
+                        })
+                        .collect()
+                }),
+            )
+            .size_full()
+            .into_any_element(),
+        };
+        col()
+            .h(px(self.bottom_height))
+            .flex_shrink_0()
+            .relative()
+            .border_t_1()
+            .border_color(rgb(BORDER))
+            .child(strip)
+            .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+            .child(
+                div()
+                    .id("bottom-edge")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(4.))
+                    .cursor_row_resize()
+                    .hover(|s| s.bg(rgb(BLUE)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, _| this.resizing = Some(false)),
+                    ),
+            )
+    }
+
+    fn status_bar(&self, cx: &mut Context<Self>) -> Div {
+        let count = |s: &str| {
+            self.problems
+                .iter()
+                .filter(|p| p.severity == s)
+                .count()
+                .to_string()
+        };
+        let mut status = row()
+            .h(px(22.))
+            .flex_shrink_0()
+            .text_size(px(12.))
+            .gap(px(13.))
+            .pr(px(11.))
+            .overflow_hidden()
+            .border_t_1()
+            .border_color(rgb(BORDER))
+            .child(
+                row()
+                    .id("quick-access")
+                    .w(px(35.))
+                    .h_full()
+                    .bg(rgb(BLUE))
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(icon(icons::REMOTE, 15.).text_color(rgb(WHITE)))
+                    .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("commands"), w, cx))),
+            )
+            .when(!self.git.branch.is_empty(), |s| {
+                s.child(
+                    row()
+                        .id("branch")
+                        .cursor_pointer()
+                        .gap(px(4.))
+                        .child(icon(icons::GIT_BRANCH, 14.))
+                        .child(self.git.branch.clone())
+                        .on_click(
+                            cx.listener(|this, _, w, cx| this.show_side(Sidebar::Git, w, cx)),
+                        ),
+                )
+            })
+            .child(
+                row()
+                    .id("problem-count")
+                    .gap(px(4.))
+                    .cursor_pointer()
+                    .child(icon(icons::ERROR, 14.))
+                    .child(count("error"))
+                    .child(icon(icons::WARNING, 14.))
+                    .child(count("warn"))
+                    .on_click(
+                        cx.listener(|this, _, w, cx| this.show_bottom(Bottom::Problems, w, cx)),
+                    ),
+            );
+        for (ix, (text, cmd)) in self.status.values().enumerate() {
+            let cmd = cmd.clone();
+            status = status.child(
+                div()
+                    .id(("status", ix))
+                    .max_w(px(200.))
+                    .truncate()
+                    .child(text.clone())
+                    .when_some(cmd, |s, cmd| {
+                        s.cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, _| this.execute(&cmd)))
+                    }),
+            );
+        }
+        status = status.child(spacer());
+        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
+            let pos = doc.selection.1;
+            let lang = match doc.language() {
+                "plaintext" => "Plain Text".to_owned(),
+                "javascript" => "JavaScript".into(),
+                "typescript" => "TypeScript".into(),
+                "json" | "css" | "html" | "toml" | "yaml" => doc.language().to_uppercase(),
+                id => format!("{}{}", id[..1].to_uppercase(), &id[1..]),
+            };
+            status = status
+                .child(
+                    div()
+                        .id("cursor")
+                        .cursor_pointer()
+                        .child(format!("Ln {}, Col {}", pos.line + 1, pos.character + 1))
+                        .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("line"), w, cx))),
+                )
+                .child("Spaces: 4")
+                .child(if doc.saved.bom {
+                    "UTF-8 with BOM"
+                } else {
+                    "UTF-8"
+                })
+                .child(if doc.saved.crlf { "CRLF" } else { "LF" })
+                .child(row().gap(px(4.)).child(icon(icons::JSON, 14.)).child(lang));
+        }
+        status.child(
+            row()
+                .id("notifications")
+                .cursor_pointer()
+                .child(icon(icons::BELL, 14.))
+                .on_click(cx.listener(|this, _, w, cx| this.show_bottom(Bottom::Output, w, cx))),
+        )
+    }
+
+    fn overlay(&self, picker: &Picker, cx: &mut Context<Self>) -> Div {
+        let height = (self.choices.len().min(12) * 25) as f32;
+        let mut picker_view = col()
+            .id("picker")
+            .w(relative(0.67))
+            .max_w(px(600.))
+            .p(px(6.))
+            .bg(rgb(0x252526))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgb(0x454545))
+            .shadow_xl()
+            .occlude()
+            .on_mouse_down_out(cx.listener(|this, _, w, cx| this.dismiss(w, cx)));
+        if let Picker::Extension {
+            title: Some(title), ..
+        } = picker
+        {
+            picker_view = picker_view.child(div().pb(px(6.)).child(title.clone()));
+        }
+        picker_view = picker_view.child(
+            row()
+                .gap(px(3.))
+                .bg(rgb(0x313131))
+                .border_1()
+                .border_color(rgb(BLUE))
+                .px(px(6.))
+                .rounded(px(3.))
+                .when(matches!(picker, Picker::Commands), |s| s.child(">"))
+                .child(
+                    Input::new(&self.query)
+                        .appearance(false)
+                        .bordered(false)
+                        .focus_bordered(false)
+                        .h(px(28.)),
+                ),
+        );
+        if height > 0. {
+            picker_view = picker_view.child(
+                uniform_list(
+                    "picker-list",
+                    self.choices.len(),
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .map(|ix| {
+                                let choice = &this.choices[ix];
+                                let active = ix == this.selected;
+                                row()
+                                    .id(ix)
+                                    .w_full()
+                                    .h(px(25.))
+                                    .px(px(7.))
+                                    .gap(px(9.))
+                                    .rounded(px(3.))
+                                    .cursor_pointer()
+                                    .when(active, |s| s.bg(rgb(0x04395e)).text_color(rgb(WHITE)))
+                                    .when(!active, |s| s.hover(|s| s.bg(rgb(SELECT))))
+                                    .child(div().truncate().child(choice.title.clone()))
+                                    .child(spacer())
+                                    .child(
+                                        div()
+                                            .max_w(relative(0.5))
+                                            .text_size(px(11.))
+                                            .truncate()
+                                            .text_color(rgb(DIM))
+                                            .child(choice.detail.clone()),
+                                    )
+                                    .on_click(
+                                        cx.listener(move |this, _, w, cx| this.choose(ix, w, cx)),
+                                    )
+                            })
+                            .collect()
+                    }),
+                )
+                .mt(px(5.))
+                .h(px(height))
+                .track_scroll(&self.choice_scroll),
+            );
+        } else if !matches!(picker, Picker::Line | Picker::Extension { items: None, .. }) {
+            picker_view = picker_view.child(div().p(px(7.)).child("No matching results"));
+        }
+        row()
+            .absolute()
+            .top(px(8.))
+            .left_0()
+            .right_0()
+            .justify_center()
+            .child(picker_view)
+    }
+}
+
+impl Render for Workbench {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let size = window.viewport_size();
+        self.bottom_height = self
+            .bottom_height
+            .min((f32::from(size.height) - 215.).max(95.));
+        self.sidebar_width = self
+            .sidebar_width
+            .min((f32::from(size.width) - 380.).max(155.));
+        col()
+            .id("workbench")
+            .size_full()
+            .relative()
+            .track_focus(&self.focus)
+            .key_context("Workbench")
+            .bg(rgb(CHROME))
+            .text_size(px(13.))
+            .text_color(rgb(TEXT))
+            .line_height(px(19.))
+            .on_action(cx.listener(Self::command))
+            .capture_key_down(cx.listener(Self::capture))
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+                if let Some(side) = this.resizing {
+                    if !e.dragging() {
+                        this.resizing = None;
+                        return;
+                    }
+                    if side {
+                        this.sidebar_width = (f32::from(e.position.x) - 48.).max(155.)
+                    } else {
+                        this.bottom_height =
+                            (f32::from(window.viewport_size().height - e.position.y) - 22.).max(95.)
+                    }
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.resizing = None),
+            )
+            .child(self.titlebar(cx))
+            .child(
+                row()
+                    .items_stretch()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(self.activities(cx))
+                    .when(self.sidebar_visible, |s| s.child(self.sidebar(cx)))
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .child(self.editor_view(cx))
+                            .when(self.bottom_visible, |s| s.child(self.bottom_view(cx))),
+                    ),
+            )
+            .child(self.status_bar(cx))
+            .when_some(self.toast.as_ref(), |s, (level, text)| {
+                s.child(
+                    row()
+                        .id("toast")
+                        .absolute()
+                        .bottom(px(33.))
+                        .right(px(12.))
+                        .w(px(380.))
+                        .gap(px(10.))
+                        .p(px(12.))
+                        .rounded(px(5.))
+                        .bg(rgb(0x252526))
+                        .shadow_lg()
+                        .occlude()
+                        .border_1()
+                        .border_color(rgb(0x404040))
+                        .child(severity(level))
+                        .child(div().flex_1().line_clamp(6).child(text.clone()))
+                        .child(
+                            row()
+                                .id("dismiss")
+                                .cursor_pointer()
+                                .child(icon(icons::CLOSE, 16.))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toast = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
+            .when_some(self.picker.as_ref(), |s, p| s.child(self.overlay(p, cx)))
+    }
+}

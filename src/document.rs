@@ -1,0 +1,258 @@
+use anyhow::{Context as _, Result, ensure};
+use gpui::{App, Entity, SharedString, Subscription};
+use gpui_kit::component::input::{EditorState, Rope, RopeExt};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+pub struct Document {
+    pub path: Option<PathBuf>,
+    pub title: String,
+    pub editor: Entity<EditorState>,
+    pub version: u64,
+    pub saved: FileContents,
+    pub text: SharedString,
+    pub selection: (Pos, Pos),
+    pub _subscriptions: Vec<Subscription>,
+}
+
+impl Document {
+    pub fn dirty(&self) -> bool {
+        self.text != self.saved.text
+    }
+    pub fn language(&self) -> &'static str {
+        self.path.as_deref().map(language).unwrap_or("plaintext")
+    }
+
+    pub fn snapshot(&self, active: bool) -> serde_json::Value {
+        serde_json::json!({
+            "type":"document","path":self.path,"languageId":self.language(),"version":self.version,
+            "dirty":self.dirty(),"text":self.wire_text(),"active":active,
+            "anchor":self.selection.0,"activePosition":self.selection.1
+        })
+    }
+
+    fn wire_text(&self) -> std::borrow::Cow<'_, str> {
+        if self.saved.crlf {
+            self.text.replace('\n', "\r\n").into()
+        } else {
+            self.text.as_ref().into()
+        }
+    }
+
+    pub fn current_selection(&self, cx: &App) -> (Pos, Pos) {
+        let state = self.editor.read(cx);
+        let range = state.selected_range();
+        let start = Pos::at(state.text(), range.start);
+        let end = Pos::at(state.text(), range.end);
+        if state.is_selection_reversed() {
+            (end, start)
+        } else {
+            (start, end)
+        }
+    }
+}
+
+// Extension positions count UTF-16 code units. Editor selections are byte offsets.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Pos {
+    pub line: usize,
+    pub character: usize,
+}
+
+impl Pos {
+    pub fn at(text: &Rope, byte: usize) -> Self {
+        let point = text.offset_to_point(byte.min(text.len()));
+        Self {
+            line: point.row,
+            character: text.slice_line(point.row).byte_to_utf16_idx(point.column),
+        }
+    }
+    pub fn byte(self, text: &Rope) -> usize {
+        if self.line >= text.lines_len() {
+            return text.len();
+        }
+        let line = text.slice_line(self.line);
+        let end = line.byte_to_utf16_idx(line.len());
+        text.line_start_offset(self.line) + line.utf16_to_byte_idx(self.character.min(end))
+    }
+}
+
+#[derive(Default)]
+pub struct FileContents {
+    pub text: SharedString,
+    original: SharedString,
+    pub bom: bool,
+    pub crlf: bool,
+}
+
+impl FileContents {
+    fn from_disk(raw: String) -> Self {
+        let bom = raw.starts_with('\u{feff}');
+        let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+        let crlf = content.contains("\r\n")
+            && content.matches('\n').count() == content.matches("\r\n").count();
+        let normalized = (bom || content.contains("\r\n"))
+            .then(|| SharedString::from(content.replace("\r\n", "\n")));
+        let original: SharedString = raw.into();
+        Self {
+            text: normalized.unwrap_or_else(|| original.clone()),
+            original,
+            bom,
+            crlf,
+        }
+    }
+}
+
+pub fn read(path: &Path) -> Result<FileContents> {
+    let meta = fs::metadata(path)?;
+    ensure!(meta.is_file(), "Expected a regular file");
+    ensure!(
+        meta.len() <= 16 * 1024 * 1024,
+        "File exceeds the 16 MiB editor limit"
+    );
+    let raw = fs::read_to_string(path).context("Expected a UTF-8 text file")?;
+    ensure!(!raw.contains('\0'), "Binary files aren't supported");
+    Ok(FileContents::from_disk(raw))
+}
+
+fn encoded(text: &str, bom: bool, crlf: bool) -> String {
+    let mut result = if bom {
+        "\u{feff}".to_owned()
+    } else {
+        String::new()
+    };
+    if crlf {
+        result.push_str(&text.replace('\n', "\r\n"));
+    } else {
+        result.push_str(text);
+    }
+    result
+}
+
+/// Save beside the destination and atomically rename. Check the original bytes
+/// before replacing an existing file, including encoding and line endings.
+pub fn save(path: &Path, text: &str, saved: &FileContents, new_file: bool) -> Result<FileContents> {
+    let bytes = if text == saved.text.as_ref() {
+        saved.original.to_string()
+    } else {
+        encoded(text, saved.bom, saved.crlf)
+    };
+    let mut file =
+        tempfile::NamedTempFile::new_in(path.parent().context("Missing parent directory")?)?;
+    file.write_all(bytes.as_bytes())?;
+    file.as_file().sync_all()?;
+    if !new_file {
+        let perms = fs::metadata(path)?.permissions();
+        ensure!(!perms.readonly(), "The file is read-only");
+        file.as_file().set_permissions(perms)?;
+        ensure!(
+            fs::read(path)? == saved.original.as_bytes(),
+            "The file changed on disk. Use Save As to keep both versions."
+        );
+        file.persist(path)?;
+    } else {
+        file.persist_noclobber(path)?;
+    }
+    Ok(FileContents::from_disk(bytes))
+}
+
+pub fn name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+pub fn language(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "rs" => "rust",
+        "json" => "json",
+        "jsonc" => "jsonc",
+        "toml" => "toml",
+        "md" | "mdx" => "markdown",
+        "py" | "pyi" => "python",
+        "ts" | "mts" | "cts" => "typescript",
+        "tsx" => "typescriptreact",
+        "jsx" => "javascriptreact",
+        "js" | "mjs" | "cjs" => "javascript",
+        "css" => "css",
+        "html" | "htm" => "html",
+        "sh" | "zsh" | "bash" => "shellscript",
+        "go" => "go",
+        "yaml" | "yml" => "yaml",
+        "c" => "c",
+        "cc" | "cpp" | "hpp" | "h" | "cxx" => "cpp",
+        "java" => "java",
+        "rb" => "ruby",
+        "swift" => "swift",
+        "xml" | "svg" => "xml",
+        "sql" => "sql",
+        _ => "plaintext",
+    }
+}
+
+pub fn grammar(lang: &'static str) -> &'static str {
+    match lang {
+        "typescriptreact" => "tsx",
+        "javascriptreact" => "javascript",
+        "jsonc" => "json",
+        "shellscript" => "bash",
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn utf16_positions_roundtrip() {
+        let text = Rope::from("one\nλ😀!\n");
+        for offset in [0, 3, 4, 6, 10, 11, 12] {
+            assert_eq!(Pos::at(&text, offset).byte(&text), offset);
+        }
+        assert_eq!(
+            Pos::at(&text, 10),
+            Pos {
+                line: 1,
+                character: 3
+            }
+        );
+        assert_eq!(
+            Pos {
+                line: 40,
+                character: 0
+            }
+            .byte(&text),
+            text.len()
+        );
+    }
+    #[test]
+    fn save_keeps_encoding_and_rejects_stale_writes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("demo");
+        fs::write(&file, "\u{feff}a\r\n")?;
+        let saved = read(&file)?;
+        assert!(saved.bom && saved.crlf);
+        save(&file, "b\n", &saved, false)?;
+        assert!(save(&file, "c\n", &saved, false).is_err());
+        assert!(save(&file, "c\n", &saved, true).is_err());
+        assert_eq!(fs::read_to_string(&file)?, "\u{feff}b\r\n");
+        fs::write(&file, "a\r\nb\n")?;
+        let mixed = read(&file)?;
+        save(&file, &mixed.text, &mixed, false)?;
+        assert_eq!(fs::read_to_string(&file)?, "a\r\nb\n");
+        save(&file, "new\n", &mixed, false)?;
+        assert_eq!(fs::read_to_string(file)?, "new\n");
+        Ok(())
+    }
+}

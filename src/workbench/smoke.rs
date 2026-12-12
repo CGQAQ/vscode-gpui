@@ -1,0 +1,221 @@
+//! A real hidden macOS window, real extension host, and a disposable project.
+//! Run via cargo run --features smoke -- --smoke-test from the project root.
+use super::*;
+use gpui::{App, Bounds, Keystroke, TaskExt, WindowBounds, WindowOptions, px, size};
+use std::{fs, io::Write};
+use zip::{ZipWriter, write::SimpleFileOptions};
+
+fn sample_archive(path: &Path) {
+    let mut zip = ZipWriter::new(fs::File::create(path).unwrap());
+    for file in ["package.json", "extension.js", "plaintext.js"] {
+        zip.start_file(format!("extension/{file}"), SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(
+            &fs::read(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("examples/workbench-extension")
+                    .join(file),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+pub(crate) fn run(cx: &mut App) {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(30));
+        eprintln!("Workbench smoke test timed out");
+        std::process::exit(1);
+    });
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap().join("hello-world");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all("target/smoke").unwrap();
+    let file = root.join("notes.txt");
+    fs::write(&file, "abc 😀  \n").unwrap();
+    fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
+    fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    let vsix = project.path().join("inspector.vsix");
+    sample_archive(&vsix);
+    let launch = Launch {
+        root: root.clone(),
+        files: vec![file.clone()],
+        extensions: vec![
+            vsix,
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
+        ],
+    };
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1180.), px(760.)),
+            cx,
+        ))),
+        show: false,
+        focus: false,
+        ..Default::default()
+    };
+    let opened = gpui_kit::open_window(options, cx, |w, cx| {
+        cx.new(|cx| Workbench::new(launch, w, cx))
+    });
+    cx.spawn(async move |cx| {
+        let (handle, view) = opened.await?;
+        exercise(handle, view, root, file, cx).await;
+        drop(project);
+        cx.update(|cx| cx.quit());
+        Ok::<_, anyhow::Error>(())
+    })
+    .detach_and_log_err(cx);
+}
+
+async fn exercise(
+    handle: gpui::AnyWindowHandle,
+    view: Entity<Workbench>,
+    root: PathBuf,
+    file: PathBuf,
+    cx: &mut gpui::AsyncApp,
+) {
+    let draw = |cx: &mut gpui::AsyncApp, snapshot: &str| {
+        handle
+            .update(cx, |_, window, cx| {
+                window.draw(cx).clear(cx);
+                if !snapshot.is_empty() {
+                    window
+                        .render_to_image()
+                        .unwrap()
+                        .save(format!("target/smoke/{snapshot}.png"))
+                        .unwrap();
+                }
+            })
+            .unwrap();
+    };
+    let key = |cx: &mut gpui::AsyncApp, key: &'static str| {
+        draw(cx, "");
+        handle
+            .update(cx, |_, window, cx| {
+                window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+            })
+            .unwrap();
+    };
+    macro_rules! wait_for {
+        ($condition:expr) => {{
+            for _ in 0..120 {
+                if view.read_with(cx, $condition) {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(40))
+                    .await;
+            }
+            view.read_with(cx, |app, cx| {
+                assert!(
+                    ($condition)(app, cx),
+                    "{}: {:?}",
+                    stringify!($condition),
+                    app.output
+                )
+            });
+        }};
+    }
+    draw(cx, "");
+    wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
+    key(cx, "cmd-shift-p");
+    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Commands)));
+    draw(cx, "palette");
+    key(cx, "escape");
+    key(cx, "alt-shift-f");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "abc 😀\n");
+    view.update(cx, |app, cx| {
+        app.set_selection(
+            0,
+            Pos::default(),
+            Pos {
+                line: 0,
+                character: 3,
+            },
+            cx,
+        );
+    });
+    key(cx, "cmd-shift-p");
+    for ch in ["u", "p", "p", "e", "r", "c", "a", "s", "e"] {
+        key(cx, ch);
+    }
+    wait_for!(|a: &Workbench, _: &App| a.choices.len() == 1
+        && a.choices[0].detail == "gpui.uppercaseSelection");
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "ABC 😀\n");
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "abc 😀\n");
+    key(cx, "cmd-shift-z");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "ABC 😀\n");
+    key(cx, "cmd-s");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "ABC 😀\n");
+    view.update(cx, |app, cx| {
+        app.set_selection(
+            0,
+            Pos {
+                line: 1,
+                character: 0,
+            },
+            Pos {
+                line: 1,
+                character: 0,
+            },
+            cx,
+        )
+    });
+    key(cx, "ctrl-space");
+    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Completions { .. })));
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.ends_with("TODO: "));
+    view.read_with(cx, |app, _| app.execute("gpui.inspectDocument"));
+    wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.last(), Some(Tab::Web(_))));
+    draw(cx, "");
+    wait_for!(|a: &Workbench, _: &App| a
+        .status
+        .values()
+        .any(|(s, _)| s == "Document Inspector updated"));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.close(1, w, cx);
+            app.open_file(&root.join("src/main.rs"), None, w, cx);
+        })
+        .unwrap();
+    draw(cx, "");
+    cx.background_executor()
+        .timer(Duration::from_millis(350))
+        .await;
+    draw(cx, "editor");
+    view.read_with(cx, |app, _| app.execute("test.view.focus"));
+    wait_for!(|a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Contributed(_)));
+    draw(cx, "");
+    wait_for!(|a: &Workbench, _: &App| a.problems.len() == 1);
+    view.read_with(cx, |app, cx| {
+        let doc = app.tabs[app.active].doc().unwrap();
+        assert_eq!(doc.editor.read(cx).diagnostics().unwrap().len(), 1);
+    });
+    key(cx, "cmd-shift-x");
+    draw(cx, "extensions");
+    key(cx, "cmd-shift-f");
+    for ch in ["w", "o", "r", "k", "b", "e", "n", "c", "h"] {
+        key(cx, ch);
+    }
+    wait_for!(|a: &Workbench, _: &App| !a.matches.is_empty());
+    draw(cx, "search");
+    key(cx, "cmd-p");
+    wait_for!(|a: &Workbench, _: &App| !a.choices.is_empty());
+    key(cx, "escape");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.show_side(Sidebar::Explorer, w, cx);
+            app.remove(1, w, cx);
+            app.remove(0, w, cx);
+        })
+        .unwrap();
+    draw(cx, "welcome");
+    println!(
+        "Verified VSIX activation, GPUI commands, document edits, save, completions, WKWebView, diagnostics and file search."
+    );
+}

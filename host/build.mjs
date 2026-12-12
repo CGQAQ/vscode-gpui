@@ -1,0 +1,62 @@
+// Bundle both sides of Code - OSS's private RPC protocol from the same release.
+import { build } from 'esbuild';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+process.chdir(import.meta.dirname);
+const version = '1.150.0';
+const root = 'microsoft-vscode-c1c08d4';
+const source = '.cache/' + root;
+const archive = `.cache/code-oss-${version}.tgz`;
+const sha256 = '4b3d1e33a005a1d42d5006fc468728546ad4fb707699e026157aa1722b1a42af';
+
+mkdirSync('.cache', { recursive: true });
+if (!existsSync(archive)) {
+  const url = `https://api.github.com/repos/microsoft/vscode/tarball/${version}`;
+  console.log(`Downloading Code - OSS ${version} from GitHub...`);
+  execFileSync('curl', ['-fL', '--retry', '3', '-o', archive + '.part', url], { stdio: 'inherit' });
+}
+const input = existsSync(archive) ? archive : archive + '.part';
+const digest = createHash('sha256');
+for await (const chunk of createReadStream(input)) digest.update(chunk);
+if (digest.digest('hex') !== sha256) {
+  throw new Error(`Unexpected SHA-256 for ${input}. Verify the Code - OSS release before rebuilding.`);
+}
+if (input !== archive) renameSync(input, archive);
+const marker = source + '/.extracted-' + sha256;
+if (!existsSync(marker)) {
+  execFileSync('tar', ['xzf', archive, '-C', '.cache', root + '/src'], { stdio: 'inherit' });
+  writeFileSync(marker, '');
+}
+
+const license = readFileSync('CODE-OSS-LICENSE.txt', 'utf8');
+await build({
+  entryPoints: ['src/host.mjs'],
+  outfile: 'dist/host.mjs',
+  bundle: true,
+  format: 'esm',
+  target: 'node24',
+  platform: 'node',
+  packages: 'external',
+  alias: { vs: resolve(source, 'src/vs') },
+  tsconfigRaw: { compilerOptions: { experimentalDecorators: true } },
+  banner: { js: `/* Includes Code - OSS ${version}\n${license}\n*/` },
+  define: { CODE_OSS_VERSION: JSON.stringify(version) },
+  logLevel: 'info',
+  plugins: [{
+    name: 'native-workbench-adapters',
+    setup(context) {
+      // Forward logs/output channels through RPC in place of Electron's native spdlog addon.
+      context.onResolve({ filter: /^\.\/extHostLoggerService\.js$/ }, ({ importer }) => {
+        if (importer.endsWith('extHost.node.services.ts')) {
+          return { path: resolve(source, 'src/vs/workbench/api/common/extHostLoggerService.ts') };
+        }
+      });
+      // WKWebView handles local files through its own URL scheme, without a service worker.
+      context.onResolve({ filter: /\/contrib\/webview\/common\/webview\.js$/ },
+        () => ({ path: resolve('src/webview-uri.mjs') }));
+    },
+  }],
+});

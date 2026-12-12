@@ -1,0 +1,21 @@
+{
+  "publisher": "gpui",
+  "name": "test",
+  "displayName": "Host test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "contributes": {
+    "commands": [
+      { "command": "test.document", "title": "Inspect" },
+      { "command": "test.edit", "title": "Edit" },
+      { "command": "test.ui", "title": "Pick" },
+      { "command": "test.panel", "title": "Panel" },
+      { "command": "test.open", "title": "Open" },
+      { "command": "test.state", "title": "Read state" }
+    ],
+    "views": { "explorer": [{ "type": "webview", "id": "test.view", "name": "Test view" }] },
+    "configuration": { "properties": { "test.setting": { "type": "string", "default": "default" } } }
+  },
+  "activationEvents": ["onLanguage:javascript"]
+}

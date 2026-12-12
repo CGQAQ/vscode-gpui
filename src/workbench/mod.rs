@@ -1,0 +1,406 @@
+mod bridge;
+mod diagnostics;
+mod files;
+mod icons;
+mod picker;
+#[cfg(feature = "smoke")]
+pub(crate) mod smoke;
+mod view;
+
+use crate::{
+    Launch,
+    document::{self, Document, Pos, name},
+    host::{self, Host},
+    terminal::Terminal,
+    webview::Panel,
+    workspace::{self, Workspace},
+};
+use gpui::{
+    Context, Entity, FocusHandle, Focusable, KeyDownEvent, PathPromptOptions, PromptLevel,
+    ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window, prelude::*,
+};
+use gpui_kit::component::input::{EditorState, InputEvent, InputState, TabSize};
+use picker::{Choice, Picker};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub struct Cmd(pub &'static str);
+
+pub const COMMANDS: &[(&str, &str, &str)] = &[
+    ("commands", "View: Show All Commands", "cmd-shift-p"),
+    ("quick", "Go to File…", "cmd-p"),
+    ("line", "Go to Line/Column…", "ctrl-g"),
+    ("new", "File: New Untitled Text File", "cmd-n"),
+    ("open", "File: Open File…", "cmd-o"),
+    ("folder", "File: Open Folder in New Window…", "cmd-shift-o"),
+    ("save", "File: Save", "cmd-s"),
+    ("saveAs", "File: Save As…", "cmd-shift-s"),
+    ("saveAll", "File: Save All", "cmd-alt-s"),
+    ("close", "View: Close Editor", "cmd-w"),
+    ("explorer", "View: Show Explorer", "cmd-shift-e"),
+    ("search", "Search: Find in Files", "cmd-shift-f"),
+    ("scm", "View: Show Source Control", "ctrl-shift-g"),
+    ("extensions", "View: Show Extensions", "cmd-shift-x"),
+    (
+        "sidebar",
+        "View: Toggle Primary Side Bar Visibility",
+        "cmd-b",
+    ),
+    ("refresh", "File: Refresh Explorer", ""),
+    ("problems", "View: Show Problems", "cmd-shift-m"),
+    ("output", "View: Show Output", "cmd-shift-u"),
+    ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
+    ("panel", "View: Toggle Panel", "cmd-j"),
+    ("wrap", "View: Toggle Word Wrap", "alt-z"),
+    ("back", "Go Back", "ctrl--"),
+    ("forward", "Go Forward", "ctrl-shift--"),
+    ("next", "View: Open Next Editor", "ctrl-tab"),
+    ("previous", "View: Open Previous Editor", "ctrl-shift-tab"),
+    ("load", "Extensions: Load Extension Directory…", ""),
+    ("vsix", "Extensions: Load from VSIX…", ""),
+    ("complete", "Trigger Suggest", "ctrl-space"),
+    ("format", "Format Document", "alt-shift-f"),
+    ("quit", "File: Close Window", "cmd-q"),
+];
+
+#[derive(PartialEq, Clone, Copy)]
+enum Sidebar {
+    Explorer,
+    Search,
+    Git,
+    Extensions,
+    Contributed(usize),
+}
+#[derive(PartialEq, Clone, Copy)]
+enum Bottom {
+    Problems,
+    Output,
+    Terminal,
+}
+
+struct WebPane {
+    id: String,
+    title: String,
+    panel: Panel,
+    scripts: bool,
+    roots: Vec<PathBuf>,
+    html: String,
+}
+enum Tab {
+    Doc(Box<Document>),
+    Web(WebPane),
+}
+impl Tab {
+    fn doc(&self) -> Option<&Document> {
+        if let Self::Doc(doc) = self {
+            Some(doc)
+        } else {
+            None
+        }
+    }
+    fn title(&self) -> &str {
+        match self {
+            Self::Doc(doc) => &doc.title,
+            Self::Web(view) => &view.title,
+        }
+    }
+    fn dirty(&self) -> bool {
+        self.doc().is_some_and(Document::dirty)
+    }
+}
+
+#[derive(Default)]
+struct Git {
+    branch: String,
+    changes: Vec<(PathBuf, String)>,
+}
+
+pub struct Workbench {
+    focus: FocusHandle,
+    workspace: Workspace,
+    tabs: Vec<Tab>,
+    views: Vec<WebPane>,
+    version: u64,
+    tab_scroll: gpui::ScrollHandle,
+    active: usize,
+    untitled: usize,
+    wrap: bool,
+    history: Vec<PathBuf>,
+    history_index: usize,
+    sidebar: Sidebar,
+    sidebar_visible: bool,
+    sidebar_width: f32,
+    expanded: bool,
+    bottom: Bottom,
+    bottom_visible: bool,
+    bottom_height: f32,
+    resizing: Option<bool>,
+    terminal: Option<Entity<Terminal>>,
+    git: Git,
+    git_task: Option<Task<()>>,
+    tree_scroll: UniformListScrollHandle,
+    search: Entity<InputState>,
+    matches: Vec<workspace::Match>,
+    searching: bool,
+    search_task: Option<Task<()>>,
+    query: Entity<InputState>,
+    picker: Option<Picker>,
+    choices: Vec<Choice>,
+    selected: usize,
+    quick_files: Vec<PathBuf>,
+    choice_scroll: UniformListScrollHandle,
+    host: Option<Host>,
+    host_task: Option<Task<()>>,
+    extension_paths: Vec<PathBuf>,
+    extensions: Vec<host::Extension>,
+    problems: Vec<host::Problem>,
+    status: BTreeMap<String, (String, Option<String>)>,
+    output: VecDeque<String>,
+    toast: Option<(String, String)>,
+    toast_task: Option<Task<()>>,
+}
+
+impl Workbench {
+    pub fn new(launch: Launch, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let query = cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.run_search(cx);
+            }
+        })
+        .detach();
+        cx.subscribe_in(&query, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.filter(cx);
+            }
+        })
+        .detach();
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            let Some(view) = weak.upgrade() else {
+                return true;
+            };
+            if view.read(cx).tabs.iter().any(Tab::dirty) {
+                view.update(cx, |this, cx| this.request_close(window, cx));
+                false
+            } else {
+                true
+            }
+        });
+        let mut this = Self {
+            focus,
+            workspace: Workspace::new(launch.root),
+            tabs: vec![],
+            views: vec![],
+            version: 0,
+            tab_scroll: Default::default(),
+            active: 0,
+            untitled: 0,
+            wrap: false,
+            history: vec![],
+            history_index: 0,
+            sidebar: Sidebar::Explorer,
+            sidebar_visible: true,
+            sidebar_width: 252.,
+            expanded: true,
+            bottom: Bottom::Terminal,
+            bottom_visible: false,
+            bottom_height: 245.,
+            resizing: None,
+            terminal: None,
+            git: Git::default(),
+            git_task: None,
+            tree_scroll: Default::default(),
+            search,
+            matches: vec![],
+            searching: false,
+            search_task: None,
+            query,
+            picker: None,
+            choices: vec![],
+            selected: 0,
+            quick_files: vec![],
+            choice_scroll: Default::default(),
+            host: None,
+            host_task: None,
+            extension_paths: launch.extensions,
+            extensions: vec![],
+            problems: vec![],
+            status: Default::default(),
+            output: Default::default(),
+            toast: None,
+            toast_task: None,
+        };
+        this.refresh_git(cx);
+        this.start_host(window, cx);
+        this.title(window);
+        for path in launch.files {
+            this.open_file(&path, None, window, cx);
+        }
+        this
+    }
+
+    fn title(&self, window: &mut Window) {
+        let file = self
+            .tabs
+            .get(self.active)
+            .map(|tab| format!("{} — ", tab.title()))
+            .unwrap_or_default();
+        window.set_window_title(&format!("{file}{} — Code GPUI", name(&self.workspace.root)));
+        window.set_window_edited(self.tabs.iter().any(Tab::dirty));
+    }
+
+    fn log(&mut self, text: String) {
+        for line in text.lines() {
+            if self.output.len() >= 1000 {
+                self.output.pop_front();
+            }
+            self.output.push_back(line.to_owned());
+        }
+    }
+
+    fn message(&mut self, level: &str, text: impl Into<String>, cx: &mut Context<Self>) {
+        let text = text.into();
+        self.log(text.clone());
+        self.toast = Some((level.to_string(), text));
+        self.toast_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(6)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.toast = None;
+                cx.notify()
+            });
+        }));
+        cx.notify();
+    }
+
+    fn show_side(&mut self, side: Sidebar, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar = side;
+        self.sidebar_visible = true;
+        self.sync_panels();
+        if side == Sidebar::Search {
+            window.focus(&self.search.focus_handle(cx), cx);
+        }
+        if side == Sidebar::Git {
+            self.refresh_git(cx);
+        }
+        if side == Sidebar::Explorer {
+            self.workspace.refresh();
+        }
+        cx.notify()
+    }
+
+    fn show_bottom(&mut self, tab: Bottom, window: &mut Window, cx: &mut Context<Self>) {
+        if tab == Bottom::Terminal {
+            if self.terminal.is_none() {
+                match Terminal::open(&self.workspace.root, window, cx) {
+                    Ok(t) => self.terminal = Some(t),
+                    Err(e) => {
+                        self.message("error", e.to_string(), cx);
+                        return;
+                    }
+                }
+            }
+            window.focus(&self.terminal.as_ref().unwrap().focus_handle(cx), cx);
+        } else {
+            self.focus_editor(window, cx)
+        }
+        self.bottom = tab;
+        self.bottom_visible = true;
+        cx.notify();
+    }
+
+    fn command(&mut self, cmd: &Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.is_some() {
+            self.dismiss(window, cx);
+        }
+        match cmd.0 {
+            "quit" => self.request_close(window, cx),
+            "commands" => self.pick(Picker::Commands, window, cx),
+            "quick" => self.quick_open(window, cx),
+            "line" => self.pick(Picker::Line, window, cx),
+            "new" => self.new_file(window, cx),
+            "open" | "folder" | "load" | "vsix" => self.prompt(cmd.0, window, cx),
+            "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
+            "saveAll" => {
+                for ix in 0..self.tabs.len() {
+                    if self.tabs[ix].dirty()
+                        && let Err(e) = self.save(ix, None, window, cx)
+                    {
+                        self.message("error", e.to_string(), cx);
+                    }
+                }
+            }
+            "close" => {
+                if self.tabs.is_empty() {
+                    self.request_close(window, cx)
+                } else {
+                    self.close(self.active, window, cx)
+                }
+            }
+            "next" | "previous" if !self.tabs.is_empty() => {
+                let count = self.tabs.len();
+                let ix = (self.active + if cmd.0 == "next" { 1 } else { count - 1 }) % count;
+                self.activate(ix, true, window, cx);
+            }
+            "back" | "forward" => self.navigate(cmd.0 == "back", window, cx),
+            "explorer" => self.show_side(Sidebar::Explorer, window, cx),
+            "extensions" => self.show_side(Sidebar::Extensions, window, cx),
+            "search" => self.show_side(Sidebar::Search, window, cx),
+            "scm" => self.show_side(Sidebar::Git, window, cx),
+            "refresh" => {
+                self.workspace.refresh();
+                self.refresh_git(cx);
+                if self.sidebar == Sidebar::Search {
+                    self.run_search(cx);
+                }
+            }
+            "sidebar" => {
+                self.sidebar_visible = !self.sidebar_visible;
+                self.sync_panels();
+                self.focus_editor(window, cx);
+            }
+            "terminal" | "panel"
+                if self.bottom_visible && (cmd.0 == "panel" || self.bottom == Bottom::Terminal) =>
+            {
+                self.bottom_visible = false;
+                self.focus_editor(window, cx);
+            }
+            "terminal" => self.show_bottom(Bottom::Terminal, window, cx),
+            "panel" => self.show_bottom(self.bottom, window, cx),
+            "output" => self.show_bottom(Bottom::Output, window, cx),
+            "problems" => self.show_bottom(Bottom::Problems, window, cx),
+            "wrap" => {
+                self.wrap = !self.wrap;
+                for doc in self.tabs.iter().filter_map(Tab::doc) {
+                    doc.editor
+                        .update(cx, |s, cx| s.set_soft_wrap(self.wrap, window, cx));
+                }
+            }
+            "complete" => self.complete(cx),
+            "format" => {
+                if let Some(path) = self.active_path()
+                    && self.host.is_some()
+                {
+                    self.send(json!({"type":"format","path":path}));
+                } else {
+                    self.message(
+                        "info",
+                        "Open a saved document and load a formatter extension first.",
+                        cx,
+                    )
+                }
+            }
+            _ => {}
+        }
+        cx.notify()
+    }
+}
