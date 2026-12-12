@@ -523,6 +523,14 @@ impl Workbench {
                         ))
                     })
                     .when(self.sidebar == Sidebar::Testing, |s| {
+                        let s = s.when(self.testing.history_size > 0, |s| {
+                            s.child(tool(
+                                "testing.showHistory",
+                                testing::HISTORY,
+                                "Test Run History",
+                                cx,
+                            ))
+                        });
                         let s = s.when(self.testing.watching || self.testing.can_watch, |s| {
                             s.child(self.continuous_control(cx))
                         });

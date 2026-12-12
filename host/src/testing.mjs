@@ -1,3 +1,4 @@
+import { testHistory, deserializeTest, deserializeMessage } from './testing-history.mjs';
 import { continuousTesting } from './continuous-testing.mjs';
 import { randomUUID } from 'node:crypto';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
@@ -24,6 +25,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
   let timer;
   let lastContinuous;
   let lastAvailable;
+  const history = testHistory({ api, dispatch, request, changed });
   const continuous = continuousTesting({ api, controllers, nodes, request, changed, append, dispatch });
 
   function profile(id, group = Group.Run) {
@@ -42,15 +44,19 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
   function publish() {
     timer = undefined;
     continuous.reconcile();
+    const past = history.selected;
+    const tree = past?.nodes ?? nodes;
+    const visible = past?.states ?? results;
+    const open = past?.expanded ?? expanded;
     const children = new Map();
-    for (const { item } of nodes.values()) {
+    for (const { item } of tree.values()) {
       const parent = TestId.parentId(item.extId);
       if (!children.has(parent)) children.set(parent, []);
       children.get(parent).push(item);
     }
     // Reflect descendant failures and active runs even when a suite is folded.
     const states = new Map();
-    for (const [id, result] of results) {
+    for (const [id, result] of visible) {
       for (let key = id; key !== undefined; key = TestId.parentId(key)) {
         states.set(key, maxPriority(states.get(key) ?? State.Unset, result.state));
       }
@@ -63,14 +69,14 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
       for (const item of group) {
         const id = item.extId;
         const uri = URI.revive(item.uri);
-        const expandable = children.has(id) || nodes.get(id).expand !== Expand.NotExpandable;
-        const result = results.get(id);
-        items.push({ id, watch: continuous.state(id), label: item.label, description: item.description, depth, expandable,
-          expanded: expanded.has(id), runnable: !!profile(id), error: text(item.error),
+        const expandable = children.has(id) || (!past && nodes.get(id).expand !== Expand.NotExpandable);
+        const result = visible.get(id);
+        items.push({ id, watch: past ? undefined : continuous.state(id), label: item.label, description: item.description, depth, expandable,
+          expanded: open.has(id), runnable: !past && !!profile(id), error: text(item.error),
           path: uri?.scheme === 'file' ? uri.fsPath : undefined,
           line: (item.range?.startLineNumber ?? 1) - 1, column: (item.range?.startColumn ?? 1) - 1,
           state: testResultStateToContextValues[states.get(id) ?? State.Unset], duration: result?.duration });
-        if (expanded.has(id)) visit(id, depth + 1);
+        if (open.has(id)) visit(id, depth + 1);
       }
     }
     visit(undefined, 0);
@@ -80,7 +86,9 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
     if (canWatch !== lastAvailable) menus.setContext('testing.supportsContinuousRun', canWatch);
     lastContinuous = watching;
     lastAvailable = canWatch;
-    send({ type: 'testing', snapshot: { items, running: runs.size > 0, watching, canWatch, output } });
+    send({ type: 'testing', snapshot: { items, running: runs.size > 0, watching, canWatch,
+      historySize: history.size, historical: past && { id: past.id, title: past.title, time: past.time, summary: past.summary },
+      output: past?.output ?? output } });
   }
 
   function clear(root, removing = false) {
@@ -93,63 +101,71 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
     }
   }
 
-  function append(value) {
+  function append(value, runId) {
+    const entry = runs.get(runId);
+    if (entry) entry.output = (entry.output + value).slice(-65536).toWellFormed();
     output = (output + value).slice(-65536).toWellFormed();
     changed();
   }
 
   function update(run, entry) {
-    if (!runs.has(run)) return;
+    const live = runs.get(run)?.result;
+    if (!live) return;
     const { testId, state, duration, messages, output } = entry;
     switch (entry.type) {
       case 'tests':
+        if (entry.tests.length) live.addTestChainToRun(TestId.root(entry.tests[0].extId), entry.tests.map(deserializeTest));
         for (const item of entry.tests) {
           if (!nodes.has(item.extId)) nodes.set(item.extId, { item, expand: Expand.NotExpandable });
         }
         break;
       case 'state':
-        results.set(testId, { run, task: entry.taskId, state, duration });
+        live.updateState(testId, entry.taskId, state, duration);
         break;
       case 'messages':
         for (const m of messages) {
-          append((nodes.get(testId)?.item.label ?? TestId.localId(testId)) + ': ' + text(m.message) + '\n');
-          if (m.expected !== undefined) append('Expected: ' + m.expected + '\n');
-          if (m.actual !== undefined) append('Actual: ' + m.actual + '\n');
+          live.appendMessage(testId, entry.taskId, deserializeMessage(m));
+          append((nodes.get(testId)?.item.label ?? TestId.localId(testId)) + ': ' + text(m.message) + '\n', run);
+          if (m.expected !== undefined) append('Expected: ' + m.expected + '\n', run);
+          if (m.actual !== undefined) append('Actual: ' + m.actual + '\n', run);
         }
         break;
-      case 'output': append(output.toString()); break;
+      case 'output': append(output.toString(), run); break;
     }
     changed();
   }
 
-  function start(id, include, source) {
+  function start(id, options, source) {
     if (!runs.size) output = '';
-    for (const root of include) clear(root);
-    runs.set(id, source);
+    for (const target of options.targets) for (const root of target.testIds) clear(root);
+    const running = history.begin(id, options, source);
+    running.result.onChange(({ item }) => {
+      results.set(item.item.extId, { run: id, state: item.ownComputedState, duration: item.ownDuration });
+    });
+    runs.set(id, running);
     changed();
   }
 
   function finish(id) {
-    if (!runs.delete(id)) return;
+    const entry = runs.get(id);
+    if (!entry) return;
+    runs.delete(id);
     continuous.finished(id);
-    for (const [key, result] of results) {
-      if (result.run === id && [State.Queued, State.Running].includes(result.state)) results.delete(key);
-    }
-    dispatch(api.$disposeRun(id));
+    history.finish(entry);
     changed();
   }
 
-  async function run({ targets, exclude = [] }, token) {
+  async function run({ targets, exclude = [], group = Group.Run }, token) {
     const id = randomUUID();
     const source = new CancellationTokenSource(token);
-    start(id, targets.flatMap(t => t.testIds), source);
+    start(id, { targets, exclude, group }, source);
     try {
       const requests = targets.map(target => ({
         ...target, runId: id, excludeExtIds: exclude.length ? [...nodes.keys()].filter(key =>
-          TestId.root(key) === target.controllerId && exclude.includes(TestId.localId(key))) : [],
+          TestId.root(key) === target.controllerId && (exclude.includes(key) || exclude.includes(TestId.localId(key)))) : [],
       }));
       const replies = await api.$runControllerTests(requests, source.token);
-      for (const reply of replies) if (reply.error) append(reply.error + '\n');
+      for (const reply of replies) if (reply.error) append(reply.error + '\n', id);
       return id;
     } finally {
       finish(id);
@@ -167,6 +183,9 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
     ['testing.runAll', 'run'], ['testing.debugAll', 'debug'], ['testing.coverageAll', 'coverage'],
     ['testing.startContinuousRun', 'watch'], ['testing.stopContinuousRun', 'unwatch'],
     ['testing.startContinuousRunFromExtension', 'apiStart'], ['testing.stopContinuousRunFromExtension', 'apiStop'],
+    ['testing.showHistory', 'history'], ['testing.showMostRecentOutput', 'live'],
+    ['testing.clearTestResults', 'clear'], ['testing.reRunLastRun', 'rerun'],
+    ['testing.reRunFailedFromLastRun', 'failed'],
     ['testing.cancelRun', 'cancel'], ['testing.refreshTests', 'refresh'],
   ]);
   const groups = new Map([['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]]);
@@ -174,8 +193,22 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
   async function action({ op, id, args }) {
     if (op === 'apiStart' || op === 'apiStop') return continuous.fromExtension(op, args);
     if (op === 'unwatch') return continuous.stop(id);
+    if (op === 'history') return history.pick();
+    if (op === 'live') return history.live();
+    if (op === 'clear') {
+      history.clear();
+      for (const [key, result] of results) if (!runs.has(result.run)) results.delete(key);
+      if (!runs.size) output = '';
+      return;
+    }
+    if (op === 'toggle' && history.selected) {
+      const open = history.selected.expanded;
+      if (!open.delete(id)) open.add(id);
+      changed();
+      return;
+    }
     if (op === 'cancel') {
-      for (const [run, source] of runs) {
+      for (const [run, { source }] of runs) {
         if (source) source.cancel();
         else dispatch(api.$cancelExtensionTestRun(run, undefined));
       }
@@ -190,6 +223,27 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
     });
     if (op === 'watch' || op === 'watchUsing') return continuous.choose(id, opening, op === 'watchUsing');
     await opening;
+    if (op === 'rerun' || op === 'failed') {
+      if (runs.size) return;
+      const key = id ?? args?.[0];
+      const previous = key ? history.byId(key) : history.latest;
+      history.live();
+      if (!previous) return append('No previous test run.\n');
+      const failed = [...previous.states].filter(([, r]) => r.state === State.Failed || r.state === State.Errored)
+        .map(([id]) => id);
+      const targets = [];
+      for (const original of previous.request.targets) {
+        const controllerId = original.controllerId;
+        const testIds = (op === 'failed' ? failed.filter(id => original.testIds.some(root => under(root, id)))
+          : original.testIds).filter(id => nodes.has(id));
+        const profileId = original.profileId ?? profile(testIds[0] ?? controllerId)?.profileId;
+        if (testIds.length && controllers.get(controllerId)?.profiles.has(profileId)) {
+          targets.push({ controllerId, profileId, testIds });
+        }
+      }
+      if (!targets.length) return append('No matching tests to rerun.\n');
+      return run({ ...previous.request, targets });
+    }
     if (op === 'toggle' && nodes.has(id)) {
       if (!expanded.delete(id)) {
         expanded.add(id);
@@ -198,6 +252,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
     } else if (op === 'refresh') {
       await Promise.all([...controllers.keys()].map(root => api.$refreshTests(root, CancellationToken.None)));
     } else if (groups.has(op) && !runs.size) {
+      history.live();
       const targets = [];
       for (const key of id ? [id] : controllers.keys()) {
         const choice = profile(key, groups.get(op));
@@ -205,7 +260,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
           controllerId: choice.controllerId, profileId: choice.profileId, testIds: [key],
         });
       }
-      if (targets.length) await run({ targets });
+      if (targets.length) await run({ targets, group: groups.get(op) });
       else append('No matching test profile found.\n');
     }
     changed();
@@ -270,17 +325,18 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
       changed();
     },
     $runTests: run,
-    $startedExtensionTestRun(req) { continuous.started(req); start(req.id, req.include); },
+    $startedExtensionTestRun(req) {
+      continuous.started(req);
+      start(req.id, { ...req, group: req.profile?.group ?? Group.Run,
+        targets: [{ controllerId: req.controllerId, profileId: req.profile?.id, testIds: req.include }] });
+    },
     $finishedExtensionTestRun: finish,
     $startedTestRunTask(id, task) {
-      if (runs.has(id) && task.name) append(task.name + '\n');
+      runs.get(id)?.result.addTask(task);
+      if (runs.has(id) && task.name) append(task.name + '\n', id);
     },
     $finishedTestRunTask(id, task) {
-      for (const result of results.values()) {
-        if (result.run === id && result.task === task && [State.Queued, State.Running].includes(result.state)) {
-          result.state = State.Unset;
-        }
-      }
+      runs.get(id)?.result.markTaskComplete(task);
       changed();
     },
     $applyTestRunUpdates(controller, id, updates) {
@@ -291,16 +347,19 @@ export function createTesting({ ext, activate, send, dispatch, request, menus })
       update(id, { type: 'state', taskId: task, testId, state, duration });
     },
     $appendTestMessagesInRun(id, task, testId, messages) {
-      update(id, { type: 'messages', testId, messages });
+      update(id, { type: 'messages', taskId: task, testId, messages });
     },
     $appendOutputToRun(id, task, output) { update(id, { type: 'output', output }); },
     $appendCoverage(id, task, coverage) {
-      if (!runs.has(id)) return;
+      const run = runs.get(id);
+      if (!run) return;
+      if (!run.coverage.has(task)) run.coverage.set(task, new Map());
+      run.coverage.get(task).set(URI.revive(coverage.uri).toString(), coverage.id);
       const counts = ['statement', 'branch', 'declaration'].filter(kind => coverage[kind]).map(kind =>
         coverage[kind].covered + '/' + coverage[kind].total + ' ' + (kind === 'branch' ? 'branches' : kind + 's'));
-      append(URI.revive(coverage.uri).path + ' — ' + counts.join(', ') + '\n');
+      append(URI.revive(coverage.uri).path + ' — ' + counts.join(', ') + '\n', id);
     },
-    async $getCoverageDetails() { return []; },
+    $getCoverageDetails: history.details,
   };
   return { service, action, commands, shutdown: () => continuous.stop() };
 }

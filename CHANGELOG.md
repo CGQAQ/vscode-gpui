@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.90.0
+
+Review up to 32 completed test runs in the Testing view. Select earlier output and failures, return to live results, rerun a selection or rerun failed tests. Extensions receive aggregated results from the same runs.
+
 ## 0.89.0
 
 The Testing view can run supported profiles continuously for an entire workspace, a suite or one test. Profiles control reruns. Stopping a single run leaves the watcher available until you stop continuous mode.

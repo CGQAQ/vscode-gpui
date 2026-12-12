@@ -8,7 +8,17 @@ pub struct Snapshot {
     pub running: bool,
     pub can_watch: bool,
     pub watching: bool,
+    pub history_size: usize,
+    pub historical: Option<HistoricalRun>,
     pub output: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HistoricalRun {
+    pub id: String,
+    pub title: String,
+    pub time: String,
+    pub summary: String,
 }
 
 #[derive(Copy, Clone, Debug, Deserialize, PartialEq)]

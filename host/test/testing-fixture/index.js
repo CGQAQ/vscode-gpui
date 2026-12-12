@@ -23,11 +23,13 @@ exports.activate = context => {
     run.passed(suite);
     run.end();
   }, true);
-  controller.createRunProfile('Coverage', vscode.TestRunProfileKind.Coverage, request => {
+  const coverageProfile = controller.createRunProfile('Coverage', vscode.TestRunProfileKind.Coverage, request => {
     const run = controller.createTestRun(request);
     run.addCoverage(new vscode.FileCoverage(uri, new vscode.TestCoverageCount(3, 5)));
     run.end();
   }, true);
+  coverageProfile.loadDetailedCoverage = (_run, report) => report.uri.toString() === uri.toString()
+    ? [new vscode.StatementCoverage(9, new vscode.Position(1, 7))] : [];
   controller.createRunProfile('Alternate', vscode.TestRunProfileKind.Run, () => {
     throw new Error('Expected default profile');
   });
@@ -79,6 +81,35 @@ exports.activate = context => {
     }
   }, true, undefined, true);
   const command = (id, handler) => context.subscriptions.push(vscode.commands.registerCommand(id, handler));
+  let observed = 0;
+  context.subscriptions.push(vscode.tests.onDidChangeTestResults(() => ++observed));
+  command('fixture.results', async () => {
+    const results = vscode.tests.testResults;
+    const latest = results[0];
+    const flatten = nodes => nodes.flatMap(t => [t, ...flatten(t.children)]);
+    const items = flatten(latest?.results ?? []).map(t => ({
+      id: t.id, label: t.label, states: t.taskStates.map(s => ({
+        state: s.state, duration: s.duration, messages: s.messages.map(m => m.message),
+      })),
+    }));
+    const coverage = await latest?.getDetailedCoverage?.(uri);
+    vscode.window.showInformationMessage(JSON.stringify({ observed, count: results.length, items,
+      coverage: coverage?.map(c => c.executed) }));
+  });
+  command('fixture.temporaryRun', () => {
+    const run = controller.createTestRun(new vscode.TestRunRequest([ok]), 'Temporary', false);
+    run.passed(ok);
+    run.end();
+  });
+  command('fixture.concurrentTasks', () => {
+    const request = new vscode.TestRunRequest([ok]);
+    const first = controller.createTestRun(request, 'First');
+    const second = controller.createTestRun(request, 'Second');
+    first.failed(ok, new vscode.TestMessage('first error'), 14);
+    second.passed(ok, 3);
+    first.end();
+    second.end();
+  });
   command('fixture.startWatch', () => vscode.commands.executeCommand('vscode.startContinuousTestRun', profile, [ok]));
   command('fixture.stopWatch', () => vscode.commands.executeCommand('vscode.stopContinuousTestRun', [suite]));
   command('fixture.disableWatch', () => { profile.supportsContinuousRun = false; });

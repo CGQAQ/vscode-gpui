@@ -5,6 +5,7 @@ pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewB
 pub(super) const RUN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 2v12l10-6z"/></svg>"#;
 pub(super) const STOP: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg>"#;
 
+pub(super) const HISTORY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.25"><path d="M2 2v4h4M2 6a6.25 6.25 0 1 1 0 4M8 4v4l3 2"/></svg>"#;
 const WATCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><path d="M6 5v6l5-3z"/></svg>"#;
 const WATCHING: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><rect x="6" y="6" width="4" height="4"/></svg>"#;
 
@@ -28,24 +29,71 @@ impl Workbench {
     pub(super) fn testing_view(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let body = col().flex_1().min_h_0().text_size(px(13.));
-        if self.testing.items.is_empty() {
+        let historical = self.testing.historical.as_ref();
+        if self.testing.items.is_empty() && historical.is_none() && self.testing.output.is_empty() {
             return body
                 .px(px(16.))
                 .gap(px(12.))
                 .child("No tests discovered. Open a project with a testing extension enabled.")
                 .child(button("extensions", "Show Extensions", cx));
         }
-        body.child(
-            uniform_list(
-                "testing-tree",
-                self.testing.items.len(),
-                cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                    range.map(|ix| app.test_row(ix, cx)).collect()
-                }),
+        body.when_some(historical, |body, past| {
+            let id = past.id.clone();
+            body.child(
+                col()
+                    .gap(px(4.))
+                    .px(px(10.))
+                    .pb(px(8.))
+                    .border_b_1()
+                    .border_color(rgb(colors.border))
+                    .child(
+                        row()
+                            .gap(px(5.))
+                            .child(tool(
+                                "testing.showMostRecentOutput",
+                                icons::ARROW_LEFT,
+                                "Back to Live Results",
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(past.title.clone()),
+                            )
+                            .when(!self.testing.running, |row| {
+                                row.child(
+                                    tool_button("rerun-historical", "Rerun These Tests", cx)
+                                        .child(icon(RUN, 16., colors.added))
+                                        .on_click(cx.listener(move |app, _, _, cx| {
+                                            app.test_action("rerun", Some(&id), cx)
+                                        })),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(colors.dim))
+                            .child(past.time.clone()),
+                    )
+                    .child(div().text_size(px(12.)).child(past.summary.clone())),
             )
-            .flex_1()
-            .min_h_0(),
-        )
+        })
+        .when(!self.testing.items.is_empty(), |body| {
+            body.child(
+                uniform_list(
+                    "testing-tree",
+                    self.testing.items.len(),
+                    cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                        range.map(|ix| app.test_row(ix, cx)).collect()
+                    }),
+                )
+                .flex_1()
+                .min_h_0(),
+            )
+        })
         .when(!self.testing.output.is_empty(), |body| {
             body.child(
                 col()
@@ -54,7 +102,17 @@ impl Workbench {
                     .border_color(rgb(colors.border))
                     .p(px(10.))
                     .gap(px(8.))
-                    .child(label("TEST RESULTS"))
+                    .child(
+                        row()
+                            .child(label("TEST RESULTS"))
+                            .child(spacer())
+                            .child(tool(
+                                "testing.clearTestResults",
+                                icons::TRASH,
+                                "Clear All Test Results",
+                                cx,
+                            )),
+                    )
                     .child(
                         div()
                             .id("test-output")

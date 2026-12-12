@@ -335,6 +335,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("testing.refreshTests", "Test: Refresh Tests", ""),
+    ("testing.showHistory", "Test: Show Run History", ""),
+    (
+        "testing.showMostRecentOutput",
+        "Test: Show Most Recent Output",
+        "",
+    ),
+    ("testing.reRunLastRun", "Test: Rerun Last Run", ""),
+    (
+        "testing.reRunFailedFromLastRun",
+        "Test: Rerun Failed Tests from Last Run",
+        "",
+    ),
+    ("testing.clearTestResults", "Test: Clear All Results", ""),
     ("testing.cancelRun", "Test: Cancel Test Run", ""),
     (
         "testing.startContinuousRun",
@@ -858,6 +871,11 @@ impl Workbench {
             | "testing.debugAll"
             | "testing.coverageAll"
             | "testing.startContinuousRun"
+            | "testing.showHistory"
+            | "testing.showMostRecentOutput"
+            | "testing.reRunLastRun"
+            | "testing.reRunFailedFromLastRun"
+            | "testing.clearTestResults"
             | "testing.refreshTests" => {
                 self.show_side(Sidebar::Testing, window, cx);
                 let op = match cmd.0 {
@@ -865,6 +883,11 @@ impl Workbench {
                     "testing.debugAll" => "debug",
                     "testing.coverageAll" => "coverage",
                     "testing.startContinuousRun" => "watch",
+                    "testing.showHistory" => "history",
+                    "testing.showMostRecentOutput" => "live",
+                    "testing.reRunLastRun" => "rerun",
+                    "testing.reRunFailedFromLastRun" => "failed",
+                    "testing.clearTestResults" => "clear",
                     _ => "refresh",
                 };
                 self.test_action(op, None, cx);

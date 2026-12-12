@@ -590,6 +590,40 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_TEST_HISTORY_PROBE").is_some() {
+        wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
+        let command = |cx: &mut gpui::AsyncApp, name: &'static str| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| app.command(&Cmd(name), w, cx))
+                .unwrap();
+        };
+        command(cx, "testing.runAll");
+        wait_for!(|a: &Workbench, _: &App| a.testing.history_size == 1
+            && a.testing.output.contains("wrong result"));
+        command(cx, "testing.debugAll");
+        wait_for!(|a: &Workbench, _: &App| a.testing.history_size == 2
+            && a.testing.output.contains("Debug task"));
+        command(cx, "testing.showHistory");
+        wait_for!(|a: &Workbench, _: &App| a.picker.is_some() && a.choices.len() == 2);
+        key(cx, "down");
+        key(cx, "enter");
+        wait_for!(|a: &Workbench, _: &App| a.testing.historical.is_some()
+            && a.testing
+                .items
+                .iter()
+                .any(|i| i.label == "Failing" && i.state == "failed")
+            && a.testing.output.contains("Expected: 1"));
+        draw(cx, "test-run-history");
+        command(cx, "testing.showMostRecentOutput");
+        wait_for!(|a: &Workbench, _: &App| a.testing.historical.is_none()
+            && a.testing.output.contains("Debug task"));
+        command(cx, "testing.clearTestResults");
+        wait_for!(
+            |a: &Workbench, _: &App| a.testing.history_size == 0 && a.testing.output.is_empty()
+        );
+        println!("Verified native test run history, selection, live results and clearing.");
+        return;
+    }
     if std::env::var_os("CODE_GPUI_CONTINUOUS_PROBE").is_some() {
         wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
         view.downgrade()
