@@ -1,6 +1,17 @@
 use super::*;
 use gpui::{Div, Stateful, div, px, rgb};
 use gpui_kit::component::input::{Editor, Enter, RopeExt};
+use preview::Output;
+
+fn plain(text: SharedString) -> Div {
+    div()
+        .font_family(if cfg!(target_os = "macos") {
+            "Menlo"
+        } else {
+            "monospace"
+        })
+        .child(text)
+}
 
 fn row() -> Div {
     div().flex().items_center()
@@ -135,29 +146,47 @@ impl Notebook {
                                     .text_color(rgb(colors.text)),
                             ),
                     )
-                    .when(!cell.output.is_empty(), |row| {
-                        row.child(
-                            div()
-                                .id(("output", cell.handle))
-                                .max_h(px(300.))
-                                .overflow_y_scroll()
-                                .px(px(11.))
-                                .py(px(9.))
-                                .font_family(if cfg!(target_os = "macos") {
-                                    "Menlo"
-                                } else {
-                                    "monospace"
-                                })
-                                .text_size(px(13.))
-                                .line_height(px(19.))
-                                .text_color(rgb(if cell.success == Some(false) {
-                                    0xf48771
-                                } else {
-                                    colors.text
-                                }))
-                                .child(cell.output.clone()),
-                        )
-                    })
+                    .when(
+                        !cell.output.is_empty() || !cell.rendered.is_empty(),
+                        |row| {
+                            row.child(
+                                div()
+                                    .id(("output", cell.handle))
+                                    .max_h(px(300.))
+                                    .overflow_y_scroll()
+                                    .px(px(11.))
+                                    .py(px(9.))
+                                    .text_size(px(13.))
+                                    .line_height(px(19.))
+                                    .text_color(rgb(if cell.success == Some(false) {
+                                        0xf48771
+                                    } else {
+                                        colors.text
+                                    }))
+                                    .when(cell.rendered.is_empty(), |column| {
+                                        column.child(plain(cell.output.clone().into()))
+                                    })
+                                    .children(cell.rendered.iter().map(|part| match part {
+                                        Output::Text(text) => plain(text.clone()),
+                                        Output::Markdown(text) => {
+                                            div().py(px(4.)).child(text.styled())
+                                        }
+                                        Output::Raster(raster) => {
+                                            let scale = (720. / raster.width)
+                                                .min(280. / raster.height)
+                                                .min(1.);
+                                            div().py(px(4.)).child(
+                                                gpui::img(raster.image.clone())
+                                                    .w(px(raster.width * scale))
+                                                    .max_w_full()
+                                                    .h(px(raster.height * scale))
+                                                    .object_fit(gpui::ObjectFit::Contain),
+                                            )
+                                        }
+                                    })),
+                            )
+                        },
+                    )
             }));
         div()
             .flex()

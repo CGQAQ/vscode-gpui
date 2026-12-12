@@ -2186,18 +2186,23 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| a.active_terminal().is_none());
     println!("Verified task review, execution, output, extension PTY input and process terminals.");
     let notebook = root.join("notes.gpnb");
-    fs::write(
-        &notebook,
-        include_str!("../../examples/notebook-extension/hello.gpnb"),
-    )
-    .unwrap();
+    use base64::prelude::*;
+    let mut sample: Value =
+        serde_json::from_str(include_str!("../../examples/notebook-extension/hello.gpnb")).unwrap();
+    sample["cells"][1]["outputs"] = json!([
+        [{"mime":"text/markdown","base64":BASE64_STANDARD.encode("**Notebook output** with `inline code`")}],
+        [{"mime":"image/png","base64":BASE64_STANDARD.encode(crate::registry::details::TEST_PNG)}]
+    ]);
+    fs::write(&notebook, sample.to_string()).unwrap();
     view.downgrade()
         .update_in(cx, |app, window, cx| {
             app.open_file(&notebook, None, window, cx);
             app.command(&Cmd("asNotebook"), window, cx);
         })
         .unwrap();
-    wait_for!(|a: &Workbench, _: &App| a.notebook_index(&notebook).is_some());
+    wait_for!(|a: &Workbench, _: &App| matches!(a.tabs.get(a.active),
+        Some(Tab::Notebook(book)) if book.has_rich_output()));
+    draw(cx, "notebook-rich");
     view.downgrade()
         .update_in(cx, |app, window, cx| {
             app.command(&Cmd("addMarkdown"), window, cx);
@@ -2215,6 +2220,13 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
     let data: Value = serde_json::from_slice(&fs::read(&notebook).unwrap()).unwrap();
     assert_eq!(data["cells"].as_array().unwrap().len(), 3);
+    assert!(
+        data["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cell| cell["outputs"] == sample["cells"][1]["outputs"])
+    );
     assert!(
         data["cells"]
             .as_array()

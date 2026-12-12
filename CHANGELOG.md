@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.54.0
+
+Notebook cells preview PNG and JPEG images and styled Markdown alongside text output. Unsupported or oversized items fall back to text. Saving preserves original output data.
+
 ## 0.53.0
 
 Run compound tasks with parallel or sequential dependencies. Review all commands before launch, stop the group from the Tasks panel and see the combined output. A shared dependency runs once.

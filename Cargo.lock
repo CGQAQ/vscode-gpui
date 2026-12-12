@@ -1115,14 +1115,16 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.53.0"
+version = "0.54.0"
 dependencies = [
  "anyhow",
  "async-channel",
+ "base64 0.23.1",
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",
  "ignore",
+ "image",
  "libc",
  "lsp-types",
  "markdown",

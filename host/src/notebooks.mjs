@@ -14,6 +14,7 @@ import { change, filePath } from './documents.mjs';
 const limit = 16 * 1024 * 1024;
 const token = CancellationToken.None;
 const maxPreview = 64 * 1024;
+const richBudget = 4 * 1024 * 1024;
 const clean = (metadata, transient) => Object.fromEntries(
   Object.entries(metadata ?? {}).filter(([key]) => !transient?.[key]));
 
@@ -44,20 +45,52 @@ async function persist(book, data) {
   } finally { await fs.rm(tmp, { force: true }); }
 }
 
-function preview(outputs) {
-  let text = '';
+// Keep full items in the serializer model. The UI receives one representation
+// per output plus the existing plain-text fallback, never a URL or HTML view.
+function preview(outputs, budget = { bytes: richBudget }) {
+  const previews = [];
+  let output = '';
+  let rich = false;
+  let tail = 0;
   for (const { items } of outputs) {
+    if (!items.length) continue;
     const plain = items.find(i => i.mime === 'text/plain');
-    const streams = items.filter(i => /^(application\/vnd\.code\.notebook\.(stdout|stderr|error)|application\/json)$/.test(i.mime));
-    const readable = plain ? [plain] : streams;
-    if (!readable.length && items.length) text += '[' + items[0].mime + ']';
+    const readable = plain ? [plain] : items.filter(i =>
+      /^(application\/vnd\.code\.notebook\.(stdout|stderr|error)|application\/json)$/.test(i.mime));
+    let text = readable.length ? '' : '[' + items[0].mime.slice(0, 96) + ']';
     for (const { valueBytes } of readable) {
       text += Buffer.from(valueBytes.buffer.subarray(0, maxPreview + 1)).toString('utf8');
-      if (text.length > maxPreview) return text.slice(0, maxPreview) + '…';
+      if (text.length > maxPreview) break;
     }
-    if (text && !text.endsWith('\n')) text += '\n';
+    if (output.length + text.length > maxPreview) {
+      text = text.slice(0, maxPreview - output.length).replace(/[\uD800-\uDBFF]$/, '') + '…';
+    }
+    output += text;
+    if (output && !output.endsWith('\n')) output += '\n';
+    if (previews.length < 32) {
+      tail = output.length;
+      const candidate = items.find(({ mime, valueBytes }) => {
+        const size = valueBytes.byteLength;
+        return size > 0 && size <= budget.bytes && (
+          ((mime === 'image/png' || mime === 'image/jpeg') && size <= 1024 * 1024) ||
+          (mime === 'text/markdown' && size <= 16 * 1024));
+      });
+      if (candidate) {
+        rich = true;
+        const { mime, valueBytes } = candidate;
+        budget.bytes -= valueBytes.byteLength;
+        previews.push({ text, mime, data: Buffer.from(valueBytes.buffer).toString('base64') });
+      } else {
+        previews.push({ text });
+      }
+    }
+    if (output.length > maxPreview) break;
   }
-  return text.trimEnd();
+  output = output.trimEnd();
+  if (!rich) return { output };
+  // Keep the tail as text when the rich item limit is reached.
+  if (tail < output.length) previews.push({ text: output.slice(tail) });
+  return { output, previews };
 }
 
 function toModel(book, cell) {
@@ -124,9 +157,10 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     books.set(id, book);
     const controller = [...kernels.values()].find(k => k.notebookType === viewType);
     const language = cells.find(c => c.cellKind === CellKind.Code)?.language ?? controller?.supportedLanguages?.[0] ?? 'plaintext';
+    const budget = { bytes: richBudget };
     notify(book, 'opened', { path, viewType, language, cells: cells.map(cell => ({
       handle: cell.handle, language: cell.language, markup: cell.cellKind === CellKind.Markup,
-      text: cell.source.replace(/\r\n|\r/g, '\n'), output: preview(cell.outputs),
+      text: cell.source.replace(/\r\n|\r/g, '\n'), ...preview(cell.outputs, budget),
     })) });
     return book;
   }
@@ -240,7 +274,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     if (rawEvents.length) changeModel(book, rawEvents, dirty).catch(report);
     changed.add(cell);
     for (const target of changed) notify(book, 'output', {
-      handle: target.handle, output: preview(target.outputs), running: !!target.running,
+      handle: target.handle, ...preview(target.outputs), running: !!target.running,
       success: target.internalMetadata?.lastRunSuccess, dirty,
     });
   }
@@ -307,7 +341,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
           if (!cell) return;
           cell.running = true;
           executions.set(handle, { book, cell });
-          notify(book, 'output', { handle: cellHandle, output: preview(cell.outputs), running: true, dirty: false });
+          notify(book, 'output', { handle: cellHandle, ...preview(cell.outputs), running: true, dirty: false });
         },
         $updateExecution(handle, { value }) {
           const execution = executions.get(handle);

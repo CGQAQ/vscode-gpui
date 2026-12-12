@@ -1,5 +1,6 @@
 //! The native tab owns text input and unsaved state. The extension host owns
 //! serializer data, binary outputs, and the association with the controller.
+mod preview;
 mod view;
 
 use super::*;
@@ -12,6 +13,8 @@ struct Cell {
     language: String,
     editor: Entity<EditorState>,
     output: String,
+    rendered: Vec<preview::Output>,
+    rendering: Option<Task<()>>,
     running: bool,
     success: Option<bool>,
     _subscriptions: [Subscription; 2],
@@ -25,6 +28,7 @@ pub(super) struct Notebook {
     pub(super) view_type: String,
     language: String,
     cells: Vec<Cell>,
+    budget: preview::Budget,
     next_handle: u64,
     selected: usize,
     scroll: ScrollHandle,
@@ -123,7 +127,13 @@ impl Workbench {
         }
     }
 
-    fn make_cell(data: CellData, window: &mut Window, cx: &mut Context<Self>) -> Cell {
+    fn make_cell(
+        data: CellData,
+        id: &str,
+        budget: &preview::Budget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Cell {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(data.language.clone())
@@ -170,16 +180,20 @@ impl Workbench {
                 cx.notify();
             }
         });
-        Cell {
+        let mut cell = Cell {
             handle,
             markup: data.markup,
             language: data.language,
             editor,
             output: data.output,
+            rendered: Vec::new(),
+            rendering: None,
             running: false,
             success: None,
             _subscriptions: [change, focus],
-        }
+        };
+        cell.update_previews(data.previews, id, budget, cx);
+        cell
     }
 
     pub(super) fn notebook_command(
@@ -242,7 +256,10 @@ impl Workbench {
                             markup,
                             text: String::new(),
                             output: String::new(),
+                            previews: vec![],
                         },
+                        &book.id,
+                        &book.budget,
                         window,
                         cx,
                     ),
@@ -381,9 +398,10 @@ impl Workbench {
                 self.remove(ix, window, cx);
             }
             let next_handle = cells.len() as u64;
+            let budget = Default::default();
             let cells = cells
                 .into_iter()
-                .map(|data| Self::make_cell(data, window, cx))
+                .map(|data| Self::make_cell(data, &id, &budget, window, cx))
                 .collect();
             self.workspace.reveal(&path);
             self.tabs.push(Tab::Notebook(Box::new(Notebook {
@@ -393,6 +411,7 @@ impl Workbench {
                 view_type,
                 language,
                 cells,
+                budget,
                 next_handle,
                 selected: 0,
                 scroll: ScrollHandle::default(),
@@ -416,12 +435,14 @@ impl Workbench {
             Action::Output {
                 handle,
                 output,
+                previews,
                 running,
                 success,
                 dirty,
             } => {
                 if let Some(cell) = book.cells.iter_mut().find(|c| c.handle == handle) {
                     cell.output = output;
+                    cell.update_previews(previews, &id, &book.budget, cx);
                     cell.running = running;
                     cell.success = success;
                     book.dirty |= dirty;
@@ -445,6 +466,15 @@ impl Workbench {
 
 #[cfg(feature = "smoke")]
 impl Notebook {
+    pub(super) fn has_rich_output(&self) -> bool {
+        self.cells.iter().any(|cell| {
+            matches!(
+                cell.rendered.as_slice(),
+                [preview::Output::Markdown(_), preview::Output::Raster(_)]
+            )
+        })
+    }
+
     pub(super) fn has_output(&self, text: &str) -> bool {
         self.cells
             .iter()
@@ -465,6 +495,7 @@ mod tests {
             view_type: "test".into(),
             language: "plaintext".into(),
             cells: vec![],
+            budget: Default::default(),
             next_handle: 0,
             selected: 0,
             scroll: ScrollHandle::default(),

@@ -77,3 +77,57 @@ test('No serializer means no file writes', async t => {
   assert.equal(readFileSync(p.path, 'utf8'), 'source');
   h.send({ type: 'notebook', op: 'save', id: 'unknown' });
 });
+
+test('Notebook previews choose bounded raster or Markdown alternatives and preserve output order', async t => {
+  const p = project(t);
+  const path = join(p.root, 'previews.gpnb');
+  const item = (mime, value) => ({ mime, base64: Buffer.from(value).toString('base64') });
+  const png = item('image/png', [137, 80, 78, 71]);
+  const markdown = item('text/markdown', '**hello**');
+  const outputs = [
+    [item('text/plain', 'intro')],
+    [item('text/plain', 'fallback'), png],
+    [markdown],
+    [item('text/html', '<script>alert(1)</script>')],
+    [item('image/svg+xml', '<svg/>')],
+    [item('image/jpeg', Buffer.alloc(1024 * 1024 + 1))],
+    [item('text/markdown', 'a'.repeat(16385))],
+  ];
+  writeFileSync(path, JSON.stringify({ cells: [{ language: 'plaintext', text: '', outputs }] }));
+  const h = await launch(t, p, extension);
+  h.send({ type: 'notebook', op: 'open', path });
+  const { event: { cells, id } } = await h.next('notebook');
+  assert.deepEqual(cells[0].previews, [
+    { text: 'intro' }, { text: 'fallback', mime: png.mime, data: png.base64 },
+    { text: '[text/markdown]', mime: markdown.mime, data: markdown.base64 },
+    { text: '[text/html]' }, { text: '[image/svg+xml]' }, { text: '[image/jpeg]' }, { text: '[text/markdown]' },
+  ]);
+  h.send({ type: 'notebook', op: 'run', id, handle: 0 });
+  let update = (await h.next('notebook')).event;
+  assert.deepEqual(update.previews, cells[0].previews);
+  while (update.running) update = (await h.next('notebook')).event;
+  assert.equal(update.previews, undefined);
+  await h.stop();
+});
+
+test('Notebook preview budgets apply across cells without dropping subsequent text', async t => {
+  const p = project(t);
+  const path = join(p.root, 'budget.gpnb');
+  const image = [{ mime: 'image/jpeg', base64: Buffer.alloc(1024 * 1024).toString('base64') }];
+  const caption = [{ mime: 'text/plain', base64: Buffer.from('caption').toString('base64') }];
+  const cells = [
+    { language: 'plaintext', text: '', outputs: [image, ...Array(34).fill(caption)] },
+    { language: 'plaintext', text: '', outputs: Array(3).fill(image) },
+    { language: 'plaintext', text: '', outputs: [image, caption] },
+  ];
+  writeFileSync(path, JSON.stringify({ cells }));
+  const h = await launch(t, p, extension);
+  h.send({ type: 'notebook', op: 'open', path });
+  const { event } = await h.next('notebook');
+  assert.equal(event.cells[0].previews.length, 33);
+  assert.equal(event.cells[0].previews.at(-1).text, 'caption\ncaption\ncaption');
+  assert.equal(event.cells[1].previews.length, 3);
+  assert.equal(event.cells[2].previews, undefined);
+  assert.equal(event.cells[2].output, '[image/jpeg]\ncaption');
+  await h.stop();
+});
