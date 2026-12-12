@@ -4,7 +4,22 @@ const vscode = require('vscode');
 
 exports.activate = context => {
   require('./plaintext').register(context);
+  const refresh = new vscode.EventEmitter();
   context.subscriptions.push(
+    refresh,
+    vscode.workspace.onDidOpenTextDocument(() => refresh.fire()),
+    vscode.workspace.onDidCloseTextDocument(() => refresh.fire()),
+    vscode.window.registerTreeDataProvider('gpui.documents', {
+      onDidChangeTreeData: refresh.event,
+      getChildren: () => vscode.workspace.textDocuments.filter(doc => doc.uri.scheme === 'file'),
+      getTreeItem(doc) {
+        const item = new vscode.TreeItem(basename(doc.fileName));
+        item.description = doc.languageId;
+        item.tooltip = doc.fileName;
+        item.command = { command: 'vscode.open', title: 'Open', arguments: [doc.uri] };
+        return item;
+      },
+    }),
     vscode.commands.registerCommand('gpui.inspectDocument', inspectDocument),
     vscode.commands.registerCommand('gpui.uppercaseSelection', uppercaseSelection),
   );

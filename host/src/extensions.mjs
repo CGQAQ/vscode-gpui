@@ -43,11 +43,11 @@ function loadExtension(root) {
   for (const language of many(contributes.languages)) events.add('onLanguage:' + language.id);
   const views = new Map();
   for (const view of Object.values(contributes.views ?? {}).flat()) {
-    if (view.type !== 'webview' || !view.id) continue;
+    if (!view.id) continue;
     const command = view.id + '.focus';
     const title = label(view.name) || view.id;
     events.add('onView:' + view.id);
-    views.set(command, { viewId: view.id, title });
+    views.set(command, { viewId: view.id, title, tree: view.type !== 'webview' });
     if (!commands.some(entry => entry.id === command)) commands.push({ id: command, title: 'Show ' + title });
   }
   const description = {

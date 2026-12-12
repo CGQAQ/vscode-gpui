@@ -29,6 +29,27 @@ pub struct Contribution {
     pub title: String,
 }
 #[derive(Debug, Deserialize)]
+pub struct TreeRow {
+    pub handle: String,
+    pub label: String,
+    pub description: Option<String>,
+    pub tooltip: Option<String>,
+    pub depth: u32,
+    pub branch: bool,
+    pub expanded: bool,
+    pub checked: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Tree {
+    pub id: String,
+    pub title: String,
+    pub message: Option<String>,
+    pub rows: Vec<TreeRow>,
+    pub selected: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct PickItem {
     pub handle: usize,
     pub label: String,
@@ -65,6 +86,14 @@ pub struct Problem {
 pub enum Event {
     Ready {
         extensions: Vec<Extension>,
+    },
+    Tree {
+        tree: Tree,
+        show: bool,
+        reveal: Option<String>,
+    },
+    DisposeTree {
+        id: String,
     },
     Consent {
         request_id: u64,

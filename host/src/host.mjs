@@ -14,6 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createAccounts } from './accounts.mjs';
 import { setup } from './extensions.mjs';
 import { createDocuments, filePath } from './documents.mjs';
+import { createTrees } from './trees.mjs';
 import { createUI } from './ui.mjs';
 
 // The upstream console forwarder replaces both stream.write methods. Preserve
@@ -65,13 +66,14 @@ const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const docs = createDocuments({ ext, request, send, languages, activate, report });
 const ui = createUI({ ext, request, send, log, workspace });
 
+const trees = createTrees({ ext, views, send, execute });
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
   if (views.has(id)) {
     const view = views.get(id);
     await activate('onView:' + view.viewId);
-    return ui.showView(view);
+    return view.tree ? trees.show(view.viewId) : ui.showView(view);
   }
   if (id === 'workbench.action.files.save') return docs.save();
   if (id === 'editor.action.formatDocument') return docs.format();
@@ -99,6 +101,7 @@ const extensionError = (id, error) => report(new Error(`${id.value}: ${error.mes
 const services = {
   ...docs.services, ...ui.services,
   ...createAccounts({ ext, activate, request }),
+  MainThreadTreeViews: trees.service,
   MainThreadStorage: storage,
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
@@ -171,6 +174,11 @@ function dispatch(task) {
 
 const events = {
   ...docs.events, ...ui.events,
+  treeAction(event) { dispatch(trees.act(event)); },
+  panelFocus(event) {
+    dispatch(trees.focus(event.tree));
+    return ui.events.panelFocus(event);
+  },
   // A contributed view retains the text editor context just as it would
   // when opened in a sidebar. A standalone webview panel takes it over.
   blur() { if (!ui.isViewFocused()) return docs.events.blur(); },

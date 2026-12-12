@@ -76,6 +76,7 @@ enum Sidebar {
     Git,
     Extensions,
     Contributed(usize),
+    Tree(usize),
 }
 #[derive(PartialEq, Clone, Copy)]
 enum Bottom {
@@ -126,6 +127,7 @@ pub struct Workbench {
     workspace: Workspace,
     tabs: Vec<Tab>,
     views: Vec<WebPane>,
+    trees: Vec<(host::Tree, UniformListScrollHandle)>,
     version: u64,
     tab_scroll: gpui::ScrollHandle,
     active: usize,
@@ -201,6 +203,7 @@ impl Workbench {
             workspace: Workspace::new(launch.root),
             tabs: vec![],
             views: vec![],
+            trees: vec![],
             version: 0,
             tab_scroll: Default::default(),
             active: 0,
@@ -357,6 +360,12 @@ impl Workbench {
             "search" => self.show_side(Sidebar::Search, window, cx),
             "scm" => self.show_side(Sidebar::Git, window, cx),
             "refresh" => {
+                if let Sidebar::Tree(ix) = self.sidebar {
+                    self.send(
+                        json!({"type":"treeAction","action":"refresh","id":self.trees[ix].0.id}),
+                    );
+                    return;
+                }
                 self.workspace.refresh();
                 self.refresh_git(cx);
                 if self.sidebar == Sidebar::Search {

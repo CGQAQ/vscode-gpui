@@ -8,6 +8,7 @@
   "main": "./extension.js",
   "activationEvents": ["onLanguage:plaintext"],
   "contributes": {
+    "views": { "explorer": [{ "id": "gpui.documents", "name": "Open Documents" }] },
     "commands": [
       {
         "command": "gpui.inspectDocument",

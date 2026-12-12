@@ -75,10 +75,11 @@ impl Workbench {
         self.extensions.clear();
         self.problems.clear();
         self.sync_diagnostics(cx);
-        if matches!(self.sidebar, Sidebar::Contributed(_)) {
+        if matches!(self.sidebar, Sidebar::Contributed(_) | Sidebar::Tree(_)) {
             self.sidebar = Sidebar::Extensions;
         }
         self.views.clear();
+        self.trees.clear();
         self.status.clear();
         for i in (0..self.tabs.len()).rev() {
             if matches!(self.tabs[i], Tab::Web(_)) {
@@ -94,6 +95,36 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         match event {
+            Event::Tree { tree, show, reveal } => {
+                let ix = if let Some(ix) = self.trees.iter().position(|(t, _)| t.id == tree.id) {
+                    self.trees[ix].0 = tree;
+                    ix
+                } else {
+                    self.trees.push((tree, Default::default()));
+                    self.trees.len() - 1
+                };
+                if show {
+                    self.show_side(Sidebar::Tree(ix), window, cx);
+                }
+                let (tree, scroll) = &self.trees[ix];
+                if let Some(handle) = reveal
+                    && let Some(row) = tree.rows.iter().position(|r| r.handle == handle)
+                {
+                    scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                }
+            }
+            Event::DisposeTree { id } => {
+                if let Some(ix) = self.trees.iter().position(|(tree, _)| tree.id == id) {
+                    self.trees.remove(ix);
+                    if let Sidebar::Tree(active) = self.sidebar {
+                        if active == ix {
+                            self.sidebar = Sidebar::Extensions;
+                        } else if active > ix {
+                            self.sidebar = Sidebar::Tree(active - 1);
+                        }
+                    }
+                }
+            }
             Event::Secret {
                 request_id,
                 extension,
@@ -364,7 +395,11 @@ impl Workbench {
             Sidebar::Contributed(ix) if self.sidebar_visible => Some(&self.views[ix].id),
             _ => None,
         };
-        self.send(json!({"type":"panelFocus","id":id,"sidebar":side}));
+        let tree = match self.sidebar {
+            Sidebar::Tree(ix) if self.sidebar_visible => Some(&self.trees[ix].0.id),
+            _ => None,
+        };
+        self.send(json!({"type":"panelFocus","id":id,"sidebar":side,"tree":tree}));
     }
 
     fn panel_index(&self, key: &str) -> Option<usize> {

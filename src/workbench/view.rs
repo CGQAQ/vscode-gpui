@@ -229,10 +229,17 @@ impl Workbench {
                     })),
             );
         }
-        for (ix, view) in self.views.iter().enumerate() {
-            let side = Sidebar::Contributed(ix);
+        let webviews = self
+            .views
+            .iter()
+            .enumerate()
+            .map(|(ix, view)| (Sidebar::Contributed(ix), view.title.clone(), icons::PREVIEW));
+        let trees =
+            self.trees.iter().enumerate().map(|(ix, (tree, _))| {
+                (Sidebar::Tree(ix), tree.title.clone(), icons::FOLDER_OPENED)
+            });
+        for (ix, (side, title, glyph)) in webviews.chain(trees).enumerate() {
             let active = self.sidebar_visible && self.sidebar == side;
-            let title = view.title.clone();
             rail = rail.child(
                 row()
                     .id(("view", ix))
@@ -242,11 +249,7 @@ impl Workbench {
                     .border_color(rgb(if active { BLUE } else { CHROME }))
                     .justify_center()
                     .cursor_pointer()
-                    .child(icon(icons::PREVIEW, 24.).text_color(rgb(if active {
-                        WHITE
-                    } else {
-                        DIM
-                    })))
+                    .child(icon(glyph, 24.).text_color(rgb(if active { WHITE } else { DIM })))
                     .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if active {
@@ -277,6 +280,7 @@ impl Workbench {
             Sidebar::Search => ("SEARCH", self.search_results(cx)),
             Sidebar::Git => ("SOURCE CONTROL", self.changes(cx)),
             Sidebar::Extensions => ("EXTENSIONS", self.extensions_view(cx)),
+            Sidebar::Tree(ix) => (self.trees[ix].0.title.as_str(), self.extension_tree(ix, cx)),
             Sidebar::Contributed(ix) => {
                 let view = &self.views[ix];
                 (
@@ -308,7 +312,7 @@ impl Workbench {
                     .when(
                         matches!(
                             self.sidebar,
-                            Sidebar::Explorer | Sidebar::Search | Sidebar::Git
+                            Sidebar::Explorer | Sidebar::Search | Sidebar::Git | Sidebar::Tree(_)
                         ),
                         |s| s.child(tool("refresh", icons::REFRESH, "Refresh", cx)),
                     )
@@ -332,6 +336,47 @@ impl Workbench {
                         cx.listener(|this, _, _, _| this.resizing = Some(true)),
                     ),
             )
+    }
+
+    fn extension_tree(&self, ix: usize, cx: &mut Context<Self>) -> Div {
+        let (tree, scroll) = &self.trees[ix];
+        col().flex_1().min_h_0()
+            .when_some(tree.message.clone(), |s, message| {
+                s.child(div().px(px(16.)).py(px(6.)).text_size(px(12.)).child(message))
+            })
+            .child(uniform_list(("extension-tree", ix), tree.rows.len(),
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    let (tree, _) = &this.trees[ix];
+                    range.map(|row| {
+                        let item = &tree.rows[row];
+                        let event = |action: &str| {
+                            json!({"type":"treeAction","action":action,"id":tree.id,"handle":item.handle})
+                        };
+                        let open = event("open");
+                        let toggle = event("toggle");
+                        let check = event("check");
+                        list_row(row, tree.selected.as_ref() == Some(&item.handle))
+                            .pl(px(8. + 12. * item.depth as f32))
+                            .child(div().id(("branch",row)).w(px(16.)).flex_shrink_0().when(item.branch, |s| {
+                                s.child(icon(if item.expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 16.))
+                                .on_click(cx.listener(move |this,_,_,cx| {
+                                    cx.stop_propagation();
+                                    this.send(toggle.clone());
+                                }))
+                            }))
+                            .when_some(item.checked, |s, checked| s.child(div().id(("check",row))
+                                .child(if checked { "☑" } else { "☐" })
+                                .on_click(cx.listener(move |this,_,_,cx| {
+                                    cx.stop_propagation();
+                                    this.send(check.clone());
+                                }))))
+                            .child(div().truncate().child(item.label.clone()))
+                            .when_some(item.description.clone(), |s,d| s.child(div().text_color(rgb(DIM)).truncate().child(d)))
+                            .when_some(item.tooltip.clone(), |s,t| s.tooltip(move |w,cx| Tooltip::new(t.clone()).build(w,cx)))
+                            .on_click(cx.listener(move |this,_,_,_| this.send(open.clone())))
+                    }).collect::<Vec<_>>()
+                })
+            ).track_scroll(scroll).flex_1().min_h_0())
     }
 
     fn tree(&self, cx: &mut Context<Self>) -> Div {

@@ -1,0 +1,132 @@
+import { basename } from 'node:path';
+import { CancellationToken } from 'vs/base/common/cancellation.js';
+
+// Items and converted command arguments live in the extension host. GPUI
+// receives only the current visible rows and returns opaque item handles.
+export function createTrees({ ext, views, send, execute }) {
+  const api = ext.ExtHostTreeViews;
+  const trees = new Map();
+  let visible;
+
+  function get(id) {
+    const tree = trees.get(id);
+    if (!tree) throw new Error('No tree provider registered for ' + id);
+    return tree;
+  }
+  function publish(tree, show = false, reveal) {
+    const { id, title, description, message, badge, rows, selected } = tree;
+    if (tree.opened && trees.get(id) === tree) {
+      send({ type: 'tree', show, reveal, tree: { id, title: [title, description, badge].filter(Boolean).join(' · '),
+        message, rows, selected } });
+    }
+  }
+  async function rebuild(tree, show, reveal) {
+    const revision = ++tree.revision;
+    const rows = [];
+    const items = new Map();
+    async function walk(parent, depth) {
+      if (depth > 64) return;
+      const result = await api.$getChildren(tree.id, parent ? [parent] : undefined);
+      for (const item of result?.[0]?.slice(1) ?? []) {
+        if (revision !== tree.revision || trees.get(tree.id) !== tree) return;
+        const { handle, resourceUri, collapsibleState, description, tooltip, checkbox } = item;
+        if (items.has(handle)) continue;
+        items.set(handle, item);
+        const branch = !!collapsibleState;
+        const expanded = branch && (tree.expanded.get(handle) ?? collapsibleState === 2);
+        rows.push({
+          handle, branch, expanded, depth, checked: checkbox?.isChecked,
+          label: item.label?.label ?? basename(resourceUri?.path || handle),
+          description: typeof description === 'string' ? description : undefined,
+          tooltip: typeof tooltip === 'string' ? tooltip : tooltip?.value,
+        });
+        if (expanded) await walk(handle, depth + 1);
+      }
+    }
+    await walk(undefined, 0);
+    if (revision !== tree.revision) return;
+    Object.assign(tree, { rows, items });
+    publish(tree, show, reveal);
+  }
+  async function focus(id) {
+    if (id === visible) return;
+    const previous = visible;
+    visible = id;
+    if (previous && trees.has(previous)) await api.$setVisible(previous, false);
+    if (id && trees.has(id)) await api.$setVisible(id, true);
+  }
+  async function show(id, info, options) {
+    const tree = get(id);
+    for (const parent of info?.parentChain ?? []) tree.expanded.set(parent.handle, true);
+    const handle = info?.item.handle;
+    if (handle && options?.expand) tree.expanded.set(handle, true);
+    if (handle && options?.select) tree.selected = handle;
+    tree.opened = true;
+    publish(tree, true);
+    await focus(id);
+    await rebuild(tree, false, handle);
+    if (handle && options?.select) await api.$setSelectionAndFocus(id, [handle], handle);
+  }
+  async function act({ id, handle, action }) {
+    const tree = get(id);
+    if (action === 'refresh') return rebuild(tree);
+    const item = tree.items.get(handle);
+    const row = tree.rows.find(row => row.handle === handle);
+    if (!item || !row) return;
+    if (action === 'check' && item.checkbox) {
+      row.checked = !row.checked;
+      await api.$changeCheckboxState(id, [{ treeItemHandle: handle, newState: row.checked }]);
+      publish(tree);
+      return;
+    }
+    tree.selected = handle;
+    await api.$setSelectionAndFocus(id, [handle], handle);
+    if (row.branch && (action === 'toggle' || !item.command)) {
+      tree.expanded.set(handle, !row.expanded);
+      await api.$setExpanded(id, handle, !row.expanded);
+      return rebuild(tree);
+    }
+    publish(tree);
+    if (!item.command && await api.$hasResolve(id)) {
+      const resolved = await api.$resolve(id, handle, CancellationToken.None);
+      item.command = resolved?.command;
+    }
+    if (item.command) await execute(item.command.id, item.command.arguments);
+  }
+
+  return {
+    show, act, focus,
+    service: {
+      $registerTreeViewDataProvider(id) {
+        trees.set(id, { id, revision: 0, title: views.get(id + '.focus')?.title || id,
+          rows: [], expanded: new Map(), items: new Map() });
+      },
+      $disposeTree(id) {
+        if (visible === id) visible = undefined;
+        if (trees.get(id)?.opened) send({ type: 'disposeTree', id });
+        trees.delete(id);
+      },
+      $refresh(id) {
+        const tree = get(id);
+        if (tree.opened) return rebuild(tree);
+      },
+      $reveal: show,
+      $setMessage(id, message) {
+        const tree = get(id);
+        tree.message = typeof message === 'string' ? message : message?.value;
+        publish(tree);
+      },
+      $setTitle(id, title, description) {
+        const tree = get(id);
+        Object.assign(tree, { title: title || views.get(id + '.focus')?.title || id, description });
+        publish(tree);
+      },
+      $setBadge(id, badge) {
+        const tree = get(id);
+        tree.badge = badge?.value;
+        publish(tree);
+      },
+      $logResolveTreeNodeFailure() {},
+    },
+  };
+}

@@ -37,12 +37,13 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Workspace | One local folder, local filesystem, basic glob search, configuration defaults and startup JSONC settings, workspace and global extension state |
 | Editor | Saved file tabs, changes, active document and selection, open and save requests, single-buffer text edits, basic snippets, diagnostics, manual completions and formatting |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items and output |
+| Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain |
 | Webviews | Panels, contributed views via `<viewId>.focus` in the sidebar, script options, local resource roots, JSON messages, visibility, reveal and disposal |
 
 The native bridge currently tracks one visible editor and one selection. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Multi-file transactions are rejected. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webview restore across restarts and binary postMessage payloads are unavailable. Output channels share one log.
 
-Other gaps include browser-only extensions, remote hosts, extension menus and context keys, custom tree views, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, extension-controlled terminals, debugging, notebooks, theming and custom editors. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+Other gaps include browser-only extensions, remote hosts, extension menus and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, extension-controlled terminals, debugging, notebooks, theming and custom editors. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
 ## GPUI protocol
 

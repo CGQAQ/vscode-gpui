@@ -125,6 +125,13 @@ async fn exercise(
     wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Commands)));
     draw(cx, "palette");
     key(cx, "escape");
+    view.update(cx, |app, _| app.execute("gpui.documents.focus"));
+    wait_for!(
+        |a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Tree(0))
+            && a.trees[0].0.rows.iter().any(|row| row.label == "notes.txt")
+    );
+    draw(cx, "tree");
+    key(cx, "cmd-shift-e");
     key(cx, "alt-shift-f");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "abc 😀\n");
     view.update(cx, |app, cx| {

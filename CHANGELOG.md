@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.3.0
+
+Added native extension trees and an Open Documents tree to the sample VSIX. Use a contributed “Show …” command to open a view, expand its branches and run item commands. Tree views currently support single selection.
+
 ## 0.2.0
 
 Added extension authentication providers with per-host consent, account selection and silent session lookup. Extension secret storage uses macOS Keychain, shared across workspaces and local profiles for each extension ID. The consent dialog is for trusted extensions and does not sandbox Node code. No built-in accounts ship with the app.
