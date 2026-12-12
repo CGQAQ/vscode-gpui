@@ -14,6 +14,7 @@ pub struct Document {
     pub editor: Entity<EditorState>,
     pub version: u64,
     pub saved: FileContents,
+    pub disk_warning: bool,
     pub text: SharedString,
     pub selection: (Pos, Pos),
     pub _subscriptions: Vec<Subscription>,
@@ -81,10 +82,33 @@ impl Pos {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    modified: std::time::SystemTime,
+    len: u64,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+impl Stamp {
+    fn new(meta: &fs::Metadata) -> Option<Self> {
+        Some(Self {
+            modified: meta.modified().ok()?,
+            len: meta.len(),
+            #[cfg(unix)]
+            inode: std::os::unix::fs::MetadataExt::ino(meta),
+        })
+    }
+    pub fn read(path: &Path) -> Option<Self> {
+        Self::new(&fs::metadata(path).ok()?)
+    }
+}
+
+#[derive(Default, Clone)]
 pub struct FileContents {
     pub text: SharedString,
     original: SharedString,
+    pub stamp: Option<Stamp>,
     pub bom: bool,
     pub crlf: bool,
 }
@@ -94,7 +118,11 @@ impl FileContents {
         self.original.as_ref() == raw
     }
 
-    fn from_disk(raw: String) -> Self {
+    pub fn same_bytes(&self, other: &Self) -> bool {
+        self.original == other.original
+    }
+
+    fn from_disk(raw: String, stamp: Option<Stamp>) -> Self {
         let bom = raw.starts_with('\u{feff}');
         let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
         let crlf = content.contains("\r\n")
@@ -105,6 +133,7 @@ impl FileContents {
         Self {
             text: normalized.unwrap_or_else(|| original.clone()),
             original,
+            stamp,
             bom,
             crlf,
         }
@@ -120,7 +149,9 @@ pub fn read(path: &Path) -> Result<FileContents> {
     );
     let raw = fs::read_to_string(path).context("Expected a UTF-8 text file")?;
     ensure!(!raw.contains('\0'), "Binary files aren't supported");
-    Ok(FileContents::from_disk(raw))
+    let stamp = Stamp::new(&meta);
+    ensure!(Stamp::read(path) == stamp, "File changed while reading");
+    Ok(FileContents::from_disk(raw, stamp))
 }
 
 fn encoded(text: &str, bom: bool, crlf: bool) -> String {
@@ -149,6 +180,7 @@ pub fn save(path: &Path, text: &str, saved: &FileContents, new_file: bool) -> Re
         tempfile::NamedTempFile::new_in(path.parent().context("Missing parent directory")?)?;
     file.write_all(bytes.as_bytes())?;
     file.as_file().sync_all()?;
+    let stamp = Stamp::new(&file.as_file().metadata()?);
     if !new_file {
         let perms = fs::metadata(path)?.permissions();
         ensure!(!perms.readonly(), "The file is read-only");
@@ -161,7 +193,7 @@ pub fn save(path: &Path, text: &str, saved: &FileContents, new_file: bool) -> Re
     } else {
         file.persist_noclobber(path)?;
     }
-    Ok(FileContents::from_disk(bytes))
+    Ok(FileContents::from_disk(bytes, stamp))
 }
 
 pub fn name(path: &Path) -> String {
@@ -240,6 +272,21 @@ mod tests {
             text.len()
         );
     }
+    #[test]
+    fn changes_detect_atomic_replacement_and_disappearance() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("file.txt");
+        fs::write(&path, "one")?;
+        let first = read(&path)?;
+        assert_eq!(first.stamp, Stamp::read(&path));
+        let second = save(&path, "two", &first, false)?;
+        assert_eq!(second.stamp, Stamp::read(&path));
+        assert_ne!(first.stamp, second.stamp);
+        fs::remove_file(&path)?;
+        assert_eq!(Stamp::read(&path), None);
+        Ok(())
+    }
+
     #[test]
     fn save_keeps_encoding_and_rejects_stale_writes() -> Result<()> {
         let dir = tempfile::tempdir()?;

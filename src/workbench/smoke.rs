@@ -483,6 +483,37 @@ async fn exercise(
     println!(
         "Verified hover, navigation, references, rename, multi-buffer edits, Quick Fix and Save All."
     );
+    fs::write(&file, "\u{feff}refreshed 😀\r\n").unwrap();
+    wait_for!(
+        |a: &Workbench, _: &App| a.tabs[0].doc().is_some_and(|doc| !doc.dirty()
+            && doc.text.as_ref() == "refreshed 😀\n"
+            && doc.saved.bom
+            && doc.saved.crlf)
+    );
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.activate(0, true, w, cx);
+            app.tabs[0].doc().unwrap().editor.update(cx, |editor, cx| {
+                editor.replace_all("unsaved", w, cx);
+            });
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].dirty());
+    fs::write(&file, "other writer").unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().disk_warning);
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "unsaved");
+            assert!(app.save(0, None, w, cx).is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), "other writer");
+            app.save(0, Some(root.join("kept.txt")), w, cx).unwrap();
+        })
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("kept.txt")).unwrap(),
+        "\u{feff}unsaved"
+    );
+    println!("Verified automatic reload, protected dirty edits and recovery via Save As.");
     println!(
         "Verified VSIX activation, GPUI commands, document edits, save, completions, WKWebView, diagnostics and file search."
     );

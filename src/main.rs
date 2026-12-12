@@ -165,6 +165,7 @@ fn main() -> Result<()> {
                     item("Save", "save"),
                     item("Save As…", "saveAs"),
                     item("Save All", "saveAll"),
+                    item("Revert File", "revert"),
                     MenuItem::separator(),
                     item("Close Editor", "close"),
                 ]),

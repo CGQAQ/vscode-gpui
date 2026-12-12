@@ -1,0 +1,180 @@
+//! Detect external edits without requiring an extension host. Capture the
+//! saved bytes and buffer version before leaving the UI thread.
+use super::*;
+use document::{FileContents, Stamp};
+
+struct Probe {
+    path: PathBuf,
+    version: u64,
+    saved: FileContents,
+    warning: bool,
+    dirty: bool,
+}
+
+impl Probe {
+    fn new(doc: &Document) -> Option<Self> {
+        Some(Self {
+            path: doc.path.clone()?,
+            version: doc.version,
+            saved: doc.saved.clone(),
+            warning: doc.disk_warning,
+            dirty: doc.dirty(),
+        })
+    }
+
+    fn current(&self, doc: &Document) -> bool {
+        doc.path.as_ref() == Some(&self.path)
+            && doc.version == self.version
+            && self.saved.stamp == doc.saved.stamp
+            && self.saved.same_bytes(&doc.saved)
+    }
+
+    fn changed(&self) -> bool {
+        let stamp = Stamp::read(&self.path);
+        self.warning || stamp.is_none() || self.saved.stamp != stamp
+    }
+}
+
+impl Workbench {
+    pub(super) fn watch_files(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(950))
+                    .await;
+                let Ok(probes) = this.read_with(cx, |app, _| {
+                    app.tabs
+                        .iter()
+                        .filter_map(Tab::doc)
+                        .filter_map(Probe::new)
+                        .collect::<Vec<_>>()
+                }) else {
+                    break;
+                };
+                let checks = cx
+                    .background_spawn(async move {
+                        probes
+                            .into_iter()
+                            .filter(|p| !(p.warning && p.dirty) && p.changed())
+                            .map(|p| {
+                                let result = document::read(&p.path);
+                                (p, result)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .await;
+                if checks.is_empty() {
+                    continue;
+                }
+                if this
+                    .update_in(cx, |app, window, cx| {
+                        for (probe, result) in checks {
+                            app.finish_reload(probe, result, false, window, cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn revert(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(probe) = self
+            .tabs
+            .get(self.active)
+            .and_then(Tab::doc)
+            .and_then(Probe::new)
+        else {
+            return;
+        };
+        let prompt = probe.dirty.then(|| {
+            window.prompt(
+                PromptLevel::Warning,
+                &format!("Revert {} to the version on disk?", name(&probe.path)),
+                Some("Your unsaved changes will be discarded."),
+                &["Cancel", "Revert"],
+                cx,
+            )
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Some(prompt) = prompt
+                && !matches!(prompt.await, Ok(1))
+            {
+                return;
+            }
+            let path = probe.path.clone();
+            let result = cx
+                .background_spawn(async move { document::read(&path) })
+                .await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                app.finish_reload(probe, result, true, w, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn finish_reload(
+        &mut self,
+        probe: Probe,
+        result: anyhow::Result<FileContents>,
+        explicit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.index(&probe.path) else {
+            return;
+        };
+        let active = self.active == ix && self.tabs[ix].pane().is_none();
+        let Some(doc) = self.tabs[ix].doc_mut() else {
+            return;
+        };
+        if !probe.current(doc) {
+            return;
+        }
+        let saved = match result {
+            Ok(saved) => saved,
+            Err(err) => {
+                if !doc.disk_warning || explicit {
+                    doc.disk_warning = true;
+                    let title = doc.title.clone();
+                    self.message("warn", format!("{title} could not be reloaded. {err}"), cx);
+                }
+                return;
+            }
+        };
+        if !explicit && doc.saved.same_bytes(&saved) {
+            doc.saved = saved;
+            doc.disk_warning = false;
+            return;
+        }
+        if !explicit && doc.dirty() {
+            doc.disk_warning = true;
+            let title = doc.title.clone();
+            self.message("warn", format!("{title} changed on disk. Use Save As to keep your edits or Revert File to reload."), cx);
+            return;
+        }
+        let (anchor, position) = doc.selection;
+        doc.saved = saved;
+        doc.disk_warning = false;
+        let text = doc.saved.text.clone();
+        if doc.text != text {
+            doc.editor
+                .update(cx, |state, cx| state.replace_all(text, window, cx));
+            self.set_selection(ix, anchor, position, cx);
+            self.changed(ix, window, cx);
+        } else {
+            // A BOM or newline-only change still needs a new host snapshot.
+            self.version += 1;
+            doc.version = self.version;
+            if let Some(host) = &self.host {
+                host.send(doc.snapshot(active));
+            }
+            self.title(window);
+            cx.notify();
+        }
+        self.refresh_git(cx);
+    }
+}

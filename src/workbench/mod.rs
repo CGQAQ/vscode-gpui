@@ -7,6 +7,7 @@ mod language;
 mod menus;
 mod notebook;
 mod picker;
+mod reload;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
 mod view;
@@ -46,6 +47,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("openWith", "View: Reopen Editor With…", ""),
     ("save", "File: Save", "cmd-s"),
     ("saveAs", "File: Save As…", "cmd-shift-s"),
+    ("revert", "File: Revert File", ""),
     ("saveAll", "File: Save All", "cmd-alt-s"),
     ("close", "View: Close Editor", "cmd-w"),
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
@@ -272,6 +274,7 @@ impl Workbench {
             toast: None,
             toast_task: None,
         };
+        this.watch_files(window, cx);
         this.refresh_git(cx);
         this.start_host(window, cx);
         this.title(window);
@@ -368,6 +371,7 @@ impl Workbench {
             "open" | "folder" | "load" | "vsix" => self.prompt(cmd.0, window, cx),
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
+            "revert" => self.revert(window, cx),
             "saveAll" => {
                 for ix in 0..self.tabs.len() {
                     if self.tabs[ix].dirty()

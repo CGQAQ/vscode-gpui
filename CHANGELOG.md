@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.10.0
+
+Added automatic reload for clean text buffers and a Revert File command. Replacements preserve the selection, reload BOM and line-ending information and notify extensions. Dirty buffers retain their edits after a conflicting external change.
+
 ## 0.9.0
 
 Added extension keyboard shortcuts and chords, conditional Command Palette entries, and native editor, title and Explorer menus. Conditions refresh after `setContext`, active file changes and configuration updates.

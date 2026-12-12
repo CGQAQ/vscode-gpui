@@ -227,6 +227,7 @@ impl Workbench {
             editor,
             version: self.version,
             saved,
+            disk_warning: false,
             text,
             selection: Default::default(),
             _subscriptions: vec![changes, selection],
@@ -325,6 +326,7 @@ impl Workbench {
             self.workspace.reveal(&path);
         }
         doc.saved = saved;
+        doc.disk_warning = false;
         if let Some(host) = &self.host {
             if renamed {
                 host.send(doc.snapshot(ix == self.active))
