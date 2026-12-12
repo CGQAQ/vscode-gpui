@@ -260,6 +260,7 @@ impl Workbench {
         self.secondary.width = width;
         self.trees.clear();
         self.status.clear();
+        self.language_status.replace(0, vec![]);
         self.channels = Default::default();
         for i in (0..self.tabs.len()).rev() {
             if let Tab::Virtual(doc) = &self.tabs[i]
@@ -594,6 +595,7 @@ impl Workbench {
             Event::OutputChannel(event)=>self.channel_event(event,window,cx),
             Event::ChannelAppend{id,offset,text}=>self.append_output(id,offset,text),
             Event::Message { level, text } => self.message(&level, text, cx),
+            Event::LanguageStatus { revision, items } => self.language_status.replace(revision, items),
             Event::Status(entry) => self.update_status(*entry),
             Event::Diagnostics { items } => {
                 self.problems = items;

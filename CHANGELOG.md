@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.151.0
+
+Show matching extension language tools beside the editor language mode with severity, busy indicators, details, actions and persistent per-profile pins. Recheck selectors on file or mode changes and reject actions from stale menus. Cover command identity and the GPUI menu with host and desktop tests.
+
 ## 0.150.0
 
 Route modal extension messages through GPUI prompts with severity, detail, mnemonic labels and explicit close actions. Preserve button identity and queue modal requests with extension file and clipboard dialogs. Cover the real host bridge and native prompt responses in an isolated desktop test.

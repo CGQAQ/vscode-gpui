@@ -534,6 +534,20 @@ pub enum StatusPart {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct LanguageStatusItem {
+    pub id: String,
+    pub name: String,
+    pub source: String,
+    pub severity: u8,
+    pub busy: bool,
+    pub parts: Vec<StatusPart>,
+    pub short: Vec<StatusPart>,
+    pub detail: String,
+    pub command: Option<String>,
+    pub tooltip: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct StatusEntry {
     pub id: String,
     pub text: String,
@@ -685,6 +699,10 @@ pub enum Event {
         id: String,
         offset: u64,
         text: String,
+    },
+    LanguageStatus {
+        revision: u64,
+        items: Vec<LanguageStatusItem>,
     },
     Status(Box<StatusEntry>),
     Lookup(Lookup),

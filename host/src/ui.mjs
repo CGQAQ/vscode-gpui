@@ -21,7 +21,7 @@ export function statusLabel(text, name) {
 // Mirror renderLabelWithIcons without importing the browser DOM renderer.
 const iconPattern = new RegExp('(\\\\)?\\$\\(' + ThemeIcon.iconNameExpression +
   '(?:' + ThemeIcon.iconModifierExpression + ')?\\)', 'g');
-function statusParts(text, fallback) {
+export function statusParts(text, fallback) {
   const parts = [];
   let start = 0;
   let literal = '';

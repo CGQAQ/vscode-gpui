@@ -294,6 +294,8 @@ Press **⇧⌘U** to toggle Output. Use the channel name in the panel header or 
 
 ## Extension status items
 
+Hover over or click the bracket icon next to the language mode to inspect language tools for the current editor. Errors and warnings appear first. Run an action such as rebuilding an index from its row, or click the pin to keep a tool visible in the status bar whenever it matches the current file. Pins persist in your profile. Press **Escape** to dismiss the menu.
+
 Extensions can place clickable status items on either side of the status bar. Higher priorities appear farther left on each side. An item can combine text and multiple icons and use theme colors, including warning and error backgrounds. The extension host keeps command arguments until the item is updated or hidden.
 
 ## Product icon themes

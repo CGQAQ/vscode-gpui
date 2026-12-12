@@ -24,6 +24,7 @@ import { createThemes } from './themes.mjs';
 import { createTabs } from './tabs.mjs';
 import { createDiff } from './diff.mjs';
 import { setup } from './extensions.mjs';
+import { createLanguageStatus } from './language-status.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
 import { createTrees } from './trees.mjs';
@@ -90,7 +91,8 @@ const rpc = new RPCProtocol({
 const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
-const docs = createDocuments({ applyNotebookEdits: edits => notebooks.applyEdits(edits), folders: init.workspace.folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
+const languageStatus = createLanguageStatus({ send, dispatch, execute });
+const docs = createDocuments({ languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), folders: init.workspace.folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
@@ -346,6 +348,7 @@ function dispatch(task) {
 
 const events = {
   ...docs.events, ...ui.events,
+  languageStatusAction: languageStatus.click,
   fileDecorations: fileDecorations.observe,
   async tabs(event) {
     await tabs.sync(event);

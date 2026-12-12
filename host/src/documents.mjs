@@ -134,7 +134,7 @@ function editTransaction(source, edits, endOfLine, path) {
   return { text, tabstops };
 }
 
-export function createDocuments({ applyNotebookEdits, folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
+export function createDocuments({ languageStatus, applyNotebookEdits, folders, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
   const docs = new Map();
   const activating = new Set();
   const virtual = createVirtualDocuments({ ext, activate, change, send, request, invalidate: () => apiQueries.invalidate() });
@@ -210,6 +210,7 @@ export function createDocuments({ applyNotebookEdits, folders, ext, request, sen
     visible = next;
     const focused = next.has(selected) ? selected : null;
     if (focused !== active) delta.newActiveEditor = active = focused;
+    languageStatus.select(active && editorDocument(active));
     invalidateQueries();
     if (Object.keys(moved).length) await ext.ExtHostEditors.$acceptEditorPositionData(moved);
     if (Object.keys(delta).length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
@@ -264,6 +265,7 @@ export function createDocuments({ applyNotebookEdits, folders, ext, request, sen
     // Change listeners can call setDecorations (or edit) before the upstream
     // notification resolves. Their coordinates belong to this new snapshot.
     docs.set(path, event);
+    if (changedLanguage && path === active) languageStatus.select(event);
     invalidateQueries();
     if (!prev) {
       await focus(event.active ? path : active, {
@@ -532,10 +534,7 @@ export function createDocuments({ applyNotebookEdits, folders, ext, request, sen
           await document({ ...doc, active: path === active, languageId, explicitLanguage: true });
           send({ type: 'mode', path, languageId, version: doc.version });
         },
-        $setLanguageStatus(handle, status) {
-          send({ type: 'status', id: 'language:' + handle, text: status.label?.value ?? status.label ?? '' });
-        },
-        $removeLanguageStatus(handle) { send({ type: 'status', id: 'language:' + handle, text: '' }); },
+        ...languageStatus.service,
         $tokensAtPosition() {},
       },
       MainThreadDocuments: {

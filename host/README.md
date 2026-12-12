@@ -243,6 +243,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `panel` | `id, title, html, enableScripts, roots, viewId?, secondary?` creates or updates a webview |
 | `viewMetadata` | `id, title, description, badge` updates a sidebar view without reloading it. `badge` holds `value, tooltip`. A null description or badge clears it |
 | `postMessage`, `reveal`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |
+| `languageStatus` | `revision, items` for the current editor from `languages.createLanguageStatusItem`. Match selectors, order by severity, show busy states and Codicons. The workbench can send `languageStatusAction` with `id, revision` to run a current action. Arguments stay in the host. |
 | `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
 | `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |
 | `debug` | `update.kind` is `state` with `name, status, reason?`, `points` with all source breakpoints, `threads` with `session, revision, rows, selected?, singleThread`, `stack` with `frames, selected, context, more, reveal`, `frameSupport` with `context, restart, targets`, `variables` with `parent, items`, or `output` with `text` |

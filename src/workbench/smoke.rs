@@ -272,6 +272,11 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_LANGUAGE_STATUS_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/language-status-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_WINDOW_STATE_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/window-state-fixture")];
@@ -762,6 +767,47 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_LANGUAGE_STATUS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.language-status-test"));
+        view.read_with(cx, |app, _| app.execute("languageState.start"));
+        wait_for!(|app: &Workbench, _: &App| app.language_status.items.len() == 2);
+        draw(cx, "");
+        let open = |cx: &mut gpui::AsyncApp| {
+            let p = view.read_with(cx, |app, _| app.language_status.indicator.unwrap());
+            click(cx, p.x.into(), p.y.into());
+            draw(cx, "");
+            view.read_with(cx, |app, _| assert!(app.language_status.anchor.is_some()));
+        };
+        open(cx);
+        key(cx, "escape");
+        view.read_with(cx, |app, _| assert!(app.language_status.anchor.is_none()));
+        open(cx);
+        draw(cx, "language-status");
+        let rows = view.read_with(cx, |app, _| app.language_status.first_row.clone());
+        let first = rows[0];
+        click(cx, f32::from(first.right()) - 10., first.center().y.into());
+        view.read_with(cx, |app, _| {
+            assert!(
+                app.language_status
+                    .pinned
+                    .contains(&app.language_status.items[0].id)
+            )
+        });
+        draw(cx, "language-status-pinned");
+        let action = rows.last().unwrap();
+        click(cx, f32::from(action.left()) + 10., action.center().y.into());
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"["rebuild",true]"#)));
+        view.read_with(cx, |app, _| assert!(app.language_status.anchor.is_none()));
+        view.read_with(cx, |app, _| app.execute("languageState.remove"));
+        wait_for!(|app: &Workbench, _: &App| app.language_status.items.len() == 1);
+        println!(
+            "Verified language status indicator, Escape, pinning, command payload and disposal."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_WINDOW_STATE_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.window-state-test"));
         view.read_with(cx, |app, _| app.execute("state.read"));

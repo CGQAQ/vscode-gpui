@@ -4,6 +4,7 @@ mod gallery;
 mod hierarchy_view;
 mod hints;
 mod inline_toolbar;
+pub(super) mod language_status;
 mod preferences;
 mod search;
 mod secondary;
@@ -2748,6 +2749,9 @@ impl Render for Workbench {
                                 })),
                         ),
                 )
+            })
+            .when_some(self.language_status.anchor, |s, anchor| {
+                s.child(self.language_status_popup(anchor, window, cx))
             })
             .when(self.inline.toolbar_visible(), |s| {
                 s.children(self.inline_toolbar(cx))

@@ -1,6 +1,21 @@
 use super::*;
 use host::{StatusEntry, StatusPart};
 
+pub(super) fn glyphs<'a>(
+    parts: impl IntoIterator<Item = &'a StatusPart>,
+) -> BTreeMap<char, Vec<u8>> {
+    let mut glyphs = BTreeMap::new();
+    for part in parts {
+        if let StatusPart::Icon { icon, .. } = part
+            && !glyphs.contains_key(icon)
+            && let Some(glyph) = icons::codicon(*icon)
+        {
+            glyphs.insert(*icon, glyph);
+        }
+    }
+    glyphs
+}
+
 fn update(items: &mut Vec<StatusItem>, entry: StatusEntry) {
     let index = items.iter().position(|item| item.entry.id == entry.id);
     if entry.text.is_empty() && entry.parts.is_empty() {
@@ -9,15 +24,7 @@ fn update(items: &mut Vec<StatusItem>, entry: StatusEntry) {
         }
         return;
     }
-    let mut glyphs = BTreeMap::new();
-    for part in &entry.parts {
-        if let StatusPart::Icon { icon, .. } = part
-            && !glyphs.contains_key(icon)
-            && let Some(glyph) = icons::codicon(*icon)
-        {
-            glyphs.insert(*icon, glyph);
-        }
-    }
+    let glyphs = glyphs(&entry.parts);
     let item = StatusItem { entry, glyphs };
     if let Some(index) = index {
         items[index] = item;
@@ -39,6 +46,32 @@ impl Workbench {
         update(&mut self.status, entry);
     }
 
+    pub(super) fn status_label(
+        &self,
+        mut label: Stateful<Div>,
+        parts: &[StatusPart],
+        glyphs: &BTreeMap<char, Vec<u8>>,
+        foreground: u32,
+    ) -> Stateful<Div> {
+        for part in parts {
+            match part {
+                StatusPart::Text { text } => {
+                    label = label.child(div().min_w_0().truncate().child(text.clone()))
+                }
+                StatusPart::Icon { icon: ch, icon_id } => {
+                    if let Some(svg) = self
+                        .product_icons
+                        .lookup(icon_id)
+                        .or_else(|| glyphs.get(ch).map(Vec::as_slice))
+                    {
+                        label = label.child(icon(svg, 14., foreground));
+                    }
+                }
+            }
+        }
+        label
+    }
+
     fn extension_status_item(&self, item: &StatusItem, cx: &mut Context<Self>) -> Stateful<Div> {
         let entry = &item.entry;
         let style = theme::status::style(cx, entry.color.as_ref(), entry.background.as_deref());
@@ -55,23 +88,7 @@ impl Workbench {
         if entry.parts.is_empty() {
             label = label.child(div().truncate().child(entry.text.clone()));
         }
-        for part in &entry.parts {
-            match part {
-                StatusPart::Text { text } => {
-                    label = label.child(div().min_w_0().truncate().child(text.clone()))
-                }
-                StatusPart::Icon { icon: ch, icon_id } => {
-                    if let Some(svg) = self
-                        .product_icons
-                        .lookup(icon_id)
-                        .or_else(|| item.glyphs.get(ch).map(Vec::as_slice))
-                    {
-                        label = label.child(icon(svg, 14., style.foreground));
-                    }
-                }
-            }
-        }
-        label
+        self.status_label(label, &entry.parts, &item.glyphs, style.foreground)
             .when_some(entry.tooltip.clone(), |s, text| {
                 s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
             })
@@ -142,8 +159,9 @@ impl Workbench {
                     .on_click(cx.listener(|this, _, w, cx| this.choose_mode(w, cx)))
                     .into_any_element(),
             ));
-            right.sort_by(|a, b| b.0.total_cmp(&a.0));
         }
+        self.language_status_items(&mut right, cx);
+        right.sort_by(|a, b| b.0.total_cmp(&a.0));
         bar.child(spacer())
             .children(right.into_iter().map(|(_, element)| element))
     }

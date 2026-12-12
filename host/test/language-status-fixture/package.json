@@ -1,0 +1,9 @@
+{
+  "name": "language-status-test",
+  "displayName": "Language Tools",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.cjs",
+  "contributes": { "commands": [{ "command": "languageState.start", "title": "Start Language Tools" }] }
+}
