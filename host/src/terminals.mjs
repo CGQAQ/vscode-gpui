@@ -109,10 +109,14 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
       send({ type: 'message', level: 'warn', text: error.message });
       return;
     }
+    // Code - OSS can send the parent's temporary UUID or the assigned numeric ID.
+    // Capture it before allocating the child, even for back-to-back creates.
+    const parent = config.location?.splitActiveTerminal ? active : entries.get(config.location?.parentTerminal);
     const term = allocate(alias, name, custom, false);
     const env = Object.assign(Object.create(null), config.env);
     // Inherit only the values affected by a collection. Never mutate the host
     // environment or send its unrelated variables over the workbench pipe.
+    let environment;
     if (!custom && !config.strictEnv && collections.size) {
       const folder = containingFolder(workspace.folders, cwd);
       const scope = folder && { workspaceFolder: folder };
@@ -121,20 +125,26 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
       for (const key of merged.getVariableMap(scope).keys()) {
         inherited[key] = Object.hasOwn(env, key) ? env[key] : process.env[key];
       }
-      term.preparing = merged.applyToProcessEnvironment(inherited, scope);
+      environment = merged.applyToProcessEnvironment(inherited, scope).then(() => {
+        for (const [key, value] of Object.entries(inherited)) {
+          if (value !== process.env[key] || Object.hasOwn(env, key)) env[key] = value;
+        }
+      });
+    }
+    // Keep open/show/input ordered even when only the parent awaits a collection.
+    if (environment || parent?.preparing) {
+      term.preparing = Promise.all([environment, parent?.preparing]);
       await term.preparing;
       term.preparing = undefined;
-      for (const [key, value] of Object.entries(inherited)) {
-        if (value !== process.env[key] || Object.hasOwn(env, key)) env[key] = value;
-      }
     }
+    const parentId = parent?.opened && !parent.closed && !config.hideFromUser ? parent.id : undefined;
     try {
       term.integration = shellIntegration(term, config, env, ext.ExtHostTerminalShellIntegration, input);
     } catch (error) {
       send({ type: 'message', level: 'warn', text: 'Terminal shell integration unavailable: ' + error.message });
     }
     term.opened = true;
-    emit(term, 'open', { name, integration: term.integration?.launch, custom: term.custom, cwd, shell: config.shellPath, linkProvider,
+    emit(term, 'open', { name, parentId, integration: term.integration?.launch, custom: term.custom, cwd, shell: config.shellPath, linkProvider,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],
       env, strict: !!config.strictEnv, message: config.initialText });
     await api.$acceptTerminalOpened(term.id, alias, name, { name });

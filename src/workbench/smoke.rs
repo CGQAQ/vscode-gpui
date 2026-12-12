@@ -678,6 +678,83 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_TERMINAL_SPLIT_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.update(cx, |app, _| app.execute("fixture.splitPty"));
+        wait_for!(|app: &Workbench, cx: &App| {
+            let panes = app.terminals.visible();
+            panes.len() == 2
+                && panes[0].read(cx).contents().contains("Left pane")
+                && panes[1].read(cx).contents().contains("Right pane")
+                && app.active_terminal() == Some(&panes[1])
+        });
+        draw(cx, "terminal-split");
+        let panes = view.read_with(cx, |app, _| app.terminals.visible());
+        let sizes = |cx: &App| {
+            panes
+                .iter()
+                .map(|pane| pane.read(cx).contents().matches("size ").count())
+                .collect::<Vec<_>>()
+        };
+        let before = view.read_with(cx, |_, cx| sizes(cx));
+        drag(cx, 740., 612., 630., 612.);
+        draw(cx, "terminal-resized");
+        wait_for!(|_: &Workbench, cx: &App| sizes(cx)
+            .iter()
+            .zip(&before)
+            .all(|(after, before)| after > before));
+        click(cx, 500., 612.);
+        key(cx, "x");
+        wait_for!(
+            |app: &Workbench, cx: &App| app.active_terminal() == Some(&panes[0])
+                && panes[0].read(cx).contents().contains("input x")
+                && !panes[1].read(cx).contents().contains("input x")
+                && app
+                    .output
+                    .iter()
+                    .any(|line| line.contains(r#""active":"Left""#))
+        );
+        key(
+            cx,
+            if cfg!(target_os = "macos") {
+                "cmd-alt-right"
+            } else {
+                "alt-right"
+            },
+        );
+        key(cx, "y");
+        wait_for!(
+            |app: &Workbench, cx: &App| app.active_terminal() == Some(&panes[1])
+                && panes[1].read(cx).contents().contains("input y")
+        );
+        view.update(cx, |app, _| app.execute("fixture.dispose"));
+        wait_for!(
+            |app: &Workbench, _: &App| app.terminals.visible().len() == 1
+                && app.active_terminal() == Some(&panes[0])
+        );
+        key(cx, "z");
+        wait_for!(|_: &Workbench, cx: &App| panes[0].read(cx).contents().contains("input z"));
+        drop(panes);
+        key(cx, "ctrl-shift-5");
+        wait_for!(
+            |app: &Workbench, cx: &App| app.terminals.visible().len() == 2
+                && app.active_terminal().unwrap().read(cx).pid().is_some()
+        );
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let shell = app.active_terminal().cloned();
+                app.clear_host(w, cx);
+                assert_eq!(app.terminals.visible().len(), 1);
+                assert_eq!(app.active_terminal(), shell.as_ref());
+                app.close_terminal(w, cx);
+                assert!(!app.bottom_visible && app.active_terminal().is_none());
+            })
+            .unwrap();
+        println!(
+            "Verified split terminal layout, drag resizing, pointer and keyboard focus, host cleanup and shell lifetime."
+        );
+        return;
+    }
     #[cfg(unix)]
     if std::env::var_os("CODE_GPUI_SHELL_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());

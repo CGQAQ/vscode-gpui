@@ -11,6 +11,8 @@ pub struct TerminalEvent {
 #[derive(Debug, Deserialize)]
 pub struct Launch {
     pub name: String,
+    #[serde(rename = "parentId")]
+    pub parent_id: Option<u64>,
     pub cwd: PathBuf,
     pub custom: bool,
     pub shell: Option<PathBuf>,

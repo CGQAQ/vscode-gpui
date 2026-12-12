@@ -33,6 +33,19 @@ exports.activate = context => {
       const [fetched] = await vscode.tasks.fetchTasks({ type: 'sample-pty' });
       await vscode.tasks.executeTask(fetched);
     }),
+    command('fixture.splitPty', () => {
+      const parentTerminal = vscode.window.createTerminal({ name: 'Left', pty: virtual('Left pane') });
+      terminal = vscode.window.createTerminal({
+        name: 'Right', pty: virtual('Right pane'), location: { parentTerminal },
+      });
+      context.subscriptions.push(parentTerminal, terminal,
+        vscode.window.onDidChangeActiveTerminal(active => message({ active: active?.name ?? null })));
+      terminal.show();
+    }),
+    command('fixture.splitShell', () => {
+      terminal = vscode.window.createTerminal({ name: 'Child', location: { parentTerminal: terminal } });
+      terminal.show();
+    }),
     command('fixture.pty', () => {
       terminal = vscode.window.createTerminal({ name: 'Virtual', pty: virtual('Ready') });
       terminal.show(true);

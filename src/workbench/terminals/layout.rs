@@ -1,0 +1,171 @@
+//! Pane IDs are stable across insertion, host cleanup and reordering. Keep
+//! layout independent of PTYs so reparenting never restarts a process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::workbench) enum Id {
+    Shell(u64),
+    Extension(u64),
+}
+
+impl Id {
+    pub(super) fn host(self) -> Option<u64> {
+        match self {
+            Self::Extension(id) => Some(id),
+            Self::Shell(_) => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Slot {
+    pub id: Id,
+    pub width: f32,
+}
+
+#[derive(Default)]
+pub(super) struct Layout {
+    pub groups: Vec<Vec<Slot>>,
+    pub selected: Option<Id>,
+}
+
+fn distribute(group: &mut [Slot]) {
+    let count = group.len();
+    for pane in group {
+        pane.width = 1. / count as f32;
+    }
+}
+
+impl Layout {
+    fn location(&self, id: Id) -> Option<(usize, usize)> {
+        self.groups
+            .iter()
+            .enumerate()
+            .find_map(|(index, group)| group.iter().position(|p| p.id == id).map(|i| (index, i)))
+    }
+
+    pub fn visible(&self) -> &[Slot] {
+        self.selected
+            .and_then(|id| self.location(id))
+            .map_or(&[], |(index, _)| &self.groups[index])
+    }
+
+    // Extension createTerminal does not itself imply show().
+    pub fn open(&mut self, id: Id, parent: Option<Id>) {
+        let slot = Slot { id, width: 1. };
+        if let Some((index, i)) = parent.and_then(|id| self.location(id)) {
+            let group = &mut self.groups[index];
+            group.insert(i + 1, slot);
+            distribute(group);
+        } else {
+            self.groups.push(vec![slot]);
+        }
+    }
+
+    pub fn remove(&mut self, id: Id) {
+        let Some((index, i)) = self.location(id) else {
+            return;
+        };
+        let group = &mut self.groups[index];
+        group.remove(i);
+        let next = if group.is_empty() {
+            self.groups.remove(index);
+            self.groups
+                .get(index)
+                .or_else(|| self.groups.last())
+                .map(|g| g[0].id)
+        } else {
+            distribute(group);
+            Some(group[i.min(group.len() - 1)].id)
+        };
+        if self.selected == Some(id) {
+            self.selected = next;
+        }
+    }
+
+    pub fn unsplit(&mut self) {
+        if self.visible().len() > 1
+            && let Some(id) = self.selected
+        {
+            self.remove(id);
+            self.open(id, None);
+            self.selected = Some(id);
+        }
+    }
+
+    pub fn focus(&mut self, previous: bool) {
+        if let Some((index, i)) = self.selected.and_then(|id| self.location(id)) {
+            let group = &self.groups[index];
+            let offset = if previous { group.len() - 1 } else { 1 };
+            self.selected = Some(group[(i + offset) % group.len()].id);
+        }
+    }
+
+    pub fn resize(&mut self, left: Id, right: Id, width: f32, minimum: f32) {
+        let Some((index, i)) = self.location(left) else {
+            return;
+        };
+        let panes = &mut self.groups[index];
+        // Ignore drag events delivered after a sibling closes or moves.
+        if panes.get(i + 1).is_none_or(|p| p.id != right) {
+            return;
+        }
+        let total = panes[i].width + panes[i + 1].width;
+        let min = minimum.min(total / 2.);
+        panes[i].width = width.clamp(min, total - min);
+        panes[i + 1].width = total - panes[i].width;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Id::*, *};
+
+    #[test]
+    fn splits_follow_the_requested_parent_without_stealing_selection() {
+        let mut layout = Layout::default();
+        layout.open(Shell(1), None);
+        layout.selected = Some(Shell(1));
+        layout.open(Extension(1), None);
+        for i in [3, 2] {
+            layout.open(Extension(i), Some(Extension(1)));
+        }
+        assert_eq!(layout.visible().len(), 1);
+        layout.selected = Some(Extension(1));
+        assert_eq!(
+            layout.visible().iter().map(|p| p.id).collect::<Vec<_>>(),
+            [Extension(1), Extension(2), Extension(3)]
+        );
+        layout.focus(true);
+        assert_eq!(layout.selected, Some(Extension(3)));
+        layout.focus(false);
+        layout.remove(Extension(1));
+        assert_eq!(layout.selected, Some(Extension(2)));
+        layout.unsplit();
+        assert_eq!(layout.selected, Some(Extension(2)));
+        assert_eq!(layout.visible().len(), 1);
+        layout.remove(Extension(2));
+        assert_eq!(layout.selected, Some(Extension(3)));
+        layout.remove(Extension(3));
+        assert_eq!(layout.selected, Some(Shell(1)));
+        layout.remove(Shell(1));
+        assert!(layout.visible().is_empty());
+        assert_eq!(layout.selected, None);
+    }
+
+    #[test]
+    fn drag_only_changes_adjacent_siblings_and_stale_parents_fall_back_to_tabs() {
+        let mut layout = Layout::default();
+        layout.open(Extension(5), Some(Extension(4)));
+        layout.open(Shell(1), Some(Extension(5)));
+        layout.open(Shell(2), Some(Shell(1)));
+        layout.selected = Some(Shell(1));
+        layout.resize(Extension(5), Shell(1), -0.2, 0.12);
+        assert_eq!(layout.visible()[0].width, 0.12);
+        assert_eq!(layout.visible()[2].width, 1. / 3.);
+        assert!((layout.visible().iter().map(|p| p.width).sum::<f32>() - 1.).abs() < 0.0001);
+        layout.remove(Extension(5));
+        layout.resize(Extension(5), Shell(1), 0.25, 0.1);
+        assert_eq!(layout.visible()[0].width, 0.5);
+        assert_eq!(layout.selected, Some(Shell(1)));
+        assert_eq!(layout.visible().len(), 2);
+    }
+}

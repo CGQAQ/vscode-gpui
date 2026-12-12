@@ -239,6 +239,31 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Terminal: Create New Terminal (With Profile)",
         "",
     ),
+    (
+        "workbench.action.terminal.split",
+        "Terminal: Split Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.unsplit",
+        "Terminal: Unsplit Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusNextPane",
+        "Terminal: Focus Next Terminal in Terminal Group",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusPreviousPane",
+        "Terminal: Focus Previous Terminal in Terminal Group",
+        "",
+    ),
+    (
+        "workbench.action.terminal.kill",
+        "Terminal: Kill the Active Terminal",
+        "",
+    ),
     ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
     ("panel", "View: Toggle Panel", "cmd-j"),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
@@ -508,6 +533,12 @@ enum Bottom {
 
 #[derive(Clone, Copy)]
 enum Resize {
+    Terminal {
+        left: terminals::Id,
+        right: terminals::Id,
+        start: f32,
+        origin: f32,
+    },
     Primary,
     Divider {
         gap: usize,
@@ -1076,6 +1107,9 @@ impl Workbench {
             }
             "runTask" | "buildTask" | "testTask" | "stopTask" | "showTasks" => {
                 self.task_command(cmd.0, window, cx)
+            }
+            id if id.starts_with("workbench.action.terminal.") => {
+                self.terminal_command(id, window, cx)
             }
             "terminalNew" => self.new_shell(window, cx),
             "terminalProfile" => {

@@ -6,14 +6,39 @@ use crate::{
     terminal::TerminalEvent as FromTerminal,
 };
 use base64::prelude::*;
-use gpui::{Div, div, px, rgb};
+use gpui::{Div, MouseButton, MouseDownEvent, div, px, relative, rgb};
+mod layout;
+pub(super) use layout::Id;
+use layout::Layout;
+
+struct Pane {
+    name: String,
+    terminal: Entity<Terminal>,
+    folder: usize,
+}
 
 #[derive(Default)]
 pub(super) struct Terminals {
-    shells: Vec<(String, Entity<Terminal>)>,
-    shell: usize,
-    selected: Option<u64>,
-    sessions: BTreeMap<u64, (String, Entity<Terminal>)>,
+    panes: BTreeMap<Id, Pane>,
+    layout: Layout,
+    width: f32,
+}
+
+impl Terminals {
+    pub(super) fn resize(&mut self, left: Id, right: Id, start: f32, delta: f32) {
+        let width = self.width.max(1.);
+        self.layout
+            .resize(left, right, start + delta / width, 100. / width);
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn visible(&self) -> Vec<Entity<Terminal>> {
+        self.layout
+            .visible()
+            .iter()
+            .map(|slot| self.panes[&slot.id].terminal.clone())
+            .collect()
+    }
 }
 
 // The picker's filtered results must still refer to the original project
@@ -36,6 +61,42 @@ impl Workbench {
     }
 
     pub(super) fn open_shell(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.create_shell(index, None, window, cx);
+    }
+
+    pub(super) fn terminal_command(
+        &mut self,
+        command: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self.terminals.layout.selected else {
+            if command == "workbench.action.terminal.split" {
+                self.new_shell(window, cx);
+            }
+            return;
+        };
+        match command {
+            "workbench.action.terminal.split" => {
+                let folder = self.terminals.panes[&id].folder;
+                return self.create_shell(folder, Some(id), window, cx);
+            }
+            "workbench.action.terminal.unsplit" => self.terminals.layout.unsplit(),
+            "workbench.action.terminal.focusNextPane" => self.terminals.layout.focus(false),
+            "workbench.action.terminal.focusPreviousPane" => self.terminals.layout.focus(true),
+            "workbench.action.terminal.kill" => return self.close_terminal(window, cx),
+            _ => return,
+        }
+        self.show_bottom(Bottom::Terminal, window, cx);
+    }
+
+    fn create_shell(
+        &mut self,
+        index: usize,
+        parent: Option<Id>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(folder) = self.workspace.project.folders.get(index) else {
             return;
         };
@@ -48,24 +109,108 @@ impl Workbench {
         } else {
             "Shell".into()
         };
-        self.terminals.shell = self.terminals.shells.len();
-        self.terminals.shells.push((label, terminal));
-        self.terminals.selected = None;
+        let id = Id::Shell(terminal.entity_id().as_u64());
+        self.terminals.panes.insert(
+            id,
+            Pane {
+                name: label,
+                terminal,
+                folder: index,
+            },
+        );
+        self.terminals.layout.open(id, parent);
+        self.terminals.layout.selected = Some(id);
         self.show_bottom(Bottom::Terminal, window, cx);
     }
 
     pub(super) fn active_terminal(&self) -> Option<&Entity<Terminal>> {
-        if let Some(id) = self.terminals.selected {
-            return self
-                .terminals
-                .sessions
-                .get(&id)
-                .map(|(_, terminal)| terminal);
+        let id = self.terminals.layout.selected?;
+        Some(&self.terminals.panes.get(&id)?.terminal)
+    }
+
+    pub(super) fn terminal_view(&self, cx: &mut Context<Self>) -> Div {
+        let colors = crate::theme::palette(cx);
+        let visible = self.terminals.layout.visible();
+        let mut body = div()
+            .flex()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .when(visible.len() > 1, |el| el.key_context("SplitTerminal"));
+        for slot in visible {
+            let id = slot.id;
+            body = body.child(
+                div()
+                    .id((
+                        "terminal-pane",
+                        self.terminals.panes[&id].terminal.entity_id().as_u64(),
+                    ))
+                    .h_full()
+                    .w(relative(slot.width))
+                    .min_w_0()
+                    .overflow_hidden()
+                    .capture_any_mouse_down(cx.listener(move |this, _, w, cx| {
+                        if this.terminals.panes.contains_key(&id)
+                            && this.terminals.layout.selected != Some(id)
+                        {
+                            this.terminals.layout.selected = Some(id);
+                            this.show_bottom(Bottom::Terminal, w, cx);
+                        }
+                    }))
+                    .child(self.terminals.panes[&id].terminal.clone()),
+            );
         }
-        self.terminals
-            .shells
-            .get(self.terminals.shell)
-            .map(|(_, terminal)| terminal)
+        let mut offset = 0.;
+        for (i, pair) in visible.windows(2).enumerate() {
+            let left = pair[0].id;
+            let right = pair[1].id;
+            let start = pair[0].width;
+            let half = (start + pair[1].width) / 2.;
+            offset += start;
+            body = body.child(
+                div()
+                    .id(("terminal-split", i))
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(relative(offset))
+                    .ml(px(-2.))
+                    .w(px(5.))
+                    .occlude()
+                    .cursor_col_resize()
+                    .flex()
+                    .justify_center()
+                    .child(div().w(px(1.)).h_full().bg(rgb(colors.border)))
+                    .hover(|s| s.bg(rgb(colors.accent)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            if event.click_count == 2 {
+                                this.terminals.layout.resize(left, right, half, 0.);
+                                this.resizing = None;
+                            } else {
+                                this.resizing = Some(Resize::Terminal {
+                                    left,
+                                    right,
+                                    start,
+                                    origin: f32::from(event.position.x),
+                                });
+                            }
+                            cx.notify();
+                        }),
+                    ),
+            );
+        }
+        div()
+            .size_full()
+            .px(px(14.))
+            .pb(px(4.))
+            .child(body)
+            .on_children_prepainted(cx.processor(
+                |this, bounds: Vec<gpui::Bounds<gpui::Pixels>>, _, _| {
+                    this.terminals.width = f32::from(bounds[0].size.width);
+                },
+            ))
     }
 
     pub(super) fn terminal_tabs(&self, cx: &mut Context<Self>) -> Div {
@@ -76,97 +221,110 @@ impl Workbench {
             .gap(px(3.))
             .overflow_x_scroll();
         if self.workspace.project.multi()
-            || !self.terminals.sessions.is_empty()
-            || self.terminals.shells.len() > 1
+            || self.terminals.panes.keys().any(|id| id.host().is_some())
+            || self.terminals.panes.len() > 1
         {
-            let shells = self
-                .terminals
-                .shells
-                .iter()
-                .enumerate()
-                .map(|(index, (name, _))| (None, index, name));
-            let extensions = self
-                .terminals
-                .sessions
-                .iter()
-                .map(|(id, (name, _))| (Some(*id), 0, name));
-            for (id, index, name) in shells.chain(extensions) {
-                let selected = self.terminals.selected == id
-                    && (id.is_some() || self.terminals.shell == index);
-                tabs = tabs.child(
-                    div()
-                        .id(id.map_or(("shell-tab", index as u64), |id| ("terminal-tab", id)))
-                        .rounded(px(3.))
-                        .px(px(6.))
-                        .py(px(3.))
-                        .max_w(px(150.))
-                        .truncate()
-                        .flex_shrink_0()
-                        .cursor_pointer()
-                        .text_size(px(12.))
-                        .when(selected, |s| s.bg(rgb(colors.selected)))
-                        .hover(|s| s.bg(rgb(colors.hover)))
-                        .child(name.to_owned())
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.terminals.selected = id;
-                            if id.is_none() {
-                                this.terminals.shell = index;
-                            }
-                            this.show_bottom(Bottom::Terminal, w, cx);
-                        })),
-                );
+            for group in &self.terminals.layout.groups {
+                for (n, slot) in group.iter().enumerate() {
+                    let id = slot.id;
+                    let pane = &self.terminals.panes[&id];
+                    let selected = self.terminals.layout.selected == Some(id);
+                    let name = if n == 0 {
+                        pane.name.clone()
+                    } else {
+                        format!("└ {}", pane.name)
+                    };
+                    tabs = tabs.child(
+                        div()
+                            .id(("terminal-tab", pane.terminal.entity_id().as_u64()))
+                            .rounded(px(3.))
+                            .px(px(6.))
+                            .py(px(3.))
+                            .max_w(px(150.))
+                            .truncate()
+                            .flex_shrink_0()
+                            .cursor_pointer()
+                            .text_size(px(12.))
+                            .when(selected, |s| s.bg(rgb(colors.selected)))
+                            .hover(|s| s.bg(rgb(colors.hover)))
+                            .child(name)
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                if this.terminals.panes.contains_key(&id) {
+                                    this.terminals.layout.selected = Some(id);
+                                    this.show_bottom(Bottom::Terminal, w, cx);
+                                }
+                            })),
+                    );
+                }
             }
         }
         div().flex().min_w_0().child(tabs)
     }
 
     pub(super) fn sync_terminal_selection(&self) {
-        if self.terminals.sessions.is_empty() {
+        if !self.terminals.panes.keys().any(|id| id.host().is_some()) {
             return;
         }
         let visible = self.bottom_visible && self.bottom == Bottom::Terminal;
-        let id = if visible {
-            self.terminals.selected
-        } else {
-            None
-        };
+        let id = self
+            .terminals
+            .layout
+            .selected
+            .filter(|_| visible)
+            .and_then(Id::host);
         self.send(json!({"type":"terminal","op":"select","id":id}));
     }
 
     pub(super) fn close_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.terminals.selected {
-            self.send(json!({"type":"terminal","id":id,"op":"close"}));
-            self.terminals.sessions.remove(&id);
-            self.terminals.selected = self.terminals.sessions.keys().next().copied();
-        } else if !self.terminals.shells.is_empty() {
-            self.terminals.shells.remove(self.terminals.shell);
-            self.terminals.shell = self
-                .terminals
-                .shell
-                .min(self.terminals.shells.len().saturating_sub(1));
-            if self.terminals.shells.is_empty() {
-                self.terminals.selected = self.terminals.sessions.keys().next().copied();
+        let Some(id) = self.terminals.layout.selected else {
+            return;
+        };
+        if let Some(host) = id.host() {
+            self.send(json!({"type":"terminal","id":host,"op":"close"}));
+        }
+        self.remove_terminal(id, true, window, cx);
+    }
+
+    fn remove_terminal(
+        &mut self,
+        id: Id,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pane) = self.terminals.panes.remove(&id) else {
+            return;
+        };
+        let selected = self.terminals.layout.selected == Some(id);
+        self.terminals.layout.remove(id);
+        if selected && self.bottom_visible && self.bottom == Bottom::Terminal {
+            let transfer = focus || pane.terminal.focus_handle(cx).is_focused(window);
+            if let Some(term) = self.active_terminal() {
+                if transfer {
+                    window.focus(&term.focus_handle(cx), cx);
+                }
+            } else {
+                self.bottom_visible = false;
+                if transfer {
+                    self.focus_editor(window, cx);
+                }
             }
+            self.sync_terminal_selection();
         }
-        if let Some(term) = self.active_terminal() {
-            window.focus(&term.focus_handle(cx), cx);
-        } else {
-            self.bottom_visible = false;
-            self.focus_editor(window, cx);
-        }
-        self.sync_terminal_selection();
         cx.notify();
     }
 
-    pub(super) fn drop_extension_terminals(&mut self) {
-        if self.terminals.selected.is_some()
-            && self.bottom == Bottom::Terminal
-            && self.terminals.shells.is_empty()
-        {
-            self.bottom_visible = false;
+    pub(super) fn drop_extension_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<_> = self
+            .terminals
+            .panes
+            .keys()
+            .filter(|id| id.host().is_some())
+            .copied()
+            .collect();
+        for id in ids {
+            self.remove_terminal(id, false, window, cx);
         }
-        self.terminals.sessions.clear();
-        self.terminals.selected = None;
     }
 
     pub(super) fn terminal_event(
@@ -176,7 +334,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         let TerminalEvent { id, action } = event;
-        let pane = self.terminals.sessions.get(&id);
+        let key = Id::Extension(id);
+        let pane = self.terminals.panes.get(&key);
         match action {
             Action::Open { config } => {
                 let terminal =
@@ -191,7 +350,7 @@ impl Workbench {
                     terminal.update(cx, |term, cx| term.enable_links(true, cx));
                 }
                 cx.subscribe(&terminal, move |this, terminal, event, _| {
-                    if this.terminals.sessions.get(&id).is_none_or(|(_, term)| *term != terminal) { return; }
+                    if this.terminals.panes.get(&key).is_none_or(|p| p.terminal != terminal) { return; }
                     this.send(match event {
                         FromTerminal::Links { session, line } => json!({"type":"terminal","op":"links","id":id,"session":session,"line":line}),
                         FromTerminal::ActivateLink { session, link } => json!({"type":"terminal","op":"activateLink","id":id,"session":session,"link":link}),
@@ -204,38 +363,55 @@ impl Workbench {
                 if let Some(pid) = terminal.read(cx).pid() {
                     self.send(json!({"type":"terminal","op":"pid","id":id,"pid":pid}));
                 }
-                self.terminals.sessions.insert(id, (config.name, terminal));
+                let folder = shell_folders(&self.workspace.project, Some(&config.cwd))
+                    .first()
+                    .copied()
+                    .unwrap_or(0);
+                self.terminals.panes.insert(
+                    key,
+                    Pane {
+                        name: config.name,
+                        terminal,
+                        folder,
+                    },
+                );
+                self.terminals
+                    .layout
+                    .open(key, config.parent_id.map(Id::Extension));
             }
             Action::LinkProvider { enabled } => {
-                if let Some((_, terminal)) = pane {
+                if let Some(Pane { terminal, .. }) = pane {
                     terminal.update(cx, |term, cx| term.enable_links(enabled, cx));
                 }
             }
             Action::Links { session, links } => {
-                if let Some((_, terminal)) = pane {
+                if let Some(Pane { terminal, .. }) = pane {
                     terminal.update(cx, |term, cx| term.accept_links(session, links, cx));
                 }
             }
             Action::Data { text } => {
-                if let Some((_, terminal)) = pane {
+                if let Some(Pane { terminal, .. }) = pane {
                     terminal.update(cx, |term, cx| term.write_data(&text, cx));
                 }
             }
             Action::Input { text } => {
-                if let Some((_, terminal)) = pane {
+                if let Some(Pane { terminal, .. }) = pane {
                     terminal.update(cx, |term, cx| term.send_text(text, cx));
                 }
             }
             Action::Show { preserve_focus } | Action::ShowTasks { preserve_focus } => {
+                let had_focus = self
+                    .active_terminal()
+                    .is_some_and(|term| term.focus_handle(cx).is_focused(window));
                 let tab = if matches!(action, Action::ShowTasks { .. }) {
                     Bottom::Tasks
                 } else if pane.is_some() {
-                    self.terminals.selected = Some(id);
+                    self.terminals.layout.selected = Some(key);
                     Bottom::Terminal
                 } else {
                     return Ok(());
                 };
-                if preserve_focus {
+                if preserve_focus && !had_focus {
                     self.bottom_visible = true;
                     self.bottom = tab;
                     self.sync_terminal_selection();
@@ -245,7 +421,8 @@ impl Workbench {
             }
             Action::Hide | Action::HideTasks => {
                 if (matches!(action, Action::HideTasks) && self.bottom == Bottom::Tasks)
-                    || (self.bottom == Bottom::Terminal && self.terminals.selected == Some(id))
+                    || (self.bottom == Bottom::Terminal
+                        && self.terminals.layout.selected == Some(key))
                 {
                     self.bottom_visible = false;
                     self.focus_editor(window, cx);
@@ -253,28 +430,15 @@ impl Workbench {
                 }
             }
             Action::Title { name } => {
-                if let Some((label, _)) = self.terminals.sessions.get_mut(&id) {
-                    *label = name;
+                if let Some(pane) = self.terminals.panes.get_mut(&key) {
+                    pane.name = name;
                 }
             }
-            Action::Close => {
-                self.terminals.sessions.remove(&id);
-                if self.terminals.selected == Some(id) {
-                    self.terminals.selected = self.terminals.sessions.keys().next().copied();
-                    if self.bottom_visible && self.bottom == Bottom::Terminal {
-                        if self.active_terminal().is_none() {
-                            self.bottom_visible = false;
-                            self.focus_editor(window, cx);
-                        }
-                        self.sync_terminal_selection();
-                    }
-                }
-            }
+            Action::Close => self.remove_terminal(key, false, window, cx),
         }
         Ok(())
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -163,3 +163,38 @@ test('Terminal links retain upstream identity, filter invalid ranges and discard
   assert.deepEqual(await next(h, 'linkProvider'), { op: 'linkProvider', id, enabled: false });
   await h.stop();
 });
+
+test('Split locations resolve immediate pseudo and later process terminal parents, independent input and close', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command('fixture.splitPty');
+  const left = await next(h, 'open');
+  const right = await next(h, 'open');
+  assert.equal(left.parentId, undefined);
+  assert.equal(right.parentId, left.id);
+  assert.notEqual(right.id, left.id);
+  assert.equal((await next(h, 'show')).id, right.id);
+  assert.deepEqual(await h.message(), { opened: 'Left' });
+  assert.deepEqual(await h.message(), { opened: 'Right' });
+  const output = new Map();
+  for (const pane of [right, left]) {
+    h.send({ type: 'terminal', op: 'select', id: pane.id });
+    assert.deepEqual(await h.message(), { active: pane.name });
+    h.send({ type: 'terminal', op: 'input', id: pane.id, text: pane.name });
+    while (!output.get(pane.id)?.includes('input ' + pane.name)) {
+      const { id, text } = await next(h, 'data');
+      output.set(id, (output.get(id) ?? '') + text);
+    }
+  }
+  h.command('fixture.splitShell');
+  const child = await next(h, 'open');
+  assert.equal(child.parentId, right.id);
+  assert.equal(child.custom, false);
+  assert.equal((await next(h, 'show')).id, child.id);
+  assert.deepEqual(await h.message(), { opened: 'Child' });
+  h.send({ type: 'terminal', op: 'close', id: right.id });
+  assert.equal((await next(h, 'close')).id, right.id);
+  assert.deepEqual(await h.message(), { closed: 'Right' });
+  h.send({ type: 'terminal', op: 'input', id: child.id, text: 'alive' });
+  assert.equal((await next(h, 'input')).text, 'alive');
+  await h.stop();
+});

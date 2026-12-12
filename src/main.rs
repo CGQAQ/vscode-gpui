@@ -150,6 +150,49 @@ fn main() -> Result<()> {
                     .expect("valid binding")]);
                 }
             }
+            cx.bind_keys([KeyBinding::new(
+                "ctrl-shift-5",
+                Cmd("workbench.action.terminal.split"),
+                Some("Terminal"),
+            )]);
+            #[cfg(target_os = "macos")]
+            cx.bind_keys([KeyBinding::new(
+                "cmd-\\",
+                Cmd("workbench.action.terminal.split"),
+                Some("Terminal"),
+            )]);
+            for (mac, other, id) in [
+                (
+                    "cmd-alt-left",
+                    "alt-left",
+                    "workbench.action.terminal.focusPreviousPane",
+                ),
+                (
+                    "cmd-alt-up",
+                    "alt-up",
+                    "workbench.action.terminal.focusPreviousPane",
+                ),
+                (
+                    "cmd-alt-right",
+                    "alt-right",
+                    "workbench.action.terminal.focusNextPane",
+                ),
+                (
+                    "cmd-alt-down",
+                    "alt-down",
+                    "workbench.action.terminal.focusNextPane",
+                ),
+            ] {
+                cx.bind_keys([KeyBinding::new(
+                    if cfg!(target_os = "macos") {
+                        mac
+                    } else {
+                        other
+                    },
+                    Cmd(id),
+                    Some("SplitTerminal > Terminal"),
+                )]);
+            }
             cx.bind_keys([KeyBinding::new("f1", Cmd("commands"), None)]);
             cx.bind_keys([
                 KeyBinding::new("f2", Cmd("explorer.rename"), Some("Explorer")),

@@ -7,6 +7,8 @@
   "contributes": {
     "taskDefinitions": [{ "type": "sample-pty" }],
     "commands": [
+      { "command": "fixture.splitPty", "title": "Split sample pseudoterminals" },
+      { "command": "fixture.splitShell", "title": "Split an existing terminal" },
       { "command": "fixture.pty", "title": "Open sample pseudoterminal" },
       { "command": "fixture.shell", "title": "Open sample process terminal" },
       { "command": "fixture.integrated", "title": "Exercise integrated terminal shell" },

@@ -190,7 +190,7 @@ impl Workbench {
         self.language = Default::default();
         self.disconnect_notebooks();
         self.tasks.disconnected();
-        self.drop_extension_terminals();
+        self.drop_extension_terminals(window, cx);
         self.debug.reset();
         self.sync_debug_markers(cx);
         self.extensions.clear();

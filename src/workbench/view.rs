@@ -1531,6 +1531,12 @@ impl Workbench {
                         "Create New Terminal (With Profile)",
                         cx,
                     ))
+                    .child(tool(
+                        "workbench.action.terminal.split",
+                        icons::SPLIT,
+                        "Split Terminal",
+                        cx,
+                    ))
                     .child(
                         row()
                             .id("kill")
@@ -1544,12 +1550,7 @@ impl Workbench {
             })
             .child(tool("panel", icons::CLOSE, "Close Panel", cx));
         let body = match self.bottom {
-            Bottom::Terminal => div()
-                .size_full()
-                .px(px(14.))
-                .pb(px(4.))
-                .children(self.active_terminal().cloned())
-                .into_any_element(),
+            Bottom::Terminal => self.terminal_view(cx).into_any_element(),
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),
             Bottom::Debug => div()
                 .id("debug-console")
@@ -2103,6 +2104,19 @@ impl Render for Workbench {
                         return;
                     }
                     match side {
+                        Resize::Terminal {
+                            left,
+                            right,
+                            start,
+                            origin,
+                        } => {
+                            this.terminals.resize(
+                                left,
+                                right,
+                                start,
+                                f32::from(e.position.x) - origin,
+                            );
+                        }
                         Resize::Primary => {
                             this.sidebar_width = (f32::from(e.position.x) - 48.).max(155.)
                         }

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.109.0
+
+Split local shells or extension terminals into resizable panes. Switch focus, detach a pane into its own group or close one terminal while its neighbors keep running.
+
 ## 0.108.0
 
 Browser extensions can load local ES modules, import the VS Code API and run classic or module workers. A word count example shows how to process a selection on a worker thread.
