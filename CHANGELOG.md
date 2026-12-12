@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.55.0
+
+Open and save BOM-marked UTF-16 LE and BE files without changing their byte order. Recovery, search and replace, Git previews, extension edits and diffs recognize these files. The status bar reflects each file’s encoding and indentation settings.
+
 ## 0.54.0
 
 Notebook cells preview PNG and JPEG images and styled Markdown alongside text output. Unsupported or oversized items fall back to text. Saving preserves original output data.

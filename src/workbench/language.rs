@@ -256,7 +256,7 @@ impl Workbench {
                     let Ok(file) = document::read(&change.path) else {
                         return false;
                     };
-                    if !file.matches_original(&raw) {
+                    if !file.matches_original(&raw, change.encoding) {
                         return false;
                     }
                     Some(file)

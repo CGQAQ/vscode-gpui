@@ -1,3 +1,5 @@
+mod encoding;
+pub use encoding::{Encoding, decode};
 pub(crate) mod snippets;
 
 use anyhow::{Context as _, Result, ensure};
@@ -6,7 +8,7 @@ use gpui_kit::component::input::{EditorState, Rope, RopeExt};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -40,6 +42,7 @@ impl Document {
         serde_json::json!({
             "type":"document","path":self.path,"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
             "dirty":self.dirty(),"text":self.wire_text(),"active":active,
+            "encoding":self.saved.encoding.id(self.saved.bom),
             "anchor":self.selection.0,"activePosition":self.selection.1
         })
     }
@@ -116,21 +119,22 @@ impl Stamp {
 pub struct FileContents {
     pub text: SharedString,
     pub(crate) original: SharedString,
+    pub encoding: Encoding,
     pub stamp: Option<Stamp>,
     pub bom: bool,
     pub crlf: bool,
 }
 
 impl FileContents {
-    pub fn matches_original(&self, raw: &str) -> bool {
-        self.original.as_ref() == raw
+    pub fn matches_original(&self, raw: &str, encoding: Encoding) -> bool {
+        self.encoding == encoding && self.original.as_ref() == raw
     }
 
     pub fn same_bytes(&self, other: &Self) -> bool {
-        self.original == other.original
+        self.encoding == other.encoding && self.original == other.original
     }
 
-    pub(crate) fn from_disk(raw: String, stamp: Option<Stamp>) -> Self {
+    pub(crate) fn from_disk(raw: String, encoding: Encoding, stamp: Option<Stamp>) -> Self {
         let bom = raw.starts_with('\u{feff}');
         let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
         let crlf = content.contains("\r\n")
@@ -141,6 +145,7 @@ impl FileContents {
         Self {
             text: normalized.unwrap_or_else(|| original.clone()),
             original,
+            encoding,
             stamp,
             bom,
             crlf,
@@ -155,11 +160,18 @@ pub fn read(path: &Path) -> Result<FileContents> {
         meta.len() <= 16 * 1024 * 1024,
         "File exceeds the 16 MiB editor limit"
     );
-    let raw = fs::read_to_string(path).context("Expected a UTF-8 text file")?;
-    ensure!(!raw.contains('\0'), "Binary files aren't supported");
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    fs::File::open(path)?
+        .take(16 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() <= 16 * 1024 * 1024,
+        "File exceeds the 16 MiB editor limit"
+    );
+    let (raw, encoding) = decode(bytes)?;
     let stamp = Stamp::new(&meta);
     ensure!(Stamp::read(path) == stamp, "File changed while reading");
-    Ok(FileContents::from_disk(raw, stamp))
+    Ok(FileContents::from_disk(raw, encoding, stamp))
 }
 
 fn encoded(text: &str, bom: bool, crlf: bool) -> String {
@@ -179,14 +191,14 @@ fn encoded(text: &str, bom: bool, crlf: bool) -> String {
 /// Save beside the destination and atomically rename. Check the original bytes
 /// before replacing an existing file, including encoding and line endings.
 pub fn save(path: &Path, text: &str, saved: &FileContents, new_file: bool) -> Result<FileContents> {
-    let bytes = if text == saved.text.as_ref() {
+    let raw = if text == saved.text.as_ref() {
         saved.original.to_string()
     } else {
         encoded(text, saved.bom, saved.crlf)
     };
     let mut file =
         tempfile::NamedTempFile::new_in(path.parent().context("Missing parent directory")?)?;
-    file.write_all(bytes.as_bytes())?;
+    file.write_all(&saved.encoding.encode(&raw))?;
     file.as_file().sync_all()?;
     let stamp = Stamp::new(&file.as_file().metadata()?);
     if !new_file {
@@ -194,14 +206,14 @@ pub fn save(path: &Path, text: &str, saved: &FileContents, new_file: bool) -> Re
         ensure!(!perms.readonly(), "The file is read-only");
         file.as_file().set_permissions(perms)?;
         ensure!(
-            fs::read(path)? == saved.original.as_bytes(),
+            fs::read(path)?.as_slice() == saved.encoding.encode(&saved.original).as_ref(),
             "The file changed on disk. Use Save As to keep both versions."
         );
         file.persist(path)?;
     } else {
         file.persist_noclobber(path)?;
     }
-    Ok(FileContents::from_disk(bytes, stamp))
+    Ok(FileContents::from_disk(raw, saved.encoding, stamp))
 }
 
 pub fn name(path: &Path) -> String {

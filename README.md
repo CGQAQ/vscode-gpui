@@ -140,7 +140,7 @@ With a file open, choose **… → Compare Active File with Saved** or use the C
 
 Extensions can also open a comparison with `vscode.diff`. When the extension contributes review actions, use the icons beside **…** or choose a command from that menu. The extension decides how to apply or reject the proposal. Closing the comparison leaves the files untouched.
 
-These comparisons are read-only UTF-8 snapshots up to 16 MiB and 100,000 lines per side. The preview shortens lines longer than 4,096 UTF-8 bytes and may simplify alignment for highly repetitive files.
+These comparisons are read-only text snapshots up to 16 MiB and 100,000 lines per side. The preview shortens lines longer than 4,096 UTF-8 bytes and may simplify alignment for highly repetitive files.
 
 ## Build from source
 
@@ -239,7 +239,7 @@ Language commands require a loaded extension that provides the feature for the c
 ## Architecture and limits
 
 - [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. The Source Control sidebar supports per-file staging and unstaging. A local shell and extension-created terminals share the panel.
-- [Documents](src/document.rs) support UTF-8 text up to 16 MiB. The save path checks the original bytes before replacement, preserves a UTF-8 BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. Clean text tabs reload when a file changes on disk. Dirty tabs keep their edits and warn about conflicts. Use **Save As** to keep both versions or **File: Revert File** to reload from disk. Workspace search skips files over 16 MiB.
+- [Documents](src/document.rs) support UTF-8 and BOM-marked UTF-16 LE and BE text up to 16 MiB on disk and decoded. The status bar reports the encoding and current indentation. The save path checks the original bytes before replacement, preserves byte order, a leading BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. Clean text tabs reload when a file changes on disk. Dirty tabs keep their edits and warn about conflicts. Use **Save As** to keep both versions or **File: Revert File** to reload from disk. Workspace search skips files over 16 MiB.
 - [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host mirrors both editor groups and the primary selection of each visible file-backed editor. Untitled tabs appear in the group while their text stays local until saved.
 - [Extension menus](src/workbench/menus.rs) support the Command Palette, the editor’s context and **…** menus, and the Explorer context menu. Code - OSS evaluates menu conditions and parses chords. The palette shows active extension shortcuts.
 - [Tasks and extension terminals](docs/tasks.md) support JSONC workspace tasks, sequential and parallel dependencies, extension task providers, shell and process tasks, custom executions and extension-created terminals. **Tasks: Run Task** opens a review panel before execution. **⇧⌘B** filters build tasks.

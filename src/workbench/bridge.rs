@@ -504,6 +504,7 @@ impl Workbench {
                             path,
                             version: Some(version),
                             original: None,
+                            encoding: Default::default(),
                             text,
                         },
                         window,
@@ -523,6 +524,7 @@ impl Workbench {
                         path,
                         version: Some(version),
                         original: None,
+                        encoding: Default::default(),
                         text,
                     };
                     self.workspace_edit(vec![change], window, cx)

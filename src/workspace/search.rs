@@ -83,16 +83,13 @@ fn globs(root: &Path, field: &str) -> Result<Gitignore> {
     builder.build().map_err(Into::into)
 }
 
-fn read(path: &Path) -> Result<String> {
-    let mut raw = String::new();
+fn read(path: &Path) -> Result<(String, crate::document::Encoding)> {
+    let mut raw = Vec::new();
     let file = fs::File::open(path)?;
     ensure!(file.metadata()?.is_file(), "Expected a file");
-    file.take(MAX_BYTES + 1).read_to_string(&mut raw)?;
-    ensure!(
-        raw.len() <= MAX_BYTES as usize && !raw.contains('\0'),
-        "Not an editable text file"
-    );
-    Ok(raw)
+    file.take(MAX_BYTES + 1).read_to_end(&mut raw)?;
+    ensure!(raw.len() <= MAX_BYTES as usize, "Not an editable text file");
+    crate::document::decode(raw)
 }
 
 fn normalized(raw: &str) -> std::borrow::Cow<'_, str> {
@@ -229,7 +226,9 @@ pub fn find(
         let (version, text) = if let Some((v, text)) = buffers.get(&path) {
             (Some(*v), std::borrow::Cow::Borrowed(text.as_ref()))
         } else {
-            let Ok(contents) = read(&path) else { continue };
+            let Ok((contents, _)) = read(&path) else {
+                continue;
+            };
             raw = contents;
             (None, normalized(&raw))
         };
@@ -307,15 +306,19 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
         let first = &group[0];
         let path = &first.path;
         let original;
+        let encoding;
         let (version, source) = if let Some((version, text)) = buffers.get(path) {
             original = None;
+            encoding = Default::default();
             (Some(*version), std::borrow::Cow::Borrowed(text.as_ref()))
         } else {
             ensure!(
                 path.canonicalize()? == *path,
                 "File path changed. Refresh Search."
             );
-            original = Some(read(path)?);
+            let (raw, order) = read(path)?;
+            original = Some(raw);
+            encoding = order;
             (None, normalized(original.as_ref().unwrap()))
         };
         ensure!(
@@ -352,6 +355,7 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
             path: path.clone(),
             version,
             original,
+            encoding,
             text,
             selection: None,
         });
@@ -365,6 +369,36 @@ mod tests {
 
     fn run(root: &Path, query: &Query) -> Results {
         find(root, query, &Buffers::new(), || false).unwrap()
+    }
+
+    #[test]
+    fn replace_preview_retains_utf16_byte_order_and_crlf() -> Result<()> {
+        use crate::document::{self, Encoding};
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("words.txt");
+        let raw = "\u{feff}🌏 cafe\r\n";
+        fs::write(&path, Encoding::Utf16Be.encode(raw))?;
+        let hits = run(
+            tmp.path(),
+            &Query {
+                term: "cafe".into(),
+                replace: Some("茶".into()),
+                ..Default::default()
+            },
+        )
+        .hits;
+        assert_eq!(hits[0].start.character, 3);
+        let edit = changes(&hits, &Buffers::new())?.pop().unwrap();
+        let saved = document::read(&path)?;
+        let original = edit.original.unwrap();
+        assert!(saved.matches_original(&original, edit.encoding));
+        assert!(!saved.matches_original(&original, Encoding::Utf16Le));
+        document::save(&path, &edit.text, &saved, false)?;
+        assert_eq!(
+            fs::read(path)?.as_slice(),
+            Encoding::Utf16Be.encode("\u{feff}🌏 茶\r\n").as_ref()
+        );
+        Ok(())
     }
 
     #[test]

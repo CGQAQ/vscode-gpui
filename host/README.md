@@ -95,7 +95,7 @@ GPUI tracks linked fields for single-range insertions with up to 512 stops. A ch
 
 ### Diffs and decorations
 
-`vscode.diff` resolves unsaved buffers, local UTF-8 files and registered virtual document or filesystem providers into native read-only snapshots. Reopening the same URI pair refreshes its tab. Extensions see `TabInputTextDiff` and can use the modified virtual document as the active editor. Local comparison panes are snapshots without a separate text editor API. The workbench evaluates `editor/title` against the modified URI and passes that URI to the selected command. Review actions and writes belong to the contributing extension.
+`vscode.diff` resolves unsaved buffers, local UTF-8 and BOM-marked UTF-16 files and registered virtual document or filesystem providers into native read-only snapshots. Reopening the same URI pair refreshes its tab. Extensions see `TabInputTextDiff` and can use the modified virtual document as the active editor. Local comparison panes are snapshots without a separate text editor API. The workbench evaluates `editor/title` against the modified URI and passes that URI to the selected command. Review actions and writes belong to the contributing extension.
 
 `TextEditor.setDecorations` supports up to 100,000 ranges per call on each visible local text editor. Native colors, line backgrounds, emphasis, underlining, strikethrough, overview ruler marks and gutter strips follow light and dark themes. Gutter images, hover text, attachments, CSS borders, per-range overrides and decorations on comparison panes are unsupported.
 
@@ -163,7 +163,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `decorations` | `update` registers a style, sets versioned document ranges, clears an editor or disposes a style |
 | `open`, `saveRequest` | `requestId, path` requests a native open or save |
 | `edit` | `requestId, path, version, text, tabstops?, selection?` proposes a full replacement against an exact base version. Range formatting supplies `before` and `after` anchor/caret pairs. Each snippet stop has `{index, start, end, choices?}` with absolute UTF-16 offsets into the LF-normalized result |
-| `workspaceEdit` | `requestId, changes` proposes a batch of `path, text` with either an open document `version` or the closed file’s `original` UTF-8 text |
+| `workspaceEdit` | `requestId, changes` proposes a batch of `path, text` with either an open document `version` or the closed file’s `original` text including its BOM and optional `encoding` for UTF-16 |
 | `lookup` | `id?, path, version, feature, markdown?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |
 | `selection` | `path, anchor, activePosition` requests the native selection |
 | `pick` | `requestId, title?, placeholder?, initialValue?, items?`. Return the selected numeric handle, or a string when items are absent. Cancel with `ok: false` |

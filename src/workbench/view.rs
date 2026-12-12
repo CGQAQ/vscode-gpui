@@ -1380,12 +1380,15 @@ impl Workbench {
                         .child(format!("Ln {}, Col {}", pos.line + 1, pos.character + 1))
                         .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("line"), w, cx))),
                 )
-                .child("Spaces: 4")
-                .child(if doc.saved.bom {
-                    "UTF-8 with BOM"
-                } else {
-                    "UTF-8"
+                .child({
+                    let tab = self.settings.tab_size(doc.language());
+                    format!(
+                        "{}: {}",
+                        if tab.hard_tabs { "Tab Size" } else { "Spaces" },
+                        tab.tab_size
+                    )
                 })
+                .child(doc.saved.encoding.label(doc.saved.bom))
                 .child(if doc.saved.crlf { "CRLF" } else { "LF" })
                 .child(
                     row()

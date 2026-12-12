@@ -14,6 +14,8 @@ const LIMIT: u64 = 256 * 1024 * 1024;
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct Draft {
     original: SharedString,
+    #[serde(default)]
+    encoding: document::Encoding,
     text: SharedString,
 }
 
@@ -108,7 +110,8 @@ impl Entry {
     fn contents(&self) -> Result<(document::FileContents, bool)> {
         let disk = self.path.as_deref().map(document::read).transpose();
         if let Some(draft) = &self.draft {
-            let mut base = document::FileContents::from_disk(draft.original.to_string(), None);
+            let mut base =
+                document::FileContents::from_disk(draft.original.to_string(), draft.encoding, None);
             if let Ok(Some(current)) = disk {
                 if current.same_bytes(&base) || current.text == draft.text {
                     return Ok((current, false));
@@ -136,6 +139,7 @@ impl Workbench {
                         path: doc.path.clone(),
                         draft: (!discard && doc.dirty()).then(|| Draft {
                             original: doc.saved.original.clone(),
+                            encoding: doc.saved.encoding,
                             text: doc.text.clone(),
                         }),
                         selected: self.groups.selected(group) == Some(ix),
@@ -402,12 +406,32 @@ mod tests {
             path,
             draft: Some(Draft {
                 original: "\u{feff}a\r\n".into(),
+                encoding: Default::default(),
                 text: "b\n".into(),
             }),
             mode: None,
             selection: Default::default(),
             selected: true,
         }
+    }
+
+    #[test]
+    fn draft_restores_byte_order_and_reads_legacy_recovery_data() {
+        use document::Encoding;
+        let legacy: Draft = serde_json::from_value(json!({"original":"old","text":"new"})).unwrap();
+        assert_eq!(legacy.encoding, Encoding::Utf8);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes");
+        let mut entry = draft(Some(path.clone()));
+        entry.draft.as_mut().unwrap().encoding = Encoding::Utf16Be;
+        let raw = "\u{feff}a\r\n";
+        let entry: Entry = serde_json::from_value(serde_json::to_value(entry).unwrap()).unwrap();
+        fs::write(&path, Encoding::Utf16Le.encode(raw)).unwrap();
+        assert!(entry.contents().unwrap().1);
+        fs::write(&path, Encoding::Utf16Be.encode(raw)).unwrap();
+        let (base, conflict) = entry.contents().unwrap();
+        assert!(!conflict);
+        assert_eq!(base.encoding, Encoding::Utf16Be);
     }
 
     #[test]

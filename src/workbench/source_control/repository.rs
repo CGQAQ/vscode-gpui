@@ -302,8 +302,7 @@ impl Repository {
 
 fn text(raw: Vec<u8>) -> Result<String> {
     ensure!(raw.len() <= LIMIT, "File exceeds the 16 MiB editor limit");
-    ensure!(!raw.contains(&0), "Binary files cannot be previewed");
-    let raw = String::from_utf8(raw).context("Expected a UTF-8 text file")?;
+    let (raw, _) = crate::document::decode(raw)?;
     Ok(raw
         .strip_prefix('\u{feff}')
         .map(str::to_owned)

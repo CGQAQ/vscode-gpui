@@ -6,6 +6,7 @@ import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { decodeText } from './text-encoding.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
@@ -200,6 +201,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     const uri = URI.file(path);
     const prev = docs.get(path);
     if (prev && prev.version > version) return;
+    event.encoding ??= 'utf8';
     const languageId = event.explicitLanguage ? event.languageId
       : prev?.languageId ?? detectMode(path, text) ?? event.languageId;
     if (languageId !== event.languageId) {
@@ -215,10 +217,11 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       await focus(event.active ? path : active, {
         addedDocuments: [{
           uri, versionId: version, lines: text.split(/\r\n|\r|\n/), EOL: eol(text),
-          languageId, isDirty: dirty, encoding: 'utf8',
+          languageId, isDirty: dirty, encoding: event.encoding,
         }],
       });
     } else {
+      if (prev.encoding !== event.encoding) await ext.ExtHostDocuments.$acceptEncodingChanged(uri, event.encoding);
       if (changedLanguage) await ext.ExtHostDocuments.$acceptModelLanguageChanged(uri, languageId);
       if (prev.version !== version || prev.text !== text) {
         await ext.ExtHostDocuments.$acceptModelChanged(uri, {
@@ -346,17 +349,17 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       const version = versions.get(path);
       const doc = docs.get(path);
       if (version !== doc?.version) return false;
-      let original;
+      let disk;
       if (!doc) {
         try {
           const meta = await stat(path);
           if (!meta.isFile() || meta.size > 16 * 1024 * 1024) return false;
-          original = await readFile(path, 'utf8');
+          disk = decodeText(await readFile(path));
         } catch { return false; }
       }
-      const source = doc?.text ?? original.replace(/^\uFEFF/, '');
+      const source = doc?.text ?? disk.text;
       const { text } = editTransaction(source, group);
-      if (text !== source) changes.push({ path, version, original, text });
+      if (text !== source) changes.push({ path, version, original: disk?.original, encoding: disk?.encoding, text });
     }
     if (!changes.length) return true;
     if (changes.length === 1 && changes[0].version != null) {

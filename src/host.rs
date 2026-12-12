@@ -79,6 +79,8 @@ pub struct Change {
     pub path: PathBuf,
     pub version: Option<u64>,
     pub original: Option<String>,
+    #[serde(default)]
+    pub encoding: crate::document::Encoding,
     pub text: String,
     pub selection: Option<EditSelection>,
 }

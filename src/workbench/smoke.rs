@@ -2355,6 +2355,7 @@ async fn exercise(
                     version: Some(app.tabs[0].doc().unwrap().version),
                     text: "wrong".into(),
                     original: None,
+                    encoding: Default::default(),
                 },
                 host::Change {
                     selection: None,
@@ -2362,6 +2363,7 @@ async fn exercise(
                     version: Some(0),
                     text: "stale".into(),
                     original: None,
+                    encoding: Default::default(),
                 },
             ];
             assert!(!app.workspace_edit(invalid, w, cx));

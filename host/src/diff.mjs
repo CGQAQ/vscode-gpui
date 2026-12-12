@@ -3,18 +3,20 @@ import { open, realpath } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { targetColumn } from './tabs.mjs';
+import { decodeText } from './text-encoding.mjs';
 
 const limit = 16 * 1024 * 1024;
 const tooLarge = () => new Error('Diff sources are limited to 16 MiB and 100,000 lines per side');
-const binary = () => new Error('Diff requires UTF-8 text on both sides');
+const binary = () => new Error('Diff requires UTF-8 or BOM-marked UTF-16 text on both sides');
 
 function text(data) {
   if (typeof data !== 'string' && !(data instanceof Uint8Array)) throw new Error('No content for diff source');
   if (Buffer.byteLength(data) > limit) throw tooLarge();
   let value;
   try {
-    value = typeof data === 'string' ? data : new TextDecoder('utf-8', { fatal: true }).decode(data);
+    value = typeof data === 'string' ? data : decodeText(data).text;
   } catch { throw binary(); }
+  if (Buffer.byteLength(value) > limit) throw tooLarge();
   if (value.includes('\0') || !value.isWellFormed()) throw binary();
   let lines = 1;
   for (const _ of value.matchAll(/\r\n|\r|\n/g)) if (++lines > 100_000) throw tooLarge();
