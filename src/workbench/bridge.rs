@@ -191,7 +191,7 @@ impl Workbench {
         for i in (0..self.tabs.len()).rev() {
             if matches!(self.tabs[i], Tab::Custom(_)) {
                 self.detach_custom(i, window, cx);
-            } else if matches!(self.tabs[i], Tab::Web(_))
+            } else if matches!(self.tabs[i], Tab::Web(_) | Tab::Virtual(_))
                 || matches!(&self.tabs[i], Tab::Diff(editor, _) if editor.git.is_none() && !editor.original.starts_with("code-gpui-saved:"))
             {
                 self.remove(i, window, cx);
@@ -207,6 +207,26 @@ impl Workbench {
     ) -> anyhow::Result<()> {
         match event {
             Event::Diff(request) => self.open_diff(*request, window, cx),
+            Event::VirtualDocument(event) => self.virtual_document(*event, window, cx),
+            Event::VirtualSelection {
+                uri,
+                anchor,
+                active_position,
+            } => {
+                if let Some(doc) = self.virtual_editor(&uri) {
+                    doc.select(anchor, active_position, cx);
+                }
+            }
+            Event::VirtualReveal {
+                uri,
+                start,
+                end,
+                kind,
+            } => {
+                if let Some(doc) = self.virtual_editor(&uri) {
+                    Self::reveal_editor(&doc.editor, start, end, kind, cx);
+                }
+            }
             Event::Decorations { update } => self.decorate(update, cx),
             Event::RevealRange {
                 path,

@@ -14,7 +14,7 @@ pub(super) struct MenuCommand {
     pub id: String,
     pub resource: Option<PathBuf>,
     pub explorer: bool,
-    pub diff_uri: Option<String>,
+    pub menu_uri: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -130,8 +130,8 @@ impl Contributions {
 
     pub(super) fn set(&mut self, mut menus: Option<Menus>, cx: &App) {
         if menus.is_none()
-            || menus.as_ref().map(|s| (&s.path, &s.diff_uri))
-                != self.state.as_ref().map(|s| (&s.path, &s.diff_uri))
+            || menus.as_ref().map(|s| (&s.path, &s.menu_uri))
+                != self.state.as_ref().map(|s| (&s.path, &s.menu_uri))
         {
             self.pending = None;
         }
@@ -169,7 +169,7 @@ impl Contributions {
             let action = MenuCommand {
                 id: id.to_owned(),
                 resource: path.map(Path::to_owned),
-                diff_uri: self.state.as_ref().and_then(|s| s.diff_uri.clone()),
+                menu_uri: self.state.as_ref().and_then(|s| s.menu_uri.clone()),
                 explorer,
             };
             let label = match self.shortcut(id, mask) {
@@ -216,6 +216,13 @@ impl Contributions {
 }
 
 impl Workbench {
+    pub(super) fn menu_uri(&self) -> Option<&str> {
+        match self.tabs.get(self.active)? {
+            Tab::Virtual(doc) => Some(&doc.uri),
+            _ => self.diff_uri(),
+        }
+    }
+
     // Each bit represents one combination of focus, dirty state and selection.
     // Keep the bit order in sync with host/src/menus.mjs.
     fn menu_mask(&self, focus: u16, cx: &App) -> u16 {
@@ -227,11 +234,16 @@ impl Workbench {
             _ => None,
         };
         if state.path.as_deref() != current.and_then(|doc| doc.path.as_deref())
-            || state.diff_uri.as_deref() != self.diff_uri()
+            || state.menu_uri.as_deref() != self.menu_uri()
         {
             return 0;
         }
         let mut index = focus << 2;
+        if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active)
+            && !doc.editor.read(cx).selected_range().is_empty()
+        {
+            index |= 1;
+        }
         if let Some(doc) = current {
             if !doc.editor.read(cx).selected_range().is_empty() {
                 index |= 1;
@@ -297,8 +309,8 @@ impl Workbench {
             })
     }
 
-    pub(super) fn diff_actions(&self, cx: &App) -> Vec<(&MenuEntry, char)> {
-        if self.diff_uri().is_none() {
+    pub(super) fn provider_title_actions(&self, cx: &App) -> Vec<(&MenuEntry, char)> {
+        if self.menu_uri().is_none() {
             return Vec::new();
         }
         let mask = self.menu_mask(0, cx);
@@ -402,6 +414,13 @@ impl Workbench {
                 }
                 menu = menu.separator();
             }
+            input::default_context_menu(menu, capabilities)
+        } else if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
+            let capabilities = doc
+                .editor
+                .read(cx)
+                .context_menu_capabilities()
+                .code_editor(false);
             input::default_context_menu(menu, capabilities)
         } else {
             menu
@@ -565,11 +584,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !action.explorer && action.diff_uri.as_deref() != self.diff_uri() {
+        if !action.explorer && action.menu_uri.as_deref() != self.menu_uri() {
             return;
         }
         if !action.explorer
-            && let Some(uri) = &action.diff_uri
+            && let Some(uri) = &action.menu_uri
         {
             self.send(json!({"type":"command","id":action.id,"args":[],"resourceUri":uri}));
         } else if action.explorer || action.resource.as_deref() == self.active_path() {
@@ -607,8 +626,8 @@ impl Workbench {
             || self
                 .tabs
                 .get(self.active)
-                .and_then(Tab::doc)
-                .is_some_and(|doc| doc.editor.focus_handle(cx).is_focused(window))
+                .and_then(Tab::editor)
+                .is_some_and(|editor| editor.focus_handle(cx).is_focused(window))
         {
             0
         } else if self.search.focused(window, cx) {

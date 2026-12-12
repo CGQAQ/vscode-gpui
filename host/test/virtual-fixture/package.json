@@ -1,0 +1,19 @@
+{
+  "publisher": "test",
+  "name": "virtual-fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.js",
+  "activationEvents": ["onCommand:test.virtual", "onFileSystem:snapshot"],
+  "contributes": {
+    "commands": [
+      { "command": "test.virtual", "title": "Show snapshot" },
+      { "command": "test.inspectSnapshot", "title": "Inspect snapshot", "icon": "$(eye)" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "test.inspectSnapshot", "group": "navigation", "when": "resourceScheme == snapshot && editorReadonly && !isInDiffEditor" }
+      ]
+    }
+  }
+}

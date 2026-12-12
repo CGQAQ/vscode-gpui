@@ -156,6 +156,10 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/tree-drag-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_VIRTUAL_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/virtual-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_FOLDING_PROBE").is_some() {
         launch
             .extensions
@@ -701,6 +705,64 @@ async fn exercise(
         super::debug_smoke::exercise(handle, &view, &root, cx).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_VIRTUAL_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let original = fs::read(&file).unwrap();
+        view.read_with(cx, |app, _| app.execute("test.virtual"));
+        let uri = "snapshot://project/notes.txt?ref%3Dmain#v1";
+        wait_for!(|app: &Workbench, cx: &App| app.groups.len() == 2
+            && app.menu_uri() == Some(uri)
+            && app.provider_title_actions(cx).len() == 1
+            && app
+                .output
+                .iter()
+                .any(|line| line.contains(r#""selected":"😀""#)));
+        draw(cx, "virtual-editor");
+        key(cx, "x");
+        key(cx, "cmd-s");
+        view.read_with(cx, |app, cx| {
+            assert!(app.active_path().is_none());
+            assert!(app.groups.is_preview(app.active));
+            assert_eq!(
+                app.virtual_editor(uri)
+                    .unwrap()
+                    .editor
+                    .read(cx)
+                    .value()
+                    .as_str(),
+                "Published 😀\nOriginal text"
+            );
+            app.execute("test.virtualChange");
+        });
+        wait_for!(|app: &Workbench, cx: &App| app
+            .virtual_editor(uri)
+            .is_some_and(
+                |doc| doc.version == 2 && doc.editor.read(cx).value().contains("Revised text")
+            ));
+        view.read_with(cx, |app, _| app.execute("test.virtualSelect"));
+        wait_for!(
+            |app: &Workbench, cx: &App| app.virtual_editor(uri).is_some_and(|doc| doc
+                .editor
+                .read(cx)
+                .selected_range()
+                .len()
+                == 7)
+        );
+        view.read_with(cx, |app, _| app.execute("test.inspectSnapshot"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#""selected":"Revised""#)));
+        key(cx, "cmd-w");
+        wait_for!(
+            |app: &Workbench, _: &App| app.tabs.len() == 1 && app.active_path() == Some(&file)
+        );
+        assert_eq!(fs::read(&file).unwrap(), original);
+        println!(
+            "Verified a read-only provider tab beside a file, selection, refresh, extension commands and close."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_RECENT_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         key(cx, "cmd-w");
@@ -1205,7 +1267,7 @@ async fn exercise(
             window.dispatch_action(
                 Box::new(menus::MenuCommand {
                     id: "menus.inspect".into(),
-                    diff_uri: None,
+                    menu_uri: None,
                     explorer: false,
                     resource: Some(file.clone()),
                 }),
@@ -1219,7 +1281,7 @@ async fn exercise(
             window.dispatch_action(
                 Box::new(menus::MenuCommand {
                     id: "menus.inspect".into(),
-                    diff_uri: None,
+                    menu_uri: None,
                     explorer: true,
                     resource: Some(root.join("Cargo.toml")),
                 }),
@@ -2861,7 +2923,7 @@ async fn exercise(
     view.read_with(cx, |a, _| a.execute("test.diff"));
     wait_for!(
         |a: &Workbench, cx: &App| a.diff_uri() == Some("_test_right:/sample.js")
-            && a.diff_actions(cx).len() == 2
+            && a.provider_title_actions(cx).len() == 2
     );
     draw(cx, "diff");
     click(cx, 1110., 52.);

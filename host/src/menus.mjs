@@ -74,20 +74,21 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
   const visibleViews = new Set();
   const active = () => {
     const doc = activeDocument();
-    return [doc?.path, doc?.languageId, activeDiff()?.modified];
+    return [doc?.path, doc?.languageId, activeDiff()?.modified, doc?.uri?.toString()];
   };
 
   function refresh(explorer, scm) {
-    const [file, editorLanguage, diffUri] = active();
+    const [file, editorLanguage, diffUri, virtualUri] = active();
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
-    const editorPath = diff ? diff.path : file;
+    const provider = diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
+    const editorPath = provider ? provider.path : file;
     const path = explorer?.path ?? editorPath;
-    const resource = !explorer && diff ? diff : path && URI.file(path);
+    const resource = !explorer && provider ? provider : path && URI.file(path);
     const language = explorer ? explorer.languageId : editorLanguage;
     const folder = resource?.scheme === 'file' && configuration.folders.length
       ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
     const folderSettings = folder && configuration.folders[folder.index][1];
-    if (!explorer && !scm) last = [file, language, diffUri];
+    if (!explorer && !scm) last = [file, language, diffUri, virtualUri];
     const masks = new Map();
     // Precompute the small set of local editor states. GPUI can then handle
     // selection changes, dirty buffers and focus synchronously on keydown or
@@ -95,18 +96,18 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     const contexts = Array.from({ length: scm ? 1 : 16 }, (_, i) => {
       const focus = scm ? 3 : i >> 2;
       const editor = !explorer && !!(diff || editorPath) && focus === 0;
-      const dirty = !diff && !!editorPath && !!(i & 2);
+      const dirty = !provider && !!editorPath && !!(i & 2);
       const values = {
         editorFocus: editor, editorTextFocus: editor, textInputFocus: editor || focus === 1,
         inputFocus: editor || focus === 1, terminalFocus: focus === 2,
         editorHasSelection: !!editorPath && !!(i & 1), editorHasMultipleSelections: false,
-        editorReadonly: !!diff, editorLangId: editorLanguage, resourceLangId: language,
+        editorReadonly: !!provider, editorLangId: editorLanguage, resourceLangId: language,
         isInDiffEditor: !!diff, textCompareEditorVisible: !!diff, textCompareEditorActive: !!diff,
         resourceScheme: resource?.scheme, resourcePath: path, resourceFilename: path && basename(path),
         resourceExtname: path && extname(path), resourceDirname: path && dirname(path),
         resource: resource?.toString(), isFileSystemResource: resource?.scheme === 'file',
         activeEditor: diff ? 'workbench.editors.textDiffEditor' : editorPath && 'workbench.editors.textResourceEditor',
-        activeEditorIsDirty: dirty, activeEditorIsReadonly: !!diff, activeEditorIsUntitled: false, editorIsOpen: !!(diff || editorPath),
+        activeEditorIsDirty: dirty, activeEditorIsReadonly: !!provider, activeEditorIsUntitled: false, editorIsOpen: !!(diff || editorPath),
         explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false, listFocus: !!explorer,
@@ -152,7 +153,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
           if (children.length) items.push({ title: labels.get(entry.submenu), visible, children, ...order });
         } else if (commands.has(entry.command)) {
           const id = entry.command;
-          const action = scm || (diff && name === 'editor/title') ? viewActions.get(id) : undefined;
+          const action = scm || (provider && name === 'editor/title') ? viewActions.get(id) : undefined;
           items.push({ id, title: commands.get(id), ...action, visible, enabled: enabled(id), ...order });
         }
       }
@@ -194,7 +195,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       send({ type: 'secondaryViews', views: secondary });
     }
     send({
-      type: 'menus', explorer: menus.has('explorer/context'), path: diff ? undefined : path,
+      type: 'menus', explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: build('editor/title'),
       bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: mask(when) & enabled(id) })),
     });

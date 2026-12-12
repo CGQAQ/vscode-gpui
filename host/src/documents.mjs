@@ -101,7 +101,8 @@ function editTransaction(source, edits, endOfLine, path) {
 
 export function createDocuments({ ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
   const docs = new Map();
-  const virtual = createVirtualDocuments({ ext, activate, change });
+  const virtual = createVirtualDocuments({ ext, activate, change, send, request });
+  const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
   let active = null;
   let layout;
   let visible = new Map();
@@ -143,7 +144,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     const next = new Map();
     const moved = Object.create(null);
     for (const [id, editorPosition] of positions) {
-      const doc = id.startsWith('diff:') ? virtual.get(id.slice(5)) : docs.get(id);
+      const doc = id.startsWith('diff:') ? virtual.get(id.slice(5)) : virtualEditor(id) ?? docs.get(id);
       if (!doc) continue;
       next.set(id, editorPosition);
       if (!visible.has(id)) {
@@ -167,7 +168,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   }
 
   function syncEditors({ tabs, groups, active: index }) {
-    const editor = tab => tab?.kind === 'text' ? tab.path : tab?.kind === 'diff' ? 'diff:' + tab.modified : null;
+    const editor = tab => tab?.kind === 'virtual' ? 'virtual:' + tab.uri : tab?.kind === 'text' ? tab.path : tab?.kind === 'diff' ? 'diff:' + tab.modified : null;
     const selected = editor(tabs[index]);
     if (groups) {
       const positions = new Map();
@@ -178,15 +179,15 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       layout = { selected, positions };
     } else {
       // Older workbenches drive normal editor visibility via document/blur.
-      if (!layout && tabs[index]?.kind !== 'diff' && !active?.startsWith('diff:')) return;
+      if (!layout && tabs[index]?.kind !== 'diff' && !active?.startsWith('diff:') && !virtualEditor(selected) && !virtualEditor(active)) return;
       layout = undefined;
     }
     return focus(selected);
   }
 
   async function acceptSelection(event, prior) {
-    const doc = docs.get(event.path);
-    if (!doc) return;
+    const doc = docs.get(event.path) ?? virtualEditor(event.path);
+    if (!doc || (doc.uri && event.version !== doc.version)) return;
     const previous = selection(prior ?? doc);
     Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition });
     invalidateQueries();
@@ -327,7 +328,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
 
   async function save(path = active) {
     if (saves.participant()) return false;
-    return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
+    return !!path && !path.startsWith('virtual:') && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
 
   // Keep all changes in editors. The native transaction validates these
@@ -378,7 +379,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting });
 
   return {
-    activeDocument: () => docs.get(active),
+    activeDocument: () => docs.get(active) ?? virtualEditor(active),
     virtual, text: path => docs.get(path)?.text,
     syncEditors, saves,
     format: formatting.format, save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
@@ -396,6 +397,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     activeFile: () => docs.get(active)?.path,
     events: {
       document, selection: acceptSelection,
+      virtualSelection: event => acceptSelection({ ...event, path: 'virtual:' + event.uri }),
       blur: () => focus(null),
       async close({ path }) {
         saves.cancel({ path });
@@ -442,6 +444,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
           return edit(path, version, ranges.map(range => ({ range, template })));
         },
         async $tryShowTextDocument(resource, opts) {
+          if (resource.scheme !== 'file') return virtual.show(resource, opts);
           const path = await open(resource, true, opts);
           const range = opts?.selection;
           if (range) send({
@@ -452,16 +455,18 @@ export function createDocuments({ ext, request, send, languages, activate, repor
           return path;
         },
         $tryRevealRange(path, range, kind) {
-          if (!visible.has(path) || !docs.has(path)) return;
+          const doc = virtualEditor(path);
+          if (!visible.has(path) || (!docs.has(path) && !doc)) return;
           send({
-            type: 'revealRange', path, kind,
+            ...(doc ? { type: 'virtualReveal', uri: doc.uri.toString() } : { type: 'revealRange', path }), kind,
             start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
             end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
           });
         },
         $trySetSelections(path, [s]) {
-          if (s && docs.has(path)) send({
-            type: 'selection', path,
+          const doc = virtualEditor(path);
+          if (s && (docs.has(path) || doc)) send({
+            ...(doc ? { type: 'virtualSelection', uri: doc.uri.toString() } : { type: 'selection', path }),
             anchor: { line: s.selectionStartLineNumber - 1, character: s.selectionStartColumn - 1 },
             activePosition: { line: s.positionLineNumber - 1, character: s.positionColumn - 1 },
           });

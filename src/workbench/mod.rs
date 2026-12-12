@@ -48,6 +48,7 @@ mod tasks;
 mod terminals;
 mod trust;
 mod view;
+mod virtual_editor;
 
 use crate::{
     Launch,
@@ -435,6 +436,7 @@ struct WebPane {
 }
 enum Tab {
     Doc(Box<Document>),
+    Virtual(Box<virtual_editor::ProviderTab>),
     Diff(Box<diff::DiffEditor>, u64),
     Extension(Box<details::ExtensionPage>),
     Settings(settings::Page),
@@ -443,11 +445,18 @@ enum Tab {
     Notebook(Box<notebook::Notebook>),
 }
 impl Tab {
+    fn editor(&self) -> Option<&Entity<EditorState>> {
+        match self {
+            Self::Virtual(doc) => Some(&doc.editor),
+            _ => self.doc().map(|doc| &doc.editor),
+        }
+    }
     fn doc(&self) -> Option<&Document> {
         match self {
             Self::Doc(doc) => Some(doc),
             Self::Custom(editor) => editor.document.as_deref(),
             Self::Diff(..)
+            | Self::Virtual(_)
             | Self::Web(_)
             | Self::Notebook(_)
             | Self::Extension(_)
@@ -458,6 +467,7 @@ impl Tab {
         match self {
             Self::Doc(doc) => &doc.title,
             Self::Diff(editor, _) => &editor.title,
+            Self::Virtual(doc) => &doc.title,
             Self::Extension(page) => &page.title,
             Self::Settings(_) => "Settings",
             Self::Web(view) => &view.title,
@@ -958,9 +968,8 @@ impl Workbench {
             "problems" => self.show_bottom(Bottom::Problems, window, cx),
             "wrap" => {
                 self.wrap = !self.wrap;
-                for doc in self.tabs.iter().filter_map(Tab::doc) {
-                    doc.editor
-                        .update(cx, |s, cx| s.set_soft_wrap(self.wrap, window, cx));
+                for editor in self.tabs.iter().filter_map(Tab::editor) {
+                    editor.update(cx, |s, cx| s.set_soft_wrap(self.wrap, window, cx));
                 }
             }
             "hover" | "definition" | "declaration" | "typeDefinition" | "implementation"

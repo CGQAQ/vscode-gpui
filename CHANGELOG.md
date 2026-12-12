@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.93.0
+
+Extensions can show virtual text documents in native, read-only editor tabs. Provider updates refresh the shared model. Tabs keep the full URI, selection and editor group separate from local files.
+
 ## 0.92.0
 
 Open Recent lists files, folders and workspaces across windows. Use Ctrl+R to search by name or path, or choose an item from the Welcome page. Temporary previews stay out of the list until you keep them.

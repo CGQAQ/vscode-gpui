@@ -889,6 +889,7 @@ impl Workbench {
                 Tab::Diff(..) => icon(icons::DIFF, 16., colors.link).into_any_element(),
                 Tab::Settings(_) => icon(icons::SETTINGS_GEAR, 16., colors.link).into_any_element(),
                 Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link).into_any_element(),
+                Tab::Virtual(_) => icon(icons::PREVIEW, 16., colors.link).into_any_element(),
                 Tab::Notebook(_) => icon(icons::CODE, 16., colors.added).into_any_element(),
                 Tab::Web(_) | Tab::Custom(_) => {
                     icon(icons::PREVIEW, 16., colors.link).into_any_element()
@@ -1003,8 +1004,8 @@ impl Workbench {
             );
         }
         let mut tools = row().px(px(7.)).gap(px(3.)).flex_shrink_0();
-        if focused && let Some(uri) = self.diff_uri() {
-            for (index, (item, glyph)) in self.diff_actions(cx).into_iter().enumerate() {
+        if focused && let Some(uri) = self.menu_uri() {
+            for (index, (item, glyph)) in self.provider_title_actions(cx).into_iter().enumerate() {
                 let (Some(id), Some(svg)) = (&item.id, icons::codicon(glyph)) else {
                     continue;
                 };
@@ -1012,7 +1013,7 @@ impl Workbench {
                     id: id.clone(),
                     resource: None,
                     explorer: false,
-                    diff_uri: Some(uri.to_owned()),
+                    menu_uri: Some(uri.to_owned()),
                 };
                 tools = tools.child(
                     tool_button(("review", index), item.title.clone(), cx)
@@ -1192,6 +1193,56 @@ impl Workbench {
         let owner = cx.weak_entity();
         match tab {
             Tab::Diff(editor, _) => area.child(editor.render(cx)),
+            Tab::Virtual(doc) => area
+                .child(
+                    row()
+                        .h(px(23.))
+                        .flex_shrink_0()
+                        .px(px(14.))
+                        .gap(px(8.))
+                        .overflow_hidden()
+                        .text_size(px(12.))
+                        .text_color(rgb(colors.dim))
+                        .child("Read-only")
+                        .child(
+                            div().min_w_0().truncate().child(
+                                doc.uri
+                                    .split(['?', '#'])
+                                    .next()
+                                    .unwrap_or_default()
+                                    .to_owned(),
+                            ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .pl(px(10.))
+                        .overflow_hidden()
+                        .child(
+                            Editor::new(&doc.editor)
+                                .readonly(true)
+                                .context_menu(move |menu, _, cx| {
+                                    owner
+                                        .upgrade()
+                                        .map(|wb| wb.read(cx).editor_menu(false, cx))
+                                        .unwrap_or(menu)
+                                })
+                                .appearance(false)
+                                .bordered(false)
+                                .size_full()
+                                .text_color(rgb(colors.editor_text))
+                                .text_size(px(13.))
+                                .line_height(px(20.))
+                                .gutter_style(
+                                    GutterStyle::default()
+                                        .with_gap(px(10.))
+                                        .with_line_number_color(rgb(colors.line_number).into())
+                                        .with_active_line_number_color(rgb(colors.text).into()),
+                                ),
+                        ),
+                ),
             Tab::Settings(page) => area.child(self.preferences_view(page, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Custom(editor) => area.child(editor.view(cx)),

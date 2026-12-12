@@ -18,6 +18,7 @@ impl Tab {
     pub(super) fn tab_id(&self) -> String {
         match self {
             Self::Diff(_, id) => format!("diff:{id}"),
+            Self::Virtual(doc) => format!("virtual:{}", doc.editor.entity_id().as_u64()),
             Self::Doc(doc) => format!("text:{}", doc.editor.entity_id().as_u64()),
             Self::Custom(editor) => format!("custom:{}", editor.pane.id),
             Self::Web(pane) => format!("web:{}", pane.id),
@@ -33,6 +34,7 @@ impl Tab {
                 json!({"kind":"diff","original":editor.original,"modified":editor.modified})
             }
             Self::Doc(doc) => json!({"kind":"text","path":doc.path}),
+            Self::Virtual(doc) => json!({"kind":"virtual","uri":doc.uri,"languageId":doc.language}),
             Self::Web(pane) => json!({"kind":"webview","viewType":pane.view_type}),
             Self::Custom(editor) => {
                 json!({"kind":"custom","path":editor.path,"viewType":editor.pane.view_type})
@@ -166,12 +168,15 @@ impl Workbench {
         if placement.preview == Some(false) {
             self.groups.keep(ix);
         } else if placement.preview == Some(true)
-            && matches!(self.tabs[ix], Tab::Doc(_))
+            && matches!(self.tabs[ix], Tab::Doc(_) | Tab::Virtual(_))
             && let Some(old) = self.groups.preview_tab(ix)
-            && let Tab::Doc(doc) = &self.tabs[old]
-            && !doc.dirty()
-            && !doc.disk_warning
-            && doc.editor.read(cx).value() == doc.text
+            && match &self.tabs[old] {
+                Tab::Virtual(_) => true,
+                Tab::Doc(doc) => {
+                    !doc.dirty() && !doc.disk_warning && doc.editor.read(cx).value() == doc.text
+                }
+                _ => false,
+            }
         {
             // Retire the old model without publishing an intermediate focus
             // change or adding a replaced preview to the closed-editor list.
@@ -211,8 +216,8 @@ impl Workbench {
                     if let Some(pane) = tab.pane() {
                         return pane.panel.focus_handle(cx).is_focused(w);
                     }
-                    tab.doc()
-                        .is_some_and(|doc| doc.editor.focus_handle(cx).is_focused(w))
+                    tab.editor()
+                        .is_some_and(|editor| editor.focus_handle(cx).is_focused(w))
                 })
         });
         self.activate(ix, remember, w, cx);
@@ -351,7 +356,17 @@ impl Workbench {
         else {
             return;
         };
-        doc.editor.update(cx, |state, cx| {
+        Self::reveal_editor(&doc.editor, start, end, kind, cx);
+    }
+
+    pub(super) fn reveal_editor(
+        editor: &Entity<EditorState>,
+        start: Pos,
+        end: Pos,
+        kind: u8,
+        cx: &mut Context<Self>,
+    ) {
+        editor.update(cx, |state, cx| {
             let height = f64::from(f32::from(state.line_height().unwrap_or(gpui::px(20.))));
             let bounds = state.input_bounds();
             let viewport = f64::from(f32::from(bounds.size.height)).max(height);

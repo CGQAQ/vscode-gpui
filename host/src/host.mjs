@@ -157,12 +157,14 @@ async function execute(id, args = []) {
     return editor?.model ? editor.model.run('save') : docs.save(editor?.path);
   }
   if (id === 'vscode.openWith' || id === '_workbench.openWith') {
+    if (args[0]?.scheme !== 'file' && args[1] === 'default') return docs.virtual.show(args[0], args[2]);
     return custom.open({ path: filePath(args[0]), viewType: args[1], options: args[2] });
   }
   if (id === 'editor.action.formatDocument') return docs.format();
   if (id === 'editor.action.formatSelection') return docs.format(undefined, true);
   if (id === 'vscode.open' || id === '_workbench.open') {
     if (args[0]?.scheme === 'https') return ui.openExternal(args[0]);
+    if (args[0]?.scheme && args[0].scheme !== 'file') return docs.virtual.show(args[0], args[1], args[2]);
     return custom.open({ path: filePath(args[0]), options: args[1] });
   }
   if (id === 'setContext' || id === '_setContext') return menus.setContext(...args);

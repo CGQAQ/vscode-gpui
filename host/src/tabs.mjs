@@ -9,8 +9,10 @@ const resource = path => isAbsolute(path) ? URI.file(path) : URI.parse(path, tru
 // preserves the Beside sentinel. The default active group needs no hint.
 export const targetColumn = position => position === -2 || (Number.isSafeInteger(position) && position >= 0) ? position : undefined;
 
-function input({ kind, path, title, viewType, original, modified }) {
+function input({ kind, path, title, viewType, original, modified, uri }) {
   switch (kind) {
+    case 'virtual':
+      return { kind: Input.TextInput, uri: URI.parse(uri, true) };
     case 'text':
       return { kind: Input.TextInput, uri: path ? resource(path) : URI.from({ scheme: 'untitled', path: title }) };
     case 'diff':

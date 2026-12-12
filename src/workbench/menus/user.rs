@@ -131,7 +131,8 @@ pub(super) struct Keys {
     focus: u16,
     lang: Option<String>,
     extension: Option<String>,
-    scheme: Option<&'static str>,
+    scheme: Option<String>,
+    provider: bool,
     selection: bool,
     multiple: bool,
     dirty: bool,
@@ -151,15 +152,29 @@ impl Keys {
     pub(super) fn new(wb: &Workbench, focus: u16, window: &Window, cx: &App) -> Self {
         let tab = wb.tabs.get(wb.active);
         let doc = tab.and_then(Tab::doc);
-        let state = doc.map(|d| d.editor.read(cx));
+        let state = tab.and_then(Tab::editor).map(|editor| editor.read(cx));
+        let provider = match tab {
+            Some(Tab::Virtual(doc)) => Some(doc),
+            _ => None,
+        };
         let path = doc.and_then(|d| d.path.as_deref());
         Self {
             focus,
-            lang: doc.map(|d| normalized(d.language())),
+            lang: doc
+                .map(|d| normalized(d.language()))
+                .or_else(|| provider.map(|d| normalized(&d.language))),
             extension: path
+                .or_else(|| provider.map(|d| Path::new(&d.title)))
                 .and_then(Path::extension)
                 .map(|ext| normalized(&format!(".{}", ext.to_string_lossy()))),
-            scheme: doc.map(|_| if path.is_some() { "file" } else { "untitled" }),
+            scheme: doc
+                .map(|_| if path.is_some() { "file" } else { "untitled" }.to_owned())
+                .or_else(|| {
+                    provider
+                        .and_then(|d| d.uri.split_once(':'))
+                        .map(|(s, _)| normalized(s))
+                }),
+            provider: provider.is_some(),
             selection: state.is_some_and(|s| !s.selected_range().is_empty()),
             multiple: state.is_some_and(|s| s.selections().len() > 1),
             dirty: tab.is_some_and(Tab::dirty),
@@ -185,14 +200,15 @@ impl Keys {
             "editorHasSelection" => self.selection,
             "editorHasMultipleSelections" => self.multiple,
             "editorIsOpen" => self.scheme.is_some() || self.diff,
-            "editorReadonly" | "activeEditorIsReadonly" | "isInDiffEditor" => self.diff,
+            "editorReadonly" | "activeEditorIsReadonly" => self.diff || self.provider,
+            "isInDiffEditor" => self.diff,
             "activeEditorIsDirty" => self.dirty,
             "activeEditorIsPinned" => self.pinned,
             "activeEditorIsNotPreview" => !self.preview,
-            "activeEditorIsUntitled" => self.scheme == Some("untitled"),
+            "activeEditorIsUntitled" => self.scheme.as_deref() == Some("untitled"),
             "editorLangId" | "resourceLangId" => return Some(self.lang.as_deref().unwrap_or("")),
             "resourceExtname" => return Some(self.extension.as_deref().unwrap_or("")),
-            "resourceScheme" => return Some(self.scheme.unwrap_or("")),
+            "resourceScheme" => return Some(self.scheme.as_deref().unwrap_or("")),
             "inSnippetMode" => self.snippet,
             "suggestWidgetVisible" => self.suggest,
             "explorerViewletFocus" | "filesExplorerFocus" => self.explorer,

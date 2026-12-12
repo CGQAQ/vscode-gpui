@@ -127,6 +127,21 @@ pub struct Placement {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VirtualDocument {
+    pub request_id: Option<u64>,
+    pub uri: String,
+    pub title: String,
+    pub language_id: String,
+    pub text: String,
+    pub version: u64,
+    pub anchor: Option<Pos>,
+    pub active_position: Option<Pos>,
+    #[serde(flatten)]
+    pub placement: Placement,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Diff {
     pub request_id: u64,
     pub title: String,
@@ -153,8 +168,8 @@ pub struct MenuEntry {
 
 #[derive(Debug, Deserialize)]
 pub struct Menus {
-    #[serde(rename = "diffUri")]
-    pub diff_uri: Option<String>,
+    #[serde(rename = "diffUri", alias = "virtualUri")]
+    pub menu_uri: Option<String>,
     pub explorer: bool,
     pub path: Option<PathBuf>,
     pub palette: std::collections::BTreeMap<String, u16>,
@@ -335,6 +350,18 @@ pub struct Problem {
 pub enum Event {
     Menus(Menus),
     Diff(Box<Diff>),
+    VirtualDocument(Box<VirtualDocument>),
+    VirtualSelection {
+        uri: String,
+        anchor: Pos,
+        active_position: Pos,
+    },
+    VirtualReveal {
+        uri: String,
+        start: Pos,
+        end: Pos,
+        kind: u8,
+    },
     Decorations {
         update: crate::workbench::decorations::Update,
     },

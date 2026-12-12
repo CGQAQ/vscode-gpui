@@ -82,7 +82,7 @@ export function createDiff({ docs, request }) {
     const current = event.tabs[event.active];
     active = current?.kind === 'diff' ? current : undefined;
     await docs.syncEditors(event);
-    await docs.virtual.releaseDiffs(retained);
+    await docs.virtual.syncTabs(retained, new Set(event.tabs.filter(tab => tab.kind === 'virtual').map(tab => tab.uri)));
   }
 
   return { show, sync, active: () => active };

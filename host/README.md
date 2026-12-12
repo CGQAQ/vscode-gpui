@@ -96,6 +96,10 @@ Use `editor.action.insertSnippet` with no arguments to open the picker. Pass `{ 
 
 GPUI tracks linked fields for single-range insertions with up to 512 stops. A choice on the first occurrence opens a local suggestion list. Selecting an option changes all linked occurrences in one undo step and advances to the next field. Choices support 2 to 128 single-line options of up to 1 KiB each and a total of 64 KiB per snippet. Larger or multiline lists use their first value as editable text. Nested placeholders, transforms and multi-range insertions fall back to rendered text. Unsupported selection transforms abort the edit when text is selected. An individual template is limited to 1 MiB and its expanded result to 16 MiB.
 
+### Virtual editors
+
+`window.showTextDocument`, `vscode.open` and `vscode.openWith` using `default` open provider resources as native read-only text. The host resolves `TextDocumentContentProvider` and `FileSystemProvider` content up to 16 MiB. Provider change events update the text without reopening a tab. A full URI including query and fragment identifies each document. Selection, range reveal, tab events, group placement, previews and editor menu contexts work with these URIs. Provider tabs share the document with any open diffs and close on extension host restart. Editing and saving to provider files are unavailable.
+
 ### Diffs and decorations
 
 `vscode.diff` resolves unsaved buffers, local UTF-8 and BOM-marked UTF-16 files and registered virtual document or filesystem providers into native read-only snapshots. Reopening the same URI pair refreshes its tab. Extensions see `TabInputTextDiff` and can use the modified virtual document as the active editor. Local comparison panes are snapshots without a separate text editor API. The workbench evaluates `editor/title` against the modified URI and passes that URI to the selected command. Review actions and writes belong to the contributing extension.
