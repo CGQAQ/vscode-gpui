@@ -167,6 +167,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("testTask", "Tasks: Run Test Task", ""),
     ("stopTask", "Tasks: Terminate Task", ""),
     ("showTasks", "Tasks: Show Task Output", ""),
+    (
+        "terminalProfile",
+        "Terminal: Create New Terminal (With Profile)",
+        "",
+    ),
     ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
     ("panel", "View: Toggle Panel", "cmd-j"),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
@@ -721,6 +726,11 @@ impl Workbench {
             }
             "runTask" | "buildTask" | "testTask" | "stopTask" | "showTasks" => {
                 self.task_command(cmd.0, window, cx)
+            }
+            "terminalProfile" => {
+                if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {
+                    self.execute("workbench.action.terminal.newWithProfile");
+                }
             }
             "terminal" => self.show_bottom(Bottom::Terminal, window, cx),
             "panel" => self.show_bottom(self.bottom, window, cx),

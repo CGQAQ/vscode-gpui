@@ -18,6 +18,17 @@ pub struct Launch {
     pub env: BTreeMap<String, Option<String>>,
     pub strict: bool,
     pub message: Option<String>,
+    #[serde(default, rename = "linkProvider")]
+    pub link_provider: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Link {
+    pub id: u64,
+    pub start_index: usize,
+    pub length: usize,
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -26,6 +37,13 @@ pub enum Action {
     Open {
         #[serde(flatten)]
         config: Box<Launch>,
+    },
+    LinkProvider {
+        enabled: bool,
+    },
+    Links {
+        session: u64,
+        links: Vec<Link>,
     },
     Data {
         text: String,

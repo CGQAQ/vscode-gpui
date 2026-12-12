@@ -66,6 +66,10 @@ Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or sh
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
 
+## Use an extension terminal
+
+Run **Terminal: Create New Terminal (With Profile)** to choose a profile contributed by a loaded extension. In extension-created terminals, hover over a link and press **⌘** or **Control** while clicking to follow it. The regular local shell stays separate from extension link providers.
+
 ## Choose multiple items in an extension
 
 When an extension opens a multi-select Quick Pick, click a row or use **Space** to toggle the highlighted item. Type to filter the list. Checked items stay selected while hidden. **Enter** or **OK** submits the checked items, including an empty list. **Escape** cancels.

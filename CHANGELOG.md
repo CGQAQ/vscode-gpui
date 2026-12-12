@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.62.0
+
+Launch contributed terminal profiles from the palette or terminal toolbar. Follow extension-provided links in extension terminals with Command-click or Control-click.
+
 ## 0.61.0
 
 Open local `.code-workspace` files or select multiple folders. Explorer, Quick Open, Search and extensions see the folder set. Reopening a changed set requires its own trust decision.

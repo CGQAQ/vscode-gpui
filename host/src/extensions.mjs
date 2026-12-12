@@ -65,6 +65,11 @@ function loadExtension(root) {
   for (const notebook of many(contributes.notebooks)) {
     if (notebook.type) events.add('onNotebookSerializer:' + notebook.type);
   }
+  for (const profile of many(contributes.terminal?.profiles)) {
+    if (typeof profile?.id !== 'string' || !profile.id) continue;
+    profile.title = label(profile.title) || profile.id;
+    events.add('onTerminalProfile:' + profile.id);
+  }
   for (const task of many(contributes.taskDefinitions)) events.add('onTaskType:' + task.type);
   for (const debuggerType of many(contributes.debuggers)) {
     if (debuggerType?.type) events.add('onDebugResolve:' + debuggerType.type);

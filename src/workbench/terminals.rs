@@ -124,9 +124,14 @@ impl Workbench {
                             return Err(error);
                         }
                     };
+                if config.link_provider {
+                    terminal.update(cx, |term, cx| term.enable_links(true, cx));
+                }
                 cx.subscribe(&terminal, move |this, terminal, event, _| {
                     if this.terminals.sessions.get(&id).is_none_or(|(_, term)| *term != terminal) { return; }
                     this.send(match event {
+                        FromTerminal::Links { session, line } => json!({"type":"terminal","op":"links","id":id,"session":session,"line":line}),
+                        FromTerminal::ActivateLink { session, link } => json!({"type":"terminal","op":"activateLink","id":id,"session":session,"link":link}),
                         FromTerminal::Input(text) => json!({"type":"terminal","op":"input","id":id,"text":text}),
                         FromTerminal::Resize { rows, columns } => json!({"type":"terminal","op":"resize","id":id,"rows":rows,"columns":columns}),
                         FromTerminal::Exit(code) => json!({"type":"terminal","op":"exit","id":id,"code":code}),
@@ -136,6 +141,16 @@ impl Workbench {
                     self.send(json!({"type":"terminal","op":"pid","id":id,"pid":pid}));
                 }
                 self.terminals.sessions.insert(id, (config.name, terminal));
+            }
+            Action::LinkProvider { enabled } => {
+                if let Some((_, terminal)) = pane {
+                    terminal.update(cx, |term, cx| term.enable_links(enabled, cx));
+                }
+            }
+            Action::Links { session, links } => {
+                if let Some((_, terminal)) = pane {
+                    terminal.update(cx, |term, cx| term.accept_links(session, links, cx));
+                }
             }
             Action::Data { text } => {
                 if let Some((_, terminal)) = pane {

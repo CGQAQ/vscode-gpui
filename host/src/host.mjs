@@ -93,7 +93,9 @@ const notebooks = createNotebooks({
 });
 
 const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions });
-const terminals = createTerminals({ ext, send, dispatch, workspace, report });
+const terminals = createTerminals({
+  ext, send, dispatch, workspace, report, activate, request, extensions: init.extensions.allExtensions,
+});
 const tasks = createTasks({ ext, activate, workspace, terminals, extensions: init.extensions.allExtensions,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, send, request, report, dispatch });
@@ -150,6 +152,7 @@ async function execute(id, args = []) {
     return custom.open({ path: filePath(args[0]) });
   }
   if (id === 'setContext' || id === '_setContext') return menus.setContext(...args);
+  if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
   if (id === 'workbench.action.tasks.runTask') return tasks.choose(undefined, args[0]);
   if (id === 'workbench.action.tasks.build') return tasks.choose('build');
   if (id === 'workbench.action.tasks.test') return tasks.choose('test');
@@ -195,6 +198,7 @@ const services = {
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
+      'workbench.action.terminal.newWithProfile',
       'editor.action.formatDocument', 'editor.action.formatSelection',
       'editor.showCallHierarchy', 'editor.showTypeHierarchy', 'editor.action.linkedEditing',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols',

@@ -100,3 +100,63 @@ test('Cancelling an extension-created CustomExecution closes the pseudoterminal 
   assert.deepEqual((await h.next('task')).event, { op: 'ended', cancelled: true });
   await h.stop();
 });
+
+const profileFixture = resolve('test/profile-fixture');
+const newWithProfile = 'workbench.action.terminal.newWithProfile';
+
+test('Choose a localized extension profile, activate on demand, reveal and interact with its PTY', async t => {
+  const h = await launch(t, project(t), profileFixture);
+  h.command(newWithProfile);
+  const pick = await h.next('pick');
+  assert.deepEqual(pick.items[0], { handle: 0, label: 'Virtual Profile', description: 'gpui.profile-fixture' });
+  h.result(pick, 1, false);
+  h.command(newWithProfile);
+  h.result(await h.next('pick'), 0);
+  const opened = await next(h, 'open');
+  assert.equal(opened.name, 'Profile PTY');
+  assert.equal(opened.custom, true);
+  assert.deepEqual(await next(h, 'show'), { id: opened.id, op: 'show', preserveFocus: false });
+  assert.match((await next(h, 'data')).text, /Profile ready/);
+  h.send({ type: 'terminal', op: 'input', id: opened.id, text: 'x' });
+  assert.match((await next(h, 'data')).text, /key x/);
+  h.send({ type: 'terminal', op: 'close', id: opened.id });
+  assert.equal((await next(h, 'close')).id, opened.id);
+  await h.stop();
+});
+
+test('Process profile supplies launch options and reveals its own terminal', async t => {
+  const h = await launch(t, project(t), profileFixture);
+  h.command(newWithProfile);
+  h.result(await h.next('pick'), 1);
+  const opened = await next(h, 'open');
+  assert.equal(opened.custom, false);
+  assert.equal(opened.shell, '/bin/cat');
+  assert.deepEqual(opened.args, ['-u']);
+  assert.deepEqual(opened.env, { TEST_PROFILE: 'active' });
+  assert.equal(opened.message, 'Profile process ready');
+  assert.equal((await next(h, 'show')).id, opened.id);
+  await h.stop();
+});
+
+test('Terminal links retain upstream identity, filter invalid ranges and discard stale activations', async t => {
+  const h = await launch(t, project(t), profileFixture);
+  h.command(newWithProfile);
+  h.result(await h.next('pick'), 0);
+  const { id } = await next(h, 'open');
+  await next(h, 'show');
+  await next(h, 'data');
+  h.command('fixture.profileLinks');
+  assert.deepEqual(await next(h, 'linkProvider'), { op: 'linkProvider', id, enabled: true });
+  const line = '🎯 issue 42';
+  h.send({ type: 'terminal', id, op: 'links', line, session: 2 });
+  const result = await next(h, 'links');
+  assert.equal(result.session, 2);
+  const link = result.links[0].id;
+  assert.deepEqual(result.links, [{ id: link, startIndex: 3, length: 8, label: 'Open issue' }]);
+  h.send({ type: 'terminal', id, op: 'activateLink', link, session: 1 });
+  h.send({ type: 'terminal', id, op: 'activateLink', link, session: 2 });
+  assert.deepEqual(await h.message(), { source: 'Profile PTY', offset: 3 });
+  h.command('fixture.removeProfileLinks');
+  assert.deepEqual(await next(h, 'linkProvider'), { op: 'linkProvider', id, enabled: false });
+  await h.stop();
+});

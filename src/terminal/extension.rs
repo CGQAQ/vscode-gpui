@@ -3,6 +3,8 @@ use crate::host::terminals::Launch;
 
 pub enum TerminalEvent {
     Input(String),
+    Links { session: u64, line: String },
+    ActivateLink { session: u64, link: u64 },
     Resize { rows: u16, columns: u16 },
     Exit(Option<u32>),
 }

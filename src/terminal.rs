@@ -2,6 +2,7 @@
 //! Local and extension-owned terminals share the VT renderer. Hiding a
 //! terminal preserves its session. A virtual terminal never spawns a shell.
 mod extension;
+mod links;
 pub use extension::TerminalEvent;
 
 use gpui::{
@@ -159,6 +160,7 @@ pub struct Terminal {
     scroll_remainder: f32,
     anchor: Option<Position>,
     selection: Range<Position>,
+    links: links::Links,
 }
 
 impl Terminal {
@@ -197,6 +199,7 @@ impl Terminal {
                 scroll_remainder: 0.,
                 anchor: None,
                 selection: (0, 0)..(0, 0),
+                links: links::Links::default(),
             }
         })
     }
@@ -378,10 +381,15 @@ impl Render for Terminal {
             && screen.scrollback() == 0
             && self.focus.is_focused(window);
         let cursor = show_cursor.then(|| screen.cursor_position());
+        let active = self.links.hover.and_then(|at| self.links.at(screen, at));
         let rows = (0..screen.size().0).map(|row| {
-            div()
-                .h(px(LINE))
-                .child(render_row(screen, row, cursor, &self.selection))
+            div().h(px(LINE)).child(render_row(
+                screen,
+                row,
+                cursor,
+                &self.selection,
+                active.map(|(_, span)| span),
+            ))
         });
         div()
             .size_full()
@@ -397,7 +405,28 @@ impl Render for Terminal {
             .whitespace_nowrap()
             .key_context("Terminal")
             .track_focus(&self.focus)
+            .on_children_prepainted(cx.processor(
+                |this, bounds: Vec<Bounds<Pixels>>, window, cx| this.resize(bounds[0], window, cx),
+            ))
+            .id("terminal-surface")
             .cursor(CursorStyle::IBeam)
+            .when_some(active, |el, (link, _)| {
+                let label = link.label.as_deref().unwrap_or("Follow link");
+                let modifier = if cfg!(target_os = "macos") {
+                    "Cmd"
+                } else {
+                    "Ctrl"
+                };
+                let hint = format!("{label} ({modifier}+click)");
+                el.cursor_pointer().tooltip(move |w, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(w, cx)
+                })
+            })
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if !over {
+                    this.hover_links(None, cx);
+                }
+            }))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::paste))
             .on_key_down(cx.listener(Self::key_down))
@@ -405,6 +434,10 @@ impl Render for Terminal {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    if this.activate_link(e, cx) {
+                        return;
+                    }
+                    this.hover_links(None, cx);
                     window.focus(&this.focus, cx);
                     let at = this.position(e.position);
                     this.anchor = Some(at);
@@ -417,6 +450,8 @@ impl Render for Terminal {
                     let b = this.position(e.position);
                     this.selection = a.min(b)..a.max(b);
                     cx.notify();
+                } else if this.links.enabled {
+                    this.hover_links(this.link_position(e.position), cx);
                 }
             }))
             .on_mouse_up(
@@ -427,9 +462,6 @@ impl Render for Terminal {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.anchor = None),
             )
-            .on_children_prepainted(cx.processor(
-                |this, bounds: Vec<Bounds<Pixels>>, window, cx| this.resize(bounds[0], window, cx),
-            ))
             .child(div().size_full().overflow_hidden().children(rows))
             .when(closed, |el| {
                 el.child(
@@ -513,6 +545,7 @@ fn render_row(
     row: u16,
     cursor: Option<Position>,
     selection: &Range<Position>,
+    link: Option<&std::ops::RangeInclusive<Position>>,
 ) -> StyledText {
     let mut text = String::new();
     let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
@@ -544,10 +577,11 @@ fn render_row(
             background_color: (bg != BG).then(|| rgb(bg).into()),
             font_weight: cell.bold().then_some(FontWeight::BOLD),
             font_style: cell.italic().then_some(FontStyle::Italic),
-            underline: cell.underline().then_some(UnderlineStyle {
-                thickness: px(1.),
-                ..Default::default()
-            }),
+            underline: (cell.underline() || link.is_some_and(|span| span.contains(&(row, col))))
+                .then_some(UnderlineStyle {
+                    thickness: px(1.),
+                    ..Default::default()
+                }),
             fade_out: cell.dim().then_some(0.45),
             ..Default::default()
         };

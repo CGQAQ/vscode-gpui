@@ -5,12 +5,24 @@ import { filePath } from './documents.mjs';
 
 // Code - OSS allocates a temporary UUID before its terminal-open notification.
 // Accept both IDs so immediate calls to show(), sendText() and dispose() work.
-export function createTerminals({ ext, send, dispatch, workspace, report }) {
+export function createTerminals({ ext, send, dispatch, workspace, report, activate, request, extensions }) {
   const api = ext.ExtHostTerminalService;
   const entries = new Map();
   const collections = new Map();
+  const profileProviders = new Map();
+  const profiles = [];
+  for (const { contributes, identifier } of extensions) {
+    const items = contributes?.terminal?.profiles;
+    if (!Array.isArray(items)) continue;
+    for (const profile of items) {
+      if (typeof profile?.id === 'string' && profile.id && typeof profile.title === 'string') {
+        profiles.push({ id: profile.id, label: profile.title, owner: identifier.value });
+      }
+    }
+  }
   let sequence = 0;
   let active;
+  let linkProvider = false;
   const emit = (term, op, data = {}) => send({ type: 'terminal', event: { id: term.id, op, ...data } });
 
   function allocate(alias, name, custom, task) {
@@ -86,15 +98,45 @@ export function createTerminals({ ext, send, dispatch, workspace, report }) {
         if (value !== process.env[key] || Object.hasOwn(env, key)) env[key] = value;
       }
     }
-    emit(term, 'open', { name, custom: term.custom, cwd, shell: config.shellPath,
+    term.opened = true;
+    emit(term, 'open', { name, custom: term.custom, cwd, shell: config.shellPath, linkProvider,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],
       env, strict: !!config.strictEnv, message: config.initialText });
     await api.$acceptTerminalOpened(term.id, alias, name, { name });
+    if (config.location?.gpuiProfile && !config.hideFromUser && !term.closed) {
+      emit(term, 'show', { preserveFocus: false });
+    }
     // The upstream listener attaches after $createTerminal resolves.
     if (term.custom) setImmediate(() => dispatch(start(term).catch(async error => {
       await close(term, Reason.Extension, 1);
       throw error;
     })));
+  }
+
+  function setLinkProvider(enabled) {
+    linkProvider = enabled;
+    for (const [id, term] of entries) {
+      if (id !== term.id || !term.opened) continue;
+      term.links = undefined;
+      emit(term, 'linkProvider', { enabled });
+    }
+  }
+
+  async function provideLinks(term, { session, line }) {
+    if (!linkProvider || typeof line !== 'string' || line.length > 4096) return;
+    // Code - OSS keeps only the most recently queried line for each terminal.
+    const query = term.links = { session, ids: new Set() };
+    const raw = await api.$provideLinks(term.id, line);
+    if (term.closed || term.links !== query) return;
+    const links = [];
+    for (const { id, startIndex, length, label } of raw) {
+      if (!Number.isSafeInteger(startIndex) || !Number.isSafeInteger(length)
+        || startIndex < 0 || length <= 0 || startIndex + length > line.length) continue;
+      query.ids.add(id);
+      links.push({ id, startIndex, length, label: typeof label === 'string' ? label.slice(0, 512) : undefined });
+      if (links.length >= 128) break;
+    }
+    emit(term, 'links', { session, links });
   }
 
   async function task(name, append) {
@@ -111,11 +153,40 @@ export function createTerminals({ ext, send, dispatch, workspace, report }) {
 
   return {
     task,
+    async chooseProfile() {
+      if (!profiles.length) {
+        send({ type: 'message', level: 'info', text: 'No loaded extensions contribute terminal profiles.' });
+        return;
+      }
+      const choice = await request({
+        type: 'pick', title: 'Create New Terminal', placeholder: 'Select a terminal profile',
+        items: profiles.map(({ label, owner }, handle) => ({ handle, label, description: owner })),
+      });
+      if (!choice.ok || !Number.isSafeInteger(choice.value)) return;
+      const profile = profiles[choice.value];
+      if (!profile) return;
+      await activate('onTerminalProfile:' + profile.id);
+      if (profileProviders.get(profile.id)?.toLowerCase() !== profile.owner.toLowerCase()) {
+        throw new Error(profile.owner + ' did not register terminal profile ' + profile.id);
+      }
+      // Both upstream launch paths forward the workbench location to $createTerminal.
+      // Mark just this launch for reveal, even if another terminal opens concurrently.
+      await api.$createContributedProfileTerminal(profile.id, { location: { gpuiProfile: true } });
+    },
     async handle(event) {
       const { op, id, text, columns, rows } = event;
       const term = entries.get(id);
       if (op === 'select') return select(term);
       if (!term || term.task) return;
+      if (op === 'links') {
+        dispatch(provideLinks(term, event));
+        return;
+      }
+      if (op === 'activateLink' && linkProvider && term.links?.session === event.session
+        && term.links?.ids.has(event.link)) {
+        dispatch(api.$activateLink(id, event.link));
+        return;
+      }
       if (op === 'close') return close(term, Reason.User);
       if (op === 'exit') return close(term, Reason.Process, event.code);
       if (op === 'pid') return api.$acceptTerminalProcessId(id, event.pid);
@@ -131,6 +202,10 @@ export function createTerminals({ ext, send, dispatch, workspace, report }) {
     },
     service: {
       $registerProcessSupport() {},
+      $startLinkProvider() { setLinkProvider(true); },
+      $stopLinkProvider() { setLinkProvider(false); },
+      $registerProfileProvider(id, owner) { profileProviders.set(id, owner); },
+      $unregisterProfileProvider(id) { profileProviders.delete(id); },
       $setEnvironmentVariableCollection(id, _persistent, entries) {
         if (entries?.length) collections.set(id, { map: new Map(entries) });
         else collections.delete(id);

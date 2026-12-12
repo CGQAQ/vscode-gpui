@@ -1,0 +1,15 @@
+{
+  "publisher": "gpui",
+  "name": "profile-fixture",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "contributes": {
+    "terminal": {
+      "profiles": [
+        { "id": "fixture.virtual", "title": "%sample.profile%" },
+        { "id": "fixture.process", "title": "Process Profile" }
+      ]
+    }
+  }
+}

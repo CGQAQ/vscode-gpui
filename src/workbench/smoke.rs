@@ -99,6 +99,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/notebook-extension"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/menus-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/terminal-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/profile-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/secondary-fixture"),
@@ -2314,7 +2315,26 @@ async fn exercise(
     );
     view.update(cx, |app, _| app.execute("fixture.dispose"));
     wait_for!(|a: &Workbench, _: &App| a.active_terminal().is_none());
-    println!("Verified task review, execution, output, extension PTY input and process terminals.");
+    view.downgrade()
+        .update_in(cx, |app, window, cx| {
+            app.command(&Cmd("terminalProfile"), window, cx)
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. })));
+    draw(cx, "terminal-profile-picker");
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, cx: &App| a.bottom_visible
+        && a.bottom == Bottom::Terminal
+        && a.active_terminal()
+            .is_some_and(|term| term.read(cx).contents().contains("Profile ready")));
+    key(cx, "x");
+    wait_for!(|a: &Workbench, cx: &App| a
+        .active_terminal()
+        .is_some_and(|term| term.read(cx).contents().contains("key x")));
+    view.downgrade()
+        .update_in(cx, |app, window, cx| app.close_terminal(window, cx))
+        .unwrap();
+    println!("Verified tasks, extension PTY input, process terminals and contributed profiles.");
     let notebook = root.join("notes.gpnb");
     use base64::prelude::*;
     let mut sample: Value =

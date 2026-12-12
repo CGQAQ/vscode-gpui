@@ -1168,16 +1168,23 @@ impl Workbench {
         strip = strip
             .child(spacer())
             .when(self.bottom == Bottom::Terminal, |s| {
-                s.child(self.terminal_tabs(cx)).child(
-                    row()
-                        .id("kill")
-                        .cursor_pointer()
-                        .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
-                        .child(icon(icons::TRASH, 15., colors.text))
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.close_terminal(w, cx);
-                        })),
-                )
+                s.child(self.terminal_tabs(cx))
+                    .child(tool(
+                        "terminalProfile",
+                        icons::CHEVRON_DOWN,
+                        "Create New Terminal (With Profile)",
+                        cx,
+                    ))
+                    .child(
+                        row()
+                            .id("kill")
+                            .cursor_pointer()
+                            .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
+                            .child(icon(icons::TRASH, 15., colors.text))
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                this.close_terminal(w, cx);
+                            })),
+                    )
             })
             .child(tool("panel", icons::CLOSE, "Close Panel", cx));
         let body = match self.bottom {
