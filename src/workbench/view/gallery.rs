@@ -50,7 +50,7 @@ impl Workbench {
                     .py(px(4.))
                     .truncate()
                     .text_color(rgb(colors.link))
-                    .child(format!("Installing {id}…")),
+                    .child(format!("Checking {id}…")),
             );
         }
         if term.is_empty() {
@@ -158,13 +158,14 @@ impl Workbench {
         let installed = self.is_installed(&item.id);
         let loaded = self.is_loaded(&item.id);
         let installing = self.gallery.installing.as_deref() == Some(item.id.as_str());
-        let action = if installed || loaded || installing {
-            let text = if installed {
+        let update = self.can_update(item);
+        let action = if ((installed || loaded) && !update) || installing {
+            let text = if installing {
+                "Checking…"
+            } else if installed {
                 "Installed"
-            } else if loaded {
-                "Loaded"
             } else {
-                "Installing…"
+                "Loaded"
             };
             div()
                 .text_size(px(11.))
@@ -181,7 +182,7 @@ impl Workbench {
                 .text_size(px(11.))
                 .bg(rgb(colors.button))
                 .text_color(rgb(colors.button_text))
-                .child("Install")
+                .child(if update { "Update" } else { "Install" })
                 .when(self.gallery.installing.is_some(), |s| s.opacity(0.5))
                 .when(self.gallery.installing.is_none(), |s| {
                     s.cursor_pointer()

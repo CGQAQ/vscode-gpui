@@ -24,7 +24,9 @@ From this directory, launch the bundled app with a saved Rust file and the [exam
 1. Press **⇧⌘X** to open the [Extensions sidebar](docs/gallery.png). Search by name, type an exact ID such as `dracula-theme.theme-dracula`, or paste a Microsoft Marketplace extension link.
 2. Click an extension row to preview it, or press **Enter** in the search field to preview the first result. **Details** shows the README. **Extension Info** lists the identifier, license, categories and VS Code engine requirement when available. Click another row to reuse the preview, or press **⌘W** to close it.
 3. Click **Install** in the list or the preview. Check the publisher, version, source and workspace, then choose **Install for Workspace** if you trust the extension.
-4. Press **Esc** in the search box to see installed extensions. Click **Uninstall** to remove one. Uninstall before switching versions. Install any required extension dependencies separately.
+4. Press **Esc** in the search box to see installed extensions. Click **Uninstall** to remove one. For an installed package, choose **Check for Updates** and then **Update** on a newer listing. You can also install a newer local VSIX directly.
+
+Required extension dependencies are resolved in batches. Approve the IDs before downloading from Open VSX, then review the full package set. The installer waits for the host to report the expected versions before replacing your old copy. This checks registration. Some features can still fail when activated. Extension packs are separate from required dependencies and are not expanded.
 
 The catalog is [Open VSX](https://open-vsx.org/). [Microsoft limits Marketplace access to its own products](https://code.visualstudio.com/docs/supporting/faq), so some extensions will be missing. Search terms go to Open VSX as you type. For a Marketplace listing link, Code GPUI extracts the extension ID locally and sends only that ID to Open VSX. Check the publisher on Open VSX even when the ID matches.
 

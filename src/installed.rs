@@ -1,6 +1,7 @@
 //! Only explicitly installed VSIX copies in Code GPUI's own profile persist.
 //! A project cannot opt itself in by supplying a .vscode directory.
 pub mod details;
+pub mod plan;
 
 use crate::vsix;
 use anyhow::{Context, Result, ensure};
@@ -17,6 +18,7 @@ pub struct Staged {
     file: NamedTempFile,
     pub id: String,
     pub version: String,
+    dependencies: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -25,6 +27,8 @@ struct Manifest {
     name: String,
     version: String,
     engines: Engines,
+    #[serde(default, rename = "extensionDependencies")]
+    dependencies: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -108,7 +112,12 @@ pub fn stage(source: &Path, dir: &Path) -> Result<Staged> {
 pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
     file.as_file().sync_all()?;
     let extracted = vsix::extract(file.path())?;
-    let raw = fs::read_to_string(extracted.path().join("package.json"))?;
+    let path = extracted.path().join("package.json");
+    ensure!(
+        path.metadata()?.len() <= details::MANIFEST_LIMIT,
+        "VSIX manifest exceeds 4 MiB"
+    );
+    let raw = fs::read_to_string(path)?;
     let manifest: Manifest = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
     ensure!(
         valid(&manifest.publisher)
@@ -123,6 +132,7 @@ pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
         file,
         id,
         version: manifest.version,
+        dependencies: manifest.dependencies,
     })
 }
 
@@ -131,7 +141,7 @@ impl Staged {
         let path = self.file.path().with_file_name(format!("{}.vsix", self.id));
         self.file
             .persist_noclobber(&path)
-            .context("Cannot install VSIX. Uninstall an existing version first.")?;
+            .context("Cannot install VSIX. The installed copy may have changed.")?;
         Ok(path)
     }
 }

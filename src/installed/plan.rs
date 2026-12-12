@@ -1,0 +1,467 @@
+//! Verified archives remain temporary until the user approves the whole set
+//! and the new host reports its loaded package IDs and versions.
+use super::*;
+use crate::document::Stamp;
+use semver::Version;
+use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_PACKAGES: usize = 12;
+const MAX_GRAPH: usize = 64;
+const MAX_DEPTH: usize = 8;
+
+pub fn newer(candidate: &str, installed: &str) -> bool {
+    match (Version::parse(candidate), Version::parse(installed)) {
+        (Ok(new), Ok(old)) => new.cmp_precedence(&old).is_gt(),
+        _ => false,
+    }
+}
+
+fn identity(id: &str) -> Result<String> {
+    ensure!(
+        id.len() <= 200
+            && id
+                .split_once('.')
+                .is_some_and(|(publisher, name)| valid(publisher) && valid(name)),
+        "Invalid extension dependency ID"
+    );
+    Ok(id.to_ascii_lowercase())
+}
+
+pub fn lock(dir: &Path) -> Result<File> {
+    let file = File::options()
+        .create(true)
+        .append(true)
+        .open(dir.join(".install-lock"))?;
+    file.try_lock()
+        .context("Another window is changing installed extensions")?;
+    Ok(file)
+}
+
+fn stamp(path: &Path) -> Result<Stamp> {
+    ensure!(
+        path.symlink_metadata()?.is_file(),
+        "Expected a regular VSIX file"
+    );
+    Stamp::read(path).context("Cannot verify the installed extension")
+}
+
+struct Package {
+    staged: Staged,
+    source: String,
+    stamp: Stamp,
+}
+
+pub struct Plan {
+    dir: PathBuf,
+    originals: BTreeMap<PathBuf, Stamp>,
+    session: BTreeSet<String>,
+    packages: Vec<Package>,
+    graph: BTreeMap<String, Vec<String>>,
+    required: BTreeMap<String, String>,
+    pub previous: Option<String>,
+    bytes: u64,
+}
+
+impl Plan {
+    pub fn new(
+        dir: &Path,
+        installed: &[PathBuf],
+        session: BTreeSet<String>,
+        package: Staged,
+        source: String,
+    ) -> Result<Self> {
+        let originals = installed
+            .iter()
+            .map(|path| Ok((path.clone(), stamp(path)?)))
+            .collect::<Result<_>>()?;
+        let mut plan = Self {
+            dir: dir.to_owned(),
+            originals,
+            session,
+            packages: vec![],
+            graph: Default::default(),
+            required: Default::default(),
+            previous: None,
+            bytes: 0,
+        };
+        plan.check()?;
+        if let Some(current) = plan.current(&package.id)? {
+            ensure!(
+                newer(&package.version, &current.version),
+                "Select a newer version of {}.",
+                package.id
+            );
+            plan.previous = Some(current.version);
+        }
+        plan.add(package, source)?;
+        Ok(plan)
+    }
+
+    fn path(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.vsix"))
+    }
+
+    fn current(&self, id: &str) -> Result<Option<Manifest>> {
+        let path = self.path(id);
+        if !self.originals.contains_key(&path) {
+            return Ok(None);
+        }
+        let m = details::manifest(&path)?;
+        ensure!(
+            id.eq_ignore_ascii_case(&format!("{}.{}", m.publisher, m.name)),
+            "Installed package identity mismatch for {id}"
+        );
+        Ok(Some(m))
+    }
+
+    fn check(&self) -> Result<()> {
+        let paths = list(&self.dir)?;
+        ensure!(
+            paths.iter().eq(self.originals.keys())
+                && self
+                    .originals
+                    .iter()
+                    .all(|(path, old)| stamp(path).ok() == Some(*old)),
+            "Installed extensions changed. Reopen the workspace and try again."
+        );
+        for package in &self.packages {
+            ensure!(
+                package.stamp == stamp(package.staged.file.path())?,
+                "Pending package changed"
+            );
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, package: Staged, source: String) -> Result<()> {
+        let id = identity(&package.id)?;
+        ensure!(
+            !self.session.contains(&id),
+            "{id} is loaded for this session. Reopen without it first."
+        );
+        ensure!(
+            package.version.len() <= 128 && Version::parse(&package.version).is_ok(),
+            "Invalid version for {id}"
+        );
+        ensure!(
+            package.file.path().parent() == Some(&self.dir) && !self.graph.contains_key(&id),
+            "Invalid staged package"
+        );
+        self.bytes += package.file.as_file().metadata()?.len();
+        ensure!(
+            self.bytes <= 2 * vsix::MAX_ARCHIVE,
+            "Install set exceeds 1 GiB"
+        );
+        ensure!(
+            self.packages.len() < MAX_PACKAGES,
+            "Install set exceeds {MAX_PACKAGES} packages"
+        );
+        self.required.insert(id.clone(), package.version.clone());
+        self.graph.insert(id, package.dependencies.clone());
+        let stamp = stamp(package.file.path())?;
+        self.packages.push(Package {
+            staged: package,
+            source,
+            stamp,
+        });
+        Ok(())
+    }
+
+    pub fn root(&self) -> &Staged {
+        &self.packages[0].staged
+    }
+
+    // Read manifests from verified archives, including installed requirements.
+    // Resolve one wave at a time so no dependency ID leaves this machine until
+    // the user has seen it and explicitly approved its download.
+    pub fn missing(&mut self) -> Result<Vec<String>> {
+        let mut missing = BTreeSet::new();
+        let mut done = BTreeSet::new();
+        self.visit(
+            &self.root().id.clone(),
+            &mut vec![],
+            &mut done,
+            &mut missing,
+        )?;
+        Ok(missing.into_iter().collect())
+    }
+
+    fn visit(
+        &mut self,
+        id: &str,
+        stack: &mut Vec<String>,
+        done: &mut BTreeSet<String>,
+        missing: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        let id = identity(id)?;
+        ensure!(
+            !stack.contains(&id),
+            "Circular extension dependency involving {id}"
+        );
+        ensure!(
+            stack.len() <= MAX_DEPTH,
+            "Dependency chain exceeds {MAX_DEPTH} levels"
+        );
+        if !done.insert(id.clone()) {
+            return Ok(());
+        }
+        ensure!(
+            done.len() <= MAX_GRAPH,
+            "Dependency graph exceeds {MAX_GRAPH} extensions"
+        );
+        if !self.graph.contains_key(&id) {
+            if let Some(current) = self.current(&id)? {
+                self.required.insert(id.clone(), current.version);
+                self.graph.insert(id.clone(), current.dependencies);
+            } else {
+                ensure!(
+                    !self.session.contains(&id),
+                    "{id} is only loaded for this session. Reopen without it first."
+                );
+                missing.insert(id);
+                ensure!(
+                    self.packages.len() + missing.len() <= MAX_PACKAGES,
+                    "Install set exceeds {MAX_PACKAGES} packages"
+                );
+                return Ok(());
+            }
+        }
+        ensure!(
+            self.graph[&id].len() <= MAX_GRAPH,
+            "Too many dependencies for {id}"
+        );
+        stack.push(id.clone());
+        for dependency in self.graph[&id].clone() {
+            self.visit(&dependency, stack, done, missing)?;
+        }
+        stack.pop();
+        Ok(())
+    }
+
+    pub fn download(&mut self, ids: &[String]) -> Result<()> {
+        for id in ids {
+            let item = crate::registry::search(id, 0)?
+                .items
+                .into_iter()
+                .next()
+                .context("No matching dependency")?;
+            ensure!(
+                item.id.eq_ignore_ascii_case(id),
+                "Open VSX returned a different dependency"
+            );
+            let (package, source) = crate::registry::download(&item, &self.dir)
+                .with_context(|| format!("Cannot download {id}"))?;
+            self.add(package, source)?;
+        }
+        Ok(())
+    }
+
+    pub fn summary(&self) -> String {
+        self.packages
+            .iter()
+            .map(|p| format!("{} {} · {}", p.staged.id, p.staged.version, p.source))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    pub fn testing_paths(&mut self) -> Result<Vec<PathBuf>> {
+        ensure!(self.missing()?.is_empty(), "Unresolved dependencies");
+        self.check()?;
+        let mut paths = self.originals.keys().cloned().collect::<Vec<_>>();
+        paths.retain(|p| *p != self.path(&self.root().id));
+        paths.extend(
+            self.packages
+                .iter()
+                .map(|p| p.staged.file.path().to_owned()),
+        );
+        Ok(paths)
+    }
+
+    pub fn commit(mut self, loaded: impl Fn(&str, &str) -> bool) -> Result<Vec<PathBuf>> {
+        let _lock = lock(&self.dir)?;
+        self.check()?;
+        ensure!(self.missing()?.is_empty(), "Unresolved dependencies");
+        for (id, version) in &self.required {
+            ensure!(
+                loaded(id, version),
+                "{id} {version} was rejected by the extension host. Check Output."
+            );
+        }
+        let mut paths = self.originals.keys().cloned().collect::<Vec<_>>();
+        let old_count = paths.len();
+        let root = self.packages.remove(0).staged;
+        let target = self.path(&root.id);
+        // The only overwrite is the root update. Publish it atomically last,
+        // so a failed commit never removes the previous working version.
+        let result = (|| -> Result<()> {
+            for package in self.packages {
+                paths.push(package.staged.install()?);
+            }
+            if self.previous.is_some() {
+                root.file
+                    .persist(target)
+                    .context("Cannot replace the installed VSIX")?;
+            } else {
+                paths.push(root.install()?);
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            let mut failed = Vec::new();
+            for path in &paths[old_count..] {
+                if fs::remove_file(path).is_err() {
+                    failed.push(path);
+                }
+            }
+            ensure!(failed.is_empty(), "{error:#}. Could not remove {failed:?}");
+            return Err(error);
+        }
+        paths.sort();
+        Ok(paths)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zip::{ZipWriter, write::SimpleFileOptions};
+    fn stage(dir: &Path, name: &str, version: &str, deps: &[&str]) -> Result<Staged> {
+        let mut temp = NamedTempFile::new_in(dir)?;
+        let mut zip = ZipWriter::new(temp.as_file_mut());
+        zip.start_file("extension/package.json", SimpleFileOptions::default())?;
+        serde_json::to_writer(
+            &mut zip,
+            &serde_json::json!({
+                "publisher":"Local","name":name,"version":version,"engines":{"vscode":"*"},
+                "extensionDependencies":deps,
+            }),
+        )?;
+        zip.finish()?;
+        inspect(temp)
+    }
+    fn plan(dir: &Path, deps: &[&str]) -> Result<Plan> {
+        Plan::new(
+            dir,
+            &list(dir)?,
+            Default::default(),
+            stage(dir, "root", "2.0.0", deps)?,
+            "local".into(),
+        )
+    }
+
+    #[test]
+    fn refuses_same_version_downgrades_and_build_only_changes() -> Result<()> {
+        assert!(newer("1.10.0", "1.9.8"));
+        assert!(newer("2.0.0", "2.0.0-pre.2"));
+        assert!(!newer("2.0.0-pre.2", "2.0.0"));
+        assert!(!newer("2.0.0+update", "2.0.0+old"));
+        assert!(!newer("bad", "1.2.3"));
+        for old in ["2.0.0", "2.1.0"] {
+            let tmp = tempfile::tempdir()?;
+            stage(tmp.path(), "root", old, &[])?.install()?;
+            assert!(plan(tmp.path(), &[]).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reviews_transitive_dependencies_and_commits_only_after_host_acceptance() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let old = stage(dir, "root", "1.0.0", &[])?.install()?;
+        let existing = stage(dir, "existing", "1.0.0", &["local.shared"])?.install()?;
+        let prior = list(dir)?;
+        let mut plan = plan(dir, &["local.existing", "LOCAL.extra", "local.Shared"])?;
+        assert_eq!(plan.previous.as_deref(), Some("1.0.0"));
+        assert_eq!(plan.missing()?, ["local.extra", "local.shared"]);
+        assert!(plan.testing_paths().is_err());
+        plan.add(
+            stage(dir, "extra", "1.1.0", &["local.shared", "local.other"])?,
+            "verified".into(),
+        )?;
+        plan.add(stage(dir, "shared", "1.2.0", &[])?, "verified".into())?;
+        assert_eq!(plan.missing()?, ["local.other"]);
+        plan.add(stage(dir, "other", "1.0.0", &[])?, "unsigned".into())?;
+        let testing = plan.testing_paths()?;
+        assert!(testing.contains(&existing) && !testing.contains(&old));
+        assert_eq!(testing.len(), 5);
+        assert_eq!(list(dir)?, prior);
+        assert!(plan.summary().contains("local.other 1.0.0 · unsigned"));
+        assert_eq!(details::manifest(&old)?.version, "1.0.0");
+        let all = plan.commit(|_, _| true)?;
+        assert_eq!(list(dir)?, all);
+        assert_eq!(all.len(), 5);
+        assert_eq!(details::manifest(&old)?.version, "2.0.0");
+        Ok(())
+    }
+
+    #[test]
+    fn cancellation_rejection_and_partial_publish_leave_original_intact() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let old = stage(dir, "root", "1.0.0", &[])?.install()?;
+        let before = fs::read(&old)?;
+        for scenario in ["cancel", "host", "existing", "collision"] {
+            let mut plan = plan(dir, &["local.one", "local.two"])?;
+            plan.add(stage(dir, "one", "1.0.0", &[])?, "verified".into())?;
+            plan.add(stage(dir, "two", "1.0.0", &[])?, "verified".into())?;
+            plan.testing_paths()?;
+            match scenario {
+                "cancel" => drop(plan),
+                "host" => assert!(plan.commit(|id, _| id != "local.two").is_err()),
+                "existing" => {
+                    let other = stage(dir, "other", "1.0.0", &[])?.install()?;
+                    assert!(plan.commit(|_, _| true).is_err());
+                    fs::remove_file(other)?;
+                }
+                _ => {
+                    // First dependency is published. The second collides with an
+                    // unexpected directory which must not be overwritten.
+                    let collision = dir.join("local.two.vsix");
+                    fs::create_dir(&collision)?;
+                    assert!(plan.commit(|_, _| true).is_err());
+                    assert!(collision.is_dir());
+                }
+            }
+            assert_eq!(list(dir)?.as_slice(), std::slice::from_ref(&old));
+            assert_eq!(fs::read(&old)?, before);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dependency_limits_invalid_ids_cycles_and_session_collisions() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        for invalid in [
+            "../name",
+            "local.",
+            "x.y.z",
+            "local.root",
+            "https://other.org",
+        ] {
+            assert!(plan(dir, &[invalid])?.missing().is_err());
+        }
+        let mut cycle = plan(dir, &["local.one"])?;
+        cycle.add(stage(dir, "one", "1.0.0", &["local.root"])?, "test".into())?;
+        assert!(cycle.missing().is_err());
+        let ids = (0..MAX_PACKAGES)
+            .map(|i| format!("local.a{i}"))
+            .collect::<Vec<_>>();
+        let deps = ids.iter().map(String::as_str).collect::<Vec<_>>();
+        assert!(plan(dir, &deps)?.missing().is_err());
+        let mut deep = plan(dir, &["local.a0"])?;
+        for i in 0..MAX_DEPTH {
+            deep.add(
+                stage(dir, &format!("a{i}"), "1.0.0", &[&ids[i + 1]])?,
+                "test".into(),
+            )?;
+        }
+        assert!(deep.missing().is_err());
+        let mut session = plan(dir, &["local.session"])?;
+        session.session.insert("local.session".to_string());
+        assert!(session.missing().is_err());
+        assert!(list(dir)?.is_empty());
+        Ok(())
+    }
+}

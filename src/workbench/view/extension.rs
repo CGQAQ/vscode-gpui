@@ -47,8 +47,39 @@ impl Workbench {
         let colors = theme::palette(cx);
         let listing = page.listing.clone();
         if let Some(path) = self.installed_package(&listing.id).cloned() {
-            return action("Uninstall", colors)
-                .on_click(cx.listener(move |app, _, w, cx| app.uninstall_vsix(path.clone(), w, cx)))
+            if self
+                .gallery
+                .installing
+                .as_deref()
+                .is_some_and(|id| id.eq_ignore_ascii_case(&listing.id))
+            {
+                return div()
+                    .text_color(rgb(colors.dim))
+                    .child("Checking package…")
+                    .into_any_element();
+            }
+            let mut actions = row().gap(px(8.));
+            if self.gallery.installing.is_none() {
+                if page.local && !listing.version.is_empty() {
+                    actions = actions.child(
+                        action("Check for Updates", colors)
+                            .tooltip(|w, cx| {
+                                Tooltip::new("Check this extension ID on Open VSX").build(w, cx)
+                            })
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                app.check_update(listing.id.clone(), listing.version.clone(), w, cx)
+                            })),
+                    );
+                } else if !page.local && self.can_update(&listing) {
+                    actions = actions.child(action("Update", colors).on_click(cx.listener(
+                        move |app, _, w, cx| app.install_listing(listing.clone(), w, cx),
+                    )));
+                }
+            }
+            return actions
+                .child(action("Uninstall", colors).on_click(
+                    cx.listener(move |app, _, w, cx| app.uninstall_vsix(path.clone(), w, cx)),
+                ))
                 .into_any_element();
         }
         if self.is_loaded(&listing.id) || page.local {

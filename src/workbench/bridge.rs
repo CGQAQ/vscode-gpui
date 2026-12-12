@@ -17,6 +17,14 @@ impl Workbench {
     }
 
     pub(super) fn can_restart_host(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.gallery.pending_install.is_some() {
+            self.message(
+                "info",
+                "Wait for the pending extension install to finish.",
+                cx,
+            );
+            return false;
+        }
         if self.tasks.busy() || self.debug.status != host::debug::Status::Idle {
             self.message(
                 "warn",
@@ -343,6 +351,9 @@ impl Workbench {
                 extensions,
                 languages,
             } => {
+                if self.finish_install(Some(&extensions), window, cx) {
+                    return Ok(());
+                }
                 self.modes = languages;
                 if !self.debug.points.is_empty() {
                     self.send(json!({"type":"debug","action":"sync","points":self.debug.points}));
@@ -357,6 +368,9 @@ impl Workbench {
                 }
             }
             Event::Stopped => {
+                if self.finish_install(None, window, cx) {
+                    return Ok(());
+                }
                 self.clear_host(window, cx);
                 self.message(
                     "error",

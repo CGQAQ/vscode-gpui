@@ -7,6 +7,7 @@ pub(super) struct Gallery {
     pub searching: bool,
     pub error: Option<String>,
     pub installing: Option<String>,
+    pub pending_install: Option<installs::PendingInstall>,
     pub next: Option<usize>,
     task: Option<Task<()>>,
 }
@@ -35,6 +36,7 @@ impl Gallery {
             searching: false,
             error: None,
             installing: None,
+            pending_install: None,
             next: None,
             task: None,
         }
@@ -116,6 +118,15 @@ impl Workbench {
                 .and_then(|s| s.to_str())
                 .is_some_and(|name| name.eq_ignore_ascii_case(id))
         })
+    }
+
+    pub(super) fn can_update(&self, listing: &Listing) -> bool {
+        self.is_installed(&listing.id)
+            && self
+                .extensions
+                .iter()
+                .find(|ext| ext.id.eq_ignore_ascii_case(&listing.id))
+                .is_none_or(|ext| crate::installed::plan::newer(&listing.version, &ext.version))
     }
 
     pub(super) fn is_loaded(&self, id: &str) -> bool {

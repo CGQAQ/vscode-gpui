@@ -12,7 +12,7 @@ use std::{
 };
 use zip::ZipArchive;
 
-const MANIFEST_LIMIT: u64 = 4 * 1024 * 1024;
+pub(super) const MANIFEST_LIMIT: u64 = 4 * 1024 * 1024;
 const README_LIMIT: u64 = 512 * 1024;
 
 // Also bound the actual stream, since a ZIP's declared size is untrusted.
@@ -38,6 +38,12 @@ fn archived(zip: &mut ZipArchive<File>, name: &str, limit: u64) -> Result<String
     ensure!(entry.is_file(), "Expected a regular VSIX entry");
     let size = entry.size();
     String::from_utf8(bytes(entry, size, limit)?).context("Invalid UTF-8")
+}
+
+pub(super) fn manifest(path: &Path) -> Result<super::Manifest> {
+    let mut zip = ZipArchive::new(File::open(path)?)?;
+    let raw = archived(&mut zip, "extension/package.json", MANIFEST_LIMIT)?;
+    Ok(serde_json::from_str(raw.trim_start_matches('\u{feff}'))?)
 }
 
 fn icon_path(value: &str) -> Option<&str> {

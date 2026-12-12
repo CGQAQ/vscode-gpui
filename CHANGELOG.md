@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.49.0
+
+Check for updates in extension details. Install newer versions and required dependencies from Open VSX with a package review. Existing archives stay in place until the host confirms the expected extension IDs and versions.
+
 ## 0.48.0
 
 Navigate callers, callees and type relationships with native pickers. Added linked editing, format on type and extension APIs for folding ranges and inline values.
