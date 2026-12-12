@@ -226,6 +226,11 @@ impl Workbench {
                 placement.preview = None;
             }
         }
+        // Record the effective placement. A single click opens a permanent
+        // editor when previews are disabled in this workspace.
+        if auto && position.is_none() && placement.preview == Some(false) {
+            self.record_recent(recent::Entry::File(path.clone()), cx);
+        }
         let ix = self.place_tab(ix, placement, true, window, cx);
         self.start_script_host(window, cx);
         if try_custom {
@@ -414,7 +419,6 @@ impl Workbench {
         if doc.text == text {
             return;
         }
-        self.groups.keep(ix);
         doc.preloaded = false;
         if let Some(path) = &doc.path {
             self.layers.cancel(path, self.host.as_ref());
@@ -429,6 +433,7 @@ impl Workbench {
         {
             host.send(doc.snapshot(text_active))
         }
+        self.keep_preview(ix, cx);
         if text_active {
             self.refresh_highlights(true, cx);
             self.reset_smart_select();
@@ -484,6 +489,7 @@ impl Workbench {
             self.cancel_save(&old);
         }
         if renamed {
+            self.record_recent(recent::Entry::File(path.clone()), cx);
             self.cancel_inline(false, cx);
             self.detach_custom(ix, window, cx);
         }

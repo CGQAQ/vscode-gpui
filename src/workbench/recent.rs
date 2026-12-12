@@ -1,0 +1,267 @@
+//! File > Open Recent is profile-wide. A project is reopened through the
+//! regular launch path so a saved workspace is parsed and checked for trust again.
+use super::*;
+use anyhow::{Context as _, Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+
+const MAX_ENTRIES: usize = 100;
+const MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(super) enum Entry {
+    Folder(PathBuf),
+    Workspace(PathBuf),
+    Folders(Vec<PathBuf>),
+    File(PathBuf),
+}
+
+impl Entry {
+    pub fn project(project: &workspace::Project) -> Self {
+        if let Some(path) = &project.file {
+            Self::Workspace(path.clone())
+        } else if project.multi() {
+            Self::Folders(project.folders.iter().map(|f| f.path.clone()).collect())
+        } else {
+            Self::Folder(project.folders[0].path.clone())
+        }
+    }
+
+    fn paths(&self) -> &[PathBuf] {
+        match self {
+            Self::File(p) | Self::Folder(p) | Self::Workspace(p) => std::slice::from_ref(p),
+            Self::Folders(v) => v,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            Self::Workspace(path) => format!(
+                "{} (Workspace)",
+                path.file_stem().unwrap_or_default().to_string_lossy()
+            ),
+            Self::Folders(v) => v.iter().map(|p| name(p)).collect::<Vec<_>>().join(", "),
+            Self::File(p) | Self::Folder(p) => name(p),
+        }
+    }
+
+    pub fn detail(&self) -> String {
+        let kind = match self {
+            Self::File(_) => "File",
+            Self::Folder(_) => "Folder",
+            Self::Workspace(_) | Self::Folders(_) => "Workspace",
+        };
+        let paths = self
+            .paths()
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        format!("{kind} · {paths}")
+    }
+
+    pub fn parent(&self) -> String {
+        match self {
+            Self::Folders(paths) => format!("{} folders", paths.len()),
+            Self::File(path) | Self::Folder(path) | Self::Workspace(path) => {
+                path.parent().map(name).unwrap_or_default()
+            }
+        }
+    }
+
+    fn valid(&self) -> bool {
+        !self.paths().is_empty()
+            && self
+                .paths()
+                .iter()
+                .all(|path| path.is_absolute() && path.to_str().is_some())
+    }
+}
+
+fn load(dir: &Path) -> Result<Vec<Entry>> {
+    let path = dir.join("recent.json");
+    if !path.try_exists()? {
+        return Ok(Vec::new());
+    }
+    let file = File::open(path)?;
+    ensure!(
+        file.metadata()?.len() <= MAX_BYTES,
+        "Recent list is too large"
+    );
+    let mut entries: Vec<Entry> = serde_json::from_reader(file)?;
+    entries.retain(Entry::valid);
+    entries.truncate(MAX_ENTRIES);
+    Ok(entries)
+}
+
+fn update(dir: &Path, entry: Option<&Entry>) -> Result<Vec<Entry>> {
+    fs::create_dir_all(dir)?;
+    let lock = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("recent.lock"))?;
+    lock.try_lock().context("Recent list is busy")?;
+    // Re-read under the lock so a stale window cannot overwrite newer entries.
+    let mut entries = Vec::new();
+    if let Some(entry) = entry {
+        ensure!(entry.valid(), "Expected an absolute Unicode path");
+        entries = load(dir)?;
+        if entries.first() == Some(entry) {
+            return Ok(entries);
+        }
+        entries.retain(|old| old != entry);
+        entries.insert(0, entry.clone());
+        entries.truncate(MAX_ENTRIES);
+    }
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer(file.as_file_mut(), &entries)?;
+    ensure!(
+        file.as_file().metadata()?.len() <= MAX_BYTES,
+        "Recent list is too large"
+    );
+    file.persist(dir.join("recent.json"))?;
+    Ok(entries)
+}
+
+#[derive(Default)]
+pub(super) struct List(pub Vec<Entry>);
+impl gpui::Global for List {}
+
+#[cfg(feature = "smoke")]
+pub(super) struct SmokeProfile(pub PathBuf);
+#[cfg(feature = "smoke")]
+impl gpui::Global for SmokeProfile {}
+
+fn profile(_cx: &gpui::App) -> Result<PathBuf> {
+    #[cfg(feature = "smoke")]
+    if let Some(dir) = _cx.try_global::<SmokeProfile>() {
+        return Ok(dir.0.clone());
+    }
+    settings::profile()
+}
+
+impl Workbench {
+    pub(super) fn record_recent(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        match profile(cx).and_then(|dir| update(&dir, Some(&entry))) {
+            Ok(entries) => cx.set_global(List(entries)),
+            Err(err) => self.log(format!("Could not update recent items. {err}")),
+        }
+    }
+
+    pub(super) fn open_recent(
+        &mut self,
+        entry: Entry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Entry::File(path) = &entry {
+            if !path.is_file() && self.index(path).is_none() {
+                self.message(
+                    "error",
+                    format!("File unavailable · {}", path.display()),
+                    cx,
+                );
+            } else {
+                self.open_file(path, None, window, cx);
+            }
+        } else if entry == Entry::project(&self.workspace.project) {
+            self.focus_editor(window, cx);
+        } else {
+            self.open_project(workspace::Project::open(entry.paths().to_vec()), cx);
+        }
+    }
+
+    pub(super) fn choose_recent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match profile(cx).and_then(|dir| load(&dir)) {
+            Ok(entries) => {
+                cx.set_global(List(entries));
+                self.pick(Picker::Recent, window, cx);
+            }
+            Err(err) => self.message("error", format!("Cannot load recent items. {err}"), cx),
+        }
+    }
+
+    pub(super) fn clear_recent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ask = window.prompt(
+            PromptLevel::Info,
+            "Clear recently opened files and workspaces?",
+            Some("This clears the list for all windows. Files and open tabs stay in place."),
+            &["Clear", "Cancel"],
+            cx,
+        );
+        let dir = profile(cx);
+        cx.spawn(async move |this, cx| {
+            if let Ok(0) = ask.await {
+                let result = dir.and_then(|dir| update(&dir, None));
+                let _ = this.update(cx, |app, cx| match result {
+                    Ok(entries) => cx.set_global(List(entries)),
+                    Err(err) => {
+                        app.message("error", format!("Cannot clear recent items. {err}"), cx)
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn history_is_bounded_and_a_bad_file_can_be_cleared() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let path = root.join("recent.json");
+        let old: Vec<_> = (0..MAX_ENTRIES)
+            .map(|ix| Entry::File(root.join(ix.to_string())))
+            .collect();
+        fs::write(&path, serde_json::to_vec(&old)?)?;
+        let new = Entry::Folder(root.into());
+        update(root, Some(&new))?;
+        let entries = load(root)?;
+        assert_eq!(entries[0], new);
+        assert_eq!(entries[1..], old[..MAX_ENTRIES - 1]);
+        fs::write(&path, b"malformed")?;
+        assert!(update(root, Some(&new)).is_err());
+        assert_eq!(fs::read(&path)?, b"malformed");
+        update(root, None)?;
+        assert!(load(root)?.is_empty());
+        Ok(())
+    }
+    #[test]
+    fn files_and_workspaces_deduplicate_and_clear_without_touching_files() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let file = root.join("example.txt");
+        fs::write(&file, "keep")?;
+        let folder = Entry::Folder(root.into());
+        let doc = Entry::File(file.clone());
+        update(root, Some(&folder))?;
+        update(root, Some(&doc))?;
+        update(root, Some(&folder))?;
+        assert_eq!(load(root)?, [folder, doc]);
+        update(root, None)?;
+        assert!(load(root)?.is_empty());
+        assert_eq!(fs::read_to_string(file)?, "keep");
+        Ok(())
+    }
+    #[test]
+    fn reopens_workspace_file_instead_of_caching_its_roots() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let file = root.join("example.code-workspace");
+        fs::write(&file, r#"{"folders":[{"path":"."}]}"#)?;
+        let project = workspace::Project::open(vec![file])?;
+        let entry = Entry::project(&project);
+        assert!(matches!(entry, Entry::Workspace(_)));
+        let path = root.join("new");
+        fs::create_dir(&path)?;
+        fs::write(&entry.paths()[0], r#"{"folders":[{"path":"new"}]}"#)?;
+        let next = workspace::Project::open(entry.paths().to_vec())?;
+        assert_eq!(next.folders[0].path, workspace::canonicalize(path)?);
+        assert!(!Entry::File(PathBuf::from("relative.txt")).valid());
+        Ok(())
+    }
+}

@@ -5,7 +5,6 @@ pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewB
 pub(super) const RUN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 2v12l10-6z"/></svg>"#;
 pub(super) const STOP: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg>"#;
 
-pub(super) const HISTORY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.25"><path d="M2 2v4h4M2 6a6.25 6.25 0 1 1 0 4M8 4v4l3 2"/></svg>"#;
 const WATCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><path d="M6 5v6l5-3z"/></svg>"#;
 const WATCHING: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><rect x="6" y="6" width="4" height="4"/></svg>"#;
 

@@ -83,6 +83,7 @@ pub(crate) fn run(cx: &mut App) {
         std::process::exit(1);
     });
     let project = tempfile::tempdir().unwrap();
+    cx.set_global(recent::SmokeProfile(project.path().join("setup-history")));
     let root = workspace::canonicalize(project.path())
         .unwrap()
         .join("hello-world");
@@ -194,10 +195,12 @@ pub(crate) fn run(cx: &mut App) {
         focus: false,
         ..Default::default()
     };
-    let opened = gpui_kit::open_window(options, cx, |w, cx| {
+    let history = project.path().join("history");
+    let opened = gpui_kit::open_window(options, cx, move |w, cx| {
         super::session::exercise_restore(w, cx);
         super::trust::exercise(w, cx);
         super::source_control::exercise_selection(w, cx);
+        cx.set_global(recent::SmokeProfile(history));
         cx.new(|cx| Workbench::new(launch, w, cx))
     });
     cx.spawn(async move |cx| {
@@ -696,6 +699,50 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_DEBUG_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         super::debug_smoke::exercise(handle, &view, &root, cx).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_RECENT_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        key(cx, "cmd-w");
+        wait_for!(|app: &Workbench, _: &App| app.tabs.is_empty());
+        draw(cx, "recent-welcome");
+        key(cx, "ctrl-r");
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Recent))
+                && app
+                    .choices
+                    .first()
+                    .is_some_and(|item| item.title == "notes.txt")
+        );
+        draw(cx, "recent-files");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(&file));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let cargo = root.join("Cargo.toml");
+                assert!(app.preview_file(&cargo, None, w, cx));
+                app.choose_recent(w, cx);
+                assert!(matches!(app.picker, Some(Picker::Recent)));
+                let entries = &cx.global::<recent::List>().0;
+                assert!(!entries.contains(&recent::Entry::File(cargo.clone())));
+                assert!(entries.contains(&recent::Entry::project(&app.workspace.project)));
+                app.dismiss(w, cx);
+                app.command(&Cmd("group.keep"), w, cx);
+                assert_eq!(cx.global::<recent::List>().0[0], recent::Entry::File(cargo));
+                app.settings.workspace["workbench.editor.enablePreview"] = json!(false);
+                let main = root.join("src/main.rs");
+                assert!(app.preview_file(&main, None, w, cx));
+                assert_eq!(cx.global::<recent::List>().0[0], recent::Entry::File(main));
+                app.choose_recent(w, cx);
+                assert!(!app.choices.is_empty());
+                // Simulate a second window clearing the shared list.
+                cx.set_global(recent::List::default());
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.choices.is_empty());
+        println!(
+            "Verified Open Recent, welcome links, project and file entries, and preview exclusion."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_REOPEN_PROBE").is_some() {

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.92.0
+
+Open Recent lists files, folders and workspaces across windows. Use Ctrl+R to search by name or path, or choose an item from the Welcome page. Temporary previews stay out of the list until you keep them.
+
 ## 0.91.0
 
 Extensions can run commands in interactive system Bash and Zsh terminals and follow execution events, working directory, streamed output and exit status. The native terminal streams bytes from eligible extension terminals only.

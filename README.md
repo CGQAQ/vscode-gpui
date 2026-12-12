@@ -112,6 +112,12 @@ Reopen the same folder to restore text tabs, pins, unsaved drafts, selections, n
 
 One window per workspace can back up edits. Code GPUI checks for changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history, notebooks, binary custom editors and webviews are excluded. Text custom editors reopen as text.
 
+## Open recent files and workspaces
+
+Choose **File → Open Recent…** or press **Ctrl+R** outside the terminal. Search by name or path, then press **Enter** to open the selected item. The Welcome page shows up to four recent items and skips the current project. Opening a different folder or workspace launches a new window with its own trust check.
+
+The profile stores up to 100 entries in `recent.json`. A temporary text preview joins this list when you keep, pin, edit or save it. Choose **File → Clear Recently Opened** to clear the list across windows. Your files and open tabs stay in place.
+
 ## Manage files in Explorer
 
 Click a file once in Explorer or Search to preview it in an italic tab. Double-click the file or its tab, edit it, or press **⌘K Enter** to keep it open. Each editor group has one preview. Use **Workbench · Enable Preview** in Settings to turn previews off. **Workbench · Preview From Quick Open** opts Quick Open into the same behavior.

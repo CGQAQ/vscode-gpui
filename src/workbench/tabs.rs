@@ -95,8 +95,18 @@ impl Workbench {
         }
     }
 
-    fn keep_open(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(super) fn keep_preview(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if !self.groups.is_preview(ix) {
+            return;
+        }
         self.groups.keep(ix);
+        if let Some(path) = self.tabs[ix].path() {
+            self.record_recent(recent::Entry::File(path.to_owned()), cx);
+        }
+    }
+
+    fn keep_open(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.keep_preview(ix, cx);
         self.sync_tabs();
         cx.notify();
     }
@@ -105,6 +115,9 @@ impl Workbench {
         let Some(group) = self.groups.group_of(ix) else {
             return;
         };
+        if pinned {
+            self.keep_preview(ix, cx);
+        }
         self.groups.set_pinned(ix, pinned);
         if let Some(slot) = self.groups.indices(group).iter().position(|&i| i == ix) {
             self.groups.scroll(group).scroll_to_item(slot);

@@ -526,7 +526,7 @@ impl Workbench {
                         let s = s.when(self.testing.history_size > 0, |s| {
                             s.child(tool(
                                 "testing.showHistory",
-                                testing::HISTORY,
+                                icons::HISTORY,
                                 "Test Run History",
                                 cx,
                             ))
@@ -995,7 +995,7 @@ impl Workbench {
                     )
                     .on_click(cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {
                         if event.click_count() > 1 {
-                            this.groups.keep(ix);
+                            this.keep_preview(ix, cx);
                         }
                         this.activate(ix, true, w, cx)
                     }))
@@ -1258,7 +1258,7 @@ impl Workbench {
         }
     }
 
-    fn welcome(&self, cx: &mut Context<Self>) -> Div {
+    fn welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
         let mut start = col()
             .gap(px(5.))
@@ -1268,6 +1268,7 @@ impl Workbench {
             ("new", icons::NEW_FILE, "New File…"),
             ("open", icons::FILE, "Open File…"),
             ("folder", icons::FOLDER_OPENED, "Open Folder…"),
+            ("recent", icons::HISTORY, "Open Recent…"),
             ("quick", icons::GO_TO_FILE, "Go to File…"),
             ("extensions", icons::EXTENSIONS, "Extensions…"),
         ] {
@@ -1282,6 +1283,50 @@ impl Workbench {
                     .child(text)
                     .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
             );
+        }
+        if let Some(recent) = cx.try_global::<recent::List>() {
+            let current = recent::Entry::project(&self.workspace.project);
+            let entries = recent
+                .0
+                .iter()
+                .filter(|entry| **entry != current)
+                .take(4)
+                .cloned()
+                .collect::<Vec<_>>();
+            if !entries.is_empty() {
+                start = start.child(
+                    div()
+                        .mt(px(17.))
+                        .mb(px(3.))
+                        .text_size(px(18.))
+                        .child("Recent"),
+                );
+            }
+            for (i, entry) in entries.into_iter().enumerate() {
+                let tip = entry.detail();
+                start = start.child(
+                    row()
+                        .id(("recent", i))
+                        .gap(px(8.))
+                        .cursor_pointer()
+                        .text_color(rgb(colors.link))
+                        .hover(|s| s.underline())
+                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .child(div().truncate().max_w(px(156.)).child(entry.label()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.))
+                                .text_color(rgb(colors.dim))
+                                .child(entry.parent()),
+                        )
+                        .on_click(
+                            cx.listener(move |app, _, w, cx| app.open_recent(entry.clone(), w, cx)),
+                        ),
+                );
+            }
         }
         let mut shortcuts = col()
             .gap(px(13.))
@@ -1325,39 +1370,43 @@ impl Workbench {
                     .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
             );
         }
-        col()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .px(px(24.))
-            .child(
-                col()
-                    .w_full()
-                    .max_w(px(660.))
-                    .pb(px(68.))
-                    .child(
-                        div()
-                            .text_size(px(36.))
-                            .line_height(px(49.))
-                            .font_weight(FontWeight::LIGHT)
-                            .child("Code GPUI"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(22.))
-                            .line_height(px(32.))
-                            .text_color(rgb(colors.dim))
-                            .mb(px(36.))
-                            .child(self.workspace.project.name()),
-                    )
-                    .child(
-                        row()
-                            .items_start()
-                            .gap(px(34.))
-                            .child(start)
-                            .child(shortcuts),
-                    ),
-            )
+        col().id("welcome").size_full().overflow_y_scroll().child(
+            col()
+                .w_full()
+                .min_h_full()
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .px(px(24.))
+                .child(
+                    col()
+                        .w_full()
+                        .max_w(px(660.))
+                        .pb(px(68.))
+                        .child(
+                            div()
+                                .text_size(px(36.))
+                                .line_height(px(49.))
+                                .font_weight(FontWeight::LIGHT)
+                                .child("Code GPUI"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(22.))
+                                .line_height(px(32.))
+                                .text_color(rgb(colors.dim))
+                                .mb(px(36.))
+                                .child(self.workspace.project.name()),
+                        )
+                        .child(
+                            row()
+                                .items_start()
+                                .gap(px(34.))
+                                .child(start)
+                                .child(shortcuts),
+                        ),
+                ),
+        )
     }
 
     fn bottom_view(&self, cx: &mut Context<Self>) -> Div {

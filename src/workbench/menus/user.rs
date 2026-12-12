@@ -344,6 +344,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
     Some(match id {
         "workbench.action.showCommands" => "commands",
         "workbench.action.quickOpen" => "quick",
+        "workbench.action.openRecent" => "recent",
+        "workbench.action.clearRecentFiles" => "clearRecent",
         "workbench.action.gotoSymbol" => "gotoSymbol",
         "workbench.action.showAllSymbols" => "showAllSymbols",
         "workbench.action.splitEditor" | "workbench.action.splitEditorRight" => "split",

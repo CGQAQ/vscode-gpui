@@ -27,6 +27,7 @@ mod menus;
 mod notebook;
 mod picker;
 mod projects;
+mod recent;
 mod reload;
 pub(crate) mod reopen;
 mod review;
@@ -123,6 +124,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
     ("open", "File: Open File…", "cmd-o"),
+    ("recent", "File: Open Recent…", "ctrl-r"),
+    ("clearRecent", "File: Clear Recently Opened", ""),
     ("addFolder", "File: Add Folder to Workspace…", ""),
     ("saveWorkspaceAs", "File: Save Workspace As…", ""),
     ("openWorkspace", "File: Open Workspace from File…", ""),
@@ -582,6 +585,14 @@ impl Workbench {
             cx.notify();
         })
         .detach();
+        cx.observe_global::<recent::List>(|this, cx| {
+            if matches!(this.picker, Some(Picker::Recent)) {
+                this.filter(cx);
+            } else if this.tabs.is_empty() {
+                cx.notify();
+            }
+        })
+        .detach();
         let mut this = Self {
             focus,
             workspace: Workspace::from_project(launch.project),
@@ -682,6 +693,7 @@ impl Workbench {
             }
         }
         this.start_session(window, cx);
+        this.record_recent(recent::Entry::project(&this.workspace.project), cx);
         if this.trust.trusted
             && !this.disable_extensions
             && (!this.extension_paths.is_empty()
@@ -809,6 +821,8 @@ impl Workbench {
             "theme" => self.pick(Picker::Themes, window, cx),
             "workbench.action.selectIconTheme" => self.pick_file_icons(window, cx),
             "quick" => self.quick_open("", window, cx),
+            "recent" => self.choose_recent(window, cx),
+            "clearRecent" => self.clear_recent(window, cx),
             "expandSelection" | "shrinkSelection" => {
                 self.smart_select(cmd.0 == "shrinkSelection", cx)
             }

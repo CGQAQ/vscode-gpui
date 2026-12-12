@@ -118,6 +118,11 @@ fn main() -> Result<()> {
             theme::builtins()[0].apply(cx);
             for &(id, _, key) in COMMANDS {
                 if !key.is_empty() {
+                    if id == "recent" {
+                        // Ctrl+R belongs to shell history when a terminal has focus.
+                        cx.bind_keys([KeyBinding::new(key, Cmd(id), Some("!Terminal"))]);
+                        continue;
+                    }
                     let key = if cfg!(target_os = "macos") {
                         key.to_owned()
                     } else {
@@ -181,6 +186,8 @@ fn main() -> Result<()> {
                     item("Reopen Editor With…", "openWith"),
                     item("Open Folder…", "folder"),
                     item("Open Workspace from File…", "openWorkspace"),
+                    item("Open Recent…", "recent"),
+                    item("Clear Recently Opened", "clearRecent"),
                     item("Add Folder to Workspace…", "addFolder"),
                     item("Save Workspace As…", "saveWorkspaceAs"),
                     MenuItem::separator(),

@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 
 pub(super) enum Picker {
     Commands,
+    Recent,
     Repositories(Vec<usize>),
     Branches {
         list: Option<source_control::Branches>,
@@ -80,6 +81,7 @@ impl Picker {
             Self::NewBranch(_) => "Enter a new branch name",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
+            Self::Recent => "Search recently opened files, folders and workspaces",
             Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
             Self::DocumentSymbols { .. } => "Go to Symbol in Editor",
             Self::Line => "Go to Line/Column (e.g. 15:3)",
@@ -214,6 +216,11 @@ impl Workbench {
             }
         };
         match picker {
+            Picker::Recent => {
+                for (index, entry) in cx.global::<recent::List>().0.iter().enumerate() {
+                    add(index, &entry.label(), &entry.detail());
+                }
+            }
             Picker::Repositories(candidates) => {
                 for &index in candidates {
                     let folder = &self.workspace.project.folders[index];
@@ -452,6 +459,14 @@ impl Workbench {
             self.focus_editor(window, cx);
         }
         match picker {
+            Picker::Recent => {
+                if let Some(entry) = item
+                    .and_then(|index| cx.global::<recent::List>().0.get(index))
+                    .cloned()
+                {
+                    self.open_recent(entry, window, cx);
+                }
+            }
             Picker::WorkspaceSymbols { session, .. } => {
                 self.picker = Some(Picker::WorkspaceSymbols {
                     session,

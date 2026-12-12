@@ -127,7 +127,7 @@ impl Workbench {
                     .at(self.tabs[ix].path(), "workbench.editor.enablePreview", "")
                     == false
             {
-                self.groups.keep(ix);
+                self.keep_preview(ix, cx);
             }
         }
         self.sync_tabs();
@@ -265,7 +265,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.groups.is_preview(ix) {
-            self.groups.keep(ix);
+            self.keep_preview(ix, cx);
             self.sync_tabs();
             cx.notify();
         }
