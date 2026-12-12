@@ -33,6 +33,7 @@ mod reload;
 pub(crate) mod reopen;
 mod review;
 mod saving;
+mod scm_gutter;
 mod search;
 mod secondary;
 mod services;
@@ -137,6 +138,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("saveAs", "File: Save As…", "cmd-shift-s"),
     ("revert", "File: Revert File", ""),
     ("compareSaved", "File: Compare Active File with Saved", ""),
+    (
+        "workbench.action.editor.nextChange",
+        "Go to Next Change",
+        "alt-f5",
+    ),
+    (
+        "workbench.action.editor.previousChange",
+        "Go to Previous Change",
+        "alt-shift-f5",
+    ),
     ("navigate.next", "Go to Next Symbol Highlight", "f7"),
     (
         "navigate.prev",
@@ -618,6 +629,7 @@ pub struct Workbench {
     installed: Vec<PathBuf>,
     disable_extensions: bool,
     trust: trust::State,
+    gutters: scm_gutter::Gutters,
     decorations: decorations::Decorations,
     contributions: menus::Contributions,
     themes: Vec<theme::ColorTheme>,
@@ -651,6 +663,7 @@ impl Workbench {
         });
         cx.observe_global::<theme::Active>(|this, cx| {
             this.refresh_decorations(cx);
+            this.repaint_gutters(cx);
             this.refresh_highlights(true, cx);
             let active = cx.global::<theme::Active>();
             this.send(json!({"type":"colorTheme","id":active.id,"kind":active.kind}));
@@ -732,6 +745,7 @@ impl Workbench {
             installed: vec![],
             disable_extensions: launch.disable_extensions,
             trust: Default::default(),
+            gutters: Default::default(),
             decorations: Default::default(),
             contributions: menus::Contributions::new(window, cx),
             themes: theme::builtins(),
@@ -992,6 +1006,8 @@ impl Workbench {
             }
             id if id.starts_with("git.") => self.git_command(id, window, cx),
             "scm" => self.show_side(Sidebar::Git, window, cx),
+            "workbench.action.editor.nextChange" => self.navigate_scm_change(false, cx),
+            "workbench.action.editor.previousChange" => self.navigate_scm_change(true, cx),
             "scm.openChanges" => {
                 if self.host.is_none() {
                     self.message("info", "No source control extension is running.", cx);

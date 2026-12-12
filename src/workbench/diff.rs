@@ -12,6 +12,10 @@ use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement, tooltip::Toolt
 use model::{Layout, Model};
 use std::{cell::Cell, ops::Range, rc::Rc};
 
+pub(super) fn line_changes(before: String, after: String) -> Vec<[usize; 4]> {
+    Model::new(before, after).line_changes()
+}
+
 const LINE: f32 = 20.;
 
 /// Compute matches off the UI thread, before attaching GPUI scroll state.

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.100.0
+
+The editor marks added, modified and deleted lines in the gutter and overview ruler. Navigate between changes with Alt+F5 and Shift+Alt+F5. The editor uses the extension’s comparison when available and otherwise compares tracked files with the Git index.
+
 ## 0.99.0
 
 Hold Ctrl and press Tab to cycle through recent tabs in the active group. Release Ctrl to switch or press Escape to cancel. Open editors can also be filtered across groups in Quick Open.

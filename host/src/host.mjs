@@ -131,6 +131,9 @@ const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
 async function execute(id, args = []) {
+  if (id === 'workbench.action.editor.nextChange' || id === 'workbench.action.editor.previousChange') {
+    return send({ type: 'navigateScmChange', previous: id.endsWith('.previousChange') });
+  }
   if (id === 'scm.openChanges') return scm.action({ op: 'compare' });
   if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id), args });
   if (acceptSuggestion.has(id)) return send({ type: 'acceptSuggestion', alternative: acceptSuggestion.get(id) });
@@ -229,7 +232,7 @@ const services = {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...inlineActions.keys(), ...acceptSuggestion.keys(),
-      ...testing.commands.keys(), 'scm.openChanges',
+      ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
@@ -336,6 +339,7 @@ const events = {
     return ui.events.panelFocus(event);
   },
   scm(event) { dispatch(scm.action(event)); },
+  scmGutter: scm.quick.info.gutter,
   testing(event) { dispatch(testing.action(event)); },
   notebook: notebooks.handle,
   task: tasks.handle, terminal: terminals.handle,

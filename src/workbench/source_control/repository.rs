@@ -230,6 +230,45 @@ impl Repository {
         root.ancestors().find(|dir| dir.join(".git").exists())
     }
 
+    // Read one literal stage-zero entry. This also covers an unsaved editor
+    // whose on-disk file is clean and therefore absent from porcelain status.
+    pub fn gutter_base(root: &Path, path: &Path) -> Result<String> {
+        let repo = Self::worktree(root).context("No Git worktree")?;
+        ensure!(
+            path.starts_with(root)
+                && crate::workspace::canonicalize(path)? == path
+                && !fs::symlink_metadata(repo.join(".git"))?.is_symlink(),
+            "Unsafe Git path"
+        );
+        let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
+        let raw = output(
+            git(repo)
+                .args(["ls-files", "--stage", "-z", "--"])
+                .arg(relative),
+            65536,
+        )?;
+        let record = raw.strip_suffix(&[0]).context("Not tracked")?;
+        let tab = record
+            .iter()
+            .position(|&b| b == b'\t')
+            .context("Missing path")?;
+        ensure!(
+            file_path(&record[tab + 1..])? == relative,
+            "Unexpected Git path"
+        );
+        let fields: Vec<_> = record[..tab].split(|&b| b == b' ').collect();
+        ensure!(fields.len() == 3 && fields[2] == b"0", "Conflicted index");
+        let base = blob(fields[0], fields[1])?.context("Missing blob")?;
+        ensure!(
+            matches!(base.mode.as_str(), "100644" | "100755"),
+            "Not a regular file"
+        );
+        text(output(
+            git(repo).args(["cat-file", "blob", &base.oid]),
+            LIMIT,
+        )?)
+    }
+
     fn discover(root: &Path) -> Result<Self> {
         let root = crate::workspace::canonicalize(root)?;
         let Some(repo) = Self::worktree(&root) else {
@@ -548,6 +587,25 @@ mod tests {
             self.run(&["add", "-A"]);
             self.run(&["commit", "-qm", message]);
         }
+    }
+
+    #[test]
+    fn gutter_base_reads_only_literal_tracked_content_from_the_index() -> Result<()> {
+        let f = Fixture::new();
+        fs::create_dir(f.root.join("src"))?;
+        let root = f.root.join("src");
+        let path = root.join("file[ab].rs");
+        f.write("src/file[ab].rs", "before");
+        f.write("src/filea.rs", "other");
+        f.run(&["add", "-A"]);
+        f.write("src/file[ab].rs", "after");
+        assert_eq!(Repository::gutter_base(&root, &path)?, "before");
+        f.run(&["add", "-A"]);
+        assert_eq!(Repository::gutter_base(&root, &path)?, "after");
+        f.write("src/new.rs", "untracked");
+        assert!(Repository::gutter_base(&root, &root.join("new.rs")).is_err());
+        assert!(Repository::gutter_base(&root, &f.root.join("other")).is_err());
+        Ok(())
     }
 
     #[test]

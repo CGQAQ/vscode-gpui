@@ -201,6 +201,17 @@ pub(super) async fn exercise(
     };
     key(cx, "ctrl-shift-g");
     wait!(|a: &Workbench| rows(a, &[true, false]));
+    // The disk has a staged port change and two unstaged changes. The
+    // editor must compare with the index, not with HEAD or the disk file.
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&file, Some(Pos::default()), w, cx))
+        })
+        .unwrap();
+    handle.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+    wait!(|a: &Workbench| a.gutters.git_changes(&file, &[6, 11]));
+    key(cx, "cmd-w");
+    wait!(|a: &Workbench| a.tabs.len() == 2 && a.active == 1);
     click(cx, 120., 194.);
     wait!(|a: &Workbench| comparison(a, "Index"));
     click(cx, 120., 238.);
@@ -269,6 +280,6 @@ pub(super) async fn exercise(
     wait!(|a: &Workbench| a.picker.is_none());
     verify(&working);
     println!(
-        "Verified Git comparisons, stage, unstage and local branch selection without changing the working file."
+        "Verified Git index markers, comparisons, stage, unstage and local branch selection without changing the working file."
     );
 }

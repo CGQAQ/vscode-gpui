@@ -174,6 +174,10 @@ Use **View → Split Editor Down** or **Split Editor Right** in any group to bui
 
 ## Review changes in Git
 
+In a trusted workspace, the editor marks added, modified and deleted lines in the gutter and overview ruler. Press **Alt+F5** or **Shift+Alt+F5** to move to the next or previous change. On macOS use **Option** for **Alt**. In Settings, search for **Diff Decorations** to select both locations, gutter only, overview only or neither.
+
+The editor compares the current buffer, including unsaved edits, with the original supplied by a matching source control extension. Without a provider baseline it uses the Git index for tracked regular files. Staged edits are already part of that baseline.
+
 When an extension registers a source control provider, select its row above the changes list. Click a resource to run its open or diff command. Right-click a group or resource for extension actions. Providers can also add toolbar buttons. Enter a message and press **⌘Enter** (**Ctrl+Enter** on Windows) to invoke the provider’s accept command when available. Switching providers keeps their drafts separate.
 
 When a provider offers comparisons, hover over a resource or right-click it and choose **Open Changes**. To compare the current editor’s unsaved text with an original version, run **Source Control: Open Changes for Active File** and pick a provider. The selected provider’s commands appear in the status bar.

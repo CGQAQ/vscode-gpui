@@ -165,6 +165,10 @@ pub(crate) fn run(cx: &mut App) {
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/hierarchy-fixture"));
     }
+    if std::env::var_os("CODE_GPUI_SCM_GUTTER_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-diff-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_SCM_DIFF_PROBE").is_some() {
         launch
             .extensions
@@ -226,6 +230,14 @@ pub(crate) fn run(cx: &mut App) {
             FAILED.store(true, Ordering::Relaxed);
         }
         view.read_with(cx, |app, _| app.finish_session(true))?;
+        // NSApplication.terminate exits successfully without returning to
+        // main. Preserve the failing assertion's exit code for macOS runners.
+        #[cfg(target_os = "macos")]
+        if FAILED.load(Ordering::Relaxed) {
+            view.update(cx, |app, _| drop(app.host.take()));
+            drop(project);
+            std::process::exit(1);
+        }
         cx.update(|cx| cx.quit());
         drop(project);
         Ok::<_, anyhow::Error>(())
@@ -737,6 +749,66 @@ async fn exercise(
             .unwrap();
         println!(
             "Verified preview replacement, double-click, dirty protection, extension preload, Keep Open and settings."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SCM_GUTTER_PROBE").is_some() {
+        wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("scm"), w, cx))
+            .unwrap();
+        wait_for!(|a: &Workbench, _: &App| !a.scm.entries.is_empty());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.execute("compare.markers");
+                app.focus_editor(w, cx);
+                let mut lines: Vec<_> = (1..=24).map(|i| format!("Original line {i}")).collect();
+                lines.remove(17);
+                lines[10] = "Modified line".into();
+                lines.insert(3, "New line".into());
+                app.tabs[app.active]
+                    .doc()
+                    .unwrap()
+                    .editor
+                    .update(cx, |editor, cx| editor.replace_all(lines.join("\n"), w, cx));
+                app.set_selection(app.active, Pos::default(), Pos::default(), cx);
+            })
+            .unwrap();
+        // The invisible test window needs a frame to reconcile visible models.
+        draw(cx, "");
+        wait_for!(|a: &Workbench, cx: &App| a.gutters.check_layers(cx, 3, 3));
+        draw(cx, "scm-gutter");
+        for (shortcut, line) in [
+            ("alt-f5", 3),
+            ("alt-f5", 11),
+            ("alt-shift-f5", 3),
+            ("alt-shift-f5", 18),
+        ] {
+            key(cx, shortcut);
+            wait_for!(|a: &Workbench, cx: &App| a.tabs[a.active]
+                .doc()
+                .unwrap()
+                .current_selection(cx)
+                .1
+                .line
+                == line);
+        }
+        for (setting, gutter, ruler) in [("overview", 0, 3), ("gutter", 3, 0)] {
+            view.update(cx, |app, cx| {
+                app.settings.user["scm.diffDecorations"] = json!(setting);
+                app.apply_settings(cx);
+            });
+            draw(cx, "");
+            wait_for!(|a: &Workbench, cx: &App| a.gutters.check_layers(cx, gutter, ruler));
+        }
+        view.update(cx, |app, cx| {
+            app.settings.user["scm.diffDecorations"] = json!("none");
+            app.apply_settings(cx);
+        });
+        draw(cx, "");
+        wait_for!(|a: &Workbench, _: &App| a.gutters.idle());
+        println!(
+            "Verified native change markers, overview ruler, keyboard navigation and settings."
         );
         return;
     }

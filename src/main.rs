@@ -296,6 +296,11 @@ fn main() -> Result<()> {
                     item("Go to References", "references"),
                     item("Show Call Hierarchy", "editor.showCallHierarchy"),
                     item("Show Type Hierarchy", "editor.showTypeHierarchy"),
+                    item("Go to Next Change", "workbench.action.editor.nextChange"),
+                    item(
+                        "Go to Previous Change",
+                        "workbench.action.editor.previousChange",
+                    ),
                     item("Go to Next Symbol Highlight", "navigate.next"),
                     item("Go to Previous Symbol Highlight", "navigate.prev"),
                     MenuItem::separator(),

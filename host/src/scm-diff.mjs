@@ -8,7 +8,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { score } from 'vs/editor/common/languageSelector.js';
 
 export function createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch }) {
-  const info = createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch });
+  const info = createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch, send });
   const standalone = new Map();
   let current;
   const notice = text => send({ type: 'message', level: 'info', text });

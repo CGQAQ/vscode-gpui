@@ -169,6 +169,7 @@ impl Workbench {
         self.reset_hierarchy(window, cx);
         self.last_tabs = None;
         self.progress.clear();
+        self.gutters.clear(cx);
         self.decorations.clear(cx);
         self.language = Default::default();
         self.disconnect_notebooks();
@@ -230,6 +231,8 @@ impl Workbench {
                     Self::reveal_editor(&doc.editor, start, end, kind, cx);
                 }
             }
+            Event::ScmGutter { session, ranges } => self.receive_scm_gutter(session, ranges, cx),
+            Event::NavigateScmChange { previous } => self.navigate_scm_change(previous, cx),
             Event::Decorations { update } => self.decorate(update, cx),
             Event::RevealRange {
                 path,

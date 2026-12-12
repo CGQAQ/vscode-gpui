@@ -88,6 +88,12 @@ const SETTINGS: &[Setting] = &[
         values: &["on", "off"],
     },
     Setting {
+        key: "scm.diffDecorations",
+        title: "Source Control · Diff Decorations",
+        help: "Show line changes in the editor gutter, the overview ruler, or both.",
+        values: &["all", "gutter", "overview", "none"],
+    },
+    Setting {
         key: "editor.colorDecorators",
         title: "Editor · Color Decorators",
         help: "Preview color literals in the text editor.",

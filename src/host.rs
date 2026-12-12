@@ -364,6 +364,13 @@ pub enum Event {
         end: Pos,
         kind: u8,
     },
+    ScmGutter {
+        session: u64,
+        ranges: Option<Vec<[usize; 4]>>,
+    },
+    NavigateScmChange {
+        previous: bool,
+    },
     Decorations {
         update: crate::workbench::decorations::Update,
     },

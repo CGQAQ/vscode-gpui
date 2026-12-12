@@ -55,6 +55,7 @@ impl Workbench {
                 this.git_task = None;
                 if this.git != git {
                     this.git = git;
+                    this.refresh_git_gutters(cx);
                     cx.notify();
                 }
             });

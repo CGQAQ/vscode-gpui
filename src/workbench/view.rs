@@ -2031,6 +2031,7 @@ impl Workbench {
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
+        self.sync_gutters(cx);
         self.sync_folding(window, cx);
         self.sync_lenses(cx);
         let size = window.viewport_size();

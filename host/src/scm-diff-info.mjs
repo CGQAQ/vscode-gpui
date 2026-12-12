@@ -28,9 +28,10 @@ function changes(before, after) {
     [a.startLineNumber, a.endLineNumberExclusive, b.startLineNumber, b.endLineNumberExclusive]);
 }
 
-export function createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch }) {
+export function createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch, send }) {
   const observers = new Map();
   const jobs = new Map();
+  const gutters = new Map();
   let generation = 0;
 
   // An editor can show a comparison alongside a normal view of the same
@@ -74,7 +75,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
   }
 
   function schedule(providersChanged = false) {
-    if (!watchEditors && !observers.size && !jobs.size) return;
+    if (!watchEditors && !observers.size && !gutters.size && !jobs.size) return;
     if (providersChanged) generation++;
     const requested = new Map();
     for (const [handle, uri] of observers) {
@@ -90,25 +91,50 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
       if (!requested.has(key)) requested.set(key, { uri, handles: [] });
       requested.get(key).editor = editor;
     }
+    for (const [editor, gutter] of gutters) {
+      const doc = docs.editorDocument(editor);
+      if (doc?.version !== gutter.version) continue;
+      const uri = URI.file(editor);
+      const key = jobKey(uri, editor);
+      if (!requested.has(key)) requested.set(key, { uri, handles: [] });
+      Object.assign(requested.get(key), { editor, gutter });
+    }
     for (const key of jobs.keys()) if (!requested.has(key)) stop(key);
-    for (const [key, { uri, handles, editor }] of requested) {
+    for (const [key, { uri, handles, editor, gutter }] of requested) {
       const doc = snapshot(uri);
       const original = editor?.startsWith('diff:') && diff.active()?.original;
-      const signature = JSON.stringify([generation, doc?.version, doc?.languageId, editor, handles, original]);
-      if (jobs.get(key)?.signature === signature) continue;
-      stop(key);
-      const source = new CancellationTokenSource();
-      const job = { signature, source };
-      jobs.set(key, job);
+      // Attaching another consumer to a pending/finished document must not
+      // ask the provider or its content resolver for the same revision twice.
+      const signature = JSON.stringify([generation, doc?.version, doc?.languageId, editor, original]);
+      const consumers = JSON.stringify([handles, gutter?.session]);
+      let job = jobs.get(key);
+      if (job?.signature !== signature) {
+        if (job?.gutter && job.gutter.session === gutter?.session) {
+          send({ type: 'scmGutter', session: gutter.session, ranges: [] });
+        }
+        stop(key);
+        const source = new CancellationTokenSource();
+        let pending;
+        const read = () => pending ??= doc ? compute(uri, doc, source.token, editor) : Promise.resolve([]);
+        job = { signature, source, read };
+        jobs.set(key, job);
+      }
+      if (job.consumers === consumers) continue;
+      job.consumers = consumers;
+      job.gutter = gutter;
+      clearTimeout(job.timer);
       job.timer = setTimeout(() => dispatch(publish()), 100);
       async function publish() {
-        const entries = doc ? await compute(uri, doc, source.token, editor) : [];
-        if (jobs.get(key) !== job || snapshot(uri)?.version !== doc?.version) return;
+        const entries = await job.read();
+        if (jobs.get(key) !== job || job.consumers !== consumers || snapshot(uri)?.version !== doc?.version) return;
         const primary = entries.find(t => t.primary)?.info;
         const inline = entries.find(t => t.nativeDiff)?.info;
-        job.primary = (inline ?? primary)?.changes ?? [];
+        // A clean original ([]) is authoritative. Only absence of a usable
+        // baseline (null) allows the native Git index fallback.
+        if (gutter) send({ type: 'scmGutter', session: gutter.session,
+          ranges: (primary ?? entries[0]?.info)?.changes ?? null });
         const updates = handles.map(handle => ext.ExtHostQuickDiff.$acceptSourceControlDiffInformation(handle, primary));
-        if (editor && docs.visibleEditors().has(editor)) {
+        if (watchEditors && editor && docs.visibleEditors().has(editor)) {
           const editorEntries = entries.filter(t => !inline || !t.primary);
           updates.push(ext.ExtHostEditors.$acceptEditorDiffInformation(editor, editorEntries.map(t => t.info)));
         }
@@ -117,22 +143,29 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
     }
   }
 
+  function gutter({ path, session, version }) {
+    if (version != null) gutters.set(path, { session, version });
+    else if (gutters.get(path)?.session === session) gutters.delete(path);
+    schedule();
+  }
+
   async function getDiffInformation(editor) {
     const doc = docs.editorDocument(editor);
     if (!doc || !docs.visibleEditors().has(editor)) return [];
     const uri = doc.uri ?? URI.file(editor);
-    const cached = jobs.get(jobKey(uri, editor))?.primary;
-    if (cached) return cached.map(legacy);
-    const source = new CancellationTokenSource();
+    const key = jobKey(uri, editor);
+    const cached = jobs.get(key);
+    const source = cached ? undefined : new CancellationTokenSource();
     try {
-      const entries = await compute(uri, doc, source.token, editor);
+      const entries = await (cached ? cached.read() : compute(uri, doc, source.token, editor));
+      if (cached && jobs.get(key) !== cached) return [];
       if (!docs.visibleEditors().has(editor) || snapshot(uri)?.version !== doc.version) return [];
       return (entries.find(t => t.nativeDiff || t.primary)?.info.changes ?? []).map(legacy);
-    } finally { source.dispose(); }
+    } finally { source?.dispose(); }
   }
 
   return {
-    schedule, getDiffInformation,
+    schedule, getDiffInformation, gutter,
     shutdown() { docs.virtual.onChange(undefined); for (const key of jobs.keys()) stop(key); },
     service: {
       $createSourceControlDiffInformation(handle, resource) {

@@ -148,6 +148,23 @@ impl Model {
         model
     }
 
+    pub(super) fn line_changes(&self) -> Vec<[usize; 4]> {
+        if self.limited {
+            return vec![];
+        }
+        self.changes
+            .iter()
+            .map(|c| {
+                [
+                    c.old.start + 1,
+                    c.old.end + 1,
+                    c.new.start + 1,
+                    c.new.end + 1,
+                ]
+            })
+            .collect()
+    }
+
     fn trim(&self, a: &mut Range<usize>, b: &mut Range<usize>) {
         while a.start < a.end && b.start < b.end && self.old.line(a.start) == self.new.line(b.start)
         {

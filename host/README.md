@@ -104,6 +104,8 @@ GPUI tracks linked fields for single-range insertions with up to 512 stops. A ch
 
 Extensions opting into the corresponding proposed APIs can use `window.createSourceControlDiffInformation`, `TextEditor.diffInformation`, editor change events and `commands.registerDiffInformationCommand`. Ranges use the Code - OSS line diff algorithm. Registered observers also track hidden open documents. Editor comparisons use the original provider and include unsaved text. Automatic comparisons skip inputs above 2 Mi UTF-16 code units combined or 100,000 lines on either side, and discard results if the 100 ms calculation budget expires. Chat edit overlays are unavailable.
 
+Visible local files in trusted workspaces also share comparisons with the native gutter. `scm.diffDecorations` supports `all`, `gutter`, `overview` and `none`. Minimap-only mode draws no marks. An empty provider diff clears existing marks. A missing original allows a comparison against the Git index.
+
 ### Diffs and decorations
 
 `vscode.diff` resolves unsaved buffers, local UTF-8 and BOM-marked UTF-16 files and registered virtual document or filesystem providers into native read-only snapshots. Reopening the same URI pair refreshes its tab. Extensions see `TabInputTextDiff` and can use the modified virtual document as the active editor. Local comparison panes are snapshots without a separate text editor API. The workbench evaluates `editor/title` against the modified URI and passes that URI to the selected command. Review actions and writes belong to the contributing extension.

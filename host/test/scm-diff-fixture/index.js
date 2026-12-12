@@ -5,17 +5,20 @@ exports.activate = context => {
   const file = vscode.Uri.joinPath(root, 'notes.txt');
   const repo = vscode.scm.createSourceControl('diff-fixture', 'Fixture SCM', root);
   const group = repo.createResourceGroup('changes', 'Pending');
+  const reads = Object.create(null);
   const report = value => vscode.window.showInformationMessage(value);
   const command = (name, fn) => context.subscriptions.push(vscode.commands.registerCommand('compare.' + name, fn));
   context.subscriptions.push(repo, vscode.workspace.registerTextDocumentContentProvider('fixture-base', {
     provideTextDocumentContent(uri) {
       if (!uri.path.endsWith('/notes.txt')) throw new Error('Unexpected resource');
+      if (uri.query === 'markers') return Array.from({ length: 24 }, (_, i) => 'Original line ' + (i + 1)).join('\n');
       return uri.query + ' content\n';
     },
   }));
   const version = query => ({
     label: query,
     provideOriginalResource(uri) {
+      reads[query] = (reads[query] ?? 0) + 1;
       return uri.with({ scheme: 'fixture-base', query });
     },
   });
@@ -26,6 +29,8 @@ exports.activate = context => {
   }];
   const branch = { command: 'compare.branch', title: '$(git-branch) main', tooltip: 'Switch branch', arguments: [repo, file] };
   repo.statusBarCommands = [branch];
+  command('markers', () => { repo.quickDiffProvider = version('markers'); });
+  command('reads', () => report(JSON.stringify({ kind: 'reads', reads })));
   command('branch', (target, uri) => {
     if (target !== repo || uri !== file) throw new Error('Status command lost its original arguments');
     report('Branch for ' + target.label);
