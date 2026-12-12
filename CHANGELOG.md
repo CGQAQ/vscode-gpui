@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.97.0
+
+Short-lived terminal processes can finish before the workbench starts reading. The reader now starts before the last terminal descriptor closes, preserving queued output on macOS. Recent history, session recovery and extension installation also release profile locks explicitly during concurrent process startup.
+
 ## 0.96.0
 
 Extensions can observe source control changes on open files and read line changes from diff editors. A file and its comparison can stay open side by side with independent change ranges.

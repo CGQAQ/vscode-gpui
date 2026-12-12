@@ -2,6 +2,7 @@ mod document;
 mod host;
 mod installed;
 mod jsonc;
+mod profile_lock;
 mod registry;
 mod terminal;
 mod theme;

@@ -54,30 +54,19 @@ struct Snapshot {
 
 pub(super) struct Store {
     path: PathBuf,
-    lock: File,
+    _lock: crate::profile_lock::ProfileLock,
     // A background checkpoint may be waiting when the user discards changes.
     // Never allow an earlier checkpoint to overwrite the final decision.
     finished: Mutex<bool>,
 }
 
-impl Drop for Store {
-    fn drop(&mut self) {
-        // Release explicitly even if a concurrently spawned child temporarily
-        // holds a duplicate descriptor while starting up.
-        let _ = self.lock.unlock();
-    }
-}
-
 impl Store {
     fn open(dir: &Path) -> Result<(Self, Option<Snapshot>)> {
         fs::create_dir_all(dir)?;
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join("session.lock"))?;
-        lock.try_lock()
-            .context("Another window owns this folder's recovery file")?;
+        let lock = crate::profile_lock::ProfileLock::acquire(
+            dir.join("session.lock"),
+            "Another window owns this folder's recovery file",
+        )?;
         let path = dir.join("session.json");
         let previous = if path.try_exists()? {
             let file = File::open(&path)?;
@@ -89,7 +78,7 @@ impl Store {
         Ok((
             Self {
                 path,
-                lock,
+                _lock: lock,
                 finished: Mutex::new(false),
             },
             previous,

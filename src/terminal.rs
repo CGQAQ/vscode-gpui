@@ -116,36 +116,53 @@ impl Session {
     ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
         anyhow::ensure!(root.is_dir(), "Terminal working directory is unavailable");
         let pair = native_pty_system().openpty(size)?;
-        let mut reader = pair.master.try_clone_reader()?;
-        let mut writer = pair.master.take_writer()?;
+        let reader = pair.master.try_clone_reader()?;
+        let writer = pair.master.take_writer()?;
         command.cwd(root);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
         command.env("TERM_PROGRAM", "code-gpui");
         let child = pair.slave.spawn_command(command)?;
-        drop(pair.slave);
         let master = pair.master;
         #[cfg(windows)]
         let master = Master::watch(master, child.as_ref())?;
 
         let (input, keys) = mpsc::channel::<String>();
-        thread::spawn(move || {
-            for text in keys {
-                if writer.write_all(text.as_bytes()).is_err() {
-                    break;
-                }
-            }
-        });
-
-        // Keep PTY reads, ANSI parsing, and potentially blocking writes off
-        // the UI thread. One pending redraw covers all buffered output.
         let parser = Arc::new(Mutex::new(Parser::new_with_callbacks(
             size.rows,
             size.cols,
             3000,
             Replies(input.clone()),
         )));
-        let output = parser.clone();
+        let changed = Self::pump(
+            pair.slave,
+            reader,
+            writer,
+            keys,
+            parser.clone(),
+            shell_integration,
+        );
+        Ok((
+            Self {
+                master: Some(master),
+                child: Some(child),
+                input,
+                parser,
+            },
+            changed,
+        ))
+    }
+
+    // Keep PTY reads, ANSI parsing, and potentially blocking writes off
+    // the UI thread. One pending redraw covers all buffered output.
+    fn pump(
+        slave: Box<dyn portable_pty::SlavePty + Send>,
+        mut reader: Box<dyn Read + Send>,
+        mut writer: Box<dyn Write + Send>,
+        keys: mpsc::Receiver<String>,
+        output: Arc<Mutex<Parser<Replies>>>,
+        shell_integration: bool,
+    ) -> async_channel::Receiver<Vec<u8>> {
         let (invalidate, changed) = async_channel::bounded(if shell_integration { 32 } else { 1 });
         thread::spawn(move || {
             let mut buf = [0; 8192];
@@ -173,15 +190,19 @@ impl Session {
                 }
             }
         });
-        Ok((
-            Self {
-                master: Some(master),
-                child: Some(child),
-                input,
-                parser,
-            },
-            changed,
-        ))
+        thread::spawn(move || {
+            // A fast child can leave us with the last slave descriptor.
+            // On macOS closing it waits for the master to drain, then
+            // discards unread output. Start the reader first and let this
+            // thread close the slave without blocking the UI or reader.
+            drop(slave);
+            for text in keys {
+                if writer.write_all(text.as_bytes()).is_err() {
+                    break;
+                }
+            }
+        });
+        changed
     }
 
     fn close(&mut self) {
@@ -721,6 +742,53 @@ mod tests {
         );
         #[cfg(unix)]
         assert_eq!(contents, path.to_string_lossy());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn queued_output_survives_the_last_slave_close() {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::time::{Duration, Instant};
+
+        // Reproduce the short-lived-child race deterministically. Write
+        // through a second slave descriptor and close it before the session
+        // starts, leaving only the parent's descriptor and queued output.
+        let size = PtySize::default();
+        let pair = native_pty_system().openpty(size).unwrap();
+        let mut child = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NOCTTY)
+            .open(pair.master.tty_name().unwrap())
+            .unwrap();
+        child.write_all(b"early output").unwrap();
+        drop(child);
+
+        let (input, keys) = mpsc::channel();
+        let parser = Arc::new(Mutex::new(Parser::new_with_callbacks(
+            size.rows,
+            size.cols,
+            0,
+            Replies(input),
+        )));
+        let changed = Session::pump(
+            pair.slave,
+            pair.master.try_clone_reader().unwrap(),
+            pair.master.take_writer().unwrap(),
+            keys,
+            parser.clone(),
+            true,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !changed.is_closed() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(changed.is_closed(), "last slave did not close");
+        let mut bytes = Vec::new();
+        while let Ok(chunk) = changed.try_recv() {
+            bytes.extend_from_slice(&chunk);
+        }
+        assert_eq!(bytes, b"early output");
+        assert_eq!(parser.lock().unwrap().screen().contents(), "early output");
     }
 
     #[cfg(unix)]

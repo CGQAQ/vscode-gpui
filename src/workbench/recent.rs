@@ -1,7 +1,7 @@
 //! File > Open Recent is profile-wide. A project is reopened through the
 //! regular launch path so a saved workspace is parsed and checked for trust again.
 use super::*;
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 
@@ -96,12 +96,8 @@ fn load(dir: &Path) -> Result<Vec<Entry>> {
 
 fn update(dir: &Path, entry: Option<&Entry>) -> Result<Vec<Entry>> {
     fs::create_dir_all(dir)?;
-    let lock = File::options()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(dir.join("recent.lock"))?;
-    lock.try_lock().context("Recent list is busy")?;
+    let _lock =
+        crate::profile_lock::ProfileLock::acquire(dir.join("recent.lock"), "Recent list is busy")?;
     // Re-read under the lock so a stale window cannot overwrite newer entries.
     let mut entries = Vec::new();
     if let Some(entry) = entry {

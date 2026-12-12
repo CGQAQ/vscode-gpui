@@ -27,15 +27,11 @@ fn identity(id: &str) -> Result<String> {
     Ok(id.to_ascii_lowercase())
 }
 
-pub fn lock(dir: &Path) -> Result<File> {
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(".install-lock"))?;
-    file.try_lock()
-        .context("Another window is changing installed extensions")?;
-    Ok(file)
+pub fn lock(dir: &Path) -> Result<crate::profile_lock::ProfileLock> {
+    crate::profile_lock::ProfileLock::acquire(
+        dir.join(".install-lock"),
+        "Another window is changing installed extensions",
+    )
 }
 
 fn stamp(path: &Path) -> Result<Stamp> {
