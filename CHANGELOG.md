@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.96.0
+
+Extensions can observe source control changes on open files and read line changes from diff editors. A file and its comparison can stay open side by side with independent change ranges.
+
 ## 0.95.0
 
 Source Control shows extension status commands and compares files with the provider’s original or staged version. Open a comparison from a resource’s context menu or choose a matching provider for the active file.

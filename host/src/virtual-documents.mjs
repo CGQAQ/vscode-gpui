@@ -18,6 +18,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
   const providers = new Map();
   const fileSystems = new Map();
   const documents = new Map();
+  let onChange;
   const lookup = (map, scheme) => [...map].find(([, value]) => value === scheme)?.[0];
   const providerInfo = (scheme, capabilities) =>
     ext.ExtHostFileSystemInfo.$acceptProviderInfos({ scheme }, capabilities);
@@ -70,6 +71,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
       versionId: ++doc.version, changes: [delta], eol: text.includes('\r\n') ? '\r\n' : '\n',
     }, false);
     if (doc.displayed || doc.pending) send(snapshot(doc));
+    onChange?.(uri);
   }
 
   function snapshot(doc) {
@@ -115,6 +117,7 @@ export function createVirtualDocuments({ ext, activate, change, send, request })
 
   return {
     open, read, adopt, show,
+    onChange(callback) { onChange = callback; },
     get: key => documents.get(key),
     async syncTabs(retained, editors) {
       for (const [key, doc] of documents) {

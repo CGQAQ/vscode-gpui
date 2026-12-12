@@ -106,7 +106,8 @@ const tasks = createTasks({ ext, activate, workspace: init.workspace, terminals,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, send, request, report, dispatch });
 
-const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request });
+const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
+const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request, watchEditors });
 const testing = createTesting({ ext, activate, send, dispatch, request, menus });
 const debug = createDebug({
   ext, init, docs, request, send, report, workspace: init.workspace, activate, dispatch,
@@ -207,6 +208,7 @@ async function findFiles(folder, options, token) {
 const extensionError = (id, error) => report(new Error(`${id.value}: ${error.message}`));
 const services = {
   ...docs.services, ...ui.services,
+  MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
   MainThreadEditorTabs: tabs.service,
   ...createAccounts({ ext, activate, request }),
   MainThreadTreeViews: trees.service,
@@ -390,6 +392,7 @@ for await (const line of input) {
     const event = JSON.parse(line);
     if (!Object.hasOwn(events, event.type)) throw new Error('Unknown workbench event ' + event.type);
     await events[event.type](event);
+    if (['document', 'tabs', 'close', 'blur', 'save'].includes(event.type)) scm.quick.info.schedule();
     menus.changed();
   } catch (error) { report(error); }
 }

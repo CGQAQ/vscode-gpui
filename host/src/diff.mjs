@@ -86,5 +86,5 @@ export function createDiff({ docs, request }) {
     await docs.virtual.syncTabs(retained, new Set(event.tabs.filter(tab => tab.kind === 'virtual').map(tab => tab.uri)));
   }
 
-  return { show, sync, active: () => active };
+  return { show, source, sync, active: () => active };
 }

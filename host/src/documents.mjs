@@ -136,6 +136,17 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     for (const query of queries) query.invalidate();
   }
 
+  function editorDocument(id) {
+    if (!id.startsWith('diff:')) return virtualEditor(id) ?? docs.get(id);
+    const key = id.slice(5);
+    const uri = URI.parse(key, true);
+    if (uri.scheme !== 'file') return virtual.get(key);
+    // A local comparison can display a file that already has a live model.
+    // Reuse its URI without giving the read-only editor a writable file ID.
+    const doc = docs.get(uri.fsPath);
+    return doc && { ...doc, uri };
+  }
+
   // Native layout and document snapshots can arrive in either order. Keep
   // desired positions even if the corresponding document has not arrived yet.
   async function focus(path, delta = {}) {
@@ -144,7 +155,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     const next = new Map();
     const moved = Object.create(null);
     for (const [id, editorPosition] of positions) {
-      const doc = id.startsWith('diff:') ? virtual.get(id.slice(5)) : virtualEditor(id) ?? docs.get(id);
+      const doc = editorDocument(id);
       if (!doc) continue;
       next.set(id, editorPosition);
       if (!visible.has(id)) {
@@ -381,6 +392,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   return {
     activeDocument: () => docs.get(active) ?? virtualEditor(active),
     virtual, text: path => docs.get(path)?.text,
+    editorDocument, visibleEditors: () => visible,
     syncEditors, saves,
     format: formatting.format, save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,

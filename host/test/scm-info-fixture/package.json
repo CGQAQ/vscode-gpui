@@ -1,0 +1,9 @@
+{
+  "name": "scm-info-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "enabledApiProposals": ["textEditorDiffInformation", "diffCommand"],
+  "activationEvents": ["onView:workbench.scm"],
+  "main": "index.js"
+}

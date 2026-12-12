@@ -100,6 +100,10 @@ GPUI tracks linked fields for single-range insertions with up to 512 stops. A ch
 
 `window.showTextDocument`, `vscode.open` and `vscode.openWith` using `default` open provider resources as native read-only text. The host resolves `TextDocumentContentProvider` and `FileSystemProvider` content up to 16 MiB. Provider change events update the text without reopening a tab. A full URI including query and fragment identifies each document. Selection, range reveal, tab events, group placement, previews and editor menu contexts work with these URIs. Provider tabs share the document with any open diffs and close on extension host restart. Editing and saving to provider files are unavailable.
 
+### Source control change ranges
+
+Extensions opting into the corresponding proposed APIs can use `window.createSourceControlDiffInformation`, `TextEditor.diffInformation`, editor change events and `commands.registerDiffInformationCommand`. Ranges use the Code - OSS line diff algorithm. Registered observers also track hidden open documents. Editor comparisons use the original provider and include unsaved text. Automatic comparisons skip inputs above 2 Mi UTF-16 code units combined or 100,000 lines on either side, and discard results if the 100 ms calculation budget expires. Chat edit overlays are unavailable.
+
 ### Diffs and decorations
 
 `vscode.diff` resolves unsaved buffers, local UTF-8 and BOM-marked UTF-16 files and registered virtual document or filesystem providers into native read-only snapshots. Reopening the same URI pair refreshes its tab. Extensions see `TabInputTextDiff` and can use the modified virtual document as the active editor. Local comparison panes are snapshots without a separate text editor API. The workbench evaluates `editor/title` against the modified URI and passes that URI to the selected command. Review actions and writes belong to the contributing extension.

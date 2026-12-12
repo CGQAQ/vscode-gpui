@@ -34,10 +34,10 @@ function splice(provider, splices) {
   }
 }
 
-export function createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request }) {
+export function createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request, watchEditors }) {
   const providers = new Map();
   const api = ext.ExtHostSCM;
-  const quick = createScmDiff({ ext, docs, request, send, diff, providers });
+  const quick = createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch });
   function update(handle, change) {
     const p = providers.get(handle);
     if (!p) return;
@@ -73,6 +73,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
     $unregisterSourceControl(handle) {
       clearImmediate(providers.get(handle)?.pending);
       providers.delete(handle);
+      quick.info.schedule(true);
       quick.invalidate();
       send({ type: 'scm', handle });
     },
@@ -117,7 +118,10 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
       update(handle, p => { const g = p.groups.get(group); if (g) g.label = label; });
     },
     $unregisterGroup(handle, group) { update(handle, p => p.groups.delete(group)); },
-    $spliceResourceStates(handle, splices) { update(handle, p => splice(p, splices)); },
+    $spliceResourceStates(handle, splices) {
+      update(handle, p => splice(p, splices));
+      quick.info.schedule(true);
+    },
     $setInputBoxValue(handle, text) {
       update(handle, p => { p.input.text = text; p.input.revision++; });
     },

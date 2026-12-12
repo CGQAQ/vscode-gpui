@@ -1,12 +1,14 @@
 // Resource actions stay bound to their SCM provider. For the active editor
 // also offer matching standalone providers contributed by extensions.
+import { createDiffInformation } from './scm-diff-info.mjs';
 import { basename } from 'node:path';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { extUriBiasedIgnorePathCase } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { score } from 'vs/editor/common/languageSelector.js';
 
-export function createScmDiff({ ext, docs, request, send, diff, providers }) {
+export function createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch }) {
+  const info = createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch });
   const standalone = new Map();
   let current;
   const notice = text => send({ type: 'message', level: 'info', text });
@@ -28,6 +30,7 @@ export function createScmDiff({ ext, docs, request, send, diff, providers }) {
     if (secondary) p.secondary = register(features.hasSecondaryQuickDiffProvider, features.secondaryQuickDiffLabel,
       '$provideSecondaryOriginalResource');
     p.diffVersion++;
+    info.schedule(true);
   }
 
   function choices(uri, languageId) {
@@ -36,7 +39,7 @@ export function createScmDiff({ ext, docs, request, send, diff, providers }) {
       for (const key of ['primary', 'secondary']) {
         const provider = p[key];
         if (provider && applies(provider, uri)) matches.push({
-          provider, valid: () => p[key] === provider && providers.get(p.handle) === p,
+          provider, primary: key === 'primary', valid: () => p[key] === provider && providers.get(p.handle) === p,
         });
       }
     }
@@ -80,8 +83,8 @@ export function createScmDiff({ ext, docs, request, send, diff, providers }) {
 
   async function active() {
     const doc = docs.activeDocument();
-    if (!doc?.path) return notice('Open a file to compare it with source control.');
-    const uri = URI.file(doc.path);
+    if (!doc?.path && !doc?.uri) return notice('Open a file to compare it with source control.');
+    const uri = doc.uri ?? URI.file(doc.path);
     return compare(uri, choices(uri, doc.languageId));
   }
 
@@ -94,11 +97,14 @@ export function createScmDiff({ ext, docs, request, send, diff, providers }) {
   }
 
   const service = {
+    ...info.service,
     $registerQuickDiffProvider(handle, selector, id, label, root) {
       standalone.set(handle, { selector, label: label || id, root: URI.revive(root),
         resolve: (uri, token) => ext.ExtHostQuickDiff.$provideOriginalResource(handle, uri, token) });
+      info.schedule(true);
     },
-    $unregisterQuickDiffProvider(handle) { standalone.delete(handle); invalidate(); },
+    $unregisterQuickDiffProvider(handle) { standalone.delete(handle); invalidate(); info.schedule(true); },
   };
-  return { update, invalidate, resource, active, service, shutdown: () => current?.source.cancel() };
+  return { update, invalidate, resource, active, service, info,
+    shutdown() { current?.source.cancel(); info.shutdown(); } };
 }
