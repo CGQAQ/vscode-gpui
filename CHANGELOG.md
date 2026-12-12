@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.70.0
+
+Stack the two editor groups with Split Editor Down. Toggle between rows and columns, drag or double-click the divider, and restore the layout with the session.
+
 ## 0.69.0
 
 Save a workspace, add folders or remove a root from Explorer. New folder sets open separately. Extension file searches respect their base, and implicit settings updates stay in the workspace.

@@ -219,6 +219,73 @@ async fn exercise(
             })
             .unwrap();
     };
+    let drag = |cx: &mut gpui::AsyncApp, x, y, to_x, to_y| {
+        handle
+            .update(cx, |_, w, cx| {
+                use gpui::{
+                    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point,
+                };
+                w.draw(cx).clear(cx);
+                let left = MouseButton::Left;
+                let position = point(px(x), px(y));
+                w.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: left,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                let end = point(px(to_x), px(to_y));
+                w.dispatch_event(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position: end,
+                        pressed_button: Some(left),
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: left,
+                        position: end,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+    };
+    let click = |cx: &mut gpui::AsyncApp, x, y| {
+        use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
+        let position = point(px(x), px(y));
+        handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                w.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: MouseButton::Left,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: MouseButton::Left,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+    };
+
     let key = |cx: &mut gpui::AsyncApp, key: &'static str| {
         draw(cx, "");
         handle
@@ -249,6 +316,32 @@ async fn exercise(
             );
         });
         draw(cx, "multi-root");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("terminalNew"), w, cx);
+                assert!(matches!(app.picker, Some(Picker::TerminalFolder)));
+                assert_eq!(app.choices[0].index, 1);
+                app.dismiss(w, cx);
+            })
+            .unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("split.down"), w, cx))
+            .unwrap();
+        draw(cx, "stacked");
+        drag(cx, 600., 386., 600., 316.);
+        wait_for!(|a: &Workbench, _: &App| (a.split_fraction - 0.4).abs() < 0.01);
+        click(cx, 500., 112.);
+        wait_for!(|a: &Workbench, _: &App| a.stacked && a.groups.focused() == 0);
+        click(cx, 500., 510.);
+        wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 1);
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("group.toggleLayout"), w, cx)
+            })
+            .unwrap();
+        view.read_with(cx, |app, _| {
+            assert!(app.groups.split() && !app.stacked && app.active == 1)
+        });
         eprintln!("Multi-root workbench probe passed");
         return;
     }
@@ -511,34 +604,6 @@ async fn exercise(
         .timer(Duration::from_millis(350))
         .await;
     draw(cx, "editor");
-    let click = |cx: &mut gpui::AsyncApp, x, y| {
-        use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
-        let position = point(px(x), px(y));
-        handle
-            .update(cx, |_, w, cx| {
-                w.draw(cx).clear(cx);
-                w.dispatch_event(
-                    PlatformInput::MouseDown(MouseDownEvent {
-                        button: MouseButton::Left,
-                        position,
-                        click_count: 1,
-                        ..Default::default()
-                    }),
-                    cx,
-                );
-                w.dispatch_event(
-                    PlatformInput::MouseUp(MouseUpEvent {
-                        button: MouseButton::Left,
-                        position,
-                        click_count: 1,
-                        ..Default::default()
-                    }),
-                    cx,
-                );
-            })
-            .unwrap();
-    };
-
     view.read_with(cx, |a, _| a.execute("test.watchExplorer"));
     wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s == "Explorer ready"));
     // Select the workspace root and exercise both Explorer title buttons.
@@ -1689,43 +1754,7 @@ async fn exercise(
         a.output.iter().any(|s| s.contains(r#"Live groups {"groups":[[1,true,"notes.txt",["notes.txt"]],[2,false,"main.rs",["main.rs"]]],"visible":[[1,"notes.txt"],[2,"main.rs"]],"active":"notes.txt"}"#))
     });
     key(cx, "cmd-2");
-    handle
-        .update(cx, |_, w, cx| {
-            use gpui::{
-                MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point,
-            };
-            w.draw(cx).clear(cx);
-            let left = MouseButton::Left;
-            let position = point(px(740.), px(240.));
-            w.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent {
-                    button: left,
-                    position,
-                    click_count: 1,
-                    ..Default::default()
-                }),
-                cx,
-            );
-            let end = point(px(630.), px(240.));
-            w.dispatch_event(
-                PlatformInput::MouseMove(MouseMoveEvent {
-                    position: end,
-                    pressed_button: Some(left),
-                    ..Default::default()
-                }),
-                cx,
-            );
-            w.dispatch_event(
-                PlatformInput::MouseUp(MouseUpEvent {
-                    button: left,
-                    position: end,
-                    click_count: 1,
-                    ..Default::default()
-                }),
-                cx,
-            );
-        })
-        .unwrap();
+    drag(cx, 740., 240., 630., 240.);
     wait_for!(|a: &Workbench, _: &App| (a.split_fraction - 0.375).abs() < 0.01);
     draw(cx, "split-resized");
     let decorate = |cx: &mut gpui::AsyncApp, action: &str| {

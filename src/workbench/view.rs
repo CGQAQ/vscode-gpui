@@ -918,7 +918,17 @@ impl Workbench {
             .child(tabs)
             .child(tools.child(tool("more", icons::ELLIPSIS, "More Actions", cx)))
     }
-    fn editor_bounds(&self, window: &Window) -> (f32, f32) {
+    // Offset and available length along the axis of the group divider.
+    fn split_extent(&self, window: &Window) -> (f32, f32) {
+        if self.stacked {
+            let panel = if self.bottom_visible {
+                self.bottom_height
+            } else {
+                0.
+            };
+            let height = f32::from(window.viewport_size().height) - 35. - 22. - panel;
+            return (35., height.max(1.));
+        }
         let left = 48.
             + if self.sidebar_visible {
                 self.sidebar_width
@@ -941,10 +951,11 @@ impl Workbench {
             return self.group_view(0, cx);
         }
         let colors = theme::palette(cx);
-        let (_, width) = self.editor_bounds(window);
-        let min = (190. / width).min(0.5);
+        let (_, length) = self.split_extent(window);
+        let minimum = if self.stacked { 110. } else { 190. };
+        let min = (minimum / length).min(0.5);
         let fraction = self.split_fraction.clamp(min, 1. - min);
-        let mut area = row()
+        let mut area = if self.stacked { col() } else { row() }
             .relative()
             .items_stretch()
             .flex_1()
@@ -957,9 +968,21 @@ impl Workbench {
                     .id(("editor-group", group))
                     .min_h_0()
                     .min_w_0()
-                    .when(group == 0, |s| s.w(relative(fraction)).flex_shrink_0())
+                    .when(group == 0, |s| {
+                        let s = s.flex_shrink_0();
+                        if self.stacked {
+                            s.h(relative(fraction))
+                        } else {
+                            s.w(relative(fraction))
+                        }
+                    })
                     .when(group == 1, |s| {
-                        s.flex_1().border_l_1().border_color(rgb(colors.border))
+                        let s = s.flex_1().border_color(rgb(colors.border));
+                        if self.stacked {
+                            s.border_t_1()
+                        } else {
+                            s.border_l_1()
+                        }
                     })
                     .capture_any_mouse_down(cx.listener(move |this, _, w, cx| {
                         if this.groups.focused() != group
@@ -975,12 +998,23 @@ impl Workbench {
             div()
                 .id("editor-divider")
                 .absolute()
-                .top_0()
-                .bottom_0()
-                .left(relative(fraction))
-                .ml(px(-2.))
-                .w(px(5.))
-                .cursor_col_resize()
+                .map(|s| {
+                    if self.stacked {
+                        s.left_0()
+                            .right_0()
+                            .top(relative(fraction))
+                            .mt(px(-2.))
+                            .h(px(5.))
+                            .cursor_row_resize()
+                    } else {
+                        s.top_0()
+                            .bottom_0()
+                            .left(relative(fraction))
+                            .ml(px(-2.))
+                            .w(px(5.))
+                            .cursor_col_resize()
+                    }
+                })
                 .occlude()
                 .hover(|s| s.bg(rgb(colors.accent)))
                 .on_mouse_down(
@@ -1718,9 +1752,15 @@ impl Render for Workbench {
         let colors = theme::palette(cx);
         self.sync_lenses(cx);
         let size = window.viewport_size();
-        self.bottom_height = self
-            .bottom_height
-            .min((f32::from(size.height) - 215.).max(95.));
+        self.bottom_height = self.bottom_height.min(
+            (f32::from(size.height)
+                - if self.stacked && self.groups.split() {
+                    277.
+                } else {
+                    215.
+                })
+            .max(95.),
+        );
         let available = f32::from(size.width) - 48.;
         let right_min = if self.secondary.visible { 260. } else { 0. };
         self.sidebar_width = self
@@ -1773,9 +1813,14 @@ impl Render for Workbench {
                                     .max(95.)
                         }
                         Resize::Divider => {
-                            let (left, width) = this.editor_bounds(window);
+                            let (offset, length) = this.split_extent(window);
+                            let position = if this.stacked {
+                                e.position.y
+                            } else {
+                                e.position.x
+                            };
                             this.split_fraction =
-                                ((f32::from(e.position.x) - left) / width).clamp(0.0, 1.0);
+                                ((f32::from(position) - offset) / length).clamp(0.0, 1.0);
                         }
                         Resize::Secondary => {
                             this.secondary.width =

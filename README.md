@@ -148,7 +148,7 @@ With a matching language extension loaded, type a trigger such as `(` in a saved
 
 Right-click a file in Explorer and choose **Open to the Side**. With two files open you can also press **⌘\\** to move the active tab to the right. If only one file is open, the new group starts with an untitled editor. Each file has a single editable tab and undo history. Opening an existing file to the side moves its tab.
 
-Press **⌘1** or **⌘2** to focus a group. Drag the divider to resize it and double-click to return to equal widths. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. Closing the last tab in either group expands the remaining group.
+Use **View → Split Editor Down** to stack the groups. **Toggle Editor Group Layout** switches between rows and columns. Press **⌘1** or **⌘2** to focus a group. Drag the divider to resize it and double-click to return to equal sizes. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. Closing the last tab in either group expands the remaining group.
 
 ## Review changes in Git
 

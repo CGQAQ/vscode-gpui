@@ -334,6 +334,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.gotoSymbol" => "gotoSymbol",
         "workbench.action.showAllSymbols" => "showAllSymbols",
         "workbench.action.splitEditor" | "workbench.action.splitEditorRight" => "split",
+        "workbench.action.splitEditorDown" => "split.down",
+        "workbench.action.toggleEditorGroupLayout" => "group.toggleLayout",
         "workbench.action.focusFirstEditorGroup" => "group.first",
         "workbench.action.focusSecondEditorGroup" => "group.second",
         "workbench.action.joinAllGroups" => "group.join",

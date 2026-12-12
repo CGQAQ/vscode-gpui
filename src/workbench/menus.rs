@@ -334,10 +334,16 @@ impl Workbench {
             }
             if self.groups.split() {
                 menu = menu
+                    .menu(
+                        "Toggle Editor Group Layout",
+                        Box::new(Cmd("group.toggleLayout")),
+                    )
                     .menu("Move Editor into Other Group", Box::new(Cmd("group.move")))
                     .menu("Join All Editor Groups", Box::new(Cmd("group.join")));
             } else {
-                menu = menu.menu("Split Editor Right", Box::new(Cmd("split")));
+                menu = menu
+                    .menu("Split Editor Right", Box::new(Cmd("split")))
+                    .menu("Split Editor Down", Box::new(Cmd("split.down")));
             }
             menu.menu("Close Editor", Box::new(Cmd("close")))
         } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {

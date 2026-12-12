@@ -101,6 +101,14 @@ impl Workbench {
 
     pub(super) fn group_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
         match command {
+            "group.toggleLayout" => {
+                if self.groups.split() {
+                    self.stacked = !self.stacked;
+                    cx.notify();
+                } else {
+                    self.group_command("split.down", w, cx);
+                }
+            }
             "group.first" => self.activate(self.groups.selected(0).unwrap_or(0), false, w, cx),
             "group.join" => {
                 self.groups.merge();
@@ -110,7 +118,10 @@ impl Workbench {
                 self.groups.move_to(self.active, 1 - self.groups.focused());
                 self.activate(self.active, false, w, cx);
             }
-            "split" | "group.second" | "group.move" => {
+            "split" | "split.down" | "group.second" | "group.move" => {
+                if command == "split" || command == "split.down" {
+                    self.stacked = command == "split.down";
+                }
                 if let Some(ix) = self.groups.selected(1) {
                     self.activate(ix, false, w, cx);
                     return;

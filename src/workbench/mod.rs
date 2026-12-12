@@ -187,6 +187,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("back", "Go Back", "ctrl--"),
     ("forward", "Go Forward", "ctrl-shift--"),
     ("split", "View: Split Editor Right", "cmd-\\"),
+    ("split.down", "View: Split Editor Down", ""),
+    ("group.toggleLayout", "View: Toggle Editor Group Layout", ""),
     ("group.first", "View: Focus First Editor Group", "cmd-1"),
     ("group.second", "View: Focus Second Editor Group", "cmd-2"),
     ("group.move", "View: Move Editor into Other Group", ""),
@@ -356,6 +358,7 @@ pub struct Workbench {
     version: u64,
     groups: groups::Groups,
     split_fraction: f32,
+    stacked: bool,
     tab_scroll: [gpui::ScrollHandle; 2],
     active: usize,
     untitled: usize,
@@ -460,6 +463,7 @@ impl Workbench {
             version: 0,
             groups: Default::default(),
             split_fraction: 0.5,
+            stacked: false,
             tab_scroll: Default::default(),
             active: 0,
             untitled: 0,
@@ -701,9 +705,8 @@ impl Workbench {
                     self.close(self.active, window, cx)
                 }
             }
-            "split" | "group.first" | "group.second" | "group.move" | "group.join" => {
-                self.group_command(cmd.0, window, cx)
-            }
+            "split" | "split.down" | "group.toggleLayout" | "group.first" | "group.second"
+            | "group.move" | "group.join" => self.group_command(cmd.0, window, cx),
             "next" | "previous" if !self.tabs.is_empty() => {
                 let tabs = self.groups.indices(self.groups.focused());
                 if let Some(index) = tabs.iter().position(|ix| *ix == self.active) {
