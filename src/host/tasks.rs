@@ -21,6 +21,7 @@ pub struct Review {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum TaskEvent {
+    Reveal,
     InputDone {
         id: u64,
         ok: bool,
@@ -30,6 +31,8 @@ pub enum TaskEvent {
     },
     Started {
         name: String,
+        #[serde(default)]
+        repeatable: bool,
     },
     Output {
         text: String,

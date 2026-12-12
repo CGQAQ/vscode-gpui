@@ -230,10 +230,7 @@ async function execute(id, args = []) {
   if (id === 'setContext' || id === '_setContext') return menus.setContext(...args);
   if (terminalFind.has(id)) return terminals.find(id);
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
-  if (id === 'workbench.action.tasks.runTask') return tasks.choose(undefined, args[0]);
-  if (id === 'workbench.action.tasks.build') return tasks.choose('build');
-  if (id === 'workbench.action.tasks.test') return tasks.choose('test');
-  if (id === 'workbench.action.tasks.terminate') return tasks.handle({ op: 'stop' });
+  if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
   await activate('onCommand:' + id);
   return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
 }
@@ -257,7 +254,7 @@ const services = {
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
       ...providerCommands, 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
-      ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
+      ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',

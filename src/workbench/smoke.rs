@@ -1332,6 +1332,18 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TASK_TERMINAL_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let keys = settings::profile().unwrap().join("keybindings.json");
+        let chord = if cfg!(windows) {
+            "ctrl+k ctrl+j"
+        } else {
+            "cmd+k cmd+j"
+        };
+        fs::File::create_new(keys).unwrap().write_all(json!([{
+            "key":chord, "command":"workbench.action.tasks.restartTask", "args":"Unrelated task"
+        }]).to_string().as_bytes()).unwrap();
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_shortcut("restartTask", "", cx)
+            .contains(' '));
         fs::create_dir_all(root.join(".vscode")).unwrap();
         fs::write(
             root.join(".vscode/tasks.json"),
@@ -1339,6 +1351,7 @@ async fn exercise(
                 "label":"Ask for a build target","type":"process","command":"node","group":"build",
                 "presentation":{"focus":true},
                 "args":["-e", r#"if (!process.stdin.isTTY) process.exit(3);
+                process.on('SIGTERM', () => {});
                 console.log('Target?');
                 process.stdin.once('data', data => {
                     console.log('Building ' + data.toString().trim());
@@ -1348,11 +1361,41 @@ async fn exercise(
             .to_string(),
         )
         .unwrap();
-        for cancel in [false, true] {
-            key(cx, "cmd-shift-b");
-            wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
-            key(cx, "enter");
+        #[cfg(unix)]
+        let mut previous_pid = None;
+        for action in ["buildTask", "rerunTask", "restartTask"] {
+            if action == "buildTask" {
+                key(cx, "cmd-shift-b");
+                wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+                key(cx, "enter");
+            } else {
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| {
+                        app.command(&Cmd("showTasks"), w, cx);
+                    })
+                    .unwrap();
+                draw(
+                    cx,
+                    if action == "rerunTask" {
+                        "task-rerun"
+                    } else {
+                        "task-restart"
+                    },
+                );
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| app.command(&Cmd(action), w, cx))
+                    .unwrap();
+            }
             wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
+            #[cfg(unix)]
+            if let Some(pid) = previous_pid.take() {
+                // SAFETY: signal 0 checks whether the previous process exists.
+                assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+                assert_eq!(
+                    std::io::Error::last_os_error().raw_os_error(),
+                    Some(libc::ESRCH)
+                );
+            }
             view.update(cx, |app, cx| {
                 app.answer_task(app.tasks.reviewing().unwrap(), true, cx);
             });
@@ -1361,14 +1404,27 @@ async fn exercise(
                     .active_terminal()
                     .is_some_and(|t| t.read(cx).contents().contains("Target?"))
                 && app.tasks.contains("Target?"));
-            if cancel {
+            if action == "rerunTask" {
+                key(cx, "cmd-k");
+                key(cx, "cmd-j");
+                wait_for!(|app: &Workbench, _: &App| app
+                    .toast
+                    .as_ref()
+                    .is_some_and(|(_, text)| text.contains("No matching standalone task")));
+                #[cfg(unix)]
+                {
+                    previous_pid = Some(view.read_with(cx, |app, cx| {
+                        app.active_terminal().unwrap().read(cx).pid().unwrap() as i32
+                    }));
+                }
+            } else if action == "restartTask" {
                 view.downgrade()
                     .update_in(cx, |app, w, cx| app.close_terminal(w, cx))
                     .unwrap();
                 wait_for!(
                     |app: &Workbench, _: &App| !app.tasks.busy() && app.active_terminal().is_none()
                 );
-            } else {
+            } else if action == "buildTask" {
                 key(cx, "d");
                 key(cx, "e");
                 key(cx, "v");
@@ -1383,7 +1439,7 @@ async fn exercise(
             }
         }
         println!(
-            "Verified task PTY, keyboard input, output mirroring, exit code, reuse and cancellation."
+            "Verified task PTY, keyboard input, output mirroring, exit code, rerun, restart and cancellation."
         );
         return;
     }

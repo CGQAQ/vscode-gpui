@@ -589,7 +589,7 @@ impl Workbench {
             Event::TaskConfirm { request_id, review } => {
                 self.review_task(request_id, review, window, cx)
             }
-            Event::Task { event } => self.task_event(event, cx),
+            Event::Task { event } => self.task_event(event, window, cx),
             Event::Terminal { event } => self.terminal_event(event, window, cx)?,
             Event::Output { text } => self.log(text),
             Event::OutputChannel(event)=>self.channel_event(event,window,cx),

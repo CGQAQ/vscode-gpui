@@ -144,7 +144,10 @@ impl Workbench {
         let (status, color) = match &tasks.phase {
             Phase::Failed(message) => (message.to_string(), 0xf48771),
             Phase::Resolving(_) => ("Waiting for command…".into(), colors.link),
-            Phase::Running(message) => (message.to_string(), colors.link),
+            Phase::Starting => ("Starting…".into(), colors.link),
+            Phase::Running => ("Running".into(), colors.link),
+            Phase::Restarting => ("Restarting…".into(), colors.link),
+            Phase::Stopping => ("Stopping…".into(), colors.link),
             Phase::Cancelled => ("Cancelled".into(), colors.dim),
             Phase::Exited(Some(code)) => (
                 format!("Exited with code {code}"),
@@ -177,6 +180,23 @@ impl Workbench {
                     )),
                 )
             })
+            .when(
+                tasks.repeatable
+                    && matches!(
+                        tasks.phase,
+                        Phase::Running | Phase::Exited(_) | Phase::Cancelled | Phase::Failed(_)
+                    ),
+                |s| {
+                    let (label, command) = if tasks.busy() {
+                        ("Restart", "restartTask")
+                    } else {
+                        ("Rerun", "rerunTask")
+                    };
+                    s.child(button(colors, "task-repeat", label, false).on_click(
+                        cx.listener(move |this, _, w, cx| this.task_command(command, w, cx)),
+                    ))
+                },
+            )
             .when_else(
                 tasks.busy(),
                 |s| {

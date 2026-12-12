@@ -14,7 +14,10 @@ enum Phase {
     Idle,
     Review(u64, Box<Review>),
     Resolving(u64),
-    Running(&'static str),
+    Starting,
+    Running,
+    Restarting,
+    Stopping,
     Cancelled,
     Failed(&'static str),
     Exited(Option<i32>),
@@ -23,6 +26,7 @@ enum Phase {
 #[derive(Default)]
 pub(super) struct Tasks {
     phase: Phase,
+    repeatable: bool,
     name: String,
     lines: VecDeque<String>,
     scroll: UniformListScrollHandle,
@@ -44,11 +48,17 @@ impl Tasks {
     pub(super) fn busy(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Review(..) | Phase::Resolving(_) | Phase::Running(_)
+            Phase::Review(..)
+                | Phase::Resolving(_)
+                | Phase::Starting
+                | Phase::Running
+                | Phase::Restarting
+                | Phase::Stopping
         )
     }
 
     pub(super) fn disconnected(&mut self) {
+        self.repeatable = false;
         if self.busy() {
             self.phase = Phase::Failed("Task host disconnected");
         }
@@ -111,10 +121,23 @@ impl Workbench {
                 self.send(json!({"type":"cancelInput", "id":id}));
             } else if self.tasks.busy() {
                 self.send(json!({"type":"task", "op":"stop"}));
-                self.tasks.phase = Phase::Running("Stopping…");
+                self.tasks.phase = Phase::Stopping;
                 cx.notify();
             } else {
                 self.message("info", "No task is running.", cx);
+            }
+            return;
+        }
+        if command == "restartTask" {
+            if self.tasks.repeatable
+                && matches!(self.tasks.phase, Phase::Running)
+                && self.require_trust(cx)
+            {
+                self.send(json!({"type":"task", "op":"restart"}));
+                self.tasks.phase = Phase::Restarting;
+                cx.notify();
+            } else {
+                self.message("info", "No standalone task is running.", cx);
             }
             return;
         }
@@ -123,6 +146,10 @@ impl Workbench {
             return;
         }
         if !self.require_trust(cx) || (self.host.is_none() && !self.start_host(window, cx)) {
+            return;
+        }
+        if command == "rerunTask" {
+            self.send(json!({"type":"task", "op":"rerun"}));
             return;
         }
         let group = match command {
@@ -161,15 +188,21 @@ impl Workbench {
             Phase::Review(_, _) if !approved => Phase::Cancelled,
             Phase::Review(_, review) if review.input_command => Phase::Resolving(id),
             Phase::Review(_, review) if review.more => Phase::Idle,
-            _ => Phase::Running("Starting…"),
+            _ => Phase::Starting,
         };
         self.reply(id, approved, json!(approved));
         cx.notify();
     }
 
-    pub(super) fn task_event(&mut self, event: TaskEvent, cx: &mut Context<Self>) {
+    pub(super) fn task_event(
+        &mut self,
+        event: TaskEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let tasks = &mut self.tasks;
         match event {
+            TaskEvent::Reveal => return self.show_bottom(Bottom::Tasks, window, cx),
             TaskEvent::InputDone { id, ok } => {
                 if matches!(tasks.phase, Phase::Resolving(current) if current == id) {
                     tasks.phase = if ok { Phase::Idle } else { Phase::Cancelled };
@@ -182,9 +215,10 @@ impl Workbench {
                     tasks.phase = Phase::Cancelled;
                 }
             }
-            TaskEvent::Started { name } => {
+            TaskEvent::Started { name, repeatable } => {
+                tasks.repeatable = repeatable;
                 tasks.name = name;
-                tasks.phase = Phase::Running("Running");
+                tasks.phase = Phase::Running;
             }
             TaskEvent::Output { text } => tasks.append(&text),
             TaskEvent::Ended {

@@ -78,6 +78,29 @@ test('native task terminals launch the reviewed argv, stream UTF-8 diagnostics, 
   await h.stop();
 });
 
+test('a desktop restart cannot finish or open a new review until the native process exits', async t => {
+  const p = profile(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode/tasks.json'), JSON.stringify({
+    tasks: [{ label: 'Watch', type: 'process', command: 'watch' }],
+  }));
+  const h = await launch(t, p);
+  await approve(h);
+  const { id } = await terminal(h, 'open');
+  await terminal(h, 'show');
+  h.send({ type: 'task', op: 'restart' });
+  assert.equal((await terminal(h, 'stopTask')).id, id);
+  // The state queue remains responsive while the native process is stopping.
+  h.send({ type: 'terminal', op: 'close', id });
+  h.command('workbench.action.tasks.showTasks');
+  await task(h, 'reveal');
+  h.send({ type: 'terminal', id, op: 'exit', code: null });
+  assert.equal((await terminal(h, 'close')).id, id);
+  assert.equal((await task(h, 'ended')).cancelled, true);
+  h.result(await h.next('taskConfirm'), false, false);
+  await h.stop();
+});
+
 test('interactive CustomExecution receives input, reports dimensions and ends when its pane closes', async t => {
   const h = await launch(t, profile(t), resolve('test/terminal-fixture'));
   h.command('fixture.watch');

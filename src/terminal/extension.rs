@@ -80,6 +80,23 @@ impl Terminal {
         self.session.child.as_ref()?.process_id()
     }
 
+    pub fn process_task(&self) -> bool {
+        self.session.task && self.session.master.is_some()
+    }
+
+    pub fn stop_task(&mut self, cx: &mut Context<Self>) {
+        if self.process_task()
+            && let Some(stopped) = self.session.close()
+        {
+            cx.spawn(async move |this, cx| {
+                if stopped.recv().await.is_ok() {
+                    let _ = this.update(cx, |_, cx| cx.emit(TerminalEvent::Exit(None)));
+                }
+            })
+            .detach();
+        }
+    }
+
     pub fn write_data(&mut self, text: &str, cx: &mut Context<Self>) {
         if self.session.master.is_none() {
             self.session.parser.lock().unwrap().process(text.as_bytes());

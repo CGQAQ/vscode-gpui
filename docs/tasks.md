@@ -12,6 +12,24 @@ Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, a
 
 On Windows, shell tasks default to Windows PowerShell without a startup profile. Use a process task to pass arguments directly to an executable. **Stop** uses Windows taskkill to end the running task and its child processes. If taskkill is unavailable, only the launched process is stopped.
 
+## Repeat a task
+
+Choose **Tasks: Rerun Last Task** to repeat the last standalone task or group started during this extension host session. If the history is empty, the task picker opens. Choose **Tasks: Restart Running Task** to stop the current standalone run and review a fresh one. Both actions are available in the Tasks panel. A build owned by a debug session stays under debugger control.
+
+The workbench fetches configured and provider tasks again in the original folder. If the task is missing or ambiguous, select it again. For tasks created directly by an extension, the original execution definition supplies the next plan. Inputs and approvals are always requested again, including when `reevaluateOnRerun` is false.
+
+To restart a particular task from the keyboard, add a binding like this to your user `keybindings.json`. Replace `Watch` with the exact label. The shortcut leaves a different running task alone.
+
+```json
+{
+  "key": "ctrl+alt+r",
+  "command": "workbench.action.tasks.restartTask",
+  "args": "Watch"
+}
+```
+
+Use `workbench.action.tasks.runTask` with the same argument to start the task, or `workbench.action.tasks.reRunTask` without arguments to repeat the last one.
+
 ## Debug tasks
 
 In `.vscode/launch.json`, set `preLaunchTask` to a task label such as `Build`, a task definition, or `${defaultBuildTask}`. Use `postDebugTask` for a task to offer when the session finishes. Both go through command review, including their dependencies. A declined or cancelled prerequisite, nonzero exit, or error from a problem matcher stops the launch.

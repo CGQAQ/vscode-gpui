@@ -435,6 +435,11 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.view.extensions" => "extensions",
         "workbench.view.debug" => "debug.view",
         "workbench.action.tasks.runTask" => "runTask",
+        "workbench.action.tasks.reRunTask" => "rerunTask",
+        "workbench.action.tasks.restartTask" | "workbench.action.tasks.rerunAllRunningTasks" => {
+            "restartTask"
+        }
+        "workbench.action.tasks.showTasks" => "showTasks",
         "workbench.action.tasks.build" => "buildTask",
         "workbench.action.tasks.test" => "testTask",
         "workbench.action.tasks.terminate" => "stopTask",

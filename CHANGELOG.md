@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.158.0
+
+Add Rerun Last Task and Restart Running Task to the task panel, Command Palette, user shortcuts and extension commands. Resolve tasks again in their original folders, refresh dependencies and inputs, wait for the previous execution to end, and require a fresh review before launch.
+
 ## 0.157.0
 
 Route extension Save As requests through native destination dialogs for open text, provider, notebook and custom editors. Queue them with other modal requests, recheck the model after the prompt and wait for provider completion. Include dirty untitled drafts when requested by Save All.

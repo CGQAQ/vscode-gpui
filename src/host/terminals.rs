@@ -77,5 +77,6 @@ pub enum Action {
     Title {
         name: String,
     },
+    StopTask,
     Close,
 }

@@ -43,7 +43,7 @@ export function createTaskTerminals({ allocate, api, close, emit, start, input, 
       if (cancelled) job.cancelled = true;
       if (!term.closed) {
         if (options.close === true || job.cancelled || error) {
-          await close(term, reason.Process, code);
+          await close(term, term.stopping ?? reason.Process, code);
         } else {
           const message = code ? 'Exited with code ' + code : 'Completed';
           emit(term, 'title', { name: task.name + ' · ' + message });

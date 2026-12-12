@@ -246,6 +246,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("output.level", "Output: Set Log Level…", ""),
     ("output.lock", "Output: Toggle Auto Scrolling", ""),
     ("runTask", "Tasks: Run Task", ""),
+    ("rerunTask", "Tasks: Rerun Last Task", ""),
+    ("restartTask", "Tasks: Restart Running Task", ""),
     ("buildTask", "Tasks: Run Build Task", "cmd-shift-b"),
     ("testTask", "Tasks: Run Test Task", ""),
     ("stopTask", "Tasks: Terminate Task", ""),
@@ -1213,9 +1215,8 @@ impl Workbench {
                 self.sync_terminal_selection();
                 self.focus_editor(window, cx);
             }
-            "runTask" | "buildTask" | "testTask" | "stopTask" | "showTasks" => {
-                self.task_command(cmd.0, window, cx)
-            }
+            "runTask" | "rerunTask" | "restartTask" | "buildTask" | "testTask" | "stopTask"
+            | "showTasks" => self.task_command(cmd.0, window, cx),
             id if id.starts_with("workbench.action.terminal.") => {
                 self.terminal_command(id, window, cx)
             }

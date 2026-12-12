@@ -207,20 +207,22 @@ impl Session {
         changed
     }
 
-    fn close(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let task = self.task;
-            // Some platforms give the shell a grace period after SIGHUP.
-            thread::spawn(move || {
-                if let Ok(None) = child.try_wait() {
-                    if task {
-                        stop_task_tree(child.as_ref());
-                    }
-                    let _ = child.kill();
+    fn close(&mut self) -> Option<async_channel::Receiver<()>> {
+        let mut child = self.child.take()?;
+        let task = self.task;
+        let (done, stopped) = async_channel::bounded(1);
+        // Some platforms give the shell a grace period after SIGHUP.
+        thread::spawn(move || {
+            if let Ok(None) = child.try_wait() {
+                if task {
+                    stop_task_tree(child.as_ref());
                 }
-                let _ = child.wait();
-            });
-        }
+                let _ = child.kill();
+            }
+            let _ = child.wait();
+            let _ = done.try_send(());
+        });
+        Some(stopped)
     }
 }
 
@@ -351,6 +353,11 @@ impl Terminal {
             // and report the real exit status before starting dependencies.
             loop {
                 let waiting = this.update(cx, |this, cx| {
+                    // Explicit cancellation owns the child until the process
+                    // has been reaped. EOF can arrive before that completes.
+                    if this.session.task && this.session.child.is_none() {
+                        return false;
+                    }
                     let status = this.session.child.as_mut().map(|child| child.try_wait());
                     if this.session.task && matches!(status, Some(Ok(None))) {
                         return true;

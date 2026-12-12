@@ -706,7 +706,20 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let task_filter = arg.is_some()
+            && matches!(
+                id,
+                "workbench.action.tasks.runTask"
+                    | "workbench.action.tasks.terminate"
+                    | "workbench.action.tasks.restartTask"
+            );
+        if task_filter
+            && (!self.require_trust(cx) || (self.host.is_none() && !self.start_host(window, cx)))
+        {
+            return;
+        }
         if let Some(native) = user::alias(id)
+            && !task_filter
             && !(id == "editor.action.insertSnippet" && arg.is_some())
         {
             self.command(&Cmd(native), window, cx);

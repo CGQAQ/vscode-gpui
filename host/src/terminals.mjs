@@ -60,6 +60,15 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
 
   async function close(term, reason, code) {
     if (!term || term.closed) return;
+    // Cancelling a desktop task is asynchronous. Keep its entry until
+    // the workbench has reaped the child, even for a user-closed tab.
+    if (term.desktopTask && term.opened && !term.custom && !term.finished && reason !== Reason.Process) {
+      if (term.stopping === undefined) {
+        term.stopping = reason;
+        emit(term, 'stopTask');
+      }
+      return;
+    }
     term.closed = true;
     term.onClose?.();
     entries.delete(term.id);
@@ -247,7 +256,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
       if (op === 'select') return select(term);
       if (!term || term.task && !term.desktopTask) return;
       if (term.desktopTask) {
-        if (op === 'exit') return term.finish?.(event.code, false, event.error);
+        if (op === 'exit') return term.finish?.(event.code, term.stopping !== undefined, event.error);
         if (op === 'pid' && !term.finished) await term.processId(event.pid);
         if (op === 'shellOutput' && typeof event.data === 'string') return term.output?.(event.data);
       }

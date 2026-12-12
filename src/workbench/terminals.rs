@@ -347,6 +347,11 @@ impl Workbench {
         };
         if let Some(host) = id.host() {
             self.send(json!({"type":"terminal","id":host,"op":"close"}));
+            // Keep the task subscription alive through the native exit event.
+            // The host will close the pane after acknowledging termination.
+            if self.terminals.panes[&id].terminal.read(cx).process_task() {
+                return;
+            }
         }
         self.remove_terminal(id, true, window, cx);
     }
@@ -511,6 +516,11 @@ impl Workbench {
             Action::Title { name } => {
                 if let Some(pane) = self.terminals.panes.get_mut(&key) {
                     pane.name = name;
+                }
+            }
+            Action::StopTask => {
+                if let Some(pane) = pane {
+                    pane.terminal.update(cx, |term, cx| term.stop_task(cx));
                 }
             }
             Action::Close => self.remove_terminal(key, false, window, cx),

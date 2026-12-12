@@ -1,3 +1,4 @@
+import { matchesTask, refreshTask, rememberTask } from './repeat.mjs';
 import { createHash } from 'node:crypto';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
@@ -12,6 +13,8 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
   const api = ext.ExtHostTask;
   const providers = new Map();
   const known = new Map();
+  const discovered = new WeakSet();
+  let previous, repeating;
   const catalogs = new WeakMap();
   const definitions = extensions.flatMap(e => e.contributes?.taskDefinitions ?? []);
   const emit = event => send({ type: 'task', event });
@@ -62,6 +65,7 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
     for (const task of collected) {
       task._id ??= fingerprint(task);
       known.set(task._id, task);
+      discovered.add(task);
       result.set(task._id, task);
     }
     // Preserve handles returned by recent fetchTasks calls across refreshes.
@@ -121,14 +125,19 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
       throw new Error('Task execution was not approved');
     }
     job.started = true;
+    if (!job.phase) {
+      const task = job.execution.task;
+      previous = rememberTask(task, discovered.has(task));
+    }
     let outcome;
     const done = runGroup(job, api, event => {
       if (event.op === 'ended') outcome = event;
-      emit(event);
+      emit(event.op === 'started' ? { ...event, repeatable: !job.phase } : event);
     }, terminals).then(() => outcome).finally(() => {
       job.cancel?.dispose();
       current = undefined;
     });
+    job.done = done;
     return { job, done };
   }
 
@@ -174,10 +183,57 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
     return true;
   }
 
-  async function choose(group, label) {
+  async function repeat(restart, filter) {
+    if (repeating || disconnected) return;
+    const running = current;
+    if (restart) {
+      if (!running?.started || running.phase || !matchesTask(running.execution.task, filter)) {
+        send({ type: 'message', level: 'info', text: 'No matching standalone task is running.' });
+        return;
+      }
+    } else if (running) {
+      send({ type: 'message', level: 'info', text: 'A task is active. Use Restart Running Task to restart it.' });
+      return;
+    }
+    if (!previous) return choose();
+    const saved = previous;
+    const ticket = repeating = {};
+    try {
+      if (running) {
+        await stopGroup(running);
+        await running.done;
+      }
+      if (disconnected || current || repeating !== ticket || previous !== saved) return;
+      const task = await refreshTask(saved, fetchTasks);
+      if (disconnected || current || repeating !== ticket || previous !== saved) return;
+      if (!task) {
+        send({ type: 'message', level: 'warn',
+          text: 'Cannot uniquely identify “' + saved.name + '” in its original workspace folder. Choose a task again.' });
+        return;
+      }
+      if (await prepare(task)) execute(task);
+    } finally {
+      if (repeating === ticket) repeating = undefined;
+    }
+  }
+
+  function stopCurrent(filter) {
+    if (current && filter !== 'terminateAll' && !matchesTask(current.execution.task, filter)) return;
+    repeating = undefined;
+    return stopGroup(current);
+  }
+
+  async function choose(group, filter) {
     if (current) throw new Error('Finish the current task first');
-    const available = (await fetchTasks()).filter(task =>
-      (!group || task.group?._id === group) && (!label || task.name === label));
+    let available = (await fetchTasks()).filter(task => !group || task.group?._id === group);
+    if (filter) {
+      const exact = available.filter(task => matchesTask(task, filter));
+      if (exact.length === 1) {
+        if (await prepare(exact[0])) execute(exact[0]);
+        return;
+      }
+      available = exact.length ? exact : available.filter(task => matchesTask(task, filter, true));
+    }
     if (!available.length) {
       send({ type: 'message', level: 'info', text: 'No matching tasks. Add tasks to .vscode/tasks.json or load a task provider.' });
       return;
@@ -200,8 +256,19 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
 
   return {
     choose, runDebugTask,
+    commands: new Map([
+      ['workbench.action.tasks.runTask', filter => choose(undefined, filter)],
+      ['workbench.action.tasks.build', () => choose('build')],
+      ['workbench.action.tasks.test', () => choose('test')],
+      ['workbench.action.tasks.reRunTask', () => repeat(false)],
+      ['workbench.action.tasks.restartTask', filter => repeat(true, filter)],
+      ['workbench.action.tasks.rerunAllRunningTasks', () => repeat(true)],
+      ['workbench.action.tasks.showTasks', () => emit({ op: 'reveal' })],
+      ['workbench.action.tasks.terminate', stopCurrent],
+    ]),
     handle(event) {
-      if (event.op === 'stop') return stopGroup(current);
+      if (event.op === 'stop') return stopCurrent();
+      if (event.op === 'rerun' || event.op === 'restart') dispatch(repeat(event.op === 'restart'));
       if (event.op === 'pick') dispatch(choose(event.group));
     },
     shutdown() {
