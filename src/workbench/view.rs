@@ -21,6 +21,47 @@ fn col() -> Div {
 fn spacer() -> Div {
     div().flex_1()
 }
+fn badge_label(value: u64) -> String {
+    match value {
+        0..=999 => value.to_string(),
+        _ if value.is_multiple_of(1000) => format!("{}K", value / 1000),
+        _ => format!("{}K+", value / 1000),
+    }
+}
+
+fn count_badge(value: u64, colors: theme::Palette) -> Div {
+    row()
+        .flex_shrink_0()
+        .h(px(16.))
+        .min_w(px(16.))
+        .max_w(px(40.))
+        .px(px(4.))
+        .justify_center()
+        .rounded_full()
+        .bg(rgb(colors.badge))
+        .text_size(px(10.))
+        .text_color(rgb(colors.badge_text))
+        .child(div().truncate().child(badge_label(value)))
+}
+
+fn view_tooltip(mut title: String, view: &WebPane) -> String {
+    if let Some(description) = &view.description
+        && !description.is_empty()
+    {
+        title.push_str(" · ");
+        title.push_str(description);
+    }
+    if let Some(badge) = &view.badge {
+        title.push_str(" · ");
+        if badge.tooltip.is_empty() {
+            title.push_str(&badge.value.to_string());
+        } else {
+            title.push_str(&badge.tooltip);
+        }
+    }
+    title
+}
+
 fn icon(glyph: &[u8], size: f32, tint: u32) -> gpui::Svg {
     gpui::svg()
         .data(glyph)
@@ -172,7 +213,19 @@ impl Workbench {
                             "Toggle Secondary Side Bar",
                             cx,
                         )
-                        .when(self.secondary.visible, |s| s.bg(rgb(colors.hover))),
+                        .relative()
+                        .when(self.secondary.visible, |s| s.bg(rgb(colors.hover)))
+                        .when(!self.secondary.visible, |s| {
+                            let count = self.secondary_badge_count();
+                            s.when(count > 0, |s| {
+                                s.child(
+                                    count_badge(count, colors)
+                                        .absolute()
+                                        .right(px(-5.))
+                                        .bottom(px(-4.)),
+                                )
+                            })
+                        }),
                     ),
             )
     }
@@ -230,19 +283,10 @@ impl Workbench {
                     ))
                     .when(side == Sidebar::Git && !self.git.changes.is_empty(), |s| {
                         s.child(
-                            row()
+                            count_badge(self.git.changes.len() as u64, colors)
                                 .absolute()
                                 .right(px(5.))
-                                .bottom(px(6.))
-                                .h(px(16.))
-                                .min_w(px(16.))
-                                .px(px(4.))
-                                .justify_center()
-                                .rounded_full()
-                                .bg(rgb(colors.accent))
-                                .text_size(px(10.))
-                                .text_color(rgb(colors.activity_text))
-                                .child(self.git.changes.len().to_string()),
+                                .bottom(px(6.)),
                         )
                     })
                     .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
@@ -260,16 +304,28 @@ impl Workbench {
             .iter()
             .enumerate()
             .filter(|(_, view)| view.secondary.is_none())
-            .map(|(ix, view)| (Sidebar::Contributed(ix), view.title.clone(), icons::PREVIEW));
-        let trees =
-            self.trees.iter().enumerate().map(|(ix, (tree, _))| {
-                (Sidebar::Tree(ix), tree.title.clone(), icons::FOLDER_OPENED)
+            .map(|(ix, view)| {
+                (
+                    Sidebar::Contributed(ix),
+                    view_tooltip(view.title.clone(), view),
+                    icons::PREVIEW,
+                    view.badge.as_ref().map(|badge| badge.value),
+                )
             });
-        for (ix, (side, title, glyph)) in webviews.chain(trees).enumerate() {
+        let trees = self.trees.iter().enumerate().map(|(ix, (tree, _))| {
+            (
+                Sidebar::Tree(ix),
+                tree.title.clone(),
+                icons::FOLDER_OPENED,
+                None,
+            )
+        });
+        for (ix, (side, title, glyph, badge)) in webviews.chain(trees).enumerate() {
             let active = self.sidebar_visible && self.sidebar == side;
             rail = rail.child(
                 row()
                     .id(("view", ix))
+                    .relative()
                     .w_full()
                     .h(px(48.))
                     .border_l_2()
@@ -289,6 +345,14 @@ impl Workbench {
                             colors.activity_dim
                         },
                     ))
+                    .when_some(badge, |s, count| {
+                        s.child(
+                            count_badge(count, colors)
+                                .absolute()
+                                .right(px(5.))
+                                .bottom(px(6.)),
+                        )
+                    })
                     .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if active {
@@ -315,6 +379,10 @@ impl Workbench {
 
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
+        let description = match self.sidebar {
+            Sidebar::Contributed(ix) => self.views[ix].description.as_ref(),
+            _ => None,
+        };
         let (title, body) = match self.sidebar {
             Sidebar::Explorer => ("EXPLORER", self.tree(cx)),
             Sidebar::Search => ("SEARCH", self.search_results(cx)),
@@ -348,6 +416,16 @@ impl Workbench {
                     .pr(px(8.))
                     .gap(px(2.))
                     .child(div().text_size(px(11.)).truncate().child(title.to_string()))
+                    .when_some(description, |s, text| {
+                        s.child(
+                            div()
+                                .ml(px(5.))
+                                .text_size(px(11.))
+                                .text_color(rgb(colors.dim))
+                                .truncate()
+                                .child(text.clone()),
+                        )
+                    })
                     .child(spacer())
                     .when(self.sidebar == Sidebar::Explorer, |s| {
                         s.child(tool("new", icons::NEW_FILE, "New Text File", cx))
@@ -764,9 +842,13 @@ impl Workbench {
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Custom(editor) => area.child(editor.view(cx)),
             Tab::Notebook(book) => area.child(book.render(cx)),
-            Tab::Web(WebPane { panel, .. }) => {
-                area.child(div().flex_1().min_h_0().size_full().child(panel.element()))
-            }
+            Tab::Web(view) => area.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .size_full()
+                    .child(view.panel.element()),
+            ),
             Tab::Doc(doc) => {
                 let mut crumbs = row()
                     .h(px(23.))

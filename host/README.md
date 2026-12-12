@@ -48,7 +48,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | [Notebooks](../docs/notebooks.md) | Serializers, documents, editable cells, controllers, execution, cancellation and plain text output |
 | Custom editors | Local text and binary models, selectors, Reopen Editor With, save, undo and redo |
 | [Debugging](../examples/counter-debug) | One local DAP session, executable and inline adapters, initial configuration and resolution providers, descriptor and tracker factories, session events, custom requests, source breakpoints, stack frames, variables, stepping and evaluation |
-| Webviews | Panels, contributed views via `<viewId>.focus` in either side bar, secondary view title actions, script options, local resource roots, JSON and binary messages, visibility, reveal and disposal |
+| Webviews | Panels, contributed views via `<viewId>.focus` in either side bar, dynamic titles, descriptions and badges, secondary view title actions, script options, local resource roots, JSON and binary messages, visibility, reveal and disposal |
 
 User settings live under `CODE_GPUI_DATA_DIR/settings.json` and workspace settings under `.vscode/settings.json`. Extensions can update both and receive configuration change events. These settings feed the extension API. Native editor preferences are separate. File watchers coalesce bursts of changes. Where recursive OS events are unavailable, a polling fallback checks up to 5,000 entries and skips `.git`, `target` and `node_modules`. Rapid changes and atomic replacements can be coalesced or classified as creates.
 
@@ -114,6 +114,7 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `secondaryBar` | `visible?` sets visibility or toggles the secondary side bar when omitted |
 | `openExternal` | `requestId, url` asks for approval to open an HTTPS link in the system browser |
 | `panel` | `id, title, html, enableScripts, roots, viewId?, secondary?` creates or updates a webview |
+| `viewMetadata` | `id, title, description, badge` updates a sidebar view without reloading it. `badge` holds `value, tooltip`. A null description or badge clears it |
 | `postMessage`, `reveal`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |
 | `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
 | `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |

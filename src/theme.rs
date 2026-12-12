@@ -48,6 +48,8 @@ pub struct Palette {
     pub activity: u32,
     pub activity_text: u32,
     pub activity_dim: u32,
+    pub badge: u32,
+    pub badge_text: u32,
     pub panel: u32,
     pub status: u32,
     pub status_text: u32,
@@ -148,6 +150,11 @@ impl ColorTheme {
         let bright = defaults(0xf2f2f2, 0x1f1f1f);
         let title = self.color("titleBar.activeBackground", chrome, chrome);
         let activity = self.color("activityBar.background", chrome, chrome);
+        let badge = self.color(
+            "activityBarBadge.background",
+            defaults(0x0078d4, 0x005fb8),
+            activity,
+        );
         let status = self.color("statusBar.background", chrome, chrome);
         let panel = self.color("panel.background", chrome, editor);
         let active = c("quickInputList.focusBackground", 0x04395e, 0x0060c0);
@@ -170,6 +177,12 @@ impl ColorTheme {
             sidebar: chrome,
             sidebar_text: self.color("sideBar.foreground", foreground(text, chrome), chrome),
             activity,
+            badge,
+            badge_text: self.color(
+                "activityBarBadge.foreground",
+                foreground(0xffffff, badge),
+                badge,
+            ),
             activity_text: self.color(
                 "activityBar.foreground",
                 foreground(bright, activity),

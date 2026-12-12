@@ -55,6 +55,44 @@ test('Secondary manifests, extension focus commands, toolbar actions and context
   await h.stop();
 });
 
+test('Webview view title, description and badge snapshots update without reloading the page', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command('test.secondary.focus');
+  const { id, title } = await h.next('panel');
+  const update = (...args) => h.send({ type: 'command', id: 'test.setViewBadge', args });
+  const initial = {
+    type: 'viewMetadata', id, title, description: 'Workspace', badge: { value: 3, tooltip: '3 pending items' },
+  };
+  assert.deepEqual(await h.next('viewMetadata'), initial);
+  update(7, '7 pending items', 'Updated', 'Inbox');
+  const changed = { ...initial, description: 'Updated' };
+  assert.deepEqual(await h.next('viewMetadata'), changed);
+  changed.badge = { value: 7, tooltip: '7 pending items' };
+  assert.deepEqual(await h.next('viewMetadata'), changed);
+  changed.title = 'Inbox';
+  assert.deepEqual(await h.next('viewMetadata'), changed);
+  update();
+  assert.deepEqual(await h.next('viewMetadata'), { ...changed, description: null });
+  const cleared = { ...initial, description: null, badge: null };
+  assert.deepEqual(await h.next('viewMetadata'), { ...cleared, title: 'Inbox' });
+  update(null, null, null, null);
+  assert.deepEqual(await h.next('viewMetadata'), cleared);
+  update(0, 123);
+  assert.deepEqual(await h.next('viewMetadata'), { ...cleared, badge: { value: 0, tooltip: '' } });
+  update(-1);
+  assert.deepEqual(await h.next('viewMetadata'), cleared);
+  h.send({ type: 'webviewMessage', id, message: { type: 'ping' } });
+  assert.deepEqual(await h.next('postMessage'), { type: 'postMessage', id, message: { type: 'pong' } });
+
+  // Any extra panel event triggered by a setter would still be in the queue.
+  h.send({ type: 'dispose', id });
+  h.command('test.secondary.focus');
+  const reopened = await h.next('panel');
+  assert.notEqual(reopened.id, id);
+  assert.deepEqual(await h.next('viewMetadata'), { ...initial, id: reopened.id });
+  await h.stop();
+});
+
 test('Primary and secondary views stay visible independently and retain a live message channel', async t => {
   const h = await launch(t, project(t), fixture, resolve('test/fixture'));
   h.command('test.view.focus');

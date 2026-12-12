@@ -16,6 +16,21 @@ export function createPanels({ ext, send, workspace }) {
   const panels = new Map();
   const providers = new Map();
   let focused;
+
+  // A provider may set all three header fields before supplying its HTML.
+  // Publish the initial snapshot after the native view exists. Later changes
+  // must leave the loaded page, focus and message channel alone.
+  function metadata(id, changes) {
+    const panel = panels.get(id);
+    if (!panel?.viewId) return;
+    Object.assign(panel, changes);
+    panel.pendingMetadata = !panel.published;
+    if (panel.published) {
+      const { title, description = null, badge = null } = panel;
+      send({ type: 'viewMetadata', id, title, description, badge });
+    }
+  }
+
   function update(id, changes, reveal = false) {
     const panel = panels.get(id);
     if (!panel) return;
@@ -28,6 +43,7 @@ export function createPanels({ ext, send, workspace }) {
       roots: (options.localResourceRoots || []).filter(uri => uri.scheme === 'file' && !uri.authority).map(filePath),
     });
     panel.published = true;
+    if (panel.pendingMetadata) metadata(id, {});
   }
 
   function create(id, panel) {
@@ -112,7 +128,17 @@ export function createPanels({ ext, send, workspace }) {
       MainThreadWebviewViews: {
         $registerWebviewViewProvider(extension, viewId) { providers.set(viewId, extension); },
         $unregisterWebviewViewProvider(viewId) { providers.delete(viewId); },
-        $setWebviewViewTitle(id, value) { update(id, { title: value ?? panels.get(id)?.defaultTitle }); },
+        $setWebviewViewTitle(id, title) {
+          metadata(id, { title: typeof title === 'string' ? title : panels.get(id)?.defaultTitle });
+        },
+        $setWebviewViewDescription(id, description) {
+          metadata(id, { description: typeof description === 'string' ? description : null });
+        },
+        $setWebviewViewBadge(id, badge) {
+          const { value, tooltip } = badge ?? {};
+          metadata(id, { badge: Number.isSafeInteger(value) && value >= 0
+            ? { value, tooltip: typeof tooltip === 'string' ? tooltip : '' } : null });
+        },
         $show: reveal,
       },
       MainThreadWebviews: {

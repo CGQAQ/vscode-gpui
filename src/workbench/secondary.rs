@@ -24,10 +24,22 @@ impl Default for Secondary {
 
 impl Workbench {
     pub(super) fn secondary_pane(&self) -> Option<&WebPane> {
-        let id = self.secondary.selected.as_ref()?;
+        self.secondary_view(self.secondary.selected.as_deref()?)
+    }
+
+    pub(super) fn secondary_view(&self, id: &str) -> Option<&WebPane> {
         self.views
             .iter()
-            .find(|view| view.secondary.as_ref() == Some(id))
+            .find(|view| view.secondary.as_deref() == Some(id))
+    }
+
+    pub(super) fn secondary_badge_count(&self) -> u64 {
+        self.secondary
+            .views
+            .iter()
+            .filter_map(|view| self.secondary_view(&view.view_id)?.badge.as_ref())
+            .map(|badge| badge.value)
+            .fold(0, u64::saturating_add)
     }
 
     pub(super) fn secondary_views(

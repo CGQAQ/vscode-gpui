@@ -464,6 +464,19 @@ impl Workbench {
             Event::SecondaryBar { visible } => {
                 self.set_secondary(visible.unwrap_or(!self.secondary.visible), window, cx)
             }
+            Event::ViewMetadata {
+                id,
+                title,
+                description,
+                badge,
+            } => {
+                // An inactive view can report new activity without being revealed.
+                if let Some(view) = self.views.iter_mut().find(|v| v.id == id) {
+                    view.title = title;
+                    view.description = description;
+                    view.badge = badge.filter(|b| b.value > 0);
+                }
+            }
             Event::Panel {
                 secondary,
                 custom,
@@ -517,6 +530,9 @@ impl Workbench {
                         secondary: view_id.clone().filter(|_| secondary),
                         id,
                         title,
+                        // The view survives a change of WebKit resource roots or permissions.
+                        description: side.and_then(|ix| self.views[ix].description.take()),
+                        badge: side.and_then(|ix| self.views[ix].badge.take()),
                         panel,
                         scripts: enable_scripts,
                         roots,
@@ -538,7 +554,7 @@ impl Workbench {
                         self.views.push(pane);
                         self.reveal_view(self.views.len() - 1, window, cx);
                     } else {
-                        self.tabs.push(Tab::Web(pane));
+                        self.tabs.push(Tab::Web(Box::new(pane)));
                         self.activate(self.tabs.len() - 1, false, window, cx);
                     }
                 }

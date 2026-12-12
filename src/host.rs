@@ -92,6 +92,12 @@ pub struct SecondaryView {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct ViewBadge {
+    pub value: u64,
+    pub tooltip: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct TreeRow {
     pub handle: String,
     pub label: String,
@@ -251,6 +257,12 @@ pub enum Event {
     },
     SecondaryBar {
         visible: Option<bool>,
+    },
+    ViewMetadata {
+        id: String,
+        title: String,
+        description: Option<String>,
+        badge: Option<ViewBadge>,
     },
     Panel {
         #[serde(default)]

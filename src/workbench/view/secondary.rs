@@ -17,18 +17,21 @@ impl Workbench {
         for view in &bar.views {
             let id = view.view_id.clone();
             let selected = Some(&id) == bar.selected.as_ref();
-            let label = if selected {
-                pane.map(|v| v.title.as_str())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(&view.title)
-            } else {
-                &view.title
-            };
-            let tooltip = format!("{} · {}", view.title, view.extension_id);
+            let loaded = self.secondary_view(&id);
+            let label = loaded
+                .map(|v| v.title.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&view.title);
+            let mut tooltip = format!("{label} · {}", view.extension_id);
+            if let Some(view) = loaded {
+                tooltip = view_tooltip(tooltip, view);
+            }
             tabs = tabs.child(
                 row()
                     .id(SharedString::from(format!("secondary-{id}")))
                     .h_full()
+                    .max_w(relative(1.))
+                    .gap(px(6.))
                     .flex_shrink_0()
                     .cursor_pointer()
                     .text_size(px(11.))
@@ -41,7 +44,25 @@ impl Workbench {
                         s.border_b_1().border_color(rgb(colors.accent))
                     })
                     .hover(|s| s.text_color(rgb(colors.bright)))
-                    .child(div().max_w(px(240.)).truncate().child(label.to_uppercase()))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w(px(240.))
+                            .truncate()
+                            .child(label.to_uppercase()),
+                    )
+                    .when_some(loaded.and_then(|v| v.badge.as_ref()), |s, badge| {
+                        s.child(count_badge(badge.value, colors))
+                    })
+                    .when_some(loaded.and_then(|v| v.description.as_ref()), |s, text| {
+                        s.child(
+                            div()
+                                .max_w(px(110.))
+                                .truncate()
+                                .text_color(rgb(colors.dim))
+                                .child(text.clone()),
+                        )
+                    })
                     .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
                     .on_click(cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx))),
             );

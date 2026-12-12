@@ -5,6 +5,13 @@ exports.activate = async context => {
   const execute = commands.executeCommand;
   register('test.openSidebar', () => execute('workbench.view.extension.test-sidebar'));
   register('test.sidebarAction', () => window.showInformationMessage('New session requested'));
+  let activeView;
+  register('test.setViewBadge', (value, tooltip, description, title) => {
+    if (!activeView) return;
+    activeView.description = description ?? undefined;
+    activeView.badge = value == null ? undefined : { value, tooltip };
+    if (title !== undefined) activeView.title = title ?? undefined;
+  });
   register('test.hideSidebar', (key, value) => execute('setContext', key, value));
   register('test.external', async url => window.showInformationMessage(JSON.stringify(await env.openExternal(Uri.parse(url)))));
   register('test.resources', async () => {
@@ -31,6 +38,10 @@ exports.activate = async context => {
   )));
   context.subscriptions.push(window.registerWebviewViewProvider('test.secondary', {
     resolveWebviewView(view) {
+      activeView = view;
+      view.onDidDispose(() => { activeView = undefined; });
+      view.description = 'Workspace';
+      view.badge = { value: 3, tooltip: '3 pending items' };
       view.webview.options = { enableScripts: true };
       view.webview.onDidReceiveMessage(async message => {
         if (message.type === 'binary' && message.data instanceof Uint8Array) {

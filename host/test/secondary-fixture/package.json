@@ -18,6 +18,7 @@
     "commands": [
       { "command": "test.openSidebar", "title": "Open Test Sidebar" },
       { "command": "test.sidebarAction", "title": "New Session" },
+      { "command": "test.setViewBadge", "title": "Set Test View Badge" },
       { "command": "test.hideSidebar", "title": "Hide View" },
       { "command": "test.resources", "title": "Inspect extension resources" },
       { "command": "test.external", "title": "Open external URL" },

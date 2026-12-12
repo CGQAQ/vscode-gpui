@@ -150,6 +150,8 @@ struct WebPane {
     secondary: Option<String>,
     id: String,
     title: String,
+    description: Option<String>,
+    badge: Option<host::ViewBadge>,
     panel: Panel,
     scripts: bool,
     roots: Vec<PathBuf>,
@@ -158,7 +160,7 @@ struct WebPane {
 enum Tab {
     Doc(Box<Document>),
     Extension(Box<details::ExtensionPage>),
-    Web(WebPane),
+    Web(Box<WebPane>),
     Custom(Box<custom::CustomEditor>),
     Notebook(Box<notebook::Notebook>),
 }

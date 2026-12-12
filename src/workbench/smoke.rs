@@ -334,16 +334,35 @@ async fn exercise(
         .any(|s| s.contains("Secondary view connected")));
     let secondary_id = view.read_with(cx, |a, _| {
         assert!(matches!(a.sidebar, Sidebar::Contributed(_)) && a.sidebar_visible);
-        a.secondary_pane().unwrap().id.clone()
+        let pane = a.secondary_pane().unwrap();
+        assert_eq!(pane.description.as_deref(), Some("Workspace"));
+        assert_eq!(pane.badge.as_ref().unwrap().value, 3);
+        pane.id.clone()
     });
+    draw(cx, "secondary-badge");
     key(cx, "cmd-alt-b");
     wait_for!(|a: &Workbench, _: &App| !a.secondary.visible
         && a.output
             .iter()
             .any(|s| s.contains("Secondary visible false")));
+    view.read_with(cx, |a, _| {
+        a.send(json!({"type":"command","id":"test.setViewBadge","args":[7,"7 pending items","Updated"]}))
+    });
+    wait_for!(|a: &Workbench, _: &App| !a.secondary.visible && a.secondary_badge_count() == 7);
+    draw(cx, "secondary-badge-hidden");
     view.read_with(cx, |a, _| a.execute("test.openSidebar"));
     wait_for!(|a: &Workbench, _: &App| a.secondary.visible
         && a.secondary_pane().is_some_and(|p| p.id == secondary_id));
+    view.read_with(cx, |a, _| {
+        let pane = a.secondary_pane().unwrap();
+        assert_eq!(pane.description.as_deref(), Some("Updated"));
+        assert_eq!(pane.badge.as_ref().unwrap().tooltip, "7 pending items");
+        a.execute("test.setViewBadge");
+    });
+    wait_for!(|a: &Workbench, _: &App| a.secondary.visible
+        && a.secondary_pane()
+            .is_some_and(|p| p.id == secondary_id && p.badge.is_none() && p.description.is_none()));
+    println!("Verified webview badges and descriptions on initial load, hidden update and clear.");
     key(cx, "cmd-alt-b");
     wait_for!(|a: &Workbench, _: &App| !a.secondary.visible);
     println!(

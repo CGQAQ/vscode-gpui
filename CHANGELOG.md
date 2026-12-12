@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.18.2
+
+Fixed the missing `$setWebviewViewBadge` and `$setWebviewViewDescription` handlers. Extension views can change counts, tooltips, descriptions and titles without reloading the webview.
+
 ## 0.18.1
 
 Removed the command links beneath each loaded extension in the Extensions sidebar. Commands remain available through the Command Palette and their assigned shortcuts.
