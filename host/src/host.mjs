@@ -102,7 +102,7 @@ const tasks = createTasks({ ext, activate, workspace: init.workspace, terminals,
   activeFile: docs.activeFile, send, request, report, dispatch });
 
 const testing = createTesting({ ext, activate, send, dispatch });
-const debug = createDebug({ ext, init, docs, request, send, report, workspace, activate });
+const debug = createDebug({ ext, init, docs, request, send, report, workspace: init.workspace, activate });
 const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send });
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));

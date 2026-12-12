@@ -36,6 +36,12 @@ exports.activate = context => {
   let changed;
   context.subscriptions.push(
     debug.registerDebugConfigurationProvider('inline', {
+      resolveDebugConfiguration(folder, config) {
+        return { ...config, rawScope: folder?.name ?? null, unresolved: config.program?.includes('${') };
+      },
+      resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
+        return { ...config, resolvedScope: folder?.name ?? null, after: config.program };
+      },
       provideDebugConfigurations(folder) {
         const uri = vscode.Uri.joinPath(folder.uri, 'test.js');
         debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(1, 0)))]);
@@ -49,6 +55,14 @@ exports.activate = context => {
       },
     }),
     debug.onDidChangeBreakpoints(event => { if (event.changed.length) changed = event.changed[0]; }),
+    commands.registerCommand('inline.startSecond', () =>
+      debug.startDebugging(vscode.workspace.workspaceFolders[1], 'Launch')),
+    commands.registerCommand('inline.scope', () => {
+      const session = debug.activeDebugSession;
+      return window.showInformationMessage(JSON.stringify({
+        folder: session.workspaceFolder?.name ?? null, ...session.configuration,
+      }));
+    }),
     commands.registerCommand('inline.changes', () => window.showInformationMessage(JSON.stringify({
       changed: changed === debug.breakpoints[0], logMessage: changed?.logMessage,
     }))),

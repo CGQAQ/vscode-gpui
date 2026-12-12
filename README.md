@@ -48,7 +48,7 @@ Changing extensions restarts the host and closes its panels and terminals. Close
 
 Use **File → Open Workspace from File…** to open a local `.code-workspace` file. To group folders without a file, select several in **Open Folder…** or pass them together on the command line. For example, run `code-gpui ./api ./web`.
 
-[Tasks](docs/tasks.md) can come from any folder or from a saved workspace. Explorer shows folder names in workspace order. Search, Replace and Quick Open include each nested folder once. Relative paths and local file URIs are supported. Reopen the workspace to apply edits to its folder list. Trust, installed extensions and recovery are separate from each individual folder.
+[Tasks](docs/tasks.md) and launch configurations can come from any folder or from a saved workspace. Press **F5** to choose a launch target. A folder launch starts in its own folder by default. A workspace launch starts next to the workspace file and uses explicit names such as `${workspaceFolder:Web}`. Explorer shows folder names in workspace order. Search, Replace and Quick Open include each nested folder once. Relative paths and local file URIs are supported. Reopen the workspace to apply edits to its folder list. Trust, installed extensions and recovery are separate from each individual folder.
 
 ## Workspace trust
 

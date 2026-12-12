@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.66.0
+
+Run and Debug lists launch configurations by folder and from the workspace file. Folder-aware providers, working directories and named variables use the selected scope.
+
 ## 0.65.0
 
 Native editor preferences now honor saved workspace settings and folder-specific overrides. Same-name tabs show their directories. Editing a workspace setting preserves the rest of the workspace file.

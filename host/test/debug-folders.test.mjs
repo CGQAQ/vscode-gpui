@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { launch, project } from './helpers.mjs';
+
+const config = { name: 'Launch', type: 'inline', request: 'launch', program: '${workspaceFolder}/test.js' };
+
+async function setup(t, configs = [], shared = []) {
+  const p = project(t);
+  const second = join(p.root, 'package');
+  const file = join(p.dir, 'Team.code-workspace');
+  const roots = [{ path: p.root, name: 'App' }, { path: second, name: 'Engine' }];
+  for (const [i, root] of roots.entries()) {
+    mkdirSync(join(root.path, '.vscode'), { recursive: true });
+    if (configs[i]) writeFileSync(join(root.path, '.vscode', 'launch.json'), JSON.stringify({ configurations: configs[i] }));
+  }
+  const path = join(second, 'test.js');
+  writeFileSync(path, 'test');
+  writeFileSync(file, '{// JSONC\n"folders":' + JSON.stringify(roots)
+    + ',"launch": {"configurations":' + JSON.stringify(shared) + ',},}');
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(roots), CODE_GPUI_WORKSPACE_FILE: file };
+  const h = await launch(t, p, resolve('test/inline-debug'));
+  async function pick(active = path) {
+    h.send({ type: 'debug', action: 'start', file: active });
+    return h.next('pick');
+  }
+  async function start(picker, index) {
+    h.result(picker, index);
+    for (;;) {
+      const { update } = await h.next('debug');
+      if (update.kind === 'state' && update.status === 'running') break;
+    }
+    h.command('inline.scope');
+    return h.message();
+  }
+  return { h, p, second, path, pick, start };
+}
+
+test('nested root first, duplicate launch names, scoped variables and matching providers', async t => {
+  const { h, p, second, path, pick, start } = await setup(t, [[config], [{
+    ...config, cwd: 'build', args: [
+      '${workspaceFolder:App}', '${workspaceFolderBasename}', '${fileWorkspaceFolder}',
+      '${relativeFile}', '${relativeFile:App}', '${relativeFileDirname}', '${cwd}',
+    ],
+  }]]);
+  const picker = await pick();
+  assert.equal(picker.items.length, 2);
+  assert.deepEqual(picker.items.map(item => item.label), ['Launch', 'Launch']);
+  assert.match(picker.items[0].description, /^Engine · /);
+  assert.match(picker.items[1].description, /^App · /);
+  const info = await start(picker, 0);
+  assert.equal(info.folder, 'Engine');
+  assert.equal(info.rawScope, 'Engine');
+  assert.equal(info.unresolved, true);
+  assert.equal(info.resolvedScope, 'Engine');
+  assert.equal(info.after, path);
+  assert.equal(info.program, path);
+  assert.equal(info.cwd, join(second, 'build'));
+  assert.deepEqual(info.args, [p.root, 'package', second, 'test.js', join('package', 'test.js'), '.', second]);
+  await h.stop();
+});
+
+test('workspace-level launch keeps an unscoped session and resolves named roots', async t => {
+  const { h, path, pick, start, p } = await setup(t, [], [{
+    ...config, program: '${workspaceFolder:Engine}/test.js', cwd: '${workspaceFolder:App}',
+  }]);
+  const picker = await pick();
+  assert.match(picker.items[0].description, /^Workspace · /);
+  const info = await start(picker, 0);
+  assert.equal(info.folder, null);
+  assert.equal(info.rawScope, null);
+  assert.equal(info.resolvedScope, null);
+  assert.equal(info.program, path);
+  assert.equal(info.cwd, p.root);
+  await h.stop();
+});
+
+test('extension startDebugging with explicit folder limits lookup and still needs a picker', async t => {
+  const { h, second, path, start } = await setup(t, [[config], [config]], [config]);
+  h.command('inline.startSecond');
+  const picker = await h.next('pick');
+  assert.equal(picker.items.length, 1);
+  const info = await start(picker, 0);
+  assert.equal(info.folder, 'Engine');
+  assert.equal(info.program, path);
+  assert.equal(info.cwd, second);
+  await h.stop();
+});
+
+test('initial configuration providers receive each folder, preserving the active file', async t => {
+  const { h, pick, start, path, p } = await setup(t);
+  const picker = await pick();
+  assert.equal(picker.items.length, 2);
+  const info = await start(picker, 1);
+  assert.equal(info.folder, 'App');
+  assert.equal(info.program, path);
+  assert.equal(info.cwd, p.root);
+  await h.stop();
+});
+
+test('unknown named variables cannot silently fall back to the primary folder', async t => {
+  const { h, pick } = await setup(t, [[{ ...config, program: '${workspaceFolder:Missing}/test.js' }]]);
+  h.result(await pick(), 0);
+  assert.match((await h.next('error')).text, /Unknown workspace folder: Missing/);
+  await h.stop('Error: Unknown workspace folder: Missing');
+});
+
+test('unscoped workspace launch requires an explicit workspace folder variable', async t => {
+  const { h, pick } = await setup(t, [], [config]);
+  h.result(await pick(), 0);
+  assert.match((await h.next('error')).text, /Unavailable debug variable workspaceFolder/);
+  await h.stop('Error: Unavailable debug variable workspaceFolder');
+});
+
+test('selected root and active file root stay distinct during launch', async t => {
+  const { h, pick, start, p, second } = await setup(t, [[{
+    ...config, args: ['${fileWorkspaceFolder}', '${fileWorkspaceFolderBasename}', '${relativeFile}'],
+  }]]);
+  const info = await start(await pick(), 0);
+  assert.equal(info.folder, 'App');
+  assert.equal(info.cwd, p.root);
+  assert.deepEqual(info.args, [second, 'package', join('package', 'test.js')]);
+  await h.stop();
+});

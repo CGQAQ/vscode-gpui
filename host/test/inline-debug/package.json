@@ -3,7 +3,7 @@
   "publisher": "test",
   "version": "1.0.0",
   "engines": { "vscode": "^1.90.0" },
-  "activationEvents": ["onDebugInitialConfigurations"],
+  "activationEvents": ["onDebugInitialConfigurations", "onCommand:inline.startSecond"],
   "main": "./extension.cjs",
   "contributes": {
     "debuggers": [{ "type": "inline", "label": "Inline" }],

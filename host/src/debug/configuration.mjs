@@ -1,18 +1,21 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, extname, join, relative, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { parse } from 'vs/base/common/json.js';
 import { URI } from 'vs/base/common/uri.js';
+import { containingFolder, namedFolder } from '../workspace.mjs';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 
 // Only read workspace settings on an explicit request to start debugging.
 // Never run tasks, commands, or input resolvers embedded in a launch file.
-function configurations(workspace) {
-  const file = join(workspace, '.vscode', 'launch.json');
+function configurations(file, workspaceFile = false) {
   if (!existsSync(file)) return [];
   const errors = [];
   const value = parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true });
-  if (errors.length || !Array.isArray(value?.configurations)) throw new Error('Invalid .vscode/launch.json');
-  return value.configurations;
+  if (errors.length) throw new Error('Invalid debug configuration file: ' + file);
+  if (workspaceFile && value?.launch === undefined) return [];
+  const launch = workspaceFile ? value.launch : value;
+  if (!Array.isArray(launch?.configurations)) throw new Error('Invalid launch configurations in ' + file);
+  return launch.configurations;
 }
 
 // Show the effective program and adapter type in the native picker, including
@@ -26,54 +29,94 @@ function platformOptions(value) {
   return config;
 }
 
-function substitute(value, workspace, file) {
-  if (Array.isArray(value)) return value.map(item => substitute(item, workspace, file));
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, substitute(v, workspace, file)]));
-  }
-  if (typeof value !== 'string') return value;
+function substitute(config, workspace, folder, file) {
+  const fileRoot = file && containingFolder(workspace.folders, file)?.uri.fsPath;
   const vars = {
-    workspaceFolder: workspace, workspaceRoot: workspace, workspaceFolderBasename: basename(workspace),
-    file, relativeFile: file && relative(workspace, file), fileBasename: file && basename(file),
-    fileDirname: file && dirname(file), fileExtname: file && extname(file), pathSeparator: sep,
-    fileBasenameNoExtension: file && basename(file, extname(file)),
+    file, fileBasename: file && basename(file), fileDirname: file && dirname(file),
+    fileExtname: file && extname(file), fileBasenameNoExtension: file && basename(file, extname(file)),
+    fileWorkspaceFolder: fileRoot, fileWorkspaceFolderBasename: fileRoot && basename(fileRoot),
+    pathSeparator: sep, '/': sep,
   };
-  return value.replace(/\$\{([^}]+)\}/g, (_, key) => {
-    if (!Object.hasOwn(vars, key) || vars[key] == null) throw new Error('Unavailable debug variable ' + key);
-    return vars[key];
-  });
+  function variable(_, key) {
+    if (Object.hasOwn(vars, key) && vars[key] != null) return vars[key];
+    const scoped = /^(workspaceFolder|workspaceRoot|cwd|workspaceFolderBasename|workspaceRootFolderName|relativeFile|relativeFileDirname)(?::(.+))?$/.exec(key);
+    if (scoped) {
+      const [, kind, name] = scoped;
+      // A .code-workspace launch is deliberately unscoped. Never silently
+      // substitute the first folder when a workspace variable is ambiguous.
+      const root = name ? namedFolder(workspace, name) : folder?.uri.fsPath;
+      if (kind === 'relativeFile' && file) return root ? relative(root, file) : file;
+      if (kind === 'relativeFileDirname' && file) return root ? relative(root, dirname(file)) || '.' : dirname(file);
+      if (root) return kind === 'workspaceFolderBasename' || kind === 'workspaceRootFolderName' ? basename(root) : root;
+    }
+    throw new Error('Unavailable debug variable ' + key);
+  }
+  function visit(value) {
+    if (Array.isArray(value)) return value.map(visit);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, visit(v)]));
+    }
+    return typeof value === 'string' ? value.replace(/\$\{([^}]+)\}/g, variable) : value;
+  }
+  return visit(config);
 }
 
 export function launchPicker({ workspace, contributions, request, activate, api, providers }) {
-  const folder = URI.file(workspace);
   const types = new Set(contributions.map(item => item.type));
-  return async ({ file, requested }) => {
-    const explicit = requested && typeof requested === 'object';
-    const options = (explicit ? [requested] : configurations(workspace)
-      .filter(config => !requested || config?.name === requested)).map(platformOptions);
+  return async ({ file, requested, folderUri }) => {
+    const uri = URI.revive(folderUri);
+    const scoped = uri && workspace.folders.find(f => f.uri.toString() === uri.toString());
+    if (uri && !scoped) throw new Error('Debug request is outside the workspace');
+    const active = scoped ?? (file && containingFolder(workspace.folders, file)) ?? workspace.folders[0];
+    const roots = scoped ? [scoped] : [active, ...workspace.folders.filter(f => f !== active)];
+    function scopeLabel(folder) {
+      if (!folder) return 'Workspace';
+      if (workspace.folders.length === 1 && !workspace.configuration) return '';
+      if (workspace.folders.some(other => other !== folder && other.name === folder.name)) {
+        return folder.name + ' (' + folder.uri.fsPath + ')';
+      }
+      return folder.name;
+    }
+    const options = [];
+    const add = (configs, folder) => {
+      for (const candidate of configs) {
+        const config = platformOptions(candidate);
+        if (typeof requested === 'string' && config.name !== requested) continue;
+        if (!config.type || typeof config.type !== 'string' ||
+            (config.name !== undefined && typeof config.name !== 'string')) throw new Error('Invalid debug configuration');
+        options.push({ config, folder });
+      }
+    };
+    if (requested && typeof requested === 'object') {
+      add([requested], active);
+    } else {
+      for (const folder of roots) add(configurations(join(folder.uri.fsPath, '.vscode', 'launch.json')), folder);
+      if (!scoped && workspace.configuration) add(configurations(workspace.configuration.fsPath, true));
+    }
     if (!options.length && !requested) {
       await activate('onDebug');
       await activate('onDebugInitialConfigurations');
-      for (const [handle, provider] of providers) {
-        if (!provider.initial) continue;
-        const provided = await api.$provideDebugConfigurations(handle, folder, CancellationToken.None);
-        options.push(...provided.map(platformOptions));
-      }
-      for (const { initialConfigurations } of contributions) {
-        if (Array.isArray(initialConfigurations)) options.push(...initialConfigurations.map(platformOptions));
+      for (const folder of roots) {
+        for (const [handle, provider] of providers) {
+          if (!provider.initial) continue;
+          const provided = await api.$provideDebugConfigurations(handle, folder.uri, CancellationToken.None);
+          add(provided ?? [], folder);
+        }
+        for (const { initialConfigurations } of contributions) {
+          if (Array.isArray(initialConfigurations)) add(initialConfigurations, folder);
+        }
       }
     }
-    if (options.some(c => !c || typeof c.type !== 'string' || !c.type ||
-        (c.name !== undefined && typeof c.name !== 'string'))) throw new Error('Invalid debug configuration');
     if (!options.length) throw new Error('Add a configuration to .vscode/launch.json for your debugger extension.');
     const { ok, value } = await request({
       type: 'pick', title: 'Run and Debug', placeholder: 'Choose a trusted configuration to start',
-      items: options.map(({ name, type, request, program }, handle) => ({
-        label: name || type, description: [type, request, program].filter(Boolean).join(' · '), handle,
+      items: options.map(({ config: { name, type, request, program }, folder }, handle) => ({
+        label: name || type,
+        description: [scopeLabel(folder), type, request, program].filter(Boolean).join(' · '), handle,
       })),
     });
     if (!ok || !Number.isInteger(value) || !options[value]) return;
-    let config = options[value];
+    let { config, folder } = options[value];
     const type = config.type;
     if (!types.has(type)) throw new Error('Load a trusted debugger extension for ' + type);
     await activate('onDebug');
@@ -83,14 +126,18 @@ export function launchPicker({ workspace, contributions, request, activate, api,
     await activate('onDebugAdapterProtocolTracker:' + type);
     for (const [handle, provider] of providers) {
       if (provider.resolve && (provider.type === type || provider.type === '*')) {
-        config = await api.$resolveDebugConfiguration(handle, folder, config, CancellationToken.None);
+        config = await api.$resolveDebugConfiguration(handle, folder?.uri, config, CancellationToken.None);
         if (!config) return;
       }
     }
-    config = substitute(config, workspace, file);
+    config = substitute(config, workspace, folder, file);
+    // Resolve local working directories without changing the host process cwd.
+    const base = folder?.uri.fsPath ?? dirname(workspace.configuration.fsPath);
+    if (config.request === 'launch' && config.cwd === undefined) config.cwd = base;
+    else if (typeof config.cwd === 'string') config.cwd = resolve(base, config.cwd);
     for (const [handle, provider] of providers) {
       if (provider.substituted && (provider.type === type || provider.type === '*')) {
-        config = await api.$resolveDebugConfigurationWithSubstitutedVariables(handle, folder, config, CancellationToken.None);
+        config = await api.$resolveDebugConfigurationWithSubstitutedVariables(handle, folder?.uri, config, CancellationToken.None);
         if (!config) return;
       }
     }
@@ -100,6 +147,6 @@ export function launchPicker({ workspace, contributions, request, activate, api,
     if (config.preLaunchTask || config.postDebugTask || config.debugServer || config.compound) {
       throw new Error('Debug tasks, debugServer and compounds are unavailable in this workbench.');
     }
-    return config;
+    return { config, folderUri: folder?.uri };
   };
 }

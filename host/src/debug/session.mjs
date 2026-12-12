@@ -28,7 +28,7 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, handle, config, workspace, publish, configure, ended }) {
+  constructor({ api, handle, config, folderUri, publish, configure, ended }) {
     this.api = api;
     this.handle = handle;
     this.publish = publish;
@@ -36,7 +36,7 @@ export class Session {
     this.ended = ended;
     this.dto = {
       id: randomUUID(), type: config.type, name: config.name || config.type,
-      folderUri: URI.file(workspace), configuration: config,
+      folderUri, configuration: config,
     };
   }
 

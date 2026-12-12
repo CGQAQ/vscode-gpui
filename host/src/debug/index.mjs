@@ -67,10 +67,10 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
     if (active || choosing) return false;
     choosing = true;
     try {
-      const config = await pick(event);
-      if (!config) return false;
+      const launch = await pick(event);
+      if (!launch) return false;
       const session = new Session({
-        api, handle: ++counter, config, workspace, publish,
+        api, handle: ++counter, ...launch, publish,
         configure: () => Promise.all([...new Set([...breakpoints.values()].map(bp => bp.path))].map(sync)),
         ended() {
           active = undefined;
@@ -133,7 +133,7 @@ export function createDebug({ ext, init, docs, request, send, report, workspace,
         providers.set(handle, { type, initial: trigger === 1 && provide, resolve, substituted });
       },
       $unregisterDebugConfigurationProvider(handle) { providers.delete(handle); },
-      $startDebugging: (_folder, requested) => start({ requested, file: docs.activeFile() }),
+      $startDebugging: (folderUri, requested) => start({ folderUri, requested, file: docs.activeFile() }),
       $stopDebugging: id => !id || id === active?.id ? active?.stop() : undefined,
       $setDebugSessionName(id, name) {
         if (active?.id !== id) return;
