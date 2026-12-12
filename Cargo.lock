@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.55.0"
+version = "0.56.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1134,6 +1134,7 @@ dependencies = [
  "percent-encoding",
  "portable-pty",
  "regex",
+ "resvg",
  "ring",
  "rustls-pki-types",
  "semver",

@@ -612,6 +612,7 @@ pub enum Event {
 pub struct Host {
     child: Arc<Mutex<Child>>,
     pub sender: queue::Sender,
+    pub extension_roots: Vec<PathBuf>,
     _archives: Vec<tempfile::TempDir>,
 }
 
@@ -657,6 +658,7 @@ impl Host {
             command.env("CODE_GPUI_DATA_DIR", root.with_file_name("smoke-state"));
         }
         let mut archives = Vec::new();
+        let mut extension_roots = Vec::new();
         for path in extensions {
             let extension = if path.is_file() {
                 let dir = crate::vsix::extract(path)?;
@@ -671,7 +673,8 @@ impl Host {
                 "Missing package.json in {}",
                 path.display()
             );
-            command.arg(extension);
+            command.arg(&extension);
+            extension_roots.push(extension);
         }
         let mut child = command
             .stdin(Stdio::piped())
@@ -722,6 +725,7 @@ impl Host {
             Self {
                 child,
                 sender,
+                extension_roots,
                 _archives: archives,
             },
             events,

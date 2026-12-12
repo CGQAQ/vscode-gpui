@@ -16,6 +16,9 @@ pub(super) fn sample_archive(path: &Path) {
     let mut manifest: Value =
         serde_json::from_slice(&fs::read(dir.join("package.json")).unwrap()).unwrap();
     manifest["icon"] = json!("./art/icon.png");
+    manifest["contributes"]["iconThemes"] = json!([{
+        "id":"smoke-inspector", "label":"Inspector Icons", "path":"./art/icons.json"
+    }]);
     let readme = r#"# Document Inspector
 
 <img src="https://images.invalid/overview.gif" width="880" alt="Review changes to your active document.">
@@ -37,6 +40,11 @@ The code span `<sub>` stays literal.
     };
     put("package.json", &serde_json::to_vec(&manifest).unwrap());
     put("art/icon.png", crate::registry::details::TEST_PNG);
+    put(
+        "art/icons.json",
+        br#"{"iconDefinitions":{"sample":{"iconPath":"sample.svg"}},"file":"sample"}"#,
+    );
+    put("art/sample.svg",br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#36d69f"/></svg>"##);
     put("README.md", readme.as_bytes());
     for file in ["extension.js", "plaintext.js"] {
         put(file, &fs::read(dir.join(file)).unwrap());
@@ -1771,6 +1779,65 @@ async fn exercise(
     println!(
         "Verified color theme selection, syntax and workbench colors, extension API events and default restoration."
     );
+    // Seed an override so the smoke test never writes to the user profile.
+    view.update(cx, |a, cx| {
+        a.set_preference(true, "workbench.iconTheme", json!(""), cx)
+    });
+    let open_icons = |cx: &mut gpui::AsyncApp| {
+        view.downgrade()
+            .update_in(cx, |a, w, cx| {
+                assert!(a.settings.workspace.get("workbench.iconTheme").is_some());
+                a.command(&Cmd("workbench.action.selectIconTheme"), w, cx);
+            })
+            .unwrap();
+    };
+    open_icons(cx);
+    wait_for!(|a: &Workbench, _: &App| a.choices.iter().any(|c| c.title == "Inspector Icons"));
+    for ch in ["i", "n", "s", "p"] {
+        key(cx, ch);
+    }
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.file_icons.has_file(&file));
+    // GPUI decodes images asynchronously. Verify the selected SVG actually
+    // reached the composed frame before checking the picker and reset.
+    let mut painted = false;
+    for _ in 0..20 {
+        if frame(cx)
+            .pixels()
+            .filter(|p| p.0[..3] == [54, 214, 159])
+            .take(100)
+            .count()
+            == 100
+        {
+            painted = true;
+            break;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(60))
+            .await;
+    }
+    assert!(painted, "The selected green file icons did not render");
+    assert_eq!(
+        settings::Settings::load(&root, true).unwrap().workspace["workbench.iconTheme"],
+        "smoke-inspector"
+    );
+    open_icons(cx);
+    wait_for!(|a: &Workbench, _: &App| a
+        .choices
+        .iter()
+        .any(|c| c.title == "Inspector Icons" && c.detail.starts_with('✓')));
+    draw(cx, "file-icon-theme-picker");
+    for ch in ["n", "o", "n", "e"] {
+        key(cx, ch);
+    }
+    key(cx, "enter");
+    wait_for!(
+        |a: &Workbench, _: &App| a.active_file_icons().is_none() && !a.file_icons.has_file(&file)
+    );
+    open_icons(cx);
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, _: &App| a.active_file_icons() == Some(""));
+    println!("Verified file icon theme selection, persisted settings, active choice and reset.");
     view.read_with(cx, |app, _| app.execute("test.view.focus"));
     wait_for!(|a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Contributed(_)));
     wait_for!(|a: &Workbench, _: &App| a

@@ -175,6 +175,12 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 
 ![Paper color theme applied to the native editor](docs/paper.png)
 
+## File icon themes
+
+Install or load an extension with a file icon theme. Open **Preferences: File Icon Theme** from the Command Palette and choose the theme, **Default** for the built-in icons or **None** to hide icons. Code GPUI saves the choice in `workbench.iconTheme` in your user profile, or in the workspace if it already overrides that setting.
+
+Explorer, editor tabs, breadcrumbs, Search and Source Control support local PNG and simple SVG assets. Icon fonts and complex SVGs fall back to the built-in icons.
+
 ## Keyboard shortcuts
 
 | Action | macOS |
@@ -247,7 +253,7 @@ Language commands require a loaded extension that provides the feature for the c
 - [Custom editors](examples/custom-editors) support file selectors, Reopen Editor With, shared text documents and extension-owned binary models.
 - [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON and binary messages, session state and theme variables. Native webviews currently require macOS.
 - [Run and Debug](examples/counter-debug) works with a trusted local debugger extension. Select a configuration with **F5** to start a session with source breakpoints, stepping, stack frames, variables and expression evaluation. The workbench never auto-starts a launch configuration.
-- Full parity still requires more workbench services, including advanced debugging, advanced task features, custom notebook renderers, remote workspaces, full browser worker compatibility, additional menu locations, icon themes, and broader language features. Large extensions may fail to activate or call unsupported services.
+- Full parity still requires more workbench services, including advanced debugging, advanced task features, custom notebook renderers, remote workspaces, full browser worker compatibility, additional menu locations, icon fonts and broader language features. Large extensions may fail to activate or call unsupported services.
 
 ![Local Counter debugging session with breakpoints, stack, variables and console](docs/debug.png)
 

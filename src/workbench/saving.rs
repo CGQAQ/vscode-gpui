@@ -111,6 +111,7 @@ impl Workbench {
     }
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
+        self.refresh_file_icons(cx);
         self.saves.auto_override = None;
         self.saves.delays.clear();
         for doc in self.tabs.iter().filter_map(Tab::doc) {

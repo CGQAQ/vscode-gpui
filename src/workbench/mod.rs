@@ -10,6 +10,7 @@ mod details;
 mod diagnostics;
 mod diff;
 mod explorer;
+mod file_icons;
 mod files;
 mod gallery;
 mod groups;
@@ -89,6 +90,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-k cmd-s",
     ),
     ("theme", "Preferences: Color Theme", "cmd-k cmd-t"),
+    (
+        "workbench.action.selectIconTheme",
+        "Preferences: File Icon Theme",
+        "",
+    ),
     ("workbench.trust.manage", "Manage Workspace Trust", ""),
     ("line", "Go to Line/Column…", "ctrl-g"),
     (
@@ -368,6 +374,7 @@ pub struct Workbench {
     decorations: decorations::Decorations,
     contributions: menus::Contributions,
     themes: Vec<theme::ColorTheme>,
+    file_icons: file_icons::FileIcons,
     extensions: Vec<host::Extension>,
     modes: Vec<String>,
     problems: Vec<host::Problem>,
@@ -470,6 +477,7 @@ impl Workbench {
             decorations: Default::default(),
             contributions: menus::Contributions::new(window, cx),
             themes: theme::builtins(),
+            file_icons: Default::default(),
             extensions: vec![],
             modes: Default::default(),
             problems: vec![],
@@ -603,6 +611,7 @@ impl Workbench {
                 self.open_preference_file(cmd.0, window, cx)
             }
             "theme" => self.pick(Picker::Themes, window, cx),
+            "workbench.action.selectIconTheme" => self.pick_file_icons(window, cx),
             "quick" => self.quick_open("", window, cx),
             "expandSelection" | "shrinkSelection" => {
                 self.smart_select(cmd.0 == "shrinkSelection", cx)

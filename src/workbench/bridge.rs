@@ -112,6 +112,7 @@ impl Workbench {
         self.host_task = None;
         self.clear_host(window, cx);
         self.host = Some(host);
+        self.refresh_file_icons(cx);
         for (ix, tab) in self.tabs.iter().enumerate() {
             if let Some(doc) = tab.doc()
                 && doc.path.is_some()
@@ -141,6 +142,7 @@ impl Workbench {
     pub(super) fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.disconnect_saves(cx);
         self.host = None;
+        self.refresh_file_icons(cx);
         self.cancel_completion(cx);
         self.refresh_inline(false, window, cx);
         self.signatures = Default::default();

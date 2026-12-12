@@ -179,7 +179,11 @@ impl Workbench {
                                 }
                                 let mut head = row()
                                     .gap(px(4.))
-                                    .child(file_icon(&path))
+                                    .child(app.file_icons.file(
+                                        &path,
+                                        document::language(&path),
+                                        cx,
+                                    ))
                                     .child(
                                         div()
                                             .truncate()

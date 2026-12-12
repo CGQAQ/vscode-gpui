@@ -4,6 +4,10 @@ pub(super) enum Picker {
     Commands,
     Modes(Vec<String>),
     Themes,
+    IconThemes {
+        items: Vec<file_icons::Entry>,
+        _load: Task<()>,
+    },
     Files,
     WorkspaceSymbols {
         session: u64,
@@ -33,6 +37,7 @@ impl Picker {
         match self {
             Self::Modes(_) => "Select Language Mode",
             Self::Themes => "Select Color Theme",
+            Self::IconThemes { .. } => "Select File Icon Theme",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
             Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
@@ -257,6 +262,17 @@ impl Workbench {
                     );
                 }
             }
+            Picker::IconThemes { items, .. } => {
+                let active = self.active_file_icons();
+                for (i, item) in items.iter().enumerate() {
+                    let mark = if item.id.as_deref() == active {
+                        "✓ "
+                    } else {
+                        ""
+                    };
+                    add(i, &item.label, &format!("{mark}{}", item.detail));
+                }
+            }
             Picker::Themes => {
                 let active = &cx.global::<theme::Active>().id;
                 for (i, theme) in self.themes.iter().enumerate() {
@@ -369,6 +385,11 @@ impl Workbench {
                     {
                         self.execute(&cmd.id);
                     }
+                }
+            }
+            Picker::IconThemes { items, .. } => {
+                if let Some(choice) = item.and_then(|i| items.get(i)) {
+                    self.select_file_icons(choice, cx);
                 }
             }
             Picker::Themes => {

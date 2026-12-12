@@ -143,6 +143,7 @@ fn main() -> Result<()> {
                     item("Settings…", "settings"),
                     item("Keyboard Shortcuts (JSON)…", "keybindings"),
                     item("Color Theme…", "theme"),
+                    item("File Icon Theme…", "workbench.action.selectIconTheme"),
                     item("Manage Workspace Trust…", "workbench.trust.manage"),
                     MenuItem::separator(),
                     item("Quit Code GPUI", "quit"),

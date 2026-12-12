@@ -175,7 +175,7 @@ impl Workbench {
         list_row(ix, current, colors)
             .group("change")
             .pl(px(21.))
-            .child(file_icon(path))
+            .child(self.file_icons.file(path, document::language(path), cx))
             .child(
                 row()
                     .flex_1()

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.56.0
+
+Choose an extension’s file icon theme, restore the built-in icons or hide them with **Preferences: File Icon Theme**. The choice persists and updates Explorer, tabs, breadcrumbs, Search and Source Control.
+
 ## 0.55.0
 
 Open and save BOM-marked UTF-16 LE and BE files without changing their byte order. Recovery, search and replace, Git previews, extension edits and diffs recognize these files. The status bar reflects each file’s encoding and indentation settings.

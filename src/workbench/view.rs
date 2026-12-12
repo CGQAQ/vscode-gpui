@@ -75,7 +75,7 @@ fn icon(glyph: &[u8], size: f32, tint: u32) -> gpui::Svg {
         .flex_shrink_0()
         .text_color(rgb(tint))
 }
-fn file_icon(path: &Path) -> gpui::Svg {
+pub(super) fn default_file_icon(path: &Path) -> gpui::Svg {
     let (symbol, color) = match document::language(path) {
         "rust" => (icons::GEAR, 0xe6a578),
         "python" => (icons::CODE, 0xf0c96b),
@@ -560,6 +560,10 @@ impl Workbench {
                         16.,
                         colors.sidebar_text,
                     ))
+                    .children(
+                        self.file_icons
+                            .folder(&self.workspace.root, true, self.expanded, cx),
+                    )
                     .child(label(name(&self.workspace.root).to_uppercase()))
                     .on_mouse_down(
                         MouseButton::Right,
@@ -653,9 +657,21 @@ impl Workbench {
                                                 16.,
                                                 colors.sidebar_text,
                                             ))
+                                            .children(
+                                                this.file_icons.folder(
+                                                    &path,
+                                                    false,
+                                                    entry.expanded,
+                                                    cx,
+                                                ),
+                                            )
                                         })
                                         .when(!dir, |s| {
-                                            s.child(div().ml(px(12.)).child(file_icon(&path)))
+                                            s.child(div().ml(px(12.)).child(this.file_icons.file(
+                                                &path,
+                                                document::language(&path),
+                                                cx,
+                                            )))
                                         })
                                         .child(div().truncate().flex_1().child(name(&path)))
                                         .when_some(status, |s, text| {
@@ -712,12 +728,18 @@ impl Workbench {
             let tab = &self.tabs[ix];
             let active = self.groups.selected(group) == Some(ix);
             let glyph = match tab {
-                Tab::Diff(..) => icon(icons::DIFF, 16., colors.link),
-                Tab::Settings(_) => icon(icons::SETTINGS_GEAR, 16., colors.link),
-                Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link),
-                Tab::Notebook(_) => icon(icons::CODE, 16., colors.added),
-                Tab::Web(_) | Tab::Custom(_) => icon(icons::PREVIEW, 16., colors.link),
-                Tab::Doc(doc) => file_icon(doc.path.as_deref().unwrap_or(Path::new(""))),
+                Tab::Diff(..) => icon(icons::DIFF, 16., colors.link).into_any_element(),
+                Tab::Settings(_) => icon(icons::SETTINGS_GEAR, 16., colors.link).into_any_element(),
+                Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link).into_any_element(),
+                Tab::Notebook(_) => icon(icons::CODE, 16., colors.added).into_any_element(),
+                Tab::Web(_) | Tab::Custom(_) => {
+                    icon(icons::PREVIEW, 16., colors.link).into_any_element()
+                }
+                Tab::Doc(doc) => self.file_icons.file(
+                    doc.path.as_deref().unwrap_or(Path::new("")),
+                    doc.language(),
+                    cx,
+                ),
             };
             let dirty = tab.dirty();
             tabs = tabs.child(
@@ -945,7 +967,7 @@ impl Workbench {
                                 .child(icon(icons::CHEVRON_RIGHT, 14., colors.dim));
                         }
                     }
-                    crumbs = crumbs.child(file_icon(path));
+                    crumbs = crumbs.child(self.file_icons.file(path, doc.language(), cx));
                 }
                 area.child(crumbs.child(doc.title.clone())).child(
                     div()
