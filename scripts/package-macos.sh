@@ -54,6 +54,8 @@ mkdir -p "$macos" "$host/dist" "$notices"
 install -m 755 "$binary" "$macos/code-gpui"
 install -m 755 "$node_bin" "$macos/node"
 cp host/dist/host.mjs "$host/dist/"
+mkdir -p "$host/builtin/typescript"
+cp host/builtin/typescript/{extension.cjs,package.json} "$host/builtin/typescript/"
 cp host/package.json host/package-lock.json "$host/"
 (
     cd "$host"
@@ -77,6 +79,7 @@ codesign --force --sign - --timestamp=none "$macos/node"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 "$macos/node" --check "$host/dist/host.mjs"
+"$macos/node" --check "$host/builtin/typescript/extension.cjs"
 
 if [[ -d "$out" ]]; then mv "$out" "$stage/previous.app"; fi
 mv "$app" "$out"

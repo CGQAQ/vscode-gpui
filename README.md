@@ -40,7 +40,7 @@ Opening a preview does not install or activate the extension. For search results
 
 Installed extensions live in the Code GPUI profile and load automatically when this folder reopens. Start with `--disable-extensions` to skip them. Moving a workspace or replacing its directory may require reinstalling.
 
-Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save dirty binary editors and stop tasks or debugging before changing extensions. If no extensions are loaded, the host stays off until needed for a task.
+Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save dirty binary editors and stop tasks or debugging before changing extensions. With no user extensions, a task or a saved JavaScript or TypeScript file starts the host on demand.
 
 **Trust matters.** The host reports the workspace as trusted. Extensions can read files and run commands as your user. Only load extensions you trust in a workspace you trust. Browser-only bundles also run with local user privileges. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
 
@@ -89,6 +89,12 @@ Use **F2** to rename the selected file or folder. Open text buffers, including u
 Use **⇧⌘F** to find or **⇧⌘H** to replace. Toggle case sensitivity, whole words or regular expressions. The **…** menu shows include and exclude fields for comma-separated globs such as `**/*.{ts,tsx}, *.js`. Searches use open buffers, including unsaved changes. In regex mode, use `\n` for a line break and `$1` or `${name}` for captures.
 
 Review the replacements, then confirm a single match or all matches. Changes open in text tabs for review and can be undone per file. Use **Save All** to write the batch. Auto Save resumes after further edits. When results exceed 5,000 hits, narrow your search to enable Replace All. Each replacement batch supports 100 files and 64 MiB of edits.
+
+## JavaScript and TypeScript
+
+Open a saved JS, JSX, TS or TSX file to start the bundled TypeScript language service. Type a dot after an object or press **Control+Space** for members. Hover, signatures, definitions, references, rename, diagnostics, quick fixes, auto-import and Organize Imports work with unsaved edits. One root `tsconfig.json` or `jsconfig.json` supplies project settings. Without a config, the service follows open files and their imports.
+
+To use a different provider, set `"codeGPUI.typescript.enabled": false` in settings and reopen the folder. `--disable-extensions` also disables this service.
 
 ## Accept code suggestions
 
@@ -233,7 +239,7 @@ Language commands require a loaded extension that provides the feature for the c
 - [Custom editors](examples/custom-editors) support file selectors, Reopen Editor With, shared text documents and extension-owned binary models.
 - [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON and binary messages, session state and theme variables. Native webviews currently require macOS.
 - [Run and Debug](examples/counter-debug) works with a trusted local debugger extension. Select a configuration with **F5** to start a session with source breakpoints, stepping, stack frames, variables and expression evaluation. The workbench never auto-starts a launch configuration.
-- Full parity still requires more workbench services, including advanced debugging, advanced task features, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations, icon themes, and broader language features. Large extensions may fail to activate or call unsupported services.
+- Full parity still requires more workbench services, including advanced debugging, advanced task features, rich notebook outputs, remote workspaces, full browser worker compatibility, additional menu locations, icon themes, and broader language features. Large extensions may fail to activate or call unsupported services.
 
 ![Local Counter debugging session with breakpoints, stack, variables and console](docs/debug.png)
 
@@ -257,6 +263,6 @@ cargo run --locked --example webview_smoke
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
 ```
 
-The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions, split editor groups, diff review commands and native text decorations. It also tests theme selection and restoration, editing, formatting, saving, completion imports and follow-up commands, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_SPLIT_PROBE=1` to run a short visible-window test that measures the embedded WebKit viewport before and after resizing the editor groups. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search and an interactive preview of clangd. On macOS, setting `CODE_GPUI_CLAUDE_VSIX` to a trusted local Claude Code VSIX opens a temporary window to check the sidebar for a sign-in screen or composer. Use a disposable profile for this check. The extension can run its bundled executable.
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions, split editor groups, diff review commands and native text decorations. It also tests theme selection and restoration, editing, formatting, saving, completion imports and follow-up commands, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_TYPESCRIPT_PROBE=1` to check automatic startup and accepting completions with no user extensions. The main suite uses fixture providers for predictable results. Set `CODE_GPUI_SPLIT_PROBE=1` to run a short visible-window test that measures the embedded WebKit viewport before and after resizing the editor groups. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search and an interactive preview of clangd. On macOS, setting `CODE_GPUI_CLAUDE_VSIX` to a trusted local Claude Code VSIX opens a temporary window to check the sidebar for a sign-in screen or composer. Use a disposable profile for this check. The extension can run its bundled executable.
 
 The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

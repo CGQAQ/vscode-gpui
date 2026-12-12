@@ -358,6 +358,7 @@ impl Workbench {
             Picker::Modes(modes) => {
                 if let Some(id) = item.and_then(|i| modes.get(i)) {
                     self.set_mode(self.active, id.clone(), true, cx);
+                    self.start_script_host(window, cx);
                 }
             }
             Picker::Commands => {

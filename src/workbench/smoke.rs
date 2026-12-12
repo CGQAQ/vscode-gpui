@@ -68,15 +68,18 @@ pub(crate) fn run(cx: &mut App) {
         claude::run(project, root, path.into(), cx);
         return;
     }
-    let vsix = project.path().join("inspector.vsix");
-    sample_archive(&vsix);
-    let installed = crate::installed::for_workspace(&root).unwrap();
-    crate::installed::stage(&vsix, &installed)
-        .unwrap()
-        .install()
-        .unwrap();
-    fs::remove_file(vsix).unwrap();
-    let launch = Launch {
+    let typescript = std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some();
+    if !typescript {
+        let vsix = project.path().join("inspector.vsix");
+        sample_archive(&vsix);
+        let installed = crate::installed::for_workspace(&root).unwrap();
+        crate::installed::stage(&vsix, &installed)
+            .unwrap()
+            .install()
+            .unwrap();
+        fs::remove_file(vsix).unwrap();
+    }
+    let mut launch = Launch {
         disable_extensions: false,
         root: root.clone(),
         files: vec![file.clone()],
@@ -111,6 +114,9 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/color-fixture"),
         ],
     };
+    if typescript {
+        launch.extensions.clear();
+    }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -193,6 +199,46 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some() {
+        let path = root.join("example.ts");
+        let source = "const api = { enabled: true }; api.";
+        fs::write(&path, source).unwrap();
+        view.downgrade()
+            .update_in(cx, |a, window, cx| {
+                assert!(a.host.is_none());
+                a.open_file(
+                    &path,
+                    Some(Pos {
+                        line: 0,
+                        character: source.len() as _,
+                    }),
+                    window,
+                    cx,
+                );
+                assert!(a.host.is_some());
+            })
+            .unwrap();
+        wait_for!(|a: &Workbench, _: &App| a
+            .output
+            .iter()
+            .any(|line| line.contains("Extension host started")));
+        key(cx, "ctrl-space");
+        wait_for!(|a: &Workbench, _: &App| a
+            .completion
+            .menu()
+            .is_some_and(|m| m.items.iter().any(|item| item.label == "enabled")));
+        draw(cx, "typescript");
+        key(cx, "enter");
+        wait_for!(|a: &Workbench, _: &App| a.tabs[a.active]
+            .doc()
+            .unwrap()
+            .text
+            .ends_with("api.enabled"));
+        eprintln!(
+            "Verified automatic TypeScript activation and native completion with no installed extensions."
+        );
+        return;
+    }
     wait_for!(|a: &Workbench, _: &App| a.installed.len() == 1
         && a.extensions
             .iter()

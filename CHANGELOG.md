@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.51.0
+
+Bundled JavaScript and TypeScript IntelliSense starts when opening saved scripts, including JSX and TSX. It supports import-aware navigation and completion, signatures, diagnostics, rename, quick fixes and organizing imports.
+
 ## 0.50.0
 
 Search and change user or workspace preferences with **⌘,**. Edit profile shortcuts in **⌘K then ⌘S**. Custom chords and overrides reload without restarting. Native editors follow indentation settings.

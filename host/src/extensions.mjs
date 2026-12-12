@@ -89,11 +89,15 @@ function loadExtension(root) {
 }
 
 export function setup(workspace, roots, report) {
+  const builtin = process.env.CODE_GPUI_BUILTIN_TYPESCRIPT === '1'
+    ? resolve(import.meta.dirname, '../builtin/typescript') : undefined;
+  if (builtin) roots = [builtin, ...roots];
   const extensions = [];
   const activationEvents = Object.create(null);
   for (const root of roots) {
     try {
       const item = loadExtension(root);
+      item.description.isBuiltin = root === builtin;
       const key = item.info.id.toLowerCase();
       if (activationEvents[key]) throw new Error('Duplicate extension ' + key);
       activationEvents[key] = item.events;
@@ -142,7 +146,8 @@ export function setup(workspace, roots, report) {
   registerModes(allExtensions, settings.configuration, languages, report);
 
   return {
-    info: extensions.map(entry => entry.info),
+    // Only user extensions participate in install validation and the session list.
+    info: extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info),
     customEditors: extensions.flatMap(entry => entry.customEditors),
     views,
     viewActions: new Map(extensions.flatMap(entry => [...entry.viewActions])),

@@ -183,6 +183,7 @@ impl Workbench {
             self.add_doc(Some(path.clone()), contents, window, cx)
         };
         self.place_tab(ix, placement, true, window, cx);
+        self.start_script_host(window, cx);
         if try_custom {
             self.send(json!({"type":"openEditor","path":path,"auto":true}));
         }
@@ -461,6 +462,8 @@ impl Workbench {
                 host.send(doc.snapshot(ix == self.active))
             }
             host.send(json!({"type":"save","path":path}))
+        } else if renamed {
+            self.start_script_host(window, cx);
         }
         self.sync_diagnostics(cx);
         self.title(window);

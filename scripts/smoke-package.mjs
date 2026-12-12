@@ -171,3 +171,45 @@ try {
   if (child.exitCode === null) child.kill();
   rmSync(dir, { force: true, recursive: true });
 }
+
+// A clean workspace with just the packaged language service, no supplied extensions.
+async function checkTypeScript() {
+  const folder = mkdtempSync(join(tmpdir(), 'gpui-typescript-'));
+  const path = join(folder, 'example.ts');
+  const text = 'const api = { enabled: true }; api.';
+  const position = { line: 0, character: text.length };
+  writeFileSync(path, text);
+  const service = spawn(join(contents, 'MacOS/node'), [
+    join(contents, 'Resources/host/dist/host.mjs'), folder,
+  ], {
+    cwd: folder, env: { HOME: folder, PATH: '', CODE_GPUI_BUILTIN_TYPESCRIPT: '1',
+      CODE_GPUI_DATA_DIR: join(folder, 'state') },
+    stdio: ['pipe', 'pipe', 'inherit'], timeout: 20000,
+  });
+  const exited = once(service, 'close');
+  const send = message => service.stdin.write(JSON.stringify(message) + '\n');
+  let completed = false;
+  try {
+    for await (const line of createInterface({ input: service.stdout })) {
+      const msg = JSON.parse(line);
+      if (msg.type === 'message' && msg.level === 'error') throw new Error(msg.text);
+      if (msg.type === 'ready') {
+        assert.deepEqual(msg.extensions, []);
+        send({ ...document, path, text, languageId: 'typescript', anchor: position, activePosition: position });
+        send({ type: 'complete', path, version: 1, position, session: 1, triggerCharacter: '.', automatic: true });
+      } else if (msg.type === 'completions') {
+        assert.ok(msg.items.some(item => item.label === 'enabled'));
+        completed = true;
+        service.stdin.end();
+      }
+    }
+    assert.equal((await exited)[0], 0);
+    assert.ok(completed);
+    console.log('Bundled TypeScript verified member completion in a clean profile.');
+  } finally {
+    if (service.exitCode === null) service.kill();
+    rmSync(folder, { force: true, recursive: true });
+  }
+}
+
+await checkTypeScript();

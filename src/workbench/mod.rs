@@ -491,7 +491,8 @@ impl Workbench {
             }
         }
         this.start_session(window, cx);
-        if !this.extension_paths.is_empty() || !this.installed.is_empty() {
+        if !this.extension_paths.is_empty() || !this.installed.is_empty() || this.has_script_tabs()
+        {
             this.start_host(window, cx);
         }
         this.title(window);

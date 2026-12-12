@@ -1,0 +1,23 @@
+{
+  "name": "typescript-language-features",
+  "publisher": "gpui",
+  "displayName": "TypeScript and JavaScript Language Features",
+  "description": "Local IntelliSense and diagnostics for JavaScript, TypeScript, JSX and TSX.",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "activationEvents": [
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact",
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact"
+  ],
+  "contributes": {
+    "languages": [
+      { "id": "javascript", "extensions": [".js", ".cjs", ".mjs"] },
+      { "id": "javascriptreact", "extensions": [".jsx"] },
+      { "id": "typescript", "extensions": [".ts", ".cts", ".mts"] },
+      { "id": "typescriptreact", "extensions": [".tsx"] }
+    ]
+  }
+}

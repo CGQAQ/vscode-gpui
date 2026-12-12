@@ -617,6 +617,7 @@ impl Host {
     pub fn start(
         root: &Path,
         extensions: &[PathBuf],
+        builtin_typescript: bool,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
         let exe = env::current_exe()?;
         let dir = exe.parent().unwrap();
@@ -638,6 +639,10 @@ impl Host {
                 .unwrap_or_else(|| "node".into())
         };
         let mut command = Command::new(node);
+        command.env(
+            "CODE_GPUI_BUILTIN_TYPESCRIPT",
+            if builtin_typescript { "1" } else { "0" },
+        );
         command.arg(host).arg(root);
         // The UI smoke test changes the preferred theme. Keep its settings
         // inside the disposable project unless the runner supplies a test store.

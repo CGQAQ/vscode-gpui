@@ -436,6 +436,7 @@ impl Workbench {
                     host.send(doc.snapshot(ix == self.active));
                 }
             }
+            self.start_script_host(w, cx);
         } else {
             // Preserve any edits made while the system Trash request was running.
             for ix in (0..self.tabs.len()).rev() {

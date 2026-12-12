@@ -27,6 +27,10 @@ npm run test:upstream --prefix host
 
 It checks both desktop and web Hello World samples, completion suggestions, Cat Coding webview messages and Calico Colors view activation plus editor edits. This test exercises the host protocol. Rendering and resource loading require a native webview.
 
+## Bundled language service
+
+The workbench enables [JavaScript and TypeScript](builtin/typescript) on the Node host with `CODE_GPUI_BUILTIN_TYPESCRIPT=1`. The service loads TypeScript 5.9.3 from the app, uses open buffers before disk files and limits module resolution to the workspace and the compiler libraries. It reads a single root config and skips workspace SDKs, build tools and plugins. Project discovery scans at most 5,000 entries and includes up to 512 roots or 16 MiB of source. Open files and their imports are handled independently. Auto-import and quick fixes apply single-file text edits. Compound projects are unsupported.
+
 ## Compatibility
 
 The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extensionHostMain.ts) with a second upstream RPC endpoint in the same process. Both sides share one version of the [private protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Build adapters select the browser entry loader, route output to the workbench and generate `vscode-resource://local/…` URLs for native webviews. The upstream API surface is broader than the services implemented by this workbench.
@@ -61,7 +65,7 @@ Text-only workspace edits check every open buffer version and compare staged dis
 
 For [web extensions](https://code.visualstudio.com/api/extension-guides/web-extensions), the loader selects `main` when both entry points are present. Browser-only CommonJS bundles receive `require('vscode')`, worker-style globals, local asset fetch and file-based classic workers in Node threads. An extension entry runs in a Node VM context with the same privileges as other trusted extensions. This is not a security sandbox. Browser storage APIs, module workers, DOM APIs and a separate web host are unavailable.
 
-Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, advanced shell integration, task dependencies, compound debug sessions, notebook renderers, icon themes and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
+Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, language service features beyond the table, advanced shell integration, task dependencies, compound debug sessions, notebook renderers, icon themes and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
 ### Hierarchies and editor providers
 

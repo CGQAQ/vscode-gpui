@@ -56,6 +56,36 @@ impl Workbench {
         true
     }
 
+    fn builtin_typescript(&self) -> bool {
+        // The full smoke suite supplies its own JS providers with deterministic choices.
+        #[cfg(feature = "smoke")]
+        if std::env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == "--smoke-test")
+            && std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_none()
+        {
+            return false;
+        }
+        !self.disable_extensions && self.settings.get("codeGPUI.typescript.enabled", "") != false
+    }
+
+    pub(super) fn has_script_tabs(&self) -> bool {
+        self.builtin_typescript()
+            && self.tabs.iter().filter_map(Tab::doc).any(|doc| {
+                doc.path.is_some()
+                    && matches!(
+                        doc.language(),
+                        "javascript" | "javascriptreact" | "typescript" | "typescriptreact"
+                    )
+            })
+    }
+
+    pub(super) fn start_script_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.host.is_none() && self.has_script_tabs() {
+            self.start_host(window, cx);
+        }
+    }
+
     pub(super) fn start_host(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.can_restart_host(cx) {
             return false;
@@ -66,13 +96,14 @@ impl Workbench {
             .chain(&self.installed)
             .cloned()
             .collect::<Vec<_>>();
-        let (host, events) = match Host::start(&self.workspace.root, &paths) {
-            Ok(pair) => pair,
-            Err(err) => {
-                self.message("error", format!("{err:#}"), cx);
-                return false;
-            }
-        };
+        let (host, events) =
+            match Host::start(&self.workspace.root, &paths, self.builtin_typescript()) {
+                Ok(pair) => pair,
+                Err(err) => {
+                    self.message("error", format!("{err:#}"), cx);
+                    return false;
+                }
+            };
         self.host_task = None;
         self.clear_host(window, cx);
         self.host = Some(host);
