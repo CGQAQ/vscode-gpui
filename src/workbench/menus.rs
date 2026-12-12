@@ -567,8 +567,7 @@ impl Workbench {
         } else if self.search.focused(window, cx) {
             1
         } else if self
-            .terminal
-            .as_ref()
+            .active_terminal()
             .is_some_and(|t| t.focus_handle(cx).is_focused(window))
         {
             2

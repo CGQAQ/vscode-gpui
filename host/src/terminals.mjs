@@ -1,11 +1,29 @@
 import { TerminalExitReason as Reason } from 'vs/platform/terminal/common/terminal.js';
 import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
-import { relative, resolve, sep } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { filePath } from './documents.mjs';
+import { containingFolder, namedFolder } from './workspace.mjs';
+
+function workingDirectory(workspace, config, activeFile) {
+  const { cwd, location } = config;
+  // A file URI already identifies a literal path, even if its filename
+  // contains characters that look like a workspace variable.
+  if (cwd && typeof cwd === 'object') return filePath(cwd);
+  const active = activeFile && containingFolder(workspace.folders, activeFile);
+  const chosen = Number.isSafeInteger(location?.gpuiFolder) && workspace.folders[location.gpuiFolder];
+  const base = (chosen || active || workspace.folders[0]).uri.fsPath;
+  if (!cwd) return base;
+  const expanded = cwd.replace(/\$\{(workspaceFolder|workspaceFolderBasename|workspaceRoot)(?::([^}]+))?}/g,
+    (_, key, name) => {
+      const path = name ? namedFolder(workspace, name) : base;
+      return key === 'workspaceFolderBasename' ? basename(path) : path;
+    });
+  return resolve(base, expanded);
+}
 
 // Code - OSS allocates a temporary UUID before its terminal-open notification.
 // Accept both IDs so immediate calls to show(), sendText() and dispose() work.
-export function createTerminals({ ext, send, dispatch, workspace, report, activate, request, extensions }) {
+export function createTerminals({ ext, send, dispatch, workspace, activeFile, report, activate, request, extensions }) {
   const api = ext.ExtHostTerminalService;
   const entries = new Map();
   const collections = new Map();
@@ -78,14 +96,24 @@ export function createTerminals({ ext, send, dispatch, workspace, report, activa
   async function open(alias, config) {
     const name = config.name || 'Terminal';
     const custom = !!config.isExtensionCustomPtyTerminal;
-    const cwd = config.cwd && typeof config.cwd === 'object' ? filePath(config.cwd) : config.cwd || workspace;
+    let cwd;
+    try { cwd = workingDirectory(workspace, config, activeFile()); }
+    catch (error) {
+      // createTerminal already returned an object to the extension. Complete
+      // its lifecycle without starting a process in an unintended directory.
+      const id = ++sequence;
+      await api.$acceptTerminalOpened(id, alias, name, { name });
+      await api.$acceptTerminalClosed(id, 1, Reason.Process);
+      send({ type: 'message', level: 'warn', text: error.message });
+      return;
+    }
     const term = allocate(alias, name, custom, false);
     const env = Object.assign(Object.create(null), config.env);
     // Inherit only the values affected by a collection. Never mutate the host
     // environment or send its unrelated variables over the workbench pipe.
     if (!custom && !config.strictEnv && collections.size) {
-      const path = relative(workspace, resolve(workspace, cwd));
-      const scope = path === '..' || path.startsWith('..' + sep) ? undefined : { workspaceFolder: { index: 0 } };
+      const folder = containingFolder(workspace.folders, cwd);
+      const scope = folder && { workspaceFolder: folder };
       const merged = new MergedEnvironmentVariableCollection(collections);
       const inherited = Object.create(null);
       for (const key of merged.getVariableMap(scope).keys()) {
@@ -165,13 +193,22 @@ export function createTerminals({ ext, send, dispatch, workspace, report, activa
       if (!choice.ok || !Number.isSafeInteger(choice.value)) return;
       const profile = profiles[choice.value];
       if (!profile) return;
+      const location = { gpuiProfile: true };
+      if (workspace.folders.length > 1) {
+        const folder = await request({
+          type: 'pick', title: 'Create New Terminal', placeholder: 'Select the working directory for the new terminal',
+          items: workspace.folders.map(({ name, index, uri }) => ({ handle: index, label: name, description: uri.fsPath })),
+        });
+        if (!folder.ok || !Number.isSafeInteger(folder.value) || !workspace.folders[folder.value]) return;
+        location.gpuiFolder = folder.value;
+      }
       await activate('onTerminalProfile:' + profile.id);
       if (profileProviders.get(profile.id)?.toLowerCase() !== profile.owner.toLowerCase()) {
         throw new Error(profile.owner + ' did not register terminal profile ' + profile.id);
       }
       // Both upstream launch paths forward the workbench location to $createTerminal.
       // Mark just this launch for reveal, even if another terminal opens concurrently.
-      await api.$createContributedProfileTerminal(profile.id, { location: { gpuiProfile: true } });
+      await api.$createContributedProfileTerminal(profile.id, { location });
     },
     async handle(event) {
       const { op, id, text, columns, rows } = event;

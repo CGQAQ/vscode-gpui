@@ -95,7 +95,8 @@ const notebooks = createNotebooks({
 
 const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions });
 const terminals = createTerminals({
-  ext, send, dispatch, workspace, report, activate, request, extensions: init.extensions.allExtensions,
+  ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
+  report, activate, request, extensions: init.extensions.allExtensions,
 });
 const tasks = createTasks({ ext, activate, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,

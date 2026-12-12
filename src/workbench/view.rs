@@ -1223,6 +1223,7 @@ impl Workbench {
             .child(spacer())
             .when(self.bottom == Bottom::Terminal, |s| {
                 s.child(self.terminal_tabs(cx))
+                    .child(tool("terminalNew", icons::ADD, "Create New Terminal", cx))
                     .child(tool(
                         "terminalProfile",
                         icons::CHEVRON_DOWN,

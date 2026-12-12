@@ -342,6 +342,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.closeActiveEditor" => "close",
         "workbench.action.findInFiles" => "search",
         "workbench.action.replaceInFiles" => "search.replace",
+        "workbench.action.terminal.new" => "terminalNew",
         "workbench.action.terminal.newWithProfile" => "terminalProfile",
         "workbench.action.terminal.toggleTerminal" => "terminal",
         "workbench.action.toggleSidebarVisibility" => "sidebar",

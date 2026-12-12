@@ -72,6 +72,8 @@ Choose the flask in the Activity Bar or **View: Show Testing**. Expand a suite, 
 
 ## Use an extension terminal
 
+Use **Terminal: Create New Terminal** or the **+** button to open another private shell. In multi-folder workspaces, choose the starting folder. The active file’s folder is listed first.
+
 Run **Terminal: Create New Terminal (With Profile)** to choose a profile contributed by a loaded extension. In extension-created terminals, hover over a link and press **⌘** or **Control** while clicking to follow it. The regular local shell stays separate from extension link providers.
 
 ## Choose multiple items in an extension

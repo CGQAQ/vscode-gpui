@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.68.0
+
+Open multiple private shell tabs, pick a working folder, and use workspace-aware extension terminals with folder-specific environment changes.
+
 ## 0.67.0
 
 Select a repository in a multi-folder workspace from Source Control. Branch operations, staging and commit reviews use the selected folder. Each folder retains its own commit draft while the window stays open.

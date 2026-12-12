@@ -1,4 +1,5 @@
-//! Keep the user's local terminal alive while switching to extension sessions.
+//! Only extension sessions have IDs visible to the host. Private shells stay
+//! alive when the host restarts or a workspace switches to Restricted Mode.
 use super::*;
 use crate::{
     host::terminals::{Action, TerminalEvent},
@@ -8,11 +9,50 @@ use gpui::{Div, div, px, rgb};
 
 #[derive(Default)]
 pub(super) struct Terminals {
+    shells: Vec<(String, Entity<Terminal>)>,
+    shell: usize,
     selected: Option<u64>,
     sessions: BTreeMap<u64, (String, Entity<Terminal>)>,
 }
 
+// The picker's filtered results must still refer to the original project
+// indices. Prefer the active editor's most specific enclosing root.
+pub(super) fn shell_folders(project: &workspace::Project, file: Option<&Path>) -> Vec<usize> {
+    let mut indices: Vec<_> = (0..project.folders.len()).collect();
+    if let Some(active) = file.and_then(|p| project.folder(p)) {
+        indices.sort_by_key(|i| project.folders[*i].path != active.path);
+    }
+    indices
+}
+
 impl Workbench {
+    pub(super) fn new_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.workspace.project.folders.len() > 1 {
+            self.pick(Picker::TerminalFolder, window, cx);
+        } else {
+            self.open_shell(0, window, cx);
+        }
+    }
+
+    pub(super) fn open_shell(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.workspace.project.folders.get(index) else {
+            return;
+        };
+        let terminal = match Terminal::open(&folder.path, window, cx) {
+            Ok(terminal) => terminal,
+            Err(error) => return self.message("error", error.to_string(), cx),
+        };
+        let label = if self.workspace.project.multi() {
+            folder.name.clone()
+        } else {
+            "Shell".into()
+        };
+        self.terminals.shell = self.terminals.shells.len();
+        self.terminals.shells.push((label, terminal));
+        self.terminals.selected = None;
+        self.show_bottom(Bottom::Terminal, window, cx);
+    }
+
     pub(super) fn active_terminal(&self) -> Option<&Entity<Terminal>> {
         if let Some(id) = self.terminals.selected {
             return self
@@ -21,7 +61,10 @@ impl Workbench {
                 .get(&id)
                 .map(|(_, terminal)| terminal);
         }
-        self.terminal.as_ref()
+        self.terminals
+            .shells
+            .get(self.terminals.shell)
+            .map(|(_, terminal)| terminal)
     }
 
     pub(super) fn terminal_tabs(&self, cx: &mut Context<Self>) -> Div {
@@ -31,17 +74,27 @@ impl Workbench {
             .flex()
             .gap(px(3.))
             .overflow_x_scroll();
-        if !self.terminals.sessions.is_empty() {
-            let items = std::iter::once((None, "Shell")).chain(
-                self.terminals
-                    .sessions
-                    .iter()
-                    .map(|(id, (name, _))| (Some(*id), name.as_str())),
-            );
-            for (id, name) in items {
+        if self.workspace.project.multi()
+            || !self.terminals.sessions.is_empty()
+            || self.terminals.shells.len() > 1
+        {
+            let shells = self
+                .terminals
+                .shells
+                .iter()
+                .enumerate()
+                .map(|(index, (name, _))| (None, index, name));
+            let extensions = self
+                .terminals
+                .sessions
+                .iter()
+                .map(|(id, (name, _))| (Some(*id), 0, name));
+            for (id, index, name) in shells.chain(extensions) {
+                let selected = self.terminals.selected == id
+                    && (id.is_some() || self.terminals.shell == index);
                 tabs = tabs.child(
                     div()
-                        .id(("terminal-tab", id.unwrap_or_default()))
+                        .id(id.map_or(("shell-tab", index as u64), |id| ("terminal-tab", id)))
                         .rounded(px(3.))
                         .px(px(6.))
                         .py(px(3.))
@@ -50,13 +103,14 @@ impl Workbench {
                         .flex_shrink_0()
                         .cursor_pointer()
                         .text_size(px(12.))
-                        .when(self.terminals.selected == id, |s| {
-                            s.bg(rgb(colors.selected))
-                        })
+                        .when(selected, |s| s.bg(rgb(colors.selected)))
                         .hover(|s| s.bg(rgb(colors.hover)))
                         .child(name.to_owned())
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.terminals.selected = id;
+                            if id.is_none() {
+                                this.terminals.shell = index;
+                            }
                             this.show_bottom(Bottom::Terminal, w, cx);
                         })),
                 );
@@ -82,10 +136,17 @@ impl Workbench {
         if let Some(id) = self.terminals.selected {
             self.send(json!({"type":"terminal","id":id,"op":"close"}));
             self.terminals.sessions.remove(&id);
-        } else {
-            self.terminal = None;
+            self.terminals.selected = self.terminals.sessions.keys().next().copied();
+        } else if !self.terminals.shells.is_empty() {
+            self.terminals.shells.remove(self.terminals.shell);
+            self.terminals.shell = self
+                .terminals
+                .shell
+                .min(self.terminals.shells.len().saturating_sub(1));
+            if self.terminals.shells.is_empty() {
+                self.terminals.selected = self.terminals.sessions.keys().next().copied();
+            }
         }
-        self.terminals.selected = self.terminals.sessions.keys().next().copied();
         if let Some(term) = self.active_terminal() {
             window.focus(&term.focus_handle(cx), cx);
         } else {
@@ -99,11 +160,12 @@ impl Workbench {
     pub(super) fn drop_extension_terminals(&mut self) {
         if self.terminals.selected.is_some()
             && self.bottom == Bottom::Terminal
-            && self.terminal.is_none()
+            && self.terminals.shells.is_empty()
         {
             self.bottom_visible = false;
         }
-        self.terminals = Terminals::default();
+        self.terminals.sessions.clear();
+        self.terminals.selected = None;
     }
 
     pub(super) fn terminal_event(
@@ -207,6 +269,28 @@ impl Workbench {
                 }
             }
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_picker_prefers_innermost_root_without_changing_original_indices() -> anyhow::Result<()>
+    {
+        let temp = tempfile::tempdir()?;
+        let top = temp.path().canonicalize()?;
+        let child = top.join("child");
+        let other = top.join("other");
+        std::fs::create_dir(&child)?;
+        std::fs::create_dir(&other)?;
+        let project = workspace::Project::open(vec![top, other, child.clone()])?;
+        assert_eq!(shell_folders(&project, None), [0, 1, 2]);
+        let order = shell_folders(&project, Some(&child.join("src/main.rs")));
+        assert_eq!(order, [2, 0, 1]);
+        assert_eq!(project.folders[order[0]].path, child);
         Ok(())
     }
 }

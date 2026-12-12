@@ -11,6 +11,7 @@ pub(super) enum Picker {
     NewBranch(source_control::Branches),
     Breakpoint(debug::BreakpointEdit),
     Modes(Vec<String>),
+    TerminalFolder,
     Themes,
     IconThemes {
         items: Vec<file_icons::Entry>,
@@ -69,6 +70,7 @@ impl Picker {
         match self {
             Self::Breakpoint(edit) => edit.prompt(),
             Self::Modes(_) => "Select Language Mode",
+            Self::TerminalFolder => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
             Self::IconThemes { .. } => "Select File Icon Theme",
             Self::Repositories(_) => "Select a Git repository",
@@ -294,6 +296,13 @@ impl Workbench {
                     list.sort_by_key(|c| c.score);
                 }
             }
+            Picker::TerminalFolder => {
+                let project = &self.workspace.project;
+                for i in terminals::shell_folders(project, self.active_path()) {
+                    let folder = &project.folders[i];
+                    add(i, &folder.name, &folder.path.to_string_lossy());
+                }
+            }
             Picker::Modes(modes) => {
                 for (i, id) in modes.iter().enumerate() {
                     add(i, &mode_name(id), id);
@@ -456,6 +465,11 @@ impl Workbench {
                         .is_some_and(|doc| doc.version == version)
                 {
                     self.set_selection(self.active, symbol.start, symbol.end, cx);
+                }
+            }
+            Picker::TerminalFolder => {
+                if let Some(index) = item {
+                    self.open_shell(index, window, cx);
                 }
             }
             Picker::Breakpoint(edit) => self.submit_point(edit, &query, cx),

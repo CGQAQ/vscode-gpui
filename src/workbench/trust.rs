@@ -239,7 +239,7 @@ pub(super) fn exercise(w: &mut Window, cx: &mut gpui::App) {
         assert!(
             !app.trust.trusted
                 && app.host.is_none()
-                && app.terminal.is_none()
+                && app.active_terminal().is_none()
                 && app.git_task.is_none()
         );
         assert_eq!(app.tabs.len(), 1);
@@ -280,7 +280,7 @@ pub(super) fn exercise(w: &mut Window, cx: &mut gpui::App) {
         )
     });
     restored.update(cx, |app, cx| {
-        assert!(!app.trust.trusted && app.host.is_none() && app.terminal.is_none());
+        assert!(!app.trust.trusted && app.host.is_none() && app.active_terminal().is_none());
         assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "work in progress");
         app.set_trust(true, w, cx);
         assert!(app.trust.trusted && app.host.is_none() && app.installed.is_empty());

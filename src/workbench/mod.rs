@@ -169,6 +169,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("stopTask", "Tasks: Terminate Task", ""),
     ("showTasks", "Tasks: Show Task Output", ""),
     (
+        "terminalNew",
+        "Terminal: Create New Terminal",
+        "ctrl-shift-\u{60}",
+    ),
+    (
         "terminalProfile",
         "Terminal: Create New Terminal (With Profile)",
         "",
@@ -363,7 +368,6 @@ pub struct Workbench {
     bottom_height: f32,
     secondary: secondary::Secondary,
     resizing: Option<Resize>,
-    terminal: Option<Entity<Terminal>>,
     tasks: tasks::Tasks,
     terminals: terminals::Terminals,
     git: source_control::Repository,
@@ -468,7 +472,6 @@ impl Workbench {
             bottom_height: 245.,
             secondary: Default::default(),
             resizing: None,
-            terminal: None,
             tasks: Default::default(),
             terminals: Default::default(),
             git: Default::default(),
@@ -621,16 +624,10 @@ impl Workbench {
 
     fn show_bottom(&mut self, tab: Bottom, window: &mut Window, cx: &mut Context<Self>) {
         if tab == Bottom::Terminal {
-            if self.active_terminal().is_none() {
-                match Terminal::open(&self.workspace.root, window, cx) {
-                    Ok(t) => self.terminal = Some(t),
-                    Err(e) => {
-                        self.message("error", e.to_string(), cx);
-                        return;
-                    }
-                }
-            }
-            window.focus(&self.active_terminal().unwrap().focus_handle(cx), cx);
+            let Some(terminal) = self.active_terminal() else {
+                return self.new_shell(window, cx);
+            };
+            window.focus(&terminal.focus_handle(cx), cx);
         } else {
             self.focus_editor(window, cx)
         }
@@ -767,6 +764,7 @@ impl Workbench {
             "runTask" | "buildTask" | "testTask" | "stopTask" | "showTasks" => {
                 self.task_command(cmd.0, window, cx)
             }
+            "terminalNew" => self.new_shell(window, cx),
             "terminalProfile" => {
                 if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {
                     self.execute("workbench.action.terminal.newWithProfile");
