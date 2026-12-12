@@ -1260,6 +1260,78 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_COMPOUND_PROBE").is_some() {
+        use host::debug::Status;
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug");
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        let program = root.join("demo.counter");
+        fs::copy(sample.join("demo.counter"), &program).unwrap();
+        let target = |name: &str, value: i64| {
+            json!({
+                "type":"counter", "request":"launch", "name":name, "program":program,
+                "initialValue":value, "stopOnEntry":true,
+            })
+        };
+        fs::write(
+            root.join(".vscode/launch.json"),
+            json!({
+                "configurations": [target("Frontend", 0), target("Backend", 10)],
+                "compounds": [{"name":"Pair","configurations":["Frontend","Backend"],"stopAll":true}],
+            }).to_string(),
+        ).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.toast = None;
+                app.open_file(&program, None, w, cx);
+            })
+            .unwrap();
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+            && app.choices.iter().any(|item| item.title == "Pair"));
+        for ch in ["p", "a", "i", "r", "enter"] {
+            key(cx, ch);
+        }
+        let paused = |app: &Workbench, name: &str, count: &str| {
+            app.debug.sessions.len() == 2
+                && app
+                    .debug
+                    .sessions
+                    .iter()
+                    .all(|s| s.status == Status::Paused)
+                && app.debug.name == name
+                && app
+                    .debug
+                    .variables
+                    .get(&1)
+                    .and_then(|items| items.first())
+                    .is_some_and(|v| v.name == "count" && v.value == count)
+        };
+        let switch = |cx: &mut gpui::AsyncApp| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    app.command(&Cmd("debug.nextSession"), w, cx);
+                })
+                .unwrap();
+        };
+        wait_for!(|app: &Workbench, _: &App| paused(app, "Frontend", "0"));
+        key(cx, "f10");
+        wait_for!(|app: &Workbench, _: &App| paused(app, "Frontend", "2"));
+        switch(cx);
+        wait_for!(|app: &Workbench, _: &App| paused(app, "Backend", "10"));
+        key(cx, "f10");
+        wait_for!(|app: &Workbench, _: &App| paused(app, "Backend", "12"));
+        draw(cx, "compound-debug");
+        switch(cx);
+        wait_for!(|app: &Workbench, _: &App| paused(app, "Frontend", "2"));
+        key(cx, "shift-f5");
+        wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle
+            && app.debug.sessions.is_empty());
+        println!(
+            "Verified parallel DAP sessions, focus switching, independent stepping and compound stopAll."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_DEBUG_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         super::debug_smoke::exercise(handle, &view, &root, cx).await;

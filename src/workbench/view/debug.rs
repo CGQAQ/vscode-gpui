@@ -143,8 +143,59 @@ impl Workbench {
             .id("debug-body")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .child(section(0, "VARIABLES", variables_closed, cx));
+            .overflow_y_scroll();
+        if self.debug.sessions.len() > 1 {
+            for (index, session) in self.debug.sessions.iter().enumerate() {
+                let id = session.id.clone();
+                let selected = self.debug.session_id.as_ref() == Some(&id);
+                let state = match session.status {
+                    Status::Starting => "Starting…",
+                    Status::Running => "Running",
+                    Status::Paused => session.reason.as_deref().unwrap_or("Paused"),
+                    Status::Idle => "Stopped",
+                };
+                let color = if session.status == Status::Paused {
+                    0xcca700
+                } else {
+                    colors.dim
+                };
+                body = body.child(
+                    row()
+                        .id(("debug-session", index))
+                        .w_full()
+                        .h(px(23.))
+                        .px(px(12.))
+                        .gap(px(6.))
+                        .flex_shrink_0()
+                        .cursor_pointer()
+                        .when(selected, |s| s.bg(rgb(colors.selected)))
+                        .when(!selected, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+                        .child(icon(ICON, 15., color))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(session.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .truncate()
+                                .text_color(rgb(color))
+                                .child(state.to_owned()),
+                        )
+                        .on_click(cx.listener(move |this, _, _, _| this.focus_debug_session(&id))),
+                );
+            }
+            body = body.child(row().px(px(6.)).flex_shrink_0().child(control(
+                "debug.stopAll",
+                "Stop All",
+                "Stop All Debug Sessions",
+                cx,
+            )));
+        }
+        body = body.child(section(0, "VARIABLES", variables_closed, cx));
         let mut variables = Vec::new();
         if !variables_closed {
             self.variable_rows(Some(0), 0, 0, &mut variables, cx);
@@ -199,7 +250,7 @@ impl Workbench {
                     .child(spacer())
                     .child(div().truncate().text_color(rgb(colors.dim)).child(location))
                     .on_click(cx.listener(move |this, _, _, _| {
-                        this.send(json!({"type":"debug","action":"frame","id":id}))
+                        this.send(json!({"type":"debug","action":"frame","id":id,"sessionId":this.debug.session_id}))
                     })),
             );
         }
@@ -546,7 +597,7 @@ impl Workbench {
                             ))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if this.debug.variables.remove(&id).is_none() {
-                                    this.send(json!({"type":"debug","action":"variables","id":id}));
+                                    this.send(json!({"type":"debug","action":"variables","id":id,"sessionId":this.debug.session_id}));
                                 }
                                 cx.notify()
                             }))

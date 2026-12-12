@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.110.0
+
+Start several local debuggers from a compound launch configuration. Switch between their stacks and variables, step each program independently and stop one or all sessions. A failed launch cleans up its peers so the group can restart.
+
 ## 0.109.0
 
 Split local shells or extension terminals into resizable panes. Switch focus, detach a pane into its own group or close one terminal while its neighbors keep running.

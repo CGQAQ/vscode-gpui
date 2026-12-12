@@ -52,7 +52,9 @@ Use **File → Open Workspace from File…** to open a local `.code-workspace` f
 
 Use **File → Add Folder to Workspace…** or right-click a root in Explorer and choose **Remove Folder from Workspace…**. Removing a root leaves its files intact. The new set opens in a separate window. For a saved workspace, choose a new filename for the copy. **File → Save Workspace As…** also turns an untitled workspace into a saved one. The original window keeps its unsaved edits and trust decision.
 
-[Tasks](docs/tasks.md) and launch configurations can come from any folder or from a saved workspace. Press **F5** to choose a launch target. A folder launch starts in its own folder by default. A workspace launch starts next to the workspace file and uses explicit names such as `${workspaceFolder:Web}`. Explorer shows folder names in workspace order. Search, Replace and Quick Open include each nested folder once. Relative paths and local file URIs are supported. Reopen the workspace to apply edits to its folder list. Trust, installed extensions and recovery are separate from each individual folder.
+[Tasks](docs/tasks.md) and launch configurations can come from any folder or from a saved workspace. Press **F5** to choose a launch target. To launch multiple debug sessions together, choose a compound such as **Compare counters** in the [Counter example](examples/counter-debug#run-two-sessions). Select a session in Run and Debug to switch its stack and variables. **Debug: Stop All Sessions** ends the group.
+
+A folder launch starts in its own folder by default. A workspace launch starts next to the workspace file and uses explicit names such as `${workspaceFolder:Web}`. Explorer shows folder names in workspace order. Search, Replace and Quick Open include each nested folder once. Relative paths and local file URIs are supported. Reopen the workspace to apply edits to its folder list. Trust, installed extensions and recovery are separate from each individual folder.
 
 ## Workspace trust
 

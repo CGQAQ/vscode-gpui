@@ -20,6 +20,12 @@ cargo run --locked -- examples/counter-debug examples/counter-debug/demo.counter
 
 **Counter: Debug Active File** exercises `vscode.debug.startDebugging`. A native picker appears even when an extension proposes a single launch. Press **Escape** to cancel. Opening a folder alone never starts a debug configuration.
 
+## Run two sessions
+
+Press **F5** and select **Compare counters**. Both sessions pause at the start of the same program. The first starts at 0 and the second at 10. Step once with **F10**, then select the other session in Run and Debug or choose **Debug: Focus Next Session**. Check that only the first value advanced to 2. Stepping the second session now changes its value to 12.
+
+The sample sets `stopAll` to `true`, so **⇧F5** ends both sessions. To let the other program run independently, set it to `false` before launching. **Debug: Stop All Sessions** always stops the group.
+
 ## Watch and change a value
 
 Use **+** beside **Watch** to add `count`. It follows the selected frame while you step through the program. While paused, hover over `count` in **Watch** or **Variables**, click **…** and enter another integer. Both rows update and the program resumes with the new value. The workspace remembers the expression across runs and clears the value when execution resumes.
@@ -41,10 +47,11 @@ These controls are also in the Command Palette. Other adapters define their own 
 ## Scope
 
 - Only use trusted workspaces, adapters, launch configurations and extensions. These programs run with your account's permissions. Save source changes before launching. The adapter reads the files on disk.
-- The workbench supports one local session and follows the stopped thread. Use **F6** to pause a running program, **F11** to step into an instruction and **⇧F11** to step out. Counter has one stack frame, so its step commands behave alike.
+- The workbench supports one launch group at a time. The selected session supplies the stack, variables and watches. Use **F6** to pause a running program, **F11** to step into an instruction and **⇧F11** to step out. Counter has one stack frame, so its step commands behave alike.
 - The host reads a JSONC `.vscode/launch.json`. When the workspace has no configurations, it offers debugger contributions and initial configuration providers. It accepts launch and attach requests and resolves workspace and active file variables, including `${workspaceFolder}`, `${file}`, `${relativeFile}` and `${fileBasename}`.
 - Source breakpoints last for the window session. Their line numbers stay fixed across edits. The native view shows up to 50 stack frames and 500 variable rows, opens local source files and can evaluate expressions in the selected frame.
-- This implementation does not support launch tasks, compounds, command and input variables, terminal requests, virtual sources, watch expressions, function or data breakpoints, debug-server overrides or remote workspaces. Some third-party debuggers require these features.
+- Compounds can reference local configurations by name or use `{ "folder": "API", "name": "Serve" }` to select a folder in a multi-root workspace. The group and its members share one task runner. Pre-launch tasks run in order. Place a long-running background watcher last, since it occupies the runner until all sessions finish. Post-debug tasks are reviewed after the last session exits.
+- Terminal requests, virtual sources, debug-server overrides and remote workspaces remain unsupported.
 
 ## Tests
 

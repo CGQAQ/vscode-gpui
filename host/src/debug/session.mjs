@@ -14,6 +14,11 @@ export class Session {
   #pending = new Map();
   #epoch = 0;
   #stopping = false;
+  #stopped;
+  #started = false;
+  status = 'starting';
+  results = new Map();
+  syncing = new Map();
   #configured = false;
   #initialized = false;
   #launchSent = false;
@@ -56,10 +61,12 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, handle, config, folderUri, publish, configure, breakpointEvent, ended }) {
+  constructor({ api, handle, config, folderUri, scope, publish, focused, configure, breakpointEvent, ended }) {
     this.api = api;
     this.handle = handle;
+    this.scope = scope;
     this.publish = publish;
+    this.focused = focused;
     this.configure = configure;
     this.breakpointEvent = breakpointEvent;
     this.ended = ended;
@@ -70,11 +77,29 @@ export class Session {
   }
 
   get id() { return this.dto.id; }
+  get label() { return this.scope ? this.dto.name + ' (' + this.scope + ')' : this.dto.name; }
   get stopping() { return this.#stopping; }
   get configured() { return this.#configured && !this.#stopping; }
 
   #state(status, reason) {
-    this.publish({ kind: 'state', name: this.dto.name, status, reason });
+    this.status = status;
+    this.reason = reason;
+    this.publish({ kind: 'state', name: this.label, status, reason });
+  }
+
+  // A background adapter can pause, resume and hit breakpoints without
+  // changing the extension host's active stack item or the selected editor.
+  blur() {
+    this.#dataSource?.cancel();
+  }
+
+  async focus() {
+    this.#state(this.status, this.reason);
+    this.publish({ kind: 'dataSupport', supported: this.supportsData });
+    await this.api.$acceptStackFrameFocus(undefined);
+    if (!this.focused() || this.#stopping) return;
+    await this.api.$acceptDebugSessionActiveChanged(this.#started ? this.id : undefined);
+    if (this.focused() && this.context) await this.selectFrame(this.#frame);
   }
 
   request(command, args = {}, timeout = 30000) {
@@ -107,8 +132,11 @@ export class Session {
     });
     this.#capabilities = capabilities ?? {};
     this.publish({ kind: 'dataSupport', supported: this.supportsData });
+    if (this.#stopping) return false;
+    this.#started = true;
     await this.api.$acceptDebugSessionStarted(this.dto);
-    await this.api.$acceptDebugSessionActiveChanged(this.id);
+    if (this.focused() && !this.#stopping) await this.api.$acceptDebugSessionActiveChanged(this.id);
+    if (this.#stopping) return false;
     const config = this.dto.configuration;
     // Some adapters send initialized before launch. Others defer the launch
     // response until configurationDone, so the two must be able to overlap.
@@ -188,7 +216,7 @@ export class Session {
     this.#variables.clear();
     this.#watches.clear();
     this.#state('running');
-    await this.api.$acceptStackFrameFocus(undefined);
+    if (this.focused()) await this.api.$acceptStackFrameFocus(undefined);
   }
 
   async #stopAt({ reason, threadId }) {
@@ -216,7 +244,7 @@ export class Session {
     this.#variables.clear();
     this.#watches.clear();
     this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context });
-    await this.api.$acceptStackFrameFocus({
+    if (this.focused()) await this.api.$acceptStackFrameFocus({
       kind: 'stackFrame', sessionId: this.id, threadId: this.#thread, frameId: id,
     });
     if (epoch !== this.#epoch) return;
@@ -321,8 +349,11 @@ export class Session {
     }
   }
 
-  async stop(disconnect = true) {
-    if (this.#stopping) return;
+  stop(disconnect = true) {
+    return this.#stopped ??= this.#shutdown(disconnect);
+  }
+
+  async #shutdown(disconnect) {
     this.#stopping = true;
     this.#invalidateFrame();
     if (disconnect) {
@@ -335,12 +366,14 @@ export class Session {
       try {
         await this.api.$stopDASession(this.handle);
       } finally {
-        await this.api.$acceptStackFrameFocus(undefined);
-        await this.api.$acceptDebugSessionActiveChanged(undefined);
+        if (this.focused()) {
+          await this.api.$acceptStackFrameFocus(undefined);
+          if (this.focused()) await this.api.$acceptDebugSessionActiveChanged(undefined);
+        }
+        // $startDASession caches the DTO even if initialize fails.
         await this.api.$acceptDebugSessionTerminated(this.dto);
       }
     } finally {
-      this.#state('idle');
       this.ended(this.#launched);
     }
   }

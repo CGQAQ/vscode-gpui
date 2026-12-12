@@ -485,6 +485,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("debug.view", "View: Run and Debug", "cmd-shift-d"),
     ("debug.start", "Debug: Start Debugging / Continue", "f5"),
     ("debug.stop", "Debug: Stop", "shift-f5"),
+    ("debug.stopAll", "Debug: Stop All Sessions", ""),
+    ("debug.nextSession", "Debug: Focus Next Session", ""),
     ("debug.pause", "Debug: Pause", "f6"),
     ("debug.toggle", "Debug: Toggle Breakpoint", "f9"),
     ("debug.functionAdd", "Debug: Add Function Breakpoint…", ""),

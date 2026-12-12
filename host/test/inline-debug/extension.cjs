@@ -2,7 +2,11 @@ const vscode = require('vscode');
 const { debug, commands, window } = vscode;
 
 // Emits initialized early, then defers the launch response until configurationDone.
-function adapter() {
+const waiting = [];
+function adapter({ configuration }) {
+  if (configuration.exitOnInitialize) {
+    return new vscode.DebugAdapterExecutable(process.execPath, ['-e', 'process.stdin.once("data", () => process.exit(23))']);
+  }
   const emitter = new vscode.EventEmitter();
   const functionRequests = [], dataRequests = [];
   let seq = 0, launch, delayedWatch, delayedFunctions, value = 'original';
@@ -15,11 +19,16 @@ function adapter() {
     handleMessage(message) {
       switch (message.command) {
         case 'initialize':
-          send({ type: 'event', event: 'initialized' });
+          if (!configuration.failConfiguration) send({ type: 'event', event: 'initialized' });
           return respond(message, { supportsConfigurationDoneRequest: true, supportsSetExpression: true });
         case 'launch':
           launch = message;
+          if (configuration.failConfiguration) send({ type: 'event', event: 'initialized' });
           return;
+        case 'failLaunch':
+          respond(message, {});
+          return send({ type: 'response', request_seq: launch.seq, command: launch.command,
+            success: false, message: 'Late rejection' });
         case 'enableData':
           send({ type: 'event', event: 'capabilities', body: { capabilities: { supportsDataBreakpoints: true } } });
           return respond(message, {});
@@ -61,6 +70,20 @@ function adapter() {
         case 'setBreakpoints':
           return respond(message, { breakpoints: message.arguments.breakpoints.map(bp => ({ ...bp, verified: true })) });
         case 'configurationDone':
+          if (configuration.failConfiguration) {
+            return send({ type: 'response', request_seq: message.seq, command: message.command,
+              success: false, message: 'Configuration failed' });
+          }
+          if (configuration.holdLaunch) {
+            respond(message, {});
+            return send({ type: 'event', event: 'output', body: { output: 'Holding launch' } });
+          }
+          if (launch.arguments.waitForPeer) {
+            // Neither launch may return before both adapters are configured.
+            waiting.push(() => { respond(message, {}); respond(launch, {}); });
+            if (waiting.length === 2) waiting.splice(0).forEach(finish => finish());
+            return;
+          }
           respond(message, {});
           respond(launch, {});
           if (launch.arguments.watchFrames) return send({ type: 'event', event: 'stopped', body: { reason: 'step', threadId: 1 } });
@@ -95,7 +118,24 @@ function adapter() {
 
 exports.activate = context => {
   let changed;
+  const sessions = new Set();
   context.subscriptions.push(
+    debug.onDidStartDebugSession(session => sessions.add(session)),
+    debug.onDidTerminateDebugSession(session => sessions.delete(session)),
+    commands.registerCommand('inline.sessions', async () => {
+      const [bp] = debug.breakpoints;
+      const all = await Promise.all([...sessions].map(async session => ({
+        name: session.name, active: session === debug.activeDebugSession, folder: session.workspaceFolder?.name,
+        program: session.configuration.program, scope: session.configuration.resolvedScope,
+        protocol: bp && await session.getDebugProtocolBreakpoint(bp),
+        ...await session.customRequest('functions'),
+      })));
+      return window.showInformationMessage(JSON.stringify(all));
+    }),
+    commands.registerCommand('inline.stopBackground', () => debug.stopDebugging(
+      [...sessions].find(session => session !== debug.activeDebugSession))),
+    commands.registerCommand('inline.stopAll', () => debug.stopDebugging()),
+    commands.registerCommand('inline.failLaunch', () => debug.activeDebugSession.customRequest('failLaunch')),
     debug.registerDebugConfigurationProvider('inline', {
       resolveDebugConfiguration(folder, config) {
         return { ...config, rawScope: folder?.name ?? null, unresolved: config.program?.includes('${') };

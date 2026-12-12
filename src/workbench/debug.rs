@@ -36,6 +36,8 @@ impl AssetSource for EditorAssets {
 #[derive(Default)]
 pub(super) struct Debugger {
     pub status: Status,
+    pub sessions: Vec<host::debug::Session>,
+    pub session_id: Option<String>,
     pub collapsed: [bool; 4],
     pub watches: Vec<Variable>,
     context: Option<String>,
@@ -106,6 +108,8 @@ impl Debugger {
 
     pub(super) fn reset(&mut self) {
         self.status = Status::Idle;
+        self.sessions.clear();
+        self.session_id = None;
         self.supports_data = false;
         self.data.retain(|bp| bp.can_persist);
         for point in &mut self.data {
@@ -139,6 +143,14 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match event {
+            Update::Sessions { selected, sessions } => {
+                if let Some(current) = sessions.iter().find(|s| selected.as_ref() == Some(&s.id)) {
+                    self.debug.name.clone_from(&current.name);
+                }
+                self.debug.sessions = sessions;
+                self.debug.session_id = selected;
+                return;
+            }
             Update::DataSupport { supported } => {
                 self.debug.supports_data = supported;
                 return;
@@ -162,7 +174,7 @@ impl Workbench {
                 } else {
                     self.debug.clear_stack();
                 }
-                if status == Status::Starting {
+                if status == Status::Starting && self.debug.status == Status::Idle {
                     self.debug.output.clear();
                     self.show_side(Sidebar::Debug, window, cx);
                     self.show_bottom(Bottom::Debug, window, cx);
@@ -261,6 +273,10 @@ impl Workbench {
         cx.notify();
     }
 
+    pub(super) fn focus_debug_session(&self, id: &str) {
+        self.send(json!({"type":"debug","action":"focus","id":id}));
+    }
+
     pub(super) fn debug_action(
         &mut self,
         action: &str,
@@ -308,6 +324,16 @@ impl Workbench {
                     cx,
                 );
             }
+            "nextSession" => {
+                let sessions = &self.debug.sessions;
+                if sessions.len() > 1
+                    && let Some(index) = sessions
+                        .iter()
+                        .position(|s| self.debug.session_id.as_ref() == Some(&s.id))
+                {
+                    self.focus_debug_session(&sessions[(index + 1) % sessions.len()].id);
+                }
+            }
             _ => {
                 let action = if action == "start" && self.debug.status != Status::Idle {
                     "continue"
@@ -317,7 +343,12 @@ impl Workbench {
                 if action == "evaluate" {
                     self.show_bottom(Bottom::Debug, window, cx);
                 }
-                self.send(json!({"type":"debug","action":action,"file":self.active_path()}));
+                let session_id = if action == "stopAll" {
+                    None
+                } else {
+                    self.debug.session_id.as_ref()
+                };
+                self.send(json!({"type":"debug","action":action,"sessionId":session_id,"file":self.active_path()}));
             }
         }
     }

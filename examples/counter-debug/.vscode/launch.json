@@ -8,6 +8,21 @@
       "request": "launch",
       "program": "${workspaceFolder}/demo.counter",
       "stopOnEntry": true,
+    },
+    {
+      "name": "Counter from ten",
+      "type": "counter",
+      "request": "launch",
+      "program": "${workspaceFolder}/demo.counter",
+      "initialValue": 10,
+      "stopOnEntry": true
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Compare counters",
+      "configurations": ["Debug Counter", "Counter from ten"],
+      "stopAll": true
     }
   ]
 }

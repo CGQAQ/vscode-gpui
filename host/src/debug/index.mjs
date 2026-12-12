@@ -11,6 +11,8 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
   const api = ext.ExtHostDebugService;
   const providers = new Map();
   const breakpoints = new Map();
+  const sessions = new Map();
+  const adapters = new Map();
   const contributions = init.extensions.allExtensions.flatMap(item => item.contributes?.debuggers || []);
   const pick = launchPicker({ workspace, contributions, request, resolveInputs, activate, api, providers });
   const publish = update => send({ type: 'debug', update });
@@ -19,12 +21,14 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
   // Each DAP request replaces its own set. Data and function breakpoints
   // have no source path, but must never be sent or invalidated together.
   const DATA = Symbol('data');
-  const group = bp => bp.type === 'data' ? DATA : bp.path;
+  const pointGroup = bp => bp.type === 'data' ? DATA : bp.path;
 
   function notifyPoints() {
     const points = [], functions = [], data = [];
     for (const bp of breakpoints.values()) {
-      const { id, path, line, functionName, mode, result, enabled, condition, hitCondition, logMessage } = bp;
+      const { id, path, line, functionName, mode, enabled, condition, hitCondition, logMessage } = bp;
+      if (bp.owner && bp.owner !== active?.id) continue;
+      const result = active?.results.get(id);
       const common = { verified: result?.verified, message: result?.message, enabled, condition, hitCondition, logMessage };
       if (bp.type === 'function') functions.push({ id, functionName, mode, ...common });
       else if (bp.type === 'data') {
@@ -36,18 +40,17 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
   }
 
   // A slow response to an earlier edit cannot verify a later one.
-  const syncing = new Map();
-  async function sync(path) {
-    const session = active;
-    if (!session?.configured) return;
+  async function sync(session, path) {
+    const { syncing, results } = session;
+    if (!session.configured) return;
     const token = {};
     syncing.set(path, token);
     const enabled = [];
     for (const point of breakpoints.values()) {
-      if (group(point) !== path || !point.enabled) continue;
-      if (path === DATA && point.debugType !== session.dto.type) continue;
+      if (pointGroup(point) !== path || !point.enabled) continue;
+      if (path === DATA && (point.debugType !== session.dto.type || (point.owner && point.owner !== session.id))) continue;
       const unsupported = session.unsupported(point);
-      if (unsupported) point.result = { verified: false, message: 'Adapter does not support ' + unsupported };
+      if (unsupported) results.set(point.id, { verified: false, message: 'Adapter does not support ' + unsupported });
       else enabled.push(point);
     }
     try {
@@ -66,18 +69,18 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
               ? { dataId, accessType, condition, hitCondition } : { name, condition, hitCondition }),
           });
         } catch (error) {
-          if (session !== active || session.stopping || syncing.get(path) !== token) return;
+          if (session.stopping || syncing.get(path) !== token) return;
           // A rejected breakpoint must not tear down an otherwise valid
           // launch. Some adapters reject the whole list instead of one row.
-          for (const point of enabled) point.result = { verified: false, message: error.message };
+          for (const point of enabled) results.set(point.id, { verified: false, message: error.message });
           publish({ kind: 'output', text: (data ? 'Data' : 'Function') + ' breakpoints rejected: ' + error.message });
           notifyPoints();
           return;
         }
       }
-      if (session !== active || session.stopping || syncing.get(path) !== token) return;
+      if (session.stopping || syncing.get(path) !== token) return;
       enabled.forEach((point, index) => {
-        point.result = result?.breakpoints?.[index] ?? { verified: false, message: 'Adapter returned no breakpoint' };
+        results.set(point.id, result?.breakpoints?.[index] ?? { verified: false, message: 'Adapter returned no breakpoint' });
       });
       notifyPoints();
     } finally {
@@ -85,32 +88,44 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     }
   }
 
-  function breakpointEvent({ reason, breakpoint }) {
+  function breakpointEvent(session, { reason, breakpoint }) {
     if (breakpoint?.id == null) return;
-    const point = [...breakpoints.values()].find(bp => bp.result?.id === breakpoint.id);
+    const point = [...breakpoints.values()].find(bp => session.results.get(bp.id)?.id === breakpoint.id);
     if (!point) return;
-    point.result = reason === 'removed'
+    session.results.set(point.id, reason === 'removed'
       ? { verified: false, message: 'Removed by the debug adapter' }
-      : breakpoint;
+      : breakpoint);
     notifyPoints();
   }
 
   async function change(added, removed, changed = []) {
-    const paths = new Set();
+    const paths = new Set(), data = [];
+    const changedGroup = bp => {
+      if (bp.type === 'data') data.push(bp);
+      else paths.add(pointGroup(bp));
+    };
+    const affected = session => {
+      const bind = data.some(bp => bp.owner ? bp.owner === session.id : bp.debugType === session.dto.type);
+      return bind ? [...paths, DATA] : [...paths];
+    };
     for (const id of removed) {
       const point = breakpoints.get(id);
-      if (point) paths.add(group(point));
+      if (point) changedGroup(point);
       breakpoints.delete(id);
     }
     for (const dto of [...added, ...changed]) {
       const bp = { ...dto, path: dto.type === 'source' ? filePath(dto.uri) : undefined };
-      paths.add(group(bp));
+      changedGroup(bp);
       breakpoints.set(dto.id, bp);
     }
-    for (const path of paths) syncing.delete(path);
+    for (const session of sessions.values()) {
+      for (const path of affected(session)) session.syncing.delete(path);
+      for (const id of removed) session.results.delete(id);
+      for (const bp of changed) session.results.delete(bp.id);
+    }
     notifyPoints();
     await api.$acceptBreakpointsDelta({ added, removed, changed });
-    await Promise.all([...paths].map(sync));
+    await Promise.all([...sessions.values()].flatMap(session => affected(session).map(path => sync(session, path))));
   }
 
   const point = ({ path, line, enabled = true, condition, hitCondition, logMessage }) => ({
@@ -123,70 +138,153 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     source.dispose();
   }
 
-  function stop(id) {
-    if (active) return !id || id === active.id ? active.stop() : undefined;
-    if (!id) pending?.cancel();
+  function notifySessions() {
+    publish({
+      kind: 'sessions', selected: active?.id,
+      sessions: [...sessions.values()].map(({ id, label, status, reason }) =>
+        ({ id, name: label, status, reason })),
+    });
   }
 
-  async function start(event) {
-    if (active || pending || disconnected) return false;
+  function updateSession(session, update) {
+    if (update.kind === 'state') notifySessions();
+    if (update.kind === 'output' && sessions.size > 1) {
+      publish({ ...update, text: '[' + session.label + '] ' + update.text });
+    } else if (session === active || update.kind === 'output') {
+      publish(update);
+    }
+  }
+
+  function focus(session) {
+    if (!session || session === active || session.stopping) return;
+    active?.blur();
+    active = session;
+    notifyPoints();
+    return session.focus();
+  }
+
+  function stop(id) {
+    if (id) return sessions.get(id)?.stop();
+    pending?.cancel();
+    return Promise.all([...sessions.values()].map(session => session.stop()));
+  }
+
+  // A transport failure arrives independently of the initialize/launch
+  // response. Tear down the group before reporting it, including a late
+  // initialized event whose configuration failed after launch returned.
+  async function adapterFailed(session, error, configuring = false) {
+    const targets = configuring || pending ? [...sessions.values()] : [session];
+    // Only the failed transport is already disconnected.
+    await Promise.all(targets.map(target => target.stop(configuring || target !== session)));
+    throw error;
+  }
+
+  // The Tasks panel owns one review at a time. A compound owns its pre-launch
+  // watchers until the final member exits. Reap them before reviewing post
+  // tasks in order, even on cancellation or partial startup failure.
+  async function finishGroup(cleanups, posts) {
     const source = pending = new CancellationTokenSource();
     const token = source.token;
     try {
-      const launch = await pick(event, token);
-      if (!launch || token.isCancellationRequested) return false;
-      const { preLaunchTask, postDebugTask } = launch.config;
-      const context = { folderUri: launch.folderUri, file: event.file };
-      const pre = preLaunchTask == null || await runDebugTask({
-        ...context, phase: 'preLaunchTask', ref: preLaunchTask, token,
-      });
-      if (!pre || token.isCancellationRequested || disconnected) {
-        await pre?.cleanup?.();
-        return false;
-      }
-      const session = new Session({
-        api, handle: ++counter, ...launch, publish,
-        breakpointEvent,
-        configure: () => Promise.all([...new Set([...breakpoints.values()].map(group))].map(sync)),
-        ended(launched) {
-          active = undefined;
-          const expired = [];
-          for (const bp of breakpoints.values()) {
-            delete bp.result;
-            if (bp.type === 'data' && !bp.canPersist) expired.push(bp.id);
-          }
-          if (expired.length) dispatch(change([], expired));
-          else notifyPoints();
-          // A rejected launch never owned a running debuggee. On shutdown
-          // there is no workbench left to approve a new task.
-          const runPost = launched && !disconnected && postDebugTask != null;
-          if (!runPost && !pre.cleanup) return;
-          const post = pending = new CancellationTokenSource();
-          // Reap any pre-launch watchers before the next review takes
-          // ownership of the native Tasks panel, including on failed launch.
-          const finish = async () => {
-            await pre.cleanup?.();
-            if (runPost) await runDebugTask({
-              ...context, phase: 'postDebugTask', ref: postDebugTask, token: post.token,
-            });
-          };
-          dispatch(finish().finally(() => release(post)));
-        },
-      });
-      active = session;
-      try {
-        return await session.start();
-      } catch (error) {
-        await session.stop(false);
-        if (error.message === 'Debug session ended') return false;
-        throw error;
+      for (const cleanup of cleanups) await cleanup();
+      for (const task of posts) {
+        if (disconnected || token.isCancellationRequested) break;
+        await runDebugTask({ ...task, phase: 'postDebugTask', token }).catch(report);
       }
     } finally {
       release(source);
     }
   }
 
+  async function start(event) {
+    if (sessions.size || pending || disconnected) return false;
+    const source = pending = new CancellationTokenSource();
+    const token = source.token;
+    const cleanups = [], posts = [];
+    let started = false;
+    try {
+      const plan = await pick(event, token);
+      if (!plan || token.isCancellationRequested) return false;
+      for (const { folderUri, ref } of [
+        { folderUri: plan.folderUri, ref: plan.preLaunchTask },
+        ...plan.launches.map(({ folderUri, config }) => ({ folderUri, ref: config.preLaunchTask })),
+      ]) {
+        if (ref == null) continue;
+        const pre = await runDebugTask({ folderUri, file: event.file, phase: 'preLaunchTask', ref, token });
+        if (pre?.cleanup) cleanups.push(pre.cleanup);
+        if (!pre || token.isCancellationRequested || disconnected) return false;
+      }
+
+      const group = plan.launches.map(launch => {
+        const session = new Session({
+          api, handle: ++counter, ...launch,
+          focused: () => active === session,
+          publish: update => updateSession(session, update),
+          breakpointEvent: body => breakpointEvent(session, body),
+          configure: () => Promise.all([...new Set([...breakpoints.values()].map(pointGroup))]
+            .map(path => sync(session, path))),
+          ended(launched) {
+            sessions.delete(session.id);
+            adapters.delete(session.handle);
+            const expired = [...breakpoints.values()].filter(bp => bp.owner === session.id).map(bp => bp.id);
+            if (expired.length) dispatch(change([], expired));
+            if (launched && launch.config.postDebugTask != null) {
+              posts.push({ folderUri: launch.folderUri, file: event.file, ref: launch.config.postDebugTask });
+            }
+            if (active === session) active = undefined;
+            if (sessions.size) {
+              if (plan.stopAll) dispatch(stop());
+              else if (!active) {
+                const next = [...sessions.values()].find(other => !other.stopping);
+                if (next) dispatch(focus(next));
+              }
+              notifySessions();
+              return;
+            }
+            // Stop can race a slow descriptor factory. Late callbacks from
+            // this group must not block a retry after the final disposal.
+            if (pending === source) pending = undefined;
+            notifySessions();
+            publish({ kind: 'state', name: session.dto.name, status: 'idle' });
+            notifyPoints();
+            if (cleanups.length || posts.length) dispatch(finishGroup(cleanups, posts));
+          },
+        });
+        sessions.set(session.id, session);
+        adapters.set(session.handle, session);
+        return session;
+      });
+      active = group[0];
+      started = true;
+      try {
+        // Register every handle first. Some inline adapters send initialized
+        // synchronously, and may wait for another member before launch returns.
+        const results = await Promise.all(group.map(async session => {
+          try {
+            return await session.start();
+          } catch (error) {
+            // A user can stop one launching member. Keep observing peers
+            // until each finishes or fails, even when its sibling stopped.
+            if (session.stopping) return false;
+            throw error;
+          }
+        }));
+        return results.every(Boolean);
+      } catch (error) {
+        await Promise.all(group.map(session => session.stop()));
+        throw error;
+      }
+    } finally {
+      try {
+        if (!started) for (const cleanup of cleanups) await cleanup();
+      } finally {
+        release(source);
+      }
+    }
+  }
+
   async function action(event) {
+    if (event.sessionId && event.sessionId !== active?.id) return;
     switch (event.action) {
       case 'sync': {
         // A file move resynchronizes source locations only.
@@ -202,8 +300,9 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         const session = active;
         if (!session?.supportsData) return;
         const bp = await chooseDataPoint(session, event, request, send);
-        if (!bp || session !== active || !session.supportsData || event.context !== session.context) return;
-        const previous = [...breakpoints.values()].find(item => item.type === 'data' &&
+        if (!bp || !validDataPoint(bp) || session !== active || !session.supportsData || event.context !== session.context) return;
+        if (!bp.canPersist) bp.owner = session.id;
+        const previous = [...breakpoints.values()].find(item => item.type === 'data' && item.owner === bp.owner &&
           item.debugType === bp.debugType && item.dataId === bp.dataId && item.accessType === bp.accessType);
         if (previous) {
           if (previous.enabled) return;
@@ -223,11 +322,11 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         if (!id) return event.action === 'function' && value && field === 'functionName'
           ? change([{ id: randomUUID(), type: 'function', functionName: value, enabled: true }], []) : undefined;
         const existing = breakpoints.get(id);
-        if (existing?.type !== event.action) return;
+        if (existing?.type !== event.action || (existing.owner && existing.owner !== active?.id)) return;
         if (field === 'remove') return change([], [id]);
         if (field === 'functionName' && (!value || event.action === 'data')) return;
         if (!['functionName', 'condition', 'hitCondition', 'enabled'].includes(field)) return;
-        const { path, result, ...dto } = existing;
+        const { path, ...dto } = existing;
         const next = field === 'enabled' ? !existing.enabled : value;
         return change([], [], [{ ...dto, [field]: next }]);
       }
@@ -241,11 +340,13 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         if (!existing) return text ? change([point({ ...event, [field]: text })], []) : undefined;
         if (existing[field] === text) return;
         // Preserve the extension-side SourceBreakpoint ID and its other fields.
-        const { path, result, ...dto } = existing;
+        const { path, ...dto } = existing;
         return change([], [], [{ ...dto, [field]: text }]);
       }
       case 'start': return start(event);
-      case 'stop': return stop();
+      case 'focus': return focus(sessions.get(event.id));
+      case 'stop': return stop(active?.id);
+      case 'stopAll': return stop();
       case 'frame': return active?.selectFrame(event.id);
       case 'variables': return active?.variables(event.id);
       case 'watch': return active?.watch(event);
@@ -275,16 +376,19 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       $startDebugging: (folderUri, requested) => start({ folderUri, requested, file: docs.activeFile() }),
       $stopDebugging: stop,
       $setDebugSessionName(id, name) {
-        if (active?.id !== id) return;
-        active.dto.name = name;
+        const session = sessions.get(id);
+        if (!session) return;
+        session.dto.name = name;
+        notifySessions();
         return api.$acceptDebugSessionNameChanged(id, name);
       },
       $customDebugAdapterRequest(id, command, args) {
-        if (id !== active?.id) throw new Error('Debug session ended');
-        return active.request(command, args);
+        const session = sessions.get(id);
+        if (!session) throw new Error('Debug session ended');
+        return session.request(command, args);
       },
       $appendDebugConsole(text) { publish({ kind: 'output', text }); },
-      $getDebugProtocolBreakpoint: (id, bp) => active?.id === id ? breakpoints.get(bp)?.result : undefined,
+      $getDebugProtocolBreakpoint: (id, bp) => sessions.get(id)?.results.get(bp),
       $registerBreakpoints(groups) {
         return change(groups.flatMap(group => {
           if (group.type === 'function') return [group];
@@ -294,23 +398,28 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       },
       $unregisterBreakpoints: (ids, functions = [], data = []) => change([], [...ids, ...functions, ...data]),
       $acceptDAMessage(handle, message) {
-        const session = active;
-        if (handle !== session?.handle) return;
+        const session = adapters.get(handle);
+        if (!session) return;
         session.receive(message).catch(error => {
-          if (session !== active || error.message === 'Debug session ended') return;
-          report(error);
-          if (message.event === 'initialized') session.stop().catch(report);
+          if (session.stopping) return;
+          if (message.event === 'initialized') dispatch(adapterFailed(session, error, true));
+          else report(error);
         });
       },
       $acceptDAError(handle, _name, message) {
-        if (handle !== active?.handle || active.stopping) return;
-        report(new Error('Debug adapter: ' + message));
-        active.stop(false).catch(report);
+        const session = adapters.get(handle);
+        if (!session || session.stopping) return;
+        dispatch(adapterFailed(session, new Error('Debug adapter: ' + message)));
       },
       $acceptDAExit(handle, code) {
-        if (handle !== active?.handle || active.stopping) return;
-        if (code) publish({ kind: 'output', text: 'Debug adapter exited with code ' + code });
-        active.stop(false).catch(report);
+        const session = adapters.get(handle);
+        if (!session || session.stopping) return;
+        const text = 'Debug adapter exited' + (code == null ? '' : ' with code ' + code);
+        if (pending) dispatch(adapterFailed(session, new Error(text + ' during startup')));
+        else {
+          if (code) publish({ kind: 'output', text });
+          dispatch(session.stop(false));
+        }
       },
     },
   };

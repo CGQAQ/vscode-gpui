@@ -105,8 +105,20 @@ pub enum Status {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Session {
+    pub id: String,
+    pub name: String,
+    pub status: Status,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Update {
+    Sessions {
+        selected: Option<String>,
+        sessions: Vec<Session>,
+    },
     Points {
         points: Vec<Breakpoint>,
         #[serde(default)]
