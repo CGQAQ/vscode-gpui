@@ -1,6 +1,15 @@
 //! Mirror the native tab strip into Code - OSS without resending file contents.
 use super::*;
 use gpui_kit::component::input::RopeExt;
+use gpui_kit::component::native_menu::NativeMenu;
+
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(super) enum TabAction {
+    Pin(String, bool),
+    Close(String),
+    CloseSaved(String),
+}
 
 impl Tab {
     // Paths and labels can change during Save As. Use the lifetime of the
@@ -41,6 +50,70 @@ impl Tab {
 }
 
 impl Workbench {
+    pub(super) fn tab_menu(&self, ix: usize) -> NativeMenu {
+        let pinned = self.groups.is_pinned(ix);
+        let id = self.tabs[ix].tab_id();
+        NativeMenu::new()
+            .menu("Close", Box::new(TabAction::Close(id.clone())))
+            .menu(
+                "Close Saved Editors in Group",
+                Box::new(TabAction::CloseSaved(id.clone())),
+            )
+            .separator()
+            .menu(
+                if pinned { "Unpin" } else { "Pin" },
+                Box::new(TabAction::Pin(id, !pinned)),
+            )
+    }
+
+    pub(super) fn tab_action(
+        &mut self,
+        action: &TabAction,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The tab order can change while a native context menu is open.
+        let id = match action {
+            TabAction::Pin(id, _) | TabAction::Close(id) | TabAction::CloseSaved(id) => id,
+        };
+        let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == *id) else {
+            return;
+        };
+        match action {
+            TabAction::Close(_) => self.close(ix, w, cx),
+            TabAction::Pin(_, pinned) => self.pin_tab(ix, *pinned, cx),
+            TabAction::CloseSaved(_) => self.close_saved(ix, w, cx),
+        }
+    }
+
+    pub(super) fn pin_tab(&mut self, ix: usize, pinned: bool, cx: &mut Context<Self>) {
+        let Some(group) = self.groups.group_of(ix) else {
+            return;
+        };
+        self.groups.set_pinned(ix, pinned);
+        if let Some(slot) = self.groups.indices(group).iter().position(|&i| i == ix) {
+            self.groups.scroll(group).scroll_to_item(slot);
+        }
+        self.sync_tabs();
+        cx.notify();
+    }
+
+    fn close_saved(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(group) = self.groups.group_of(ix) else {
+            return;
+        };
+        let ids = self
+            .groups
+            .indices(group)
+            .iter()
+            .skip(self.groups.pinned_count(group))
+            .map(|&i| &self.tabs[i])
+            .filter(|tab| !tab.dirty() && !matches!(tab, Tab::Notebook(book) if book.saving()))
+            .map(Tab::tab_id)
+            .collect::<Vec<_>>();
+        self.close_tabs(&ids, true, w, cx);
+    }
+
     pub(super) fn place_tab(
         &mut self,
         ix: usize,
@@ -115,6 +188,8 @@ impl Workbench {
             return;
         }
         match command {
+            "group.pin" | "group.unpin" => self.pin_tab(self.active, command == "group.pin", cx),
+            "group.closeSaved" => self.close_saved(self.active, w, cx),
             "group.toggleLayout" if self.groups.split() => {
                 self.groups.layout.transpose();
                 cx.notify();

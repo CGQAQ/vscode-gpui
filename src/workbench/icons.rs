@@ -47,6 +47,12 @@ pub const CHEVRON_DOWN: &[u8] = include_bytes!("../../assets/codicons/chevron-do
 pub const CHEVRON_RIGHT: &[u8] = include_bytes!("../../assets/codicons/chevron-right.svg");
 pub const CIRCLE_FILLED: &[u8] = include_bytes!("../../assets/codicons/circle-filled.svg");
 pub const CLOSE: &[u8] = include_bytes!("../../assets/codicons/close.svg");
+pub fn pinned(dirty: bool) -> &'static [u8] {
+    use std::sync::LazyLock;
+    static PIN: LazyLock<Vec<u8>> = LazyLock::new(|| codicon('\u{eba0}').unwrap());
+    static DIRTY: LazyLock<Vec<u8>> = LazyLock::new(|| codicon('\u{ebb2}').unwrap());
+    if dirty { &DIRTY } else { &PIN }
+}
 pub const CODE: &[u8] = include_bytes!("../../assets/codicons/code.svg");
 pub const ELLIPSIS: &[u8] = include_bytes!("../../assets/codicons/ellipsis.svg");
 pub const ERROR: &[u8] = include_bytes!("../../assets/codicons/error.svg");

@@ -42,11 +42,11 @@ function model({ tabs, active, groups }) {
     }
     return {
       groupId: group.id, viewColumn, isActive: active === -1 ? viewColumn === 0 : group.indices.includes(active),
-      tabs: group.indices.map(index => {
+      tabs: group.indices.map((index, slot) => {
         const tab = tabs[index];
         return {
           id: tab.id, label: tab.title, input: input(tab), isActive: index === group.active,
-          isDirty: !!tab.dirty, isPinned: false, isPreview: false,
+          isDirty: !!tab.dirty, isPinned: slot < (group.pinned ?? 0), isPreview: false,
         };
       }),
     };

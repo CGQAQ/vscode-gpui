@@ -474,8 +474,31 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| app.groups.indices(0) == [1, 0]);
         drag(cx, 315., 52., 665., 52.);
         wait_for!(|app: &Workbench, _: &App| app.groups.indices(0) == [0, 1] && app.active == 1);
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("group.pin"), w, cx);
+                assert_eq!(app.groups.indices(0), [1, 0]);
+                app.new_file(w, cx);
+                let draft = app.tabs[app.active].doc().unwrap().editor.clone();
+                draft.update(cx, |s, cx| s.replace_all("keep me", w, cx));
+                app.changed(app.active, w, cx);
+                app.command(&Cmd("group.closeSaved"), w, cx);
+                assert_eq!(app.tabs.len(), 2);
+                assert!(app.groups.is_pinned(0));
+                assert!(app.tabs[app.active].dirty());
+            })
+            .unwrap();
+        draw(cx, "pinned-tabs");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let id = app.tabs[0].tab_id();
+                app.tab_action(&tabs::TabAction::Pin(id, false), w, cx);
+                assert!(!app.groups.is_pinned(0));
+                assert_eq!(app.active, 1);
+            })
+            .unwrap();
         eprintln!(
-            "Verified multi-root layout, nested dividers and tab drag within and between groups."
+            "Verified multi-root layout, nested dividers, tab drag, pins and closing saved editors."
         );
         return;
     }

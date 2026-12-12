@@ -106,7 +106,7 @@ With matching extensions, set `"editor.formatOnSave": true` and configure `edito
 
 ## Recover a workspace
 
-Reopen the same folder to restore text tabs, unsaved drafts, selections, nested editor groups, divider positions and sidebar widths, and word wrap. Choose **Keep and Close** when closing a window with unsaved text. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
+Reopen the same folder to restore text tabs, pins, unsaved drafts, selections, nested editor groups, divider positions and sidebar widths, and word wrap. Choose **Keep and Close** when closing a window with unsaved text. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
 
 One window per workspace can back up edits. Code GPUI checks for changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history, notebooks, binary custom editors and webviews are excluded. Text custom editors reopen as text.
 
@@ -149,6 +149,8 @@ With a matching language extension loaded, type a trigger such as `(` in a saved
 ## Work in editor groups
 
 Right-click a file in Explorer and choose **Open to the Side**. With two files open you can also press **⌘\\** to move the active tab to the right. If only one file is open, the new group starts with an untitled editor. Each file has a single editable tab and undo history. Opening an existing file to the side moves its tab.
+
+Right-click an editor tab and choose **Pin** to keep it at the start of the group. Click its pin to unpin it. **Close Saved Editors in Group** leaves pinned tabs and unsaved changes open. You can still close a pinned tab individually with **⌘W** or its context menu.
 
 Use **View → Split Editor Down** or **Split Editor Right** in any group to build a grid. **Toggle Editor Group Layout** swaps rows and columns. Press **⌘1** through **⌘4** to focus a group, or cycle with **Focus Next Editor Group**. Drag any divider to resize its two sections and double-click it to return to equal sizes. Drag a tab onto either half of a tab to place it before or after that tab, or drop it on blank strip space to append it. The palette also offers **Move Editor Left** and **Move Editor Right**. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. Closing the last tab in either group expands the remaining group.
 

@@ -13,6 +13,24 @@ const inspect = h => {
   return h.message();
 };
 
+test('Pinning preserves tab identities and updates isPinned independently of preview state', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const tabs = [scratch, { kind: 'text', title: 'test.js', path: p.path, id: 'file' }];
+  sync(h, 0, ...tabs);
+  const initial = await inspect(h);
+  const pins = (pinned) => {
+    h.send({ type: 'tabs', active: 0, tabs, groups: [{ id: 1, active: 0, indices: [1, 0], pinned }] });
+    h.command('tabs.pins');
+    return h.message();
+  };
+  const [first, second] = initial.tabs.map(([id]) => id);
+  assert.deepEqual(await pins(1), [[[second, true, false], [first, false, false]]]);
+  assert.equal((await inspect(h)).active, scratch.title);
+  assert.deepEqual(await pins(0), [[[second, false, false], [first, false, false]]]);
+  assert.deepEqual((await inspect(h)).events, [['changed', second, 'test.js']]);
+});
+
 test('Tab events preserve API object identity across activation, edits, moves, save-as and close', async t => {
   const p = project(t);
   const h = await launch(t, p, fixture);

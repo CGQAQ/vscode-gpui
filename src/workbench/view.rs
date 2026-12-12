@@ -856,6 +856,7 @@ impl Workbench {
         }
         for (slot, &ix) in self.groups.indices(group).iter().enumerate() {
             let tab = &self.tabs[ix];
+            let pinned = slot < self.groups.pinned_count(group);
             let subtitle = tab
                 .path()
                 .filter(|_| counts.get(tab.title()).is_some_and(|n| *n > 1))
@@ -937,23 +938,38 @@ impl Workbench {
                             .size(px(20.))
                             .justify_center()
                             .rounded(px(4.))
-                            .when(!active && !dirty, |s| {
+                            .when(!active && !dirty && !pinned, |s| {
                                 s.invisible().group_hover("editor-tab", |s| s.visible())
+                            })
+                            .when(pinned, |s| {
+                                s.tooltip(|w, cx| Tooltip::new("Unpin Editor").build(w, cx))
                             })
                             .hover(|s| s.bg(rgb(colors.hover)))
                             .child(icon(
-                                if dirty {
+                                if pinned {
+                                    icons::pinned(dirty)
+                                } else if dirty {
                                     icons::CIRCLE_FILLED
                                 } else {
                                     icons::CLOSE
                                 },
-                                if dirty { 11. } else { 15. },
+                                if dirty && !pinned { 11. } else { 15. },
                                 colors.tab_text,
                             ))
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 cx.stop_propagation();
-                                this.close(ix, w, cx)
+                                if pinned {
+                                    this.pin_tab(ix, false, cx);
+                                } else {
+                                    this.close(ix, w, cx);
+                                }
                             })),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |app, e: &gpui::MouseDownEvent, w, cx| {
+                            app.tab_menu(ix).show(e.position, w, cx);
+                        }),
                     )
                     .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, true, w, cx)))
                     .map(|s| self.draggable_tab(s, ix, group, slot, cx)),
@@ -1900,6 +1916,7 @@ impl Render for Workbench {
             .text_color(rgb(colors.text))
             .line_height(px(19.))
             .on_action(cx.listener(Self::command))
+            .on_action(cx.listener(Self::tab_action))
             .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::run_menu))
             .on_action(cx.listener(Self::run_scm_menu))

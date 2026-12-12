@@ -51,6 +51,8 @@ exports.activate = context => {
         for (const tab of event[kind]) history.push([kind, identity(tab), tab.label]);
       }
     }),
+    commands.registerCommand('tabs.pins', () => report(
+      window.tabGroups.all.map(g => g.tabs.map(tab => [identity(tab), tab.isPinned, tab.isPreview])))),
     commands.registerCommand('tabs.inspect', () => report({
       active: group.activeTab?.label ?? null,
       tabs: group.tabs.map(t => [identity(t), t.label, t.isActive, t.isDirty, describe(t.input)]),

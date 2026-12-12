@@ -5,13 +5,27 @@ use serde_json::{Value, json};
 #[derive(Default)]
 struct Pane {
     indices: Vec<usize>,
+    // Pinned tabs occupy the first N slots of each strip.
+    pinned: usize,
     scroll: gpui::ScrollHandle,
     // Position within this strip. Removing from the other strip cannot move it.
     selected: usize,
 }
 
 impl Pane {
+    fn insert(&mut self, ix: usize, slot: usize, pinned: bool) -> usize {
+        let slot = if pinned {
+            slot.min(self.pinned)
+        } else {
+            slot.max(self.pinned)
+        };
+        self.indices.insert(slot, ix);
+        self.pinned += usize::from(pinned);
+        slot
+    }
+
     fn remove(&mut self, position: usize) {
+        self.pinned -= usize::from(position < self.pinned);
         self.indices.remove(position);
         // Prefer the next tab when closing the selection, then the previous one.
         if position < self.selected || self.selected == self.indices.len() {
@@ -170,6 +184,9 @@ impl Groups {
     pub(super) fn indices(&self, group: usize) -> &[usize] {
         self.panes.get(group).map_or(&[], |pane| &pane.indices)
     }
+    pub(super) fn pinned_count(&self, group: usize) -> usize {
+        self.panes[group].pinned
+    }
 
     pub(super) fn split(&self) -> bool {
         self.len() > 1
@@ -187,6 +204,25 @@ impl Groups {
         (0..self.len()).any(|column| self.selected(column) == Some(ix))
     }
 
+    pub(super) fn is_pinned(&self, ix: usize) -> bool {
+        self.locate(ix)
+            .is_some_and(|(g, pos)| pos < self.panes[g].pinned)
+    }
+
+    pub(super) fn set_pinned(&mut self, ix: usize, pinned: bool) {
+        let Some((g, pos)) = self.locate(ix) else {
+            return;
+        };
+        let pane = &mut self.panes[g];
+        if (pos < pane.pinned) == pinned {
+            return;
+        }
+        let selected = pane.indices[pane.selected];
+        pane.remove(pos);
+        pane.insert(ix, pane.pinned, pinned);
+        pane.selected = pane.indices.iter().position(|&i| i == selected).unwrap();
+    }
+
     pub(super) fn split_tab(&mut self, ix: usize, stacked: bool) -> bool {
         let Some((from, pos)) = self.locate(ix) else {
             return false;
@@ -194,6 +230,7 @@ impl Groups {
         if self.indices(from).len() < 2 {
             return false;
         }
+        let pinned = usize::from(pos < self.panes[from].pinned);
         self.panes[from].remove(pos);
         self.layout.divide(from, stacked);
         self.focused = from + 1;
@@ -201,6 +238,7 @@ impl Groups {
             from + 1,
             Pane {
                 indices: vec![ix],
+                pinned,
                 ..Default::default()
             },
         );
@@ -275,10 +313,10 @@ impl Groups {
             return false;
         }
         let destination = slot - usize::from(group == from && slot > pos);
+        let pinned = pos < self.panes[from].pinned;
         self.panes[from].remove(pos);
         let target = &mut self.panes[group];
-        target.indices.insert(destination, ix);
-        target.selected = destination;
+        target.selected = target.insert(ix, destination, pinned);
         self.focused = group;
         self.collapse_empty(from);
         true
@@ -301,6 +339,9 @@ impl Groups {
         let active = self.selected(self.focused).unwrap_or(0);
         let mut left = self.panes.remove(0);
         for mut pane in self.panes.drain(..) {
+            left.indices
+                .splice(left.pinned..left.pinned, pane.indices.drain(..pane.pinned));
+            left.pinned += pane.pinned;
             left.indices.append(&mut pane.indices);
         }
         left.selected = left.indices.iter().position(|i| *i == active).unwrap_or(0);
@@ -317,6 +358,7 @@ impl Groups {
                         "id": group + 1,
                         "active": self.selected(group).map_or(-1, |ix| ix as i64),
                         "indices": self.indices(group),
+                        "pinned": self.panes[group].pinned,
                     })
                 })
                 .collect(),
@@ -327,6 +369,34 @@ impl Groups {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pins_follow_tab_identity_across_drag_split_merge_and_close() {
+        let mut groups = Groups::default();
+        groups.sync(5, 2);
+        groups.set_pinned(3, true);
+        groups.set_pinned(1, true);
+        assert_eq!(groups.indices(0), [3, 1, 0, 2, 4]);
+        assert_eq!(groups.selected(0), Some(2));
+        assert!(groups.insert_at(4, 0, 0));
+        assert_eq!(groups.indices(0), [3, 1, 4, 0, 2]);
+        assert!(groups.split_tab(1, false));
+        assert!(groups.is_pinned(1));
+        groups.move_to(2, 1);
+        groups.insert_at(3, 1, 2);
+        assert_eq!(groups.indices(1), [1, 3, 2]);
+        groups.merge();
+        assert_eq!(groups.indices(0), [1, 3, 4, 0, 2]);
+        assert_eq!(groups.selected(0), Some(3));
+        groups.set_pinned(1, false);
+        assert_eq!(groups.indices(0), [3, 1, 4, 0, 2]);
+        assert!(!groups.is_pinned(1));
+        groups.removed(0);
+        assert!(groups.is_pinned(2));
+        assert_eq!(groups.snapshot()[0]["pinned"], 1);
+        groups.removed(2);
+        assert_eq!(groups.snapshot()[0]["pinned"], 0);
+    }
 
     #[test]
     fn reorder_and_transfer_tabs_without_changing_global_indices() {
@@ -378,7 +448,7 @@ mod tests {
     fn empty_reset_and_invalid_moves() {
         let mut g = Groups::default();
         g.sync(0, 5);
-        let empty = json!([{"id":1,"active":-1,"indices":[]}]);
+        let empty = json!([{"id":1,"active":-1,"indices":[],"pinned":0}]);
         assert_eq!(g.snapshot(), empty);
         assert!(!g.move_to(0, 1));
         g.sync(1, 0);
@@ -410,8 +480,8 @@ mod tests {
         assert_eq!(
             g.snapshot(),
             json!([
-                {"id":1,"active":1,"indices":[1,2,3]},
-                {"id":2,"active":5,"indices":[0,4,5,6]}
+                {"id":1,"active":1,"indices":[1,2,3],"pinned":0},
+                {"id":2,"active":5,"indices":[0,4,5,6],"pinned":0}
             ])
         );
         assert!(g.move_to(4, 1));

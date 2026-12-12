@@ -357,7 +357,17 @@ impl Workbench {
             menu = menu
                 .menu("Split Editor Right", Box::new(Cmd("split")))
                 .menu("Split Editor Down", Box::new(Cmd("split.down")));
-            menu.menu("Close Editor", Box::new(Cmd("close")))
+            if !self.tabs.is_empty() {
+                menu = if self.groups.is_pinned(self.active) {
+                    menu.menu("Unpin Editor", Box::new(Cmd("group.unpin")))
+                } else {
+                    menu.menu("Pin Editor", Box::new(Cmd("group.pin")))
+                };
+            }
+            menu.menu("Close Editor", Box::new(Cmd("close"))).menu(
+                "Close Saved Editors in Group",
+                Box::new(Cmd("group.closeSaved")),
+            )
         } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
             let capabilities = doc
                 .editor

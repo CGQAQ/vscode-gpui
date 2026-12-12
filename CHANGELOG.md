@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.83.0
+
+Pin a tab from its context menu or the editor toolbar. Pins follow tabs between groups and survive text session recovery. Close Saved Editors in Group keeps pins and unsaved work. Extensions can observe pin changes through `Tab.isPinned`.
+
 ## 0.82.0
 
 Tasks can prompt for text or offer named choices before command review. Dependencies share answers within the same configuration for a single run. Cancelling an input also cancels dependent tasks and debugger launch.

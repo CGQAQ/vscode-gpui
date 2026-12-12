@@ -26,6 +26,8 @@ struct Entry {
     mode: Option<String>,
     selection: (Pos, Pos),
     selected: bool,
+    #[serde(default)]
+    pinned: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
@@ -137,7 +139,8 @@ impl Workbench {
                 self.groups
                     .indices(group)
                     .iter()
-                    .filter_map(|&ix| {
+                    .enumerate()
+                    .filter_map(|(slot, &ix)| {
                         let doc = self.tabs.get(ix)?.doc()?;
                         if discard && doc.path.is_none() {
                             return None;
@@ -150,6 +153,7 @@ impl Workbench {
                                 text: doc.text.clone(),
                             }),
                             selected: self.groups.selected(group) == Some(ix),
+                            pinned: slot < self.groups.pinned_count(group),
                             selection: doc.selection,
                             mode: doc.mode.clone(),
                         })
@@ -239,6 +243,9 @@ impl Workbench {
                 if split {
                     self.groups.split_tab(ix, false);
                     split = false;
+                }
+                if entry.pinned {
+                    self.groups.set_pinned(ix, true);
                 }
                 if entry.selected || selected[group].is_none() {
                     selected[group] = Some(ix);
@@ -421,6 +428,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         app.sidebar_width = 290.;
         app.groups.layout.resize(1, 0.6);
         app.debug.restore_watches(vec!["count".into()]);
+        app.pin_tab(1, true, cx);
         for (ix, text) in ["changed\n", "draft 😀", "third draft"]
             .into_iter()
             .enumerate()
@@ -445,6 +453,7 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         assert_eq!(app.sidebar_width, 290.);
         assert_eq!(app.groups.layout.root(), (true, 0.6));
         assert_eq!(app.debug.watches[0].name, "count");
+        assert!(app.groups.is_pinned(1) && !app.groups.is_pinned(0));
         assert!(app.tabs.iter().all(Tab::dirty));
         assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "changed\n");
         assert_eq!(app.tabs[1].doc().unwrap().text.as_ref(), "draft 😀");
@@ -473,6 +482,7 @@ mod tests {
             mode: None,
             selection: Default::default(),
             selected: true,
+            pinned: true,
         }
     }
 
