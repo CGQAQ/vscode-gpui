@@ -108,3 +108,31 @@ test('Cancellation, stale targets, refresh and disposal retire outstanding tree 
   assert.equal((await h.next('disposeTree')).id, tree.id);
   await h.stop();
 });
+
+test('dragging a selected row snapshots all selected elements and resource URIs', async t => {
+  const { root, h, open, act, next, source } = await fixture(t);
+  const toggle = async index => {
+    h.send({ type: 'treeAction', action: 'open', id: source.id, handle: source.rows[index].handle, toggle: true });
+    return next(source.id);
+  };
+  await toggle(0);
+  const tree = await toggle(3);
+  act(tree, 'drag', 'many', 3);
+  await toggle(3);
+  act(tree, 'drop', 'many', 1);
+  const drop = await h.message();
+  assert.equal(drop.same, true);
+  assert.equal(drop.opened, 0);
+  assert.deepEqual(JSON.parse(drop.text).map(item => item.id), ['source', 'automatic']);
+  await next(source.id, current => current.rows[1].label === 'Dropped on target');
+  const selected = await toggle(3);
+  const receive = await open('demo.Receive');
+  act(selected, 'drag', 'files', 0);
+  act(receive, 'drop', 'files', 1);
+  assert.equal(Object.fromEntries((await h.message()).data)['text/uri-list'],
+    ['source', 'automatic'].map(name => fileUri(join(root, name + '.txt'))).join('\r\n'));
+  act(selected, 'drag', 'other', 1);
+  act(receive, 'drop', 'other', 1);
+  assert.equal(Object.fromEntries((await h.message()).data)['text/uri-list'], fileUri(join(root, 'target.txt')));
+  await h.stop();
+});

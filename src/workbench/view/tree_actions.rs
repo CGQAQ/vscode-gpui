@@ -2,6 +2,18 @@ use super::*;
 use menus::{TreeCommand, TreeTarget};
 
 impl Workbench {
+    pub(super) fn click_tree_item(
+        &self,
+        mut action: Value,
+        event: &gpui::ClickEvent,
+        cx: &gpui::App,
+    ) {
+        let modifiers = event.modifiers();
+        action["toggle"] = json!(modifiers.secondary(cx));
+        action["range"] = json!(modifiers.shift);
+        self.send(action);
+    }
+
     pub(super) fn tree_row_actions(
         &self,
         mut row: Stateful<Div>,
@@ -43,7 +55,7 @@ impl Workbench {
         }
         let target = TreeTarget::new(tree, row);
         let colors = theme::palette(cx);
-        let selected = row.is_some_and(|i| Some(&tree.rows[i].handle) == tree.selected.as_ref());
+        let selected = row.is_some_and(|i| tree.selection.contains(&tree.rows[i].handle));
         let mut buttons = div()
             .flex()
             .flex_shrink_0()

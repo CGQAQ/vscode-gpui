@@ -107,3 +107,14 @@ test('activation rechecks menu conditions before invoking a separate contributio
   assert.deepEqual(await h.message(), ['copy', 'Build', true, 0, null]);
   await h.stop();
 });
+
+test('trees default to single selection and keep opening rows on modifier clicks', async t => {
+  const { h, tree, next } = await fixture(t);
+  for (const [index, modifier] of ['toggle', 'range'].entries()) {
+    const { handle, label } = tree.rows[index];
+    h.send({ type: 'treeAction', id: tree.id, action: 'open', handle, [modifier]: true });
+    assert.deepEqual((await next()).selection, [handle]);
+    assert.deepEqual(await h.message(), ['open', label, true, 0, label]);
+  }
+  await h.stop();
+});

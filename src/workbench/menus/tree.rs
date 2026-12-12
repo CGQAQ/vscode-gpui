@@ -90,6 +90,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn selected_rows_use_their_shared_context_table() {
+        let tree: host::Tree = serde_json::from_value(json!({
+            "id":"sample", "token":"snapshot", "version":3, "title":"Tree",
+            "dragTypes":[], "dropTypes":[], "selection":["b","a"],
+            "actions":[{"primary":[],"context":[]},{"primary":[],"context":[]},{"primary":[],"context":[]}],
+            "rows":(["a","b","c"].map(|handle| json!({
+                "menu":if handle == "c" { 1 } else { 2 }, "handle":handle,
+                "label":handle,"depth":0,"branch":false,"expanded":false,"resource":false
+            })))
+        })).unwrap();
+        for (index, item) in tree.rows.iter().enumerate() {
+            let selected = tree.selection.contains(&item.handle);
+            assert_eq!(selected, index < 2);
+            let target = TreeTarget::new(&tree, Some(index));
+            let (actions, handle) = target.resolve(&tree).unwrap();
+            assert!(std::ptr::eq(
+                actions,
+                &tree.actions[if selected { 2 } else { 1 }]
+            ));
+            assert_eq!(handle, Some(item.handle.as_str()));
+        }
+    }
+
+    #[test]
     fn snapshot_resolves_clicked_row_and_rejects_reused_handles() {
         let mut tree: host::Tree = serde_json::from_value(json!({
             "id":"sample", "token":"first", "version":2, "title":"Tree",

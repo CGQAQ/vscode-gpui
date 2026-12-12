@@ -34,11 +34,14 @@ export function treeDrags(api, trees, dispatch) {
     if (active) finish(active, true);
     const source = trees.get(id);
     if (!operation || !source?.dragTypes.length || source.version !== version || !source.items.has(handle)) return;
-    const job = { source, handle, operation, uuid: randomUUID(), cancel: new CancellationTokenSource() };
+    // Capture the drag source once, even if selection changes during an
+    // asynchronous transfer. A row outside the selection drags by itself.
+    const handles = source.selection.includes(handle) ? source.selection : [handle];
+    const job = { source, handles, operation, uuid: randomUUID(), cancel: new CancellationTokenSource() };
     pending.add(job);
     active = job;
     if (!source.hasHandleDrag) return;
-    job.transfer = api.$handleDrag(id, [handle], job.uuid, job.cancel.token);
+    job.transfer = api.$handleDrag(id, handles, job.uuid, job.cancel.token);
     try { await job.transfer; }
     catch (error) {
       if (!pending.has(job)) return;
@@ -53,13 +56,13 @@ export function treeDrags(api, trees, dispatch) {
     // Claim before awaiting handleDrag. GPUI releases its preview immediately
     // after a drop and the resulting dragEnd must not cancel accepted drops.
     active = undefined;
-    const { source, uuid, handle: from } = job;
+    const { source, uuid, handles } = job;
     const target = job.target = trees.get(id);
-    const item = source.items.get(from);
+    const resources = handles.map(key => source.items.get(key)?.resourceUri).filter(Boolean);
     const offered = new Set(source.dragTypes);
-    if (item?.resourceUri) offered.add(uriList);
+    if (resources.length) offered.add(uriList);
     const accepts = type => offered.has(type) && target.dropTypes.includes(type);
-    if (!item || !target || target.version !== version || (handle != null && !target.items.has(handle))
+    if (!target || target.version !== version || (handle != null && !target.items.has(handle))
         || !target.dropTypes.some(type => offered.has(type))) {
       finish(job, true);
       return;
@@ -71,8 +74,8 @@ export function treeDrags(api, trees, dispatch) {
       const add = (mime, asString) => {
         if (accepts(mime)) items.set(mime, { id: randomUUID(), asString });
       };
-      add(treeMime(source.id), JSON.stringify({ id: source.id, itemHandles: [from] }));
-      if (item.resourceUri) add(uriList, URI.revive(item.resourceUri).toString());
+      add(treeMime(source.id), JSON.stringify({ id: source.id, itemHandles: handles }));
+      if (resources.length) add(uriList, resources.map(uri => URI.revive(uri).toString()).join('\r\n'));
 
       // Code - OSS merges the entire cached transfer for a same-tree drop.
       // If any type is undeclared, forward only the filtered DTO instead.
@@ -85,7 +88,7 @@ export function treeDrags(api, trees, dispatch) {
       if (!items.size) return;
       job.delivering = true;
       await api.$handleDrop(id, ++request, { items: [...items] }, handle ?? undefined, job.cancel.token,
-        uuid, restore ? source.id : undefined, restore ? [from] : undefined);
+        uuid, restore ? source.id : undefined, restore ? handles : undefined);
     } catch (error) {
       // start() reports a failed drag. Disposing a view also cancels a drop.
       if (pending.has(job)) throw error;

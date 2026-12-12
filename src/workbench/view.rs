@@ -725,21 +725,23 @@ impl Workbench {
             .child(uniform_list(("extension-tree", ix), tree.rows.len(),
                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                     let (tree, _) = &this.trees[ix];
+                    let selected_resource = tree.selection.len() > 1 && !tree.drag_types.is_empty()
+                        && tree.rows.iter().any(|item| item.resource && tree.selection.contains(&item.handle));
                     range.map(|row| {
                         let item = &tree.rows[row];
                         let event = |action: &str| {
-                            json!({"type":"treeAction","action":action,"id":tree.id,"handle":item.handle})
+                            json!({"type":"treeAction","action":action,"id":tree.id,"handle":item.handle,"version":tree.version})
                         };
                         let open = event("open");
                         let toggle = event("toggle");
                         let check = event("check");
-                        list_row(row, tree.selected.as_ref() == Some(&item.handle), colors)
+                        list_row(row, tree.selection.contains(&item.handle), colors)
                             .pl(px(8. + 12. * item.depth as f32))
                             .child(div().id(("branch",row)).w(px(16.)).flex_shrink_0().when(item.branch, |s| {
                                 s.child(icon(if item.expanded { this.product_icons.get("chevron-down",icons::CHEVRON_DOWN) } else { this.product_icons.get("chevron-right",icons::CHEVRON_RIGHT) }, 16., colors.sidebar_text))
-                                .on_click(cx.listener(move |this,_,_,cx| {
+                                .on_click(cx.listener(move |this, event, _, cx| {
                                     cx.stop_propagation();
-                                    this.send(toggle.clone());
+                                    this.click_tree_item(toggle.clone(), event, cx);
                                 }))
                             }))
                             .when_some(item.checked, |s, checked| s.child(div().id(("check",row))
@@ -752,9 +754,11 @@ impl Workbench {
                             .when_some(item.description.clone(), |s,d| s.child(div().text_color(rgb(colors.dim)).truncate().child(d)))
                             .when_some(item.tooltip.clone(), |s,t| s.tooltip(move |w,cx| Tooltip::new(t.clone()).build(w,cx)))
                             .map(|s| this.tree_row_actions(s, tree, row, cx))
-                            .map(|s| tree_drag::source(s, tree, item, cx))
+                            .map(|s| tree_drag::source(s, tree, item, selected_resource, cx))
                             .map(|s| tree_drag::target(s, tree, Some(item), cx))
-                            .on_click(cx.listener(move |this,_,_,_| this.send(open.clone())))
+                            .on_click(cx.listener(move |this, event, _, cx| {
+                                this.click_tree_item(open.clone(), event, cx);
+                            }))
                     }).collect::<Vec<_>>()
                 })
             ).track_scroll(scroll).flex_1().min_h_0())

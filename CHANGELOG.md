@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.144.0
+
+Extension trees that enable multiple selection now support Shift ranges and Command-click or Ctrl-click toggles. Menus adapt to the selected rows and multi-row drags pass original items to the provider.
+
 ## 0.143.0
 
 Task problem matchers can find nested source files from compiler filenames or path suffixes. Searches honor workspace folders and exclusions, refresh between watch builds and finish before dependent tasks or debugging proceed.

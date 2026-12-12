@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { restoreSelection, selectRow } from './tree-selection.mjs';
 import { treeMenus } from './tree-menus.mjs';
 import { treeDragOptions, treeDrags } from './tree-drag.mjs';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
@@ -17,14 +18,20 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     return tree;
   }
   function publish(tree, show = false, reveal) {
-    const { id, title, description, message, badge, rows, selected } = tree;
+    const { id, title, description, message, badge, rows, selection, focused } = tree;
     if (tree.opened && trees.get(id) === tree) {
       send({ type: 'tree', show, reveal, tree: { id, title: [title, description, badge].filter(Boolean).join(' · '),
-        message, rows, selected, token: tree.menu?.token, actions: tree.menu?.actions,
+        message, rows, selection, selected: selection.includes(focused) ? focused : selection[0],
+        token: tree.menu?.token, actions: tree.menu?.actions,
         version: tree.version, dragTypes: tree.dragTypes, dropTypes: tree.dropTypes } });
     }
   }
-  async function rebuild(tree, show, reveal) {
+  async function select(tree, state) {
+    Object.assign(tree, state);
+    tree.menu.select();
+    await api.$setSelectionAndFocus(tree.id, tree.selection, tree.focused);
+  }
+  async function rebuild(tree, show, reveal, options) {
     drags.invalidate(tree);
     const revision = ++tree.revision;
     const rows = [];
@@ -53,8 +60,8 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     if (revision !== tree.revision || trees.get(tree.id) !== tree) return;
     drags.invalidate(tree);
     Object.assign(tree, { rows, items, menu, renderedRevision: revision, version: ++generation });
-    menu.refresh();
-    publish(tree, show, reveal);
+    await select(tree, restoreSelection(tree, reveal, options));
+    if (revision === tree.revision) publish(tree, show, reveal);
   }
   async function focus(id) {
     if (id === visible) return;
@@ -70,12 +77,10 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     for (const parent of info?.parentChain ?? []) tree.expanded.set(parent.handle, true);
     const handle = info?.item.handle;
     if (handle && options?.expand) tree.expanded.set(handle, true);
-    if (handle && options?.select) tree.selected = handle;
     tree.opened = true;
     publish(tree, true);
     await focus(id);
-    await rebuild(tree, false, handle);
-    if (handle && options?.select) await api.$setSelectionAndFocus(id, [handle], handle);
+    await rebuild(tree, false, handle, options);
   }
   async function runMenu(event) {
     // Provider refreshes can reuse IDs even for entirely different elements.
@@ -88,8 +93,8 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     }
     if (!argument()) return;
     await activate('onCommand:' + event.command);
-    const arg = argument();
-    if (arg) await ext.ExtHostCommands.$executeContributedCommand(event.command, arg);
+    const args = argument();
+    if (args) await ext.ExtHostCommands.$executeContributedCommand(event.command, ...args);
   }
   async function act(event) {
     const { id, handle, action } = event;
@@ -99,6 +104,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     if (action === 'dragEnd') return drags.end(event.operation);
     const tree = get(id);
     if (action === 'refresh') return rebuild(tree);
+    if (tree.renderedRevision !== tree.revision || (event.version != null && event.version !== tree.version)) return;
     const item = tree.items.get(handle);
     const row = tree.rows.find(row => row.handle === handle);
     if (!item || !row) return;
@@ -108,8 +114,9 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
       publish(tree);
       return;
     }
-    tree.selected = handle;
-    await api.$setSelectionAndFocus(id, [handle], handle);
+    const modify = tree.canSelectMany && (event.range || event.toggle);
+    await select(tree, selectRow(tree, handle, modify ? event : {}));
+    if (modify) return publish(tree);
     if (row.branch && (action === 'toggle' || !item.command)) {
       tree.expanded.set(handle, !row.expanded);
       await api.$setExpanded(id, handle, !row.expanded);
@@ -132,6 +139,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
       $registerTreeViewDataProvider(id, options = {}) {
         trees.set(id, { id, revision: 0, version: ++generation, ...treeDragOptions(id, options),
           title: views.get(id + '.focus')?.title || id,
+          canSelectMany: !!options.canSelectMany, selection: [],
           rows: [], expanded: new Map(), items: new Map() });
       },
       $disposeTree(id) {

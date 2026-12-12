@@ -37,13 +37,15 @@ pub(super) fn source(
     row: Stateful<Div>,
     tree: &host::Tree,
     item: &host::TreeRow,
+    selected_resource: bool,
     cx: &Context<Workbench>,
 ) -> Stateful<Div> {
     if tree.drag_types.is_empty() {
         return row;
     }
     let mut types = tree.drag_types.clone();
-    if item.resource {
+    let multiple = tree.selection.len() > 1 && tree.selection.contains(&item.handle);
+    if item.resource || (multiple && selected_resource) {
         types.push("text/uri-list".into());
     }
     let drag = TreeDrag {
@@ -52,7 +54,11 @@ pub(super) fn source(
         types,
     };
     let app = cx.weak_entity();
-    let label = item.label.clone();
+    let label = if multiple {
+        format!("{} items", tree.selection.len())
+    } else {
+        item.label.clone()
+    };
     let id = tree.id.clone();
     let version = tree.version;
     let handle = item.handle.clone();

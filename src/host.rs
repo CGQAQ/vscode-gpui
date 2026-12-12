@@ -310,7 +310,8 @@ pub struct Tree {
     pub title: String,
     pub message: Option<String>,
     pub rows: Vec<TreeRow>,
-    pub selected: Option<String>,
+    #[serde(default)]
+    pub selection: std::collections::HashSet<String>,
 }
 
 #[derive(Debug, Deserialize)]

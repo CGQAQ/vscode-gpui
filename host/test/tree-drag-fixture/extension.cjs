@@ -19,6 +19,7 @@ exports.activate = context => {
 
   let release, original, opened = 0, drags = 0;
   const tree = v.window.createTreeView('demo.Drag', {
+    canSelectMany: true,
     treeDataProvider: provider,
     dragAndDropController: {
       dragMimeTypes: ['text/plain'],

@@ -354,6 +354,11 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/links-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_TREE_SELECTION_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/tree-selection-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_TREE_MENUS_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/tree-menu-fixture")];
@@ -680,7 +685,7 @@ async fn exercise(
             })
             .unwrap();
     };
-    let click_count = |cx: &mut gpui::AsyncApp, x, y, click_count| {
+    let modified_click = |cx: &mut gpui::AsyncApp, x, y, click_count, modifiers| {
         use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
         let position = point(px(x), px(y));
         handle
@@ -691,6 +696,7 @@ async fn exercise(
                         button: MouseButton::Left,
                         position,
                         click_count,
+                        modifiers,
                         ..Default::default()
                     }),
                     cx,
@@ -700,7 +706,7 @@ async fn exercise(
                         button: MouseButton::Left,
                         position,
                         click_count,
-                        ..Default::default()
+                        modifiers,
                     }),
                     cx,
                 );
@@ -708,6 +714,9 @@ async fn exercise(
             .unwrap();
     };
 
+    let click_count = |cx: &mut gpui::AsyncApp, x, y, count| {
+        modified_click(cx, x, y, count, gpui::Modifiers::default());
+    };
     let click = |cx: &mut gpui::AsyncApp, x, y| click_count(cx, x, y, 1);
     let key = |cx: &mut gpui::AsyncApp, key: &'static str| {
         draw(cx, "");
@@ -3609,6 +3618,56 @@ async fn exercise(
         exercise_renderer(handle, &view, &root, cx).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_TREE_SELECTION_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.read_with(cx, |app, _| app.execute("multi.list.focus"));
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.sidebar, Sidebar::Tree(0))
+                && app.trees[0].0.rows.len() == 4
+        );
+        let toggle = gpui::Modifiers {
+            platform: cfg!(target_os = "macos"),
+            control: !cfg!(target_os = "macos"),
+            ..Default::default()
+        };
+        let range = gpui::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        click(cx, 108., 81.);
+        wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selection.len() == 1);
+        modified_click(cx, 108., 125., 1, toggle);
+        wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selection.len() == 2);
+        modified_click(cx, 108., 147., 1, range);
+        wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selection.len() == 3);
+        draw(cx, "tree-selection");
+        let target = view.read_with(cx, |app, _| {
+            let tree = &app.trees[0].0;
+            assert!(!tree.selection.contains(&tree.rows[1].handle));
+            let target = menus::TreeTarget::new(tree, Some(2));
+            assert!(!app.tree_menu(&target).is_empty());
+            target
+        });
+        handle
+            .update(cx, |_, w, cx| {
+                w.dispatch_action(
+                    Box::new(menus::TreeCommand {
+                        target,
+                        id: "multi.inspect".into(),
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#"["inspect","C","ACD","ACD",3,1]"#)));
+        modified_click(cx, 108., 81., 1, toggle);
+        wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selection.len() == 2);
+        println!("Verified tree toggle and range selection, change events and command arguments.");
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TREE_MENUS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         view.read_with(cx, |app, _| app.execute("tools.list.focus"));
@@ -3630,7 +3689,7 @@ async fn exercise(
         // Select the first row, click its last inline icon and invoke a
         // nested context action on another row without changing focus.
         click(cx, 108., 81.);
-        wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selected.is_some());
+        wait_for!(|app: &Workbench, _: &App| app.trees[0].0.selection.len() == 1);
         draw(cx, "tree-actions");
         click(cx, 282., 81.);
         wait_for!(|app: &Workbench, _: &App| app

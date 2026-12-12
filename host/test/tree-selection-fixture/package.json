@@ -1,0 +1,30 @@
+{
+  "name": "tree-selection-fixture",
+  "publisher": "local",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "views": { "explorer": [{ "id": "multi.list", "name": "Multi-select" }] },
+    "commands": [
+      { "command": "multi.inspect", "title": "Inspect" },
+      { "command": "multi.file", "title": "File Only" },
+      { "command": "multi.inline", "title": "Inspect File", "icon": "$(play)" },
+      { "command": "multi.focused", "title": "Show Focused" },
+      { "command": "multi.pair", "title": "Compare Pair" },
+      { "command": "multi.save", "title": "Save", "enablement": "viewItem == file" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "multi.focused", "when": "view == multi.list && listSupportsMultiselect && listHasSelectionOrFocus" },
+        { "command": "multi.pair", "when": "view == multi.list && listDoubleSelection" }
+      ],
+      "view/item/context": [
+        { "command": "multi.inspect", "when": "view == multi.list" },
+        { "command": "multi.file", "when": "view == multi.list && viewItem == file" },
+        { "command": "multi.inline", "when": "view == multi.list && viewItem == file", "group": "inline" },
+        { "command": "multi.save", "when": "view == multi.list && listMultiSelection" }
+      ]
+    }
+  }
+}
