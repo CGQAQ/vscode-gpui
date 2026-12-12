@@ -111,6 +111,20 @@ fn entry(root: &Path, path: &Path) -> Result<Vec<File>> {
     Ok(handles)
 }
 
+pub(crate) fn open_config(root: &Path, path: &Path) -> Result<File> {
+    let _handles = entry(root, path)?;
+    let file = File::options()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)?;
+    let meta = file.metadata()?;
+    ensure!(
+        meta.is_file() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0,
+        "Expected a regular config file"
+    );
+    Ok(file)
+}
+
 pub fn create(root: &Path, parent: &Path, name: &str, folder: bool) -> Result<PathBuf> {
     validate_name(name)?;
     let _handles = directory(root, parent)?;

@@ -179,6 +179,7 @@ impl Workbench {
             return;
         }
         self.trust.trusted = trusted;
+        self.refresh_recommendations(cx);
         self.reload_settings(cx);
         if trusted {
             self.refresh_git(cx);

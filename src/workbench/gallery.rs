@@ -1,3 +1,5 @@
+mod recommendations;
+
 use super::*;
 use crate::registry::{self, Listing};
 
@@ -11,6 +13,8 @@ pub(super) struct Gallery {
     pub installing: Option<String>,
     pub pending_install: Option<installs::PendingInstall>,
     pub next: Option<usize>,
+    recommendations: Vec<String>,
+    recommendation_task: Option<Task<()>>,
     task: Option<Task<()>>,
 }
 
@@ -42,6 +46,8 @@ impl Gallery {
             installing: None,
             pending_install: None,
             next: None,
+            recommendations: vec![],
+            recommendation_task: None,
             task: None,
         }
     }
@@ -176,5 +182,35 @@ impl Workbench {
         self.extensions
             .iter()
             .any(|ext| ext.id.eq_ignore_ascii_case(id))
+    }
+
+    pub(super) fn refresh_recommendations(&mut self, cx: &mut Context<Self>) {
+        self.gallery.recommendation_task = None;
+        self.gallery.recommendations.clear();
+        if self.disable_extensions || !self.trust.trusted || self.sidebar != Sidebar::Extensions {
+            return;
+        }
+        let project = self.workspace.project.clone();
+        self.gallery.recommendation_task = Some(cx.spawn(async move |this, cx| {
+            let ids = cx
+                .background_spawn(async move { recommendations::load(&project) })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                if app.trust.trusted {
+                    app.gallery.recommendations = ids;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    pub(super) fn recommended_extensions(&self) -> Vec<&str> {
+        self.gallery
+            .recommendations
+            .iter()
+            .filter(|id| !self.is_installed(id) && self.local_info(id).is_none())
+            .take(100)
+            .map(String::as_str)
+            .collect()
     }
 }

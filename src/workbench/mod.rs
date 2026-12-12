@@ -983,6 +983,7 @@ impl Workbench {
             window.focus(&self.search.query.focus_handle(cx), cx);
         }
         if side == Sidebar::Extensions && !self.disable_extensions {
+            self.refresh_recommendations(cx);
             window.focus(&self.gallery.query.focus_handle(cx), cx);
         }
         if side == Sidebar::Testing {

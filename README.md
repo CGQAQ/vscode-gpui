@@ -50,6 +50,12 @@ Installed extensions live in the Code GPUI profile and load automatically when t
 
 Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save binary editors or wait for their backups, and stop tasks or debugging before changing extensions. With no user extensions, a task or a saved JavaScript or TypeScript file starts the host on demand.
 
+### Workspace recommendations
+
+In a trusted workspace, clear the Extensions search to see **Recommended**. Code GPUI reads `recommendations` and `unwantedRecommendations` from each folder’s `.vscode/extensions.json` and the `extensions` section of a saved `.code-workspace` file. An exclusion from any folder applies to the whole workspace. Installed packages and session extensions are hidden from this list.
+
+Select an ID to look it up on Open VSX. Opening the list sends no IDs and installs nothing. Reopen Extensions to refresh the list after editing a file. The sidebar shows up to 100 suggestions from the workspace file and the first 128 folders. Linked files and folder configurations over 128 KiB are skipped.
+
 ## Multiple folders
 
 Use **File → Open Workspace from File…** to open a local `.code-workspace` file. To group folders without a file, select several in **Open Folder…** or pass them together on the command line. For example, run `code-gpui ./api ./web`.

@@ -257,6 +257,15 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_RECOMMENDATIONS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme")];
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/extensions.json"),
+            r#"{"recommendations":["Code-GPUI.Paper-Theme","Code-GPUI.Workbench-Extension","local.review","test.skip"],"unwantedRecommendations":["TEST.skip"]}"#,
+        ).unwrap();
+    }
     if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
         launch.extensions.clear();
     }
@@ -948,6 +957,28 @@ async fn exercise(
             && app.channels.items.len() == 2);
         println!(
             "Verified isolated output channels, focus, read-only selection, replacement, clear, hide, disposal and log levels."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_RECOMMENDATIONS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("code-gpui.paper-theme"));
+        key(cx, "cmd-shift-x");
+        wait_for!(|app: &Workbench, _: &App| app.recommended_extensions() == ["local.review"]);
+        draw(cx, "workspace-recommendations");
+        view.read_with(cx, |app, cx| {
+            assert!(app.gallery.term(cx).is_empty());
+            assert!(!app.gallery.searching && app.gallery.results.is_empty());
+            assert!(app.gallery.installing.is_none());
+        });
+        fs::write(
+            root.join(".vscode/extensions.json"),
+            r#"{"recommendations":["local.changed"]}"#,
+        )
+        .unwrap();
+        key(cx, "cmd-shift-x");
+        wait_for!(|app: &Workbench, _: &App| app.recommended_extensions() == ["local.changed"]);
+        println!(
+            "Verified workspace recommendations, installed and session exclusions, idle search and refresh."
         );
         return;
     }

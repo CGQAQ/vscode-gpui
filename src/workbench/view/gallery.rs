@@ -393,18 +393,54 @@ impl Workbench {
             .iter()
             .filter(|ext| !self.is_installed(&ext.id))
             .collect::<Vec<_>>();
+        let recommended = self.recommended_extensions();
         if !session.is_empty() {
             list = list.child(section("LOADED FOR SESSION", session.len(), colors));
             for ext in session {
                 list = list.child(self.local_extension_row(&ext.id, Some(ext), None, cx));
             }
-        } else if self.installed.is_empty() {
+        } else if self.installed.is_empty() && recommended.is_empty() {
             list = list.child(
                 div()
                     .px(px(12.))
                     .text_color(rgb(colors.dim))
                     .child("No extensions loaded in this workspace."),
             );
+        }
+        if !recommended.is_empty() {
+            list = list
+                .child(section("RECOMMENDED", recommended.len(), colors))
+                .child(
+                    div()
+                        .px(px(12.))
+                        .pb(px(4.))
+                        .text_size(px(11.))
+                        .text_color(rgb(colors.dim))
+                        .child("Select a workspace suggestion to send its ID to Open VSX."),
+                );
+            for id in recommended {
+                let id = id.to_owned();
+                let tooltip = format!("Look up {id} on Open VSX");
+                list = list.child(
+                    row()
+                        .id(SharedString::from(format!("recommended-{id}")))
+                        .h(px(26.))
+                        .px(px(12.))
+                        .gap(px(8.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(colors.hover)))
+                        .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                        .child(div().flex_1().min_w_0().truncate().child(id.clone()))
+                        .child(icon(icons::SEARCH, 14., colors.dim))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            if app.trust.trusted
+                                && app.recommended_extensions().contains(&id.as_str())
+                            {
+                                app.lookup_extension(&id, w, cx);
+                            }
+                        })),
+                );
+            }
         }
         let mut local = col()
             .mt(px(8.))

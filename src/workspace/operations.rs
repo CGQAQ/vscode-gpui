@@ -3,6 +3,8 @@
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+pub(crate) use windows::open_config;
+#[cfg(windows)]
 pub use windows::{create, rename, trash};
 #[cfg(windows)]
 pub(super) use windows::{create_file, move_file};
@@ -103,6 +105,21 @@ fn entry(root: &Path, path: &Path) -> Result<(File, CString)> {
     );
     ensure!(!protected(name), "Cannot modify a protected item");
     Ok((directory(root, parent)?, CString::new(name.as_bytes())?))
+}
+
+// Apply the same no-follow traversal as Explorer. A FIFO at the last
+// component must not hang the background reader.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn open_config(root: &Path, path: &Path) -> Result<File> {
+    let (parent, name) = entry(root, path)?;
+    let file = open_at(&parent, &name, libc::O_RDONLY | libc::O_NONBLOCK)?;
+    ensure!(file.metadata()?.is_file(), "Expected a regular config file");
+    Ok(file)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+pub(crate) fn open_config(_: &Path, _: &Path) -> Result<std::fs::File> {
+    anyhow::bail!("Workspace configuration is unavailable on this platform")
 }
 
 #[cfg(unix)]

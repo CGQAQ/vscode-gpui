@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.134.0
+
+Browse workspace extension recommendations in the Extensions sidebar. Trusted folders and saved workspaces contribute suggestions and exclusions. Only selecting a suggestion sends its ID to Open VSX.
+
 ## 0.133.0
 
 Review optional extension pack members separately from required dependencies. Include nested packs or skip them, then approve all staged packages together. Extension Info lists related extensions and opens their local details or an exact Open VSX search.
