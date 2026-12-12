@@ -1519,6 +1519,17 @@ impl Workbench {
                                         s.bg(rgb(colors.active)).text_color(rgb(colors.active_text))
                                     })
                                     .when(!active, |s| s.hover(|s| s.bg(rgb(colors.selected))))
+                                    .when_some(choice.glyph, |s, glyph| {
+                                        s.child(icon(
+                                            glyph,
+                                            16.,
+                                            if active {
+                                                colors.active_text
+                                            } else {
+                                                colors.link
+                                            },
+                                        ))
+                                    })
                                     .child(div().truncate().child(choice.title.clone()))
                                     .child(spacer())
                                     .child(
@@ -1545,7 +1556,14 @@ impl Workbench {
                 .track_scroll(&self.choice_scroll),
             );
         } else if !matches!(picker, Picker::Line | Picker::Extension { items: None, .. }) {
-            picker_view = picker_view.child(div().p(px(7.)).child("No matching results"));
+            let message = match picker {
+                Picker::DocumentSymbols { items: None, .. } => "Loading document symbols…",
+                Picker::DocumentSymbols {
+                    items: Some(items), ..
+                } if items.is_empty() => "No symbols found in this editor",
+                _ => "No matching results",
+            };
+            picker_view = picker_view.child(div().p(px(7.)).child(message));
         }
         row()
             .absolute()

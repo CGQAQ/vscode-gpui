@@ -47,9 +47,9 @@ The code span `<sub>` stays literal.
 pub(crate) fn run(cx: &mut App) {
     std::thread::spawn(|| {
         let timeout = if std::env::var_os("CODE_GPUI_LIVE_REGISTRY").is_some() {
-            150 // search and details each have an additional 30-second wait
+            180 // search and details each have an additional 30-second wait
         } else {
-            90
+            120
         };
         std::thread::sleep(Duration::from_secs(timeout));
         eprintln!("Workbench smoke test timed out");
@@ -98,6 +98,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/signature-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/javascript-snippets"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/document-symbol-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -886,6 +887,51 @@ async fn exercise(
     println!(
         "Verified signature triggers, overloads, retriggers, completion coexistence and dismissal."
     );
+
+    let symbols = root.join("symbols.js");
+    fs::write(
+        &symbols,
+        "class Animal {\n  /*🐈*/ speak() {}\n}\nconst answer = 42;",
+    )
+    .unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&symbols, Some(Pos::default()), w, cx));
+        })
+        .unwrap();
+    let has_symbols = |a: &Workbench, _: &App| {
+        matches!(a.picker, Some(Picker::DocumentSymbols { .. }))
+            && a.choices.len() == 3
+            && a.choices[1].title == "speak"
+            && a.choices[1].detail.contains("Animal")
+            && a.choices[1].glyph.is_some()
+    };
+    key(cx, "cmd-shift-o");
+    wait_for!(has_symbols);
+    draw(cx, "symbols");
+    key(cx, "backspace");
+    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Files)));
+    key(cx, "@");
+    wait_for!(has_symbols);
+    key(cx, "s");
+    key(cx, "p");
+    wait_for!(|a: &Workbench, _: &App| a.choices.len() == 1 && a.choices[0].title == "speak");
+    key(cx, "enter");
+    wait_for!(|a: &Workbench, cx: &App| a.picker.is_none()
+        && a.tabs[a.active].doc().unwrap().current_selection(cx)
+            == (
+                Pos {
+                    line: 1,
+                    character: 9
+                },
+                Pos {
+                    line: 1,
+                    character: 14
+                }
+            ));
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!("Verified document symbols, Quick Open mode changes and UTF-16 name selection.");
 
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.

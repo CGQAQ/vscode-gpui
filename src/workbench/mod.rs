@@ -27,6 +27,7 @@ mod signatures;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
 mod source_control;
+mod symbols;
 mod tabs;
 mod tasks;
 mod terminals;
@@ -63,9 +64,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("quick", "Go to File…", "cmd-p"),
     ("theme", "Preferences: Color Theme", "cmd-k cmd-t"),
     ("line", "Go to Line/Column…", "ctrl-g"),
+    ("gotoSymbol", "Go to Symbol in Editor…", "cmd-shift-o"),
     ("new", "File: New Untitled Text File", "cmd-n"),
     ("open", "File: Open File…", "cmd-o"),
-    ("folder", "File: Open Folder in New Window…", "cmd-shift-o"),
+    ("folder", "File: Open Folder in New Window…", "cmd-k cmd-o"),
     ("openWith", "View: Reopen Editor With…", ""),
     ("save", "File: Save", "cmd-s"),
     ("saveAs", "File: Save As…", "cmd-shift-s"),
@@ -276,6 +278,7 @@ pub struct Workbench {
     completion: completions::Completions,
     signatures: signatures::Signatures,
     picker: Option<Picker>,
+    symbol_session: u64,
     choices: Vec<Choice>,
     selected: usize,
     quick_files: Vec<PathBuf>,
@@ -310,9 +313,9 @@ impl Workbench {
             }
         })
         .detach();
-        cx.subscribe_in(&query, window, |this, _, event: &InputEvent, _, cx| {
+        cx.subscribe_in(&query, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::Change) {
-                this.filter(cx);
+                this.query_changed(window, cx);
             }
         })
         .detach();
@@ -381,6 +384,7 @@ impl Workbench {
             completion: Default::default(),
             signatures: Default::default(),
             picker: None,
+            symbol_session: 0,
             choices: vec![],
             selected: 0,
             quick_files: vec![],
@@ -514,7 +518,8 @@ impl Workbench {
                 .show(window.mouse_position(), window, cx),
             "commands" => self.show_commands(window, cx),
             "theme" => self.pick(Picker::Themes, window, cx),
-            "quick" => self.quick_open(window, cx),
+            "quick" => self.quick_open("", window, cx),
+            "gotoSymbol" => self.document_symbols("@", window, cx),
             "line" => self.pick(Picker::Line, window, cx),
             "new" => self.new_file(window, cx),
             "openNotebook" | "asNotebook" | "runCell" | "addCode" | "addMarkdown"

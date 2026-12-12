@@ -5,6 +5,12 @@ pub(super) enum Picker {
     Modes(Vec<String>),
     Themes,
     Files,
+    DocumentSymbols {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Option<Vec<host::Symbol>>,
+    },
     Line,
     Extension {
         request_id: u64,
@@ -25,6 +31,7 @@ impl Picker {
             Self::Themes => "Select Color Theme",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
+            Self::DocumentSymbols { .. } => "Go to Symbol in Editor",
             Self::Line => "Go to Line/Column (e.g. 15:3)",
             Self::Extension { placeholder, .. } => placeholder.as_deref().unwrap_or(""),
             Self::Locations { references, .. } => {
@@ -40,6 +47,7 @@ impl Picker {
 
 #[derive(Clone)]
 pub(super) struct Choice {
+    pub glyph: Option<&'static [u8]>,
     pub title: String,
     pub detail: String,
     index: usize,
@@ -95,8 +103,8 @@ impl Workbench {
         }));
     }
 
-    pub(super) fn quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.pick(Picker::Files, window, cx);
+    pub(super) fn quick_open(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_with_query(Picker::Files, query, window, cx);
         let root = self.workspace.root.clone();
         let index = cx.background_spawn(async move { workspace::list_files(&root) });
         cx.spawn(async move |this, cx| {
@@ -112,6 +120,16 @@ impl Workbench {
     }
 
     pub(super) fn pick(&mut self, picker: Picker, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_with_query(picker, "", window, cx);
+    }
+
+    pub(super) fn pick_with_query(
+        &mut self,
+        picker: Picker,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.picker.is_some() {
             self.dismiss(window, cx)
         }
@@ -127,15 +145,23 @@ impl Workbench {
                 prompt
             };
             q.set_placeholder(hint.to_string(), window, cx);
-            q.set_value("", window, cx);
+            q.set_value(query.to_owned(), window, cx);
             q.focus(window, cx);
         });
         self.picker = Some(picker);
         self.filter(cx);
     }
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Picker::Extension { request_id, .. }) = self.picker.take() {
-            self.reply(request_id, false, Value::Null);
+        match self.picker.take() {
+            Some(Picker::Extension { request_id, .. }) => {
+                self.reply(request_id, false, Value::Null)
+            }
+            Some(Picker::DocumentSymbols {
+                session,
+                items: None,
+                ..
+            }) => self.send(json!({"type":"dismissDocumentSymbols", "session":session})),
+            _ => {}
         }
         self.focus_editor(window, cx);
         cx.notify();
@@ -150,6 +176,7 @@ impl Workbench {
                 score(title, &query).or_else(|| score(detail, &query).map(|rank| rank + 2048));
             if let Some(score) = key {
                 list.push(Choice {
+                    glyph: None,
                     index: i,
                     title: title.to_owned(),
                     detail: detail.to_owned(),
@@ -158,6 +185,46 @@ impl Workbench {
             }
         };
         match picker {
+            Picker::DocumentSymbols {
+                items: Some(items), ..
+            } => {
+                let term = query.strip_prefix('@').unwrap_or(&query);
+                let grouped = term.starts_with(':');
+                let term = term.strip_prefix(':').unwrap_or(term).trim();
+                for (index, symbol) in items.iter().enumerate() {
+                    let container = symbol.container.as_deref().unwrap_or("");
+                    let detail = [Some(container), symbol.detail.as_deref()]
+                        .into_iter()
+                        .flatten()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    if let Some(score) = score(&symbol.name, term).or_else(|| {
+                        score(&format!("{} {container}", symbol.name), term).map(|s| s + 2048)
+                    }) {
+                        list.push(Choice {
+                            index,
+                            score,
+                            glyph: symbol.glyph(),
+                            title: symbol.name.clone(),
+                            detail: if grouped {
+                                if detail.is_empty() {
+                                    symbol.kind_label().into()
+                                } else {
+                                    format!("{} · {detail}", symbol.kind_label())
+                                }
+                            } else {
+                                detail
+                            },
+                        });
+                    }
+                }
+                if grouped {
+                    list.sort_by_key(|c| (items[c.index].kind_label(), c.score));
+                } else {
+                    list.sort_by_key(|c| c.score);
+                }
+            }
             Picker::Modes(modes) => {
                 for (i, id) in modes.iter().enumerate() {
                     add(i, &mode_name(id), id);
@@ -224,8 +291,10 @@ impl Workbench {
             }
             _ => {}
         }
-        list.sort_by_key(|c| c.score);
-        list.truncate(200);
+        if !matches!(picker, Picker::DocumentSymbols { .. }) {
+            list.sort_by_key(|c| c.score);
+            list.truncate(200);
+        }
         self.choices = list;
         self.selected = 0;
         self.choice_scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -235,11 +304,29 @@ impl Workbench {
     pub(super) fn choose(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let item = self.choices.get(ix).map(|choice| choice.index);
         let query = self.query.read(cx).value();
+        if item.is_none() && matches!(self.picker, Some(Picker::DocumentSymbols { .. })) {
+            return;
+        }
         let Some(picker) = self.picker.take() else {
             return;
         };
         self.focus_editor(window, cx);
         match picker {
+            Picker::DocumentSymbols {
+                path,
+                version,
+                items,
+                ..
+            } => {
+                if let Some(symbol) = item.and_then(|i| items.as_ref()?.get(i))
+                    && self.active_path() == Some(&path)
+                    && self.tabs[self.active]
+                        .doc()
+                        .is_some_and(|doc| doc.version == version)
+                {
+                    self.set_selection(self.active, symbol.start, symbol.end, cx);
+                }
+            }
             Picker::Modes(modes) => {
                 if let Some(id) = item.and_then(|i| modes.get(i)) {
                     self.set_mode(self.active, id.clone(), true, cx);

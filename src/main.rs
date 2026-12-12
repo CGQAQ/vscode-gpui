@@ -210,6 +210,7 @@ fn main() -> Result<()> {
                 Menu::new("Go").items([
                     item("Go to File…", "quick"),
                     item("Go to Line…", "line"),
+                    item("Go to Symbol in Editor…", "gotoSymbol"),
                     item("Go to Definition", "definition"),
                     item("Go to Declaration", "declaration"),
                     item("Go to Type Definition", "typeDefinition"),

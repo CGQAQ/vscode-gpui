@@ -4,6 +4,7 @@ import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { createDocumentSymbols } from './document-symbols.mjs';
 import { createSignatures } from './signatures.mjs';
 import { createCompletions } from './completions.mjs';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
@@ -95,6 +96,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   let visible = new Map();
   const decorations = createDecorations({ docs, send, visible: path => visible.has(path) });
   const formatters = new Map();
+  const documentSymbols = createDocumentSymbols({ ext, docs, active: () => active, activate, providers, send });
   const signatures = createSignatures({ ext, docs, active: () => active, activate, providers, send });
   const completions = createCompletions({
     ext, docs, active: () => active, activate, providers, request, send, execute, snippetFiles,
@@ -128,6 +130,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     if (focused !== active) delta.newActiveEditor = active = focused;
     completions.invalidate();
     signatures.invalidate();
+    documentSymbols.invalidate();
     if (Object.keys(moved).length) await ext.ExtHostEditors.$acceptEditorPositionData(moved);
     if (Object.keys(delta).length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
   }
@@ -157,6 +160,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition });
     completions.invalidate();
     signatures.invalidate();
+    documentSymbols.invalidate();
     const next = selection(doc);
     if (visible.has(event.path) && Object.keys(next).some(k => previous[k] !== next[k])) {
       await ext.ExtHostEditors.$acceptEditorPropertiesChanged(event.path, {
@@ -182,6 +186,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
     docs.set(path, event);
     completions.invalidate();
     signatures.invalidate();
+    documentSymbols.invalidate();
     if (!prev) {
       await focus(event.active ? path : active, {
         addedDocuments: [{
@@ -335,14 +340,14 @@ export function createDocuments({ ext, request, send, languages, activate, repor
   }
 
   const { language, services, unregister, api, runApi } = createLanguage({
-    ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures, active: () => active,
+    ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures, documentSymbols, active: () => active,
   });
 
   return {
     activeDocument: () => docs.get(active),
     virtual, text: path => docs.get(path)?.text,
     syncEditors,
-    format, save, open, completions, signatures, insertSnippet, language, api, runApi,
+    format, save, open, completions, signatures, documentSymbols, insertSnippet, language, api, runApi,
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,
     events: {
@@ -422,6 +427,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       },
       MainThreadLanguageFeatures: {
         ...services,
+        ...documentSymbols.services,
         $registerDocumentFormattingSupport: (handle, selector) => { formatters.set(handle, selector); },
         $registerCompletionsProvider: completions.register,
         $registerSignatureHelpProvider: signatures.register,
@@ -429,6 +435,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
           formatters.delete(handle);
           completions.unregister(handle);
           signatures.unregister(handle);
+          documentSymbols.unregister(handle);
           unregister(handle);
         },
       },

@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+import { launch, project } from './helpers.mjs';
+
+const sample = 'class Animal {\n  /*🐈*/ speak() {}\n}\nconst answer = 42;';
+const pos = (line, character) => ({ line, character });
+const answer = { name: 'answer', kind: 12, start: pos(3, 6), end: pos(3, 12) };
+
+async function setup(t, text = sample, name = 'symbols.js') {
+  const p = project(t);
+  const h = await launch(t, p, resolve('test/document-symbol-fixture'));
+  const doc = { type: 'document', path: resolve(p.root, name), version: 1, text,
+    active: true, dirty: true, languageId: 'javascript', explicitLanguage: true };
+  h.send(doc);
+  const request = session => h.send({ type: 'documentSymbols', path: doc.path, version: doc.version, session });
+  const result = async session => {
+    const reply = await h.next('documentSymbols');
+    assert.equal(reply.session, session);
+    assert.equal(reply.path, doc.path);
+    assert.equal(reply.version, doc.version);
+    return reply.items;
+  };
+  const wait = async session => {
+    h.command('test.pauseSymbols');
+    assert.equal(await h.message(), 'armed');
+    request(session);
+    assert.equal(await h.message(), 'waiting');
+  };
+  return { h, doc, request, result, wait };
+}
+
+test('Go to Symbol merges both provider formats and targets UTF-16 names in document order', async t => {
+  const { h, request, result } = await setup(t);
+  h.command('test.gotoSymbol');
+  await h.next('gotoSymbol');
+  request(1);
+  assert.deepEqual(await result(1), [
+    { name: 'Animal', detail: 'class Animal', kind: 4, start: pos(0, 6), end: pos(0, 12) },
+    { name: 'speak', detail: 'speak()', container: 'Animal', kind: 5, start: pos(1, 9), end: pos(1, 14) },
+    answer,
+  ]);
+  await h.stop();
+});
+
+test('Public symbol queries keep the original tree and full ranges during a pending native request', async t => {
+  const { h, doc, wait } = await setup(t, sample.replaceAll('\n', '\r\n'));
+  await wait(1);
+  h.command('test.symbolApi');
+  const base = { info: true, file: doc.path };
+  assert.deepEqual(await h.message(), [
+    { ...base, name: 'Animal', range: [0, 0, 2, 1], selection: [0, 6, 0, 12], children: [
+      { ...base, name: 'speak', range: [1, 2, 1, 19], selection: [1, 9, 1, 14], children: [] },
+    ] },
+    { ...base, name: 'answer', range: [3, 6, 3, 12], selection: [3, 6, 3, 12], children: [] },
+  ]);
+  h.send({ type: 'dismissDocumentSymbols', session: 1 });
+  assert.equal(await h.message(), 'cancelled');
+  await h.stop();
+});
+
+test('Native symbols retain ancestry, sort out-of-order children and ignore split surrogates', async t => {
+  const { h, request, result } = await setup(t, 'nested\n🐈abc');
+  request(1);
+  const items = await result(1);
+  assert.deepEqual(items.map(item => item.name), ['root', 'parent', 'start', 'end']);
+  assert.equal(items[2].container, 'root › parent');
+  await h.stop();
+});
+
+test('Replacing, dismissing and invalidating a query cancels only that session', async t => {
+  const { h, doc, wait, request, result } = await setup(t);
+  await wait(1);
+  request(2);
+  h.send({ type: 'dismissDocumentSymbols', session: 1 });
+  assert.equal(await h.message(), 'cancelled');
+  assert.equal((await result(2)).length, 3);
+  await wait(3);
+  h.send(Object.assign(doc, { version: 2, text: sample + '\n' }));
+  assert.equal(await h.message(), 'cancelled');
+  await wait(4);
+  h.send({ type: 'blur' });
+  assert.equal(await h.message(), 'cancelled');
+  h.send(doc);
+  await wait(5);
+  h.command('test.removeSymbols');
+  assert.equal(await h.message(), 'cancelled');
+  assert.deepEqual(await result(5), [answer]);
+  await h.stop();
+});
+
+test('The fixture respects document selectors and empty API results', async t => {
+  const { h, request, result } = await setup(t, sample, 'other.js');
+  request(1);
+  assert.deepEqual(await result(1), []);
+  h.command('test.symbolApi');
+  assert.equal(await h.message(), null);
+  await h.stop();
+});
+
+test('Native symbols bound the number and length of entries', async t => {
+  const { h, request, result } = await setup(t, 'many');
+  request(1);
+  const items = await result(1);
+  assert.equal(items.length, 2000);
+  assert.equal(items[0].name.length, 256);
+  await h.stop();
+});

@@ -137,7 +137,8 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | Next / previous change in a comparison | F7 / ⇧F7 |
 | Preferences: Color Theme | ⌘K then ⌘T |
 | Go to Line/Column | ⌃G |
-| Open file / folder in a new window | ⌘O / ⇧⌘O |
+| Go to Symbol in Editor | ⇧⌘O or ⌘P then `@` |
+| Open file / folder in a new window | ⌘O / ⌘K then ⌘O |
 | New file / save / Save As | ⌘N / ⌘S / ⇧⌘S |
 | Find in editor / workspace | ⌘F / ⇧⌘F |
 | Explorer / Extensions | ⇧⌘E / ⇧⌘X |
@@ -154,6 +155,8 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | Start or continue / pause / stop | F5 / F6 / ⇧F5 |
 | Toggle breakpoint / step over / into / out | F9 / F10 / F11 / ⇧F11 |
 | Toggle word wrap | ⌥Z |
+
+Use **⇧⌘O** in a saved file to browse the symbols supplied by your language extension. Type part of the name to filter, or start with `@:` to sort by kind. Select a result to jump to the name. Deleting the `@` returns to file search.
 
 Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Filter multiple targets by file name or position. A rename or quick fix that changes several files leaves each changed tab open for review. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
 

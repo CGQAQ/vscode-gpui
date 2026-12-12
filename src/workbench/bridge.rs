@@ -98,6 +98,7 @@ impl Workbench {
         self.host = None;
         self.cancel_completion(cx);
         self.signatures = Default::default();
+        self.dismiss_symbols(window, cx);
         self.last_tabs = None;
         self.progress.clear();
         self.decorations.clear(cx);
@@ -470,6 +471,27 @@ impl Workbench {
                 }
             }
             Event::TriggerSuggest => self.complete(window, cx),
+            Event::GotoSymbol => self.document_symbols("@", window, cx),
+            Event::DocumentSymbols {
+                session,
+                path,
+                version,
+                items,
+            } => {
+                if let Some(Picker::DocumentSymbols {
+                    session: current,
+                    path: file,
+                    version: requested,
+                    items: results,
+                }) = &mut self.picker
+                    && *current == session
+                    && *file == path
+                    && *requested == version
+                {
+                    *results = Some(items);
+                    self.filter(cx);
+                }
+            }
             Event::TriggerSignature => self.request_signature(false, window, cx),
             Event::SignatureTriggers { open, retrigger } => {
                 self.signatures.open = open;

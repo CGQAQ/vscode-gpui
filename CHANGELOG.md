@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.32.0
+
+Go to Symbol in Editor opens with **⇧⌘O** or `@` in Quick Open. Filter nested symbols and jump to their name ranges. Extensions can query the document hierarchy through `vscode.executeDocumentSymbolProvider`. Open Folder moved to **⌘K then ⌘O**.
+
 ## 0.31.0
 
 Extensions can request a typed completion list through `vscode.executeCompletionItemProvider`. The command supports lazy item resolution and background files, and leaves the editor’s current suggestion list open.

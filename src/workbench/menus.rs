@@ -305,6 +305,7 @@ impl Workbench {
                 for id in [
                     "definition",
                     "references",
+                    "gotoSymbol",
                     "renameSymbol",
                     "codeAction",
                     "format",
@@ -491,6 +492,7 @@ impl Workbench {
         let native = match id {
             "workbench.action.showCommands" => "commands",
             "workbench.action.quickOpen" => "quick",
+            "workbench.action.gotoSymbol" => "gotoSymbol",
             "workbench.action.splitEditor" | "workbench.action.splitEditorRight" => "split",
             "workbench.action.focusFirstEditorGroup" => "group.first",
             "workbench.action.focusSecondEditorGroup" => "group.second",

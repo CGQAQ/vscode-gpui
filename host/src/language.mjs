@@ -16,9 +16,11 @@ const api = new Map([
   ['_executeLinkProvider', 'links'],
   ['_executeSignatureHelpProvider', 'signature'],
   ['_executeCompletionItemProvider', 'completion'],
+  ['_executeDocumentSymbolProvider', 'documentSymbols'],
 ]);
 
-export function createLanguage({ ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures, active }) {
+export function createLanguage({ ext, docs, activate, send, request, execute, open, applyEdits, providers, completions, signatures, documentSymbols, active }) {
+  const background = { completion: completions, signature: signatures, documentSymbols };
   const features = ext.ExtHostLanguageFeatures;
   const registries = {};
   const prepareRename = new Set();
@@ -90,11 +92,11 @@ export function createLanguage({ ext, docs, activate, send, request, execute, op
   async function runApi(id, args) {
     const feature = api.get(id);
     const [resource, pos, name] = args;
-    if (feature === 'completion' || feature === 'signature') {
+    if (background[feature]) {
       // Querying another file must not take focus from an active editor,
       // dismiss its popup or change its current selection.
       await open(resource, false, { background: !!active() });
-      return (feature === 'completion' ? completions : signatures).execute(...args);
+      return background[feature].execute(...args);
     }
     const path = await open(resource);
     const doc = docs.get(path);

@@ -32,6 +32,16 @@ pub struct Lookup {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Symbol {
+    pub name: String,
+    pub kind: u32,
+    pub detail: Option<String>,
+    pub container: Option<String>,
+    pub start: Pos,
+    pub end: Pos,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Change {
     pub path: PathBuf,
     pub version: Option<u64>,
@@ -389,6 +399,13 @@ pub enum Event {
         items: Vec<Problem>,
     },
     TriggerSuggest,
+    GotoSymbol,
+    DocumentSymbols {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Vec<Symbol>,
+    },
     TriggerSignature,
     SignatureTriggers {
         open: String,

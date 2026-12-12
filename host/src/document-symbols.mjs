@@ -1,0 +1,130 @@
+import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { URI } from 'vs/base/common/uri.js';
+import { Range } from 'vs/editor/common/core/range.js';
+import { SymbolKind } from 'vs/editor/common/languages.js';
+import { EditPositions } from './text-edits.mjs';
+
+const display = (value, limit) => typeof value === 'string'
+  ? value.slice(0, limit).replace(/[\u0000-\u001f]/g, ' ').trim().toWellFormed() : '';
+
+// Match OutlineModel's document order, with enclosing symbols first at
+// equal start positions. Navigate to the narrower selection, not the body.
+function documentOrder({ range: a }, { range: b }) {
+  return a.startLineNumber - b.startLineNumber || a.startColumn - b.startColumn ||
+    b.endLineNumber - a.endLineNumber || b.endColumn - a.endColumn;
+}
+
+function flatten(roots, text) {
+  const positions = new EditPositions(text);
+  const items = [];
+  let remaining = 10000;
+  function visit(symbols, ancestry = '', depth = 0) {
+    for (const symbol of symbols) {
+      if (--remaining < 0 || items.length >= 2000) break;
+      const { kind, range, selectionRange: selection } = symbol;
+      const name = display(symbol.name, 256);
+      const container = ancestry || display(symbol.containerName, 512);
+      if (name && Number.isInteger(kind) && kind >= SymbolKind.File && kind <= SymbolKind.TypeParameter &&
+          Range.isIRange(selection) && Range.containsRange(range, selection)) {
+        const { startLineNumber: sl, startColumn: sc, endLineNumber: el, endColumn: ec } = selection;
+        try {
+          if (positions.offset(sl, sc) <= positions.offset(el, ec)) {
+            items.push({
+              range, kind, name, detail: display(symbol.detail, 512) || undefined, container: container || undefined,
+              start: { line: sl - 1, character: sc - 1 }, end: { line: el - 1, character: ec - 1 },
+            });
+          }
+        } catch { /* Ignore a provider's invalid UTF-16 selection. */ }
+      }
+      if (symbol.children?.length && depth < 64) {
+        const path = container ? container + ' › ' + name : name;
+        visit(symbol.children, path.slice(-512).toWellFormed(), depth + 1);
+      }
+    }
+  }
+  visit(roots);
+  return items.sort(documentOrder).map(({ range, ...item }) => item);
+}
+
+export function createDocumentSymbols({ ext, docs, active, activate, providers, send }) {
+  const registry = new Map();
+  let pending;
+
+  async function query(doc, state) {
+    await activate('onLanguage:' + doc.languageId);
+    if (state?.source.token.isCancellationRequested) return [];
+    const uri = URI.file(doc.path);
+    const groups = await Promise.all(providers(registry, doc).map(async handle => {
+      const source = state && new CancellationTokenSource(state.source.token);
+      state?.queries.set(handle, source);
+      try {
+        const symbols = await ext.ExtHostLanguageFeatures.$provideDocumentSymbols(
+          handle, uri, source?.token ?? CancellationToken.None);
+        if (registry.has(handle) && Array.isArray(symbols)) return symbols;
+      } catch (error) {
+        if (!source?.token.isCancellationRequested) console.warn(error);
+      } finally {
+        state?.queries.delete(handle);
+        source?.dispose();
+      }
+      return [];
+    }));
+    // The public command consumes the original hierarchy. The upstream
+    // adapter already converts legacy SymbolInformation[] to a symbol tree.
+    return groups.flat().filter(s => Range.isIRange(s?.range))
+      .sort((a, b) => Range.compareRangesUsingStarts(a.range, b.range));
+  }
+
+  function cancel() {
+    pending?.source.cancel();
+    pending = undefined;
+  }
+
+  function fresh({ event, text, languageId }) {
+    const doc = docs.get(event.path);
+    return doc && event.path === active() && doc.version === event.version &&
+      doc.languageId === languageId && doc.text === text;
+  }
+
+  async function request(event) {
+    cancel();
+    const { session, path, version } = event;
+    const doc = docs.get(path);
+    if (!doc || active() !== path || doc.version !== version) {
+      return send({ type: 'documentSymbols', session, path, version, items: [] });
+    }
+    const state = pending = {
+      event, text: doc.text, languageId: doc.languageId, source: new CancellationTokenSource(), queries: new Map(),
+    };
+    let items = [];
+    try {
+      const roots = await query(doc, state);
+      if (pending === state && fresh(state)) items = flatten(roots, doc.text);
+    } finally {
+      state.source.dispose();
+      // End the loading state even when activation failed.
+      if (pending === state) {
+        pending = undefined;
+        send({ type: 'documentSymbols', session, path, version, items });
+      }
+    }
+  }
+
+  return {
+    services: {
+      $registerDocumentSymbolProvider(handle, selector) { registry.set(handle, selector); },
+    },
+    unregister(handle) {
+      registry.delete(handle);
+      pending?.queries.get(handle)?.cancel();
+    },
+    request, cancel,
+    dismiss({ session }) { if (session === pending?.event.session) cancel(); },
+    invalidate() { if (pending && !fresh(pending)) cancel(); },
+    async execute(resource) {
+      const uri = URI.revive(resource);
+      const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
+      return doc ? query(doc) : [];
+    },
+  };
+}

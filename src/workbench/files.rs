@@ -29,6 +29,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.dismiss_symbols(window, cx);
         self.cancel_completion(cx);
         self.dismiss_signature(cx);
         self.active = ix.min(self.tabs.len().saturating_sub(1));
@@ -363,6 +364,7 @@ impl Workbench {
             host.send(doc.snapshot(text_active))
         }
         if text_active {
+            self.dismiss_symbols(window, cx);
             self.cancel_completion(cx);
         }
         self.sync_diagnostics(cx);

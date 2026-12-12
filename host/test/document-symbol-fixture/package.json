@@ -1,0 +1,17 @@
+{
+  "publisher": "gpui",
+  "name": "document-symbol-test",
+  "displayName": "Document symbol provider test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"],
+  "contributes": {
+    "commands": [
+      { "command": "test.gotoSymbol", "title": "Go to Symbol from Extension" },
+      { "command": "test.symbolApi", "title": "Inspect Document Symbols" },
+      { "command": "test.pauseSymbols", "title": "Pause Next Symbol Query" },
+      { "command": "test.removeSymbols", "title": "Remove Document Symbol Provider" }
+    ]
+  }
+}
