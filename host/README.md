@@ -48,6 +48,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, the native picker, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
 | UI | Notifications, action prompts, single and multi-select quick picks, plain text input, status items with leading Codicons, cancellable progress, clipboard consent, native file/folder dialogs and output |
 | [Tasks](../docs/tasks.md) | JSONC workspace tasks, parallel and sequential dependencies, compound tasks, live problem matchers, extension providers, shell, process and custom executions, lifecycle events and cancellation |
+| Testing | Test controllers, lazy discovery, profile selection by kind, run, debug, coverage counts, cancellation, output and failure messages. No continuous runs or history. |
 | Terminals | Contributed profile picker, link providers in extension-owned terminals, processes and pseudoterminals, session-scoped environment variable collections for new processes, input, output, resize and lifecycle events |
 | Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain |

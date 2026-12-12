@@ -5,6 +5,7 @@ mod queue;
 pub mod secrets;
 pub mod tasks;
 pub mod terminals;
+pub mod testing;
 
 use crate::document::{Pos, snippets::Tabstop};
 use anyhow::{Context, Result, ensure};
@@ -313,6 +314,9 @@ pub enum Event {
     ExplorerMenu {
         id: u64,
         items: Vec<MenuEntry>,
+    },
+    Testing {
+        snapshot: testing::Snapshot,
     },
     Debug {
         update: debug::Update,

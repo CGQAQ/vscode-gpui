@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.63.0
+
+Discover extension tests in the native Testing sidebar. Run a test or suite, refresh discovery, cancel runs and inspect failure details. The palette also supports extension debug and coverage profiles.
+
 ## 0.62.0
 
 Launch contributed terminal profiles from the palette or terminal toolbar. Follow extension-provided links in extension terminals with Command-click or Control-click.

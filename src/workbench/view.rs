@@ -8,6 +8,7 @@ mod search;
 mod secondary;
 mod source_control;
 mod suggestions;
+mod testing;
 use super::*;
 use gpui::{
     Div, FontWeight, MouseButton, MouseMoveEvent, Stateful, WindowControlArea, div, px, relative,
@@ -267,6 +268,12 @@ impl Workbench {
                 "Extensions",
                 Sidebar::Extensions,
             ),
+            (
+                "workbench.view.testing",
+                testing::ICON,
+                "Testing",
+                Sidebar::Testing,
+            ),
         ] {
             let active = self.sidebar_visible && self.sidebar == side;
             rail = rail.child(
@@ -406,6 +413,7 @@ impl Workbench {
             Sidebar::Search => ("SEARCH", self.search_results(cx)),
             Sidebar::Git => ("SOURCE CONTROL", self.changes(cx)),
             Sidebar::Debug => ("RUN AND DEBUG", self.debug_view(cx)),
+            Sidebar::Testing => ("TESTING", self.testing_view(cx)),
             Sidebar::Extensions => ("EXTENSIONS", self.extensions_view(cx)),
             Sidebar::Tree(ix) => (self.trees[ix].0.title.as_str(), self.extension_tree(ix, cx)),
             Sidebar::Contributed(ix) => {
@@ -445,6 +453,29 @@ impl Workbench {
                         )
                     })
                     .child(spacer())
+                    .when(self.sidebar == Sidebar::Testing, |s| {
+                        if self.testing.running {
+                            s.child(tool(
+                                "testing.cancelRun",
+                                testing::STOP,
+                                "Cancel Test Run",
+                                cx,
+                            ))
+                        } else {
+                            s.child(tool(
+                                "testing.refreshTests",
+                                icons::REFRESH,
+                                "Refresh Tests",
+                                cx,
+                            ))
+                            .child(tool(
+                                "testing.runAll",
+                                testing::RUN,
+                                "Run All Tests",
+                                cx,
+                            ))
+                        }
+                    })
                     .when(self.sidebar == Sidebar::Explorer, |s| {
                         s.child(tool("explorer.file", icons::NEW_FILE, "New File…", cx))
                             .child(tool(

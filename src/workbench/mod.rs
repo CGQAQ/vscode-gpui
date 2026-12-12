@@ -215,6 +215,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("addCode", "Notebook: Insert Code Cell Below", ""),
     ("addMarkdown", "Notebook: Insert Markdown Cell Below", ""),
     ("deleteCell", "Notebook: Delete Cell", ""),
+    ("workbench.view.testing", "View: Show Testing", ""),
+    ("testing.runAll", "Test: Run All Tests", ""),
+    ("testing.debugAll", "Test: Debug All Tests", ""),
+    (
+        "testing.coverageAll",
+        "Test: Run All Tests with Coverage",
+        "",
+    ),
+    ("testing.refreshTests", "Test: Refresh Tests", ""),
+    ("testing.cancelRun", "Test: Cancel Test Run", ""),
     ("debug.view", "View: Run and Debug", "cmd-shift-d"),
     ("debug.start", "Debug: Start Debugging / Continue", "f5"),
     ("debug.stop", "Debug: Stop", "shift-f5"),
@@ -242,6 +252,7 @@ enum Sidebar {
     Git,
     Debug,
     Extensions,
+    Testing,
     Contributed(usize),
     Tree(usize),
 }
@@ -360,6 +371,7 @@ pub struct Workbench {
     git_collapsed: [bool; 2],
     git_diff: Option<Task<()>>,
     debug: debug::Debugger,
+    testing: host::testing::Snapshot,
     git_task: Option<Task<()>>,
     explorer: explorer::Explorer,
     tree_scroll: UniformListScrollHandle,
@@ -463,6 +475,7 @@ impl Workbench {
             git_collapsed: [false; 2],
             git_diff: None,
             debug: Default::default(),
+            testing: Default::default(),
             git_task: None,
             explorer: explorer::Explorer::new(window, cx),
             tree_scroll: Default::default(),
@@ -574,6 +587,12 @@ impl Workbench {
         cx.notify();
     }
 
+    fn test_action(&mut self, op: &str, id: Option<&str>, cx: &mut Context<Self>) {
+        if self.host.is_some() && self.require_trust(cx) {
+            self.send(json!({"type":"testing","op":op,"id":id}));
+        }
+    }
+
     fn show_side(&mut self, side: Sidebar, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar = side;
         self.sidebar_visible = true;
@@ -583,6 +602,9 @@ impl Workbench {
         }
         if side == Sidebar::Extensions && !self.disable_extensions {
             window.focus(&self.gallery.query.focus_handle(cx), cx);
+        }
+        if side == Sidebar::Testing {
+            self.test_action("open", None, cx);
         }
         if side == Sidebar::Git {
             self.refresh_git(cx);
@@ -689,6 +711,21 @@ impl Workbench {
             "back" | "forward" => self.navigate(cmd.0 == "back", window, cx),
             id if id.starts_with("explorer.") => self.explorer_command(id, window, cx),
             "explorer" => self.show_side(Sidebar::Explorer, window, cx),
+            "workbench.view.testing" => self.show_side(Sidebar::Testing, window, cx),
+            "testing.runAll"
+            | "testing.debugAll"
+            | "testing.coverageAll"
+            | "testing.refreshTests" => {
+                self.show_side(Sidebar::Testing, window, cx);
+                let op = match cmd.0 {
+                    "testing.runAll" => "run",
+                    "testing.debugAll" => "debug",
+                    "testing.coverageAll" => "coverage",
+                    _ => "refresh",
+                };
+                self.test_action(op, None, cx);
+            }
+            "testing.cancelRun" => self.test_action("cancel", None, cx),
             "extensions" => self.show_side(Sidebar::Extensions, window, cx),
             "search" => self.show_side(Sidebar::Search, window, cx),
             "search.replace" => {

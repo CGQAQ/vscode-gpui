@@ -28,10 +28,13 @@ impl Workbench {
             );
             return false;
         }
-        if self.tasks.busy() || self.debug.status != host::debug::Status::Idle {
+        if self.tasks.busy()
+            || self.testing.running
+            || self.debug.status != host::debug::Status::Idle
+        {
             self.message(
                 "warn",
-                "Stop active tasks and debugging before changing loaded extensions.",
+                "Stop active tasks, tests and debugging before changing loaded extensions.",
                 cx,
             );
             return false;
@@ -141,6 +144,7 @@ impl Workbench {
     pub(super) fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.disconnect_saves(cx);
         self.host = None;
+        self.testing = Default::default();
         if matches!(self.picker, Some(Picker::Extension { .. })) {
             self.dismiss(window, cx);
         }
@@ -227,6 +231,7 @@ impl Workbench {
                     self.progress.insert(progress.id, progress);
                 }
             }
+            Event::Testing { snapshot } => self.testing = snapshot,
             Event::Debug { update } => self.handle_debug(update, window, cx),
             Event::Tree { tree, show, reveal } => {
                 let ix = if let Some(ix) = self.trees.iter().position(|(t, _)| t.id == tree.id) {
@@ -395,6 +400,9 @@ impl Workbench {
                     return Ok(());
                 }
                 self.modes = languages;
+                if self.sidebar_visible && self.sidebar == Sidebar::Testing {
+                    self.test_action("open", None, cx);
+                }
                 if !self.debug.points.is_empty() {
                     self.send(json!({"type":"debug","action":"sync","points":self.debug.points}));
                 }

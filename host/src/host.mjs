@@ -25,6 +25,7 @@ import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { createTerminals } from './terminals.mjs';
 import { createTasks } from './tasks/index.mjs';
+import { createTesting } from './testing.mjs';
 import { createDebug } from './debug/index.mjs';
 import { createUI } from './ui.mjs';
 
@@ -100,6 +101,7 @@ const tasks = createTasks({ ext, activate, workspace, terminals, extensions: ini
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, send, request, report, dispatch });
 
+const testing = createTesting({ ext, activate, send, dispatch });
 const debug = createDebug({ ext, init, docs, request, send, report, workspace, activate });
 const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send });
 const commands = new Set();
@@ -112,6 +114,7 @@ const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
 async function execute(id, args = []) {
+  if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id) });
   if (acceptSuggestion.has(id)) return send({ type: 'acceptSuggestion', alternative: acceptSuggestion.get(id) });
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
@@ -195,6 +198,7 @@ const services = {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...inlineActions.keys(), ...acceptSuggestion.keys(),
+      ...testing.commands.keys(),
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
@@ -234,6 +238,7 @@ const services = {
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
   // Registration notifications sent by the host at startup.
   MainThreadLanguageModelTools: { $getTools: () => [] },
+  MainThreadTesting: testing.service,
   MainThreadDebugService: debug.service,
   MainThreadSearch: { $registerTextSearchProvider() {} },
   MainThreadTask: tasks.service,
@@ -294,6 +299,7 @@ const events = {
     dispatch(trees.focus(event.tree));
     return ui.events.panelFocus(event);
   },
+  testing(event) { dispatch(testing.action(event)); },
   notebook: notebooks.handle,
   task: tasks.handle, terminal: terminals.handle,
   // A contributed view retains the text editor context just as it would

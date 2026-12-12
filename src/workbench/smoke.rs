@@ -121,6 +121,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/lens-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/semantic-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/color-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/testing-fixture"),
         ],
     };
     if typescript {
@@ -2574,6 +2575,67 @@ async fn exercise(
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().language() == "rust");
     println!("Verified automatic reload, protected dirty edits and recovery via Save As.");
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            a.command(&Cmd("workbench.view.testing"), w, cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.testing.items.iter().any(|i| i.label == "Suite"));
+    view.downgrade()
+        .update_in(cx, |a, _, cx| {
+            let suite = a
+                .testing
+                .items
+                .iter()
+                .find(|i| i.label == "Suite")
+                .unwrap()
+                .id
+                .clone();
+            a.test_action("toggle", Some(&suite), cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a
+        .testing
+        .items
+        .iter()
+        .any(|i| i.label == "Failing" && i.runnable));
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            a.command(&Cmd("testing.runAll"), w, cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| !a.testing.running
+        && a.testing.items.iter().any(|i| i.state == "failed")
+        && a.testing.items.iter().any(|i| i.state == "passed")
+        && a.testing.output.contains("wrong result"));
+    draw(cx, "testing");
+    view.downgrade()
+        .update_in(cx, |a, _, cx| {
+            let slow = a
+                .testing
+                .items
+                .iter()
+                .find(|i| i.label == "Cancellable")
+                .unwrap()
+                .id
+                .clone();
+            a.test_action("run", Some(&slow), cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.testing.running
+        && a.testing.items.iter().any(|i| i.state == "running"));
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            a.command(&Cmd("testing.cancelRun"), w, cx);
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| !a.testing.running && a.testing.output.contains("Cancelled"));
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            a.command(&Cmd("explorer"), w, cx);
+        })
+        .unwrap();
+    println!("Verified extension test discovery, run profiles, test results and cancellation.");
     exercise_saving(handle, view, root, cx).await;
     println!(
         "Verified VSIX activation, GPUI commands, document edits, save, completions, WKWebView, diagnostics and file search."
