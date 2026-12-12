@@ -244,7 +244,23 @@ Use **Preferences: Color Theme** with **⌘K** then **⌘T** to select Dark Mode
 cargo run --locked -- . src/main.rs --extension examples/paper-theme
 ```
 
-Select **Paper** to apply it across windows. Select **Dark Modern** to restore the default. With an extension host running, your choice is saved to `workbench.colorTheme` in Code GPUI’s user settings. A workspace override takes precedence on startup. Load the same theme extension again to use its colors in a later session. Built-in changes made without an extension host last until the app exits.
+Select **Paper** to apply it across windows. Select **Dark Modern** to restore the default. The picker saves `workbench.colorTheme` in user settings unless a trusted workspace already overrides it. Built-in theme choices persist even with extensions disabled. Keep the theme extension loaded to use its colors across sessions.
+
+Use `workbench.colorCustomizations` for individual colors and `editor.tokenColorCustomizations` for syntax groups. Put overrides in a bracketed theme ID to limit them to that theme. For example, add these entries to `settings.json`.
+
+```json
+{
+  "workbench.colorCustomizations": {
+    "terminal.ansiGreen": "#29b782",
+    "[Default Dark Modern]": { "editor.background": "#161a20" }
+  },
+  "editor.tokenColorCustomizations": {
+    "[*Dark*]": { "comments": "#92ac92" }
+  }
+}
+```
+
+Removing an override restores the theme’s value. Set a workbench color to `"default"` to use the built-in fallback instead.
 
 The terminal follows theme changes without restarting the shell. Themes can set the 16 ANSI colors, foreground, background, cursor, active and inactive selections and Find highlights. Indexed colors 16–255 and true-color output keep their original values. Set `terminal.integrated.drawBoldTextInBrightColors` to `false` to keep bold text in its normal ANSI color.
 

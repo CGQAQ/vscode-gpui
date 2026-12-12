@@ -152,6 +152,25 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_TERMINAL_COLORS_PROBE").is_some() {
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/settings.json"),
+            r#"{"workbench.colorTheme":"Default Dark Modern"}"#,
+        )
+        .unwrap();
+    }
+    if std::env::var_os("CODE_GPUI_COLOR_SETTINGS_PROBE").is_some() {
+        launch.disable_extensions = true;
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(root.join(".vscode/settings.json"), serde_json::to_vec(&json!({
+            "workbench.colorTheme":"Default Dark Modern",
+            "workbench.colorCustomizations":{
+                "sideBar.background":"#221144",
+                "[Default Light Modern]":{"sideBar.background":"#ffede3", "terminal.ansiGreen":"#275831"}
+            }
+        })).unwrap()).unwrap();
+    }
     if std::env::var_os("CODE_GPUI_CUSTOM_BACKUP_PROBE").is_some() {
         launch.files.clear();
         launch.extensions =
@@ -703,6 +722,32 @@ async fn exercise(
         );
         println!(
             "Verified document links, hover, modified click, file range, Open Link command and host-free file navigation."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COLOR_SETTINGS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, cx: &App| app.host.is_none()
+            && theme::palette(cx).sidebar == 0x221144);
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.pick(Picker::Themes, w, cx))
+            .unwrap();
+        for ch in ["l", "i", "g", "h", "t", "enter"] {
+            key(cx, ch);
+        }
+        wait_for!(|_: &Workbench, cx: &App| theme::palette(cx).sidebar == 0xffede3);
+        let path = root.join(".vscode/settings.json");
+        let settings = settings::read(&path, json!({})).unwrap();
+        assert_eq!(settings["workbench.colorTheme"], "Default Light Modern");
+        assert_eq!(
+            settings["workbench.colorCustomizations"]["sideBar.background"],
+            "#221144"
+        );
+        draw(cx, "theme-overrides");
+        fs::write(path, r#"{"workbench.colorTheme":"Default Light Modern"}"#).unwrap();
+        wait_for!(|app: &Workbench, cx: &App| app.host.is_none()
+            && theme::palette(cx).sidebar == 0xf8f8f8);
+        println!(
+            "Verified theme overrides, native persistence without a host, settings reload and reset."
         );
         return;
     }

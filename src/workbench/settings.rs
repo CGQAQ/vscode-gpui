@@ -20,6 +20,25 @@ pub(super) struct Settings {
     folders: Vec<(PathBuf, Value)>,
 }
 
+impl Workbench {
+    pub(super) fn refresh_color_themes(&mut self, selected: Option<&str>, cx: &mut Context<Self>) {
+        let mut themes = theme::builtins();
+        themes.extend_from_slice(&self.contributed_themes);
+        for theme in &mut themes {
+            theme.customize(&self.settings.user, &self.settings.workspace);
+        }
+        let id = selected.or_else(|| self.settings.get("workbench.colorTheme", "").as_str());
+        let selected = id
+            .and_then(|id| themes.iter().find(|t| t.id == id || t.label == id))
+            .unwrap_or(&themes[0]);
+        let active = cx.global::<theme::Active>();
+        if selected.id != active.id || !self.themes.contains(selected) {
+            selected.apply(cx);
+        }
+        self.themes = themes;
+    }
+}
+
 impl Settings {
     pub fn load(project: &workspace::Project, trusted: bool) -> Result<Self> {
         let user = read(&profile()?.join("settings.json"), json!({}))?;

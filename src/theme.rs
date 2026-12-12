@@ -1,5 +1,6 @@
 //! GPUI Kit shares its theme across application windows. Install workbench,
 //! editor and webview colors together so each window observes the same switch.
+mod custom;
 pub mod terminal;
 use crate::webview::WebTheme;
 use gpui::{App, Global, px, rgb};
@@ -8,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct ColorTheme {
     pub id: String,
     pub label: String,

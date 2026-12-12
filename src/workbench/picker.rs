@@ -533,10 +533,9 @@ impl Workbench {
             }
             Picker::Themes => {
                 if let Some(theme) = item.and_then(|i| self.themes.get(i)) {
-                    theme.apply(cx);
-                    self.send(
-                        json!({"type":"colorTheme","id":theme.id,"kind":theme.kind,"persist":true}),
-                    );
+                    let key = "workbench.colorTheme";
+                    let workspace = self.settings.workspace.get(key).is_some();
+                    self.set_preference(workspace, key, json!(theme.id), cx);
                 }
             }
             Picker::Files => {

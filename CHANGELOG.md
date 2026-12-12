@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.120.0
+
+The color picker saves the selection even when extensions are disabled. Customize workbench colors and syntax groups globally or by theme ID. User and trusted workspace overrides reload when settings change.
+
 ## 0.119.0
 
 Color themes can style the terminal, including all 16 ANSI colors, the cursor, selections and Find matches. Switch themes without restarting a shell or losing scrollback. Bold text uses bright ANSI variants unless disabled in settings.
