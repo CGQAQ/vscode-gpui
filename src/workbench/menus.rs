@@ -32,6 +32,13 @@ pub(super) enum ExplorerAction {
 
 type Pointer = gpui::Point<gpui::Pixels>;
 
+struct TabRequest {
+    id: u64,
+    context: Value,
+    position: Pointer,
+    _fallback: Task<()>,
+}
+
 struct ExplorerRequest {
     id: u64,
     path: PathBuf,
@@ -87,6 +94,7 @@ pub(super) struct Contributions {
     shortcuts: Vec<Shortcut>,
     pending: Option<Pending>,
     explorer: Option<ExplorerRequest>,
+    tab: Option<TabRequest>,
     sequence: u64,
     _interceptor: Subscription,
 }
@@ -123,6 +131,7 @@ impl Contributions {
             shortcuts: vec![],
             pending: None,
             explorer: None,
+            tab: None,
             sequence: 0,
             _interceptor: subscription,
         }
@@ -138,6 +147,7 @@ impl Contributions {
         self.shortcuts.clear();
         if menus.is_none() {
             self.explorer = None;
+            self.tab = None;
         }
         if let Some(state) = &mut menus {
             self.shortcuts.extend(
@@ -427,6 +437,85 @@ impl Workbench {
         }
     }
 
+    pub(super) fn has_tab_contributions(&self) -> bool {
+        self.contributions.state.as_ref().is_some_and(|s| s.tab)
+    }
+
+    pub(super) fn open_tab_menu(
+        &mut self,
+        ix: usize,
+        position: Pointer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.contributions.explorer = None;
+        self.contributions.tab = None;
+        let Some(context) = self.tab_context(ix, cx) else {
+            return;
+        };
+        if !self.has_tab_contributions() {
+            self.tab_menu(ix, NativeMenu::new())
+                .show(position, window, cx);
+            return;
+        }
+        self.contributions.sequence += 1;
+        let id = self.contributions.sequence;
+        let fallback = cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(400))
+                .await;
+            let _ = this.update_in(cx, |wb, window, cx| wb.tab_reply(id, &[], window, cx));
+        });
+        self.send(json!({"type":"tabMenu","id":id,"tab":context}));
+        self.contributions.tab = Some(TabRequest {
+            id,
+            context,
+            position,
+            _fallback: fallback,
+        });
+    }
+
+    pub(super) fn tab_reply(
+        &mut self,
+        id: u64,
+        items: &[MenuEntry],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self
+            .contributions
+            .tab
+            .as_ref()
+            .is_some_and(|request| request.id == id)
+        {
+            return;
+        }
+        let request = self.contributions.tab.take().unwrap();
+        let Some(tab_id) = request.context["id"].as_str() else {
+            return;
+        };
+        let Some(ix) = self.tabs.iter().position(|t| t.tab_id() == tab_id) else {
+            return;
+        };
+        // A host reply can race a move, pin, Save As, or another right click.
+        if self.tab_context(ix, cx).as_ref() != Some(&request.context) {
+            return;
+        }
+        let menu = Contributions::build_menu(items, 1, &|item, command| {
+            (
+                item.title.clone(),
+                Box::new(tabs::TabAction::Extension(tab_id.into(), command.into())),
+            )
+        });
+        #[cfg(feature = "smoke")]
+        if std::env::var_os("CODE_GPUI_TAB_CONTEXT_PROBE").is_some() {
+            assert!(!menu.is_empty());
+            smoke::select_tab_command(items, tab_id, window, cx);
+            return;
+        }
+        self.tab_menu(ix, menu).show(request.position, window, cx);
+    }
+
     pub(super) fn explorer_menu(
         &mut self,
         path: PathBuf,
@@ -435,6 +524,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.contributions.tab = None;
         self.contributions.sequence += 1;
         let id = self.contributions.sequence;
         let contributed = self
@@ -746,6 +836,37 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clicked_tab_menu_uses_its_own_visibility_mask_and_keeps_disabled_items() {
+        let data = json!({"type":"tabMenu", "id":5,"items":[
+            {"title":"Tools","visible":1,"group":"navigation","children":[
+                {"id":"tab.hidden","title":"Hidden","visible":0,"enabled":1,"group":""},
+                {"id":"tab.disabled","title":"Disabled","visible":1,"enabled":0,"group":""},
+                {"id":"tab.inspect","title":"Inspect","visible":1,"enabled":1,"group":""}
+            ]}
+        ]});
+        let host::Event::TabMenu { id: 5, items } = serde_json::from_value(data).unwrap() else {
+            panic!()
+        };
+        let actions = std::cell::RefCell::new(Vec::new());
+        let menu = Contributions::build_menu(&items, 1, &|entry, id| {
+            actions.borrow_mut().push((id.to_owned(), entry.enabled));
+            (
+                entry.title.clone(),
+                Box::new(tabs::TabAction::Extension("text:1".into(), id.into())),
+            )
+        });
+        assert!(!menu.is_empty());
+        assert_eq!(
+            actions.into_inner(),
+            [
+                ("tab.disabled".to_owned(), 0),
+                ("tab.inspect".to_owned(), 1)
+            ]
+        );
+        assert!(Contributions::build_menu(&items, 2, &|_, _| unreachable!()).is_empty());
+    }
 
     #[test]
     fn matches_platform_chords_and_punctuation() {

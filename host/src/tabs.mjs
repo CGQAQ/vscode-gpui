@@ -29,6 +29,12 @@ function input({ kind, path, title, viewType, original, modified, uri }) {
   }
 }
 
+// Title context menus target the primary (modified) resource of a diff.
+export function tabResource(tab) {
+  const data = input(tab);
+  return data.modified ?? data.uri;
+}
+
 function model({ tabs, active, groups }) {
   const ids = new Set(tabs.map(tab => tab.id));
   if (ids.size !== tabs.length || tabs.some(tab => !tab.id)) throw new Error('Expected unique tab IDs');

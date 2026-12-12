@@ -171,6 +171,8 @@ pub struct Menus {
     #[serde(rename = "diffUri", alias = "virtualUri")]
     pub menu_uri: Option<String>,
     pub explorer: bool,
+    #[serde(default)]
+    pub tab: bool,
     pub path: Option<PathBuf>,
     pub palette: std::collections::BTreeMap<String, u16>,
     pub editor: Vec<MenuEntry>,
@@ -364,6 +366,10 @@ pub enum Event {
     },
     Decorations {
         update: crate::workbench::decorations::Update,
+    },
+    TabMenu {
+        id: u64,
+        items: Vec<MenuEntry>,
     },
     ExplorerMenu {
         id: u64,

@@ -89,3 +89,59 @@ test('Explorer context targets the clicked file, folder or root without changing
   assert.deepEqual(await h.message(), ['palette', 'exa']);
   await h.stop();
 });
+
+test('tab context scopes submenus and actions to inactive resources without activating them', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  assert.equal((await h.next('menus')).tab, true);
+  h.send({ ...snapshot(p.root), path: p.path, languageId: 'javascript' });
+  await h.next('menus');
+  const path = join(p.root, 'inactive.txt');
+  const tab = {
+    kind: 'text', path, languageId: 'plaintext', pinned: true, preview: false, dirty: false,
+    groupId: 2, groupCount: 2, editorIndex: 0, groupSize: 2,
+  };
+  async function menu(id, changes = {}) {
+    h.send({ type: 'tabMenu', id, tab: { ...tab, ...changes } });
+    const result = await h.next('tabMenu');
+    assert.equal(result.id, id);
+    return result.items;
+  }
+  const items = await menu(1);
+  assert.equal(items[0].id, 'menus.inspect');
+  assert.equal(items[1].title, 'Tab Tools');
+  assert.equal(items[1].children[0].id, 'menus.tab');
+  assert.ok(items[1].children[0].enabled);
+  assert.equal((await menu(2, { dirty: true }))[1].children[0].enabled, 0);
+  assert.equal((await menu(3, { pinned: false, preview: true }))[0].children[0].enabled, 0);
+  assert.deepEqual(await menu(4, { pinned: false, editorIndex: 1 }), []);
+  assert.deepEqual(await menu(5, { pinned: false, languageId: 'javascript' }), []);
+
+  // A command may become disabled or hidden while the native menu is open.
+  h.send({ type: 'tabCommand', command: 'menus.tab', tab: { ...tab, dirty: true } });
+  h.send({ type: 'tabCommand', command: 'menus.tab', tab: { ...tab, editorIndex: 1 } });
+  h.send({ type: 'tabCommand', command: 'menus.tab', tab });
+  assert.deepEqual(await h.message(), { uri: path, group: 2, slot: 0, active: p.path });
+  h.command('menus.action');
+  assert.deepEqual(await h.message(), ['palette', 'exa']);
+  await h.stop();
+});
+
+test('tab context uses the actual custom, untitled, virtual and modified diff URIs', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const cases = [
+    [{ kind: 'custom', path: p.path, viewType: 'fixture.custom' }, p.path],
+    [{ kind: 'text', title: 'Untitled-1' }, 'untitled:Untitled-1'],
+    [{ kind: 'virtual', uri: 'sample:/view.php' }, 'sample:/view.php'],
+    [{ kind: 'diff', original: 'sample:/old', modified: 'sample:/new' }, 'sample:/new'],
+  ];
+  for (const [data, uri] of cases) {
+    const tab = { ...data, groupId: 1, groupCount: 1, editorIndex: 1, groupSize: 2, dirty: false };
+    h.send({ type: 'tabMenu', id: 1, tab });
+    assert.deepEqual((await h.next('tabMenu')).items.map(item => item.id), ['menus.tab']);
+    h.send({ type: 'tabCommand', command: 'menus.tab', tab });
+    assert.deepEqual(await h.message(), { uri, group: 1, slot: 1 });
+  }
+  await h.stop();
+});

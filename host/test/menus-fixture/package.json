@@ -13,15 +13,20 @@
       { "command": "menus.enable", "title": "Enable Actions" },
       { "command": "menus.action", "title": "Selection Action", "enablement": "editorHasSelection && menus.ready" },
       { "command": "menus.inspect", "title": "Inspect Resource" },
+      { "command": "menus.tab", "title": "Inspect Tab", "enablement": "activeEditorIsNotPreview && !activeEditorIsDirty && config.fixture.enabled" },
       { "command": "menus.clear", "title": "Clear Actions" }
     ],
-    "submenus": [{ "id": "menus.tools", "label": "Editor Tools" }],
+    "submenus": [
+      { "id": "menus.tools", "label": "Editor Tools" },
+      { "id": "menus.tabs", "label": "Tab Tools" }
+    ],
     "menus": {
       "commandPalette": [
         { "command": "menus.enable", "when": "editorLangId == plaintext && !menus.ready" },
         { "command": "menus.action", "when": "resourceExtname == .txt && config.fixture.enabled" },
         { "command": "menus.clear", "when": "menus.ready" },
-        { "command": "menus.inspect", "when": "false" }
+        { "command": "menus.inspect", "when": "false" },
+        { "command": "menus.tab", "when": "false" }
       ],
       "editor/context": [
         { "command": "menus.action", "when": "editorTextFocus && config.fixture.enabled && resourceFilename =~ /\\.txt$/i", "group": "navigation@4" },
@@ -36,6 +41,14 @@
         { "command": "menus.inspect", "when": "filesExplorerFocus && !explorerResourceIsFolder && resourceLangId == javascript" },
         { "command": "menus.clear", "when": "explorerResourceIsFolder && !explorerResourceIsRoot" },
         { "command": "menus.enable", "when": "explorerResourceIsRoot" }
+      ],
+      "editor/title/context": [
+        { "submenu": "menus.tabs", "when": "resourceScheme == file && resourceLangId == plaintext && editorLangId == plaintext && activeEditorIsFirstInGroup && editorTitleContextEditorId == default" },
+        { "command": "menus.inspect", "when": "activeEditorIsPinned && multipleEditorGroups && activeEditorGroupIndex == 2", "group": "navigation@1" },
+        { "command": "menus.tab", "when": "activeEditorIsUntitled || editorReadonly || editorTitleContextEditorId == fixture.custom" }
+      ],
+      "menus.tabs": [
+        { "command": "menus.tab", "when": "resourceExtname == .txt && !filesExplorerFocus" }
       ],
       "editor/title": [{ "command": "menus.inspect", "when": "resourceLangId == plaintext" }]
     },

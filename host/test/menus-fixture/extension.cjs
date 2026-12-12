@@ -13,6 +13,11 @@ exports.activate = context => {
     return show('menus cleared');
   });
   register('inspect', resource => show(Uri.isUri(resource) ? resource.fsPath : 'no resource'));
+  register('tab', (resource, tab) => show({
+    uri: Uri.isUri(resource) ? (resource.scheme === 'file' ? resource.fsPath : resource.toString()) : null,
+    group: tab?.groupId, slot: tab?.editorIndex,
+    active: window.activeTextEditor?.document.uri.fsPath,
+  }));
   register('action', options => {
     const editor = window.activeTextEditor;
     return show([options?.mode ?? 'palette', editor.document.getText(editor.selection)]);

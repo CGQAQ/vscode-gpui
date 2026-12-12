@@ -4,6 +4,7 @@ import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
 import { KeybindingParser } from 'vs/base/common/keybindingParser.js';
 import { KeyCodeUtils } from 'vs/base/common/keyCodes.js';
 import { containingFolder } from './workspace.mjs';
+import { tabResource } from './tabs.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform];
@@ -35,6 +36,35 @@ function compare(a, b) {
 function parseGroup(value) {
   const [group, order] = typeof value === 'string' ? value.split('@') : [];
   return { group: group || '', order: Number(order) || 0 };
+}
+
+// VS Code scopes the editor title context menu to the clicked tab. In its
+// terminology "not preview" means kept and "pinned" means sticky.
+function tabKeys(tab, resource) {
+  const text = ['text', 'virtual', 'diff'].includes(tab.kind);
+  const diff = tab.kind === 'diff';
+  const readonly = diff || tab.kind === 'virtual';
+  const editorId = text ? 'default' : tab.viewType ?? '';
+  return {
+    editorTitleContextEditorId: editorId,
+    activeEditorIsNotPreview: !tab.preview, activeEditorIsPinned: tab.pinned,
+    activeEditorIsFirstInGroup: tab.editorIndex === 0,
+    activeEditorIsLastInGroup: tab.editorIndex + 1 === tab.groupSize,
+    activeEditorIsDirty: tab.dirty, activeEditorIsUntitled: resource?.scheme === 'untitled',
+    editorReadonly: readonly, activeEditorIsReadonly: readonly, activeEditorCannotClose: false,
+    activeEditorGroupEmpty: false, activeEditorGroupLocked: false,
+    activeEditorGroupIndex: tab.groupId, activeEditorGroupLast: tab.groupId === tab.groupCount,
+    multipleEditorGroups: tab.groupCount > 1, multipleEditorsSelectedInGroup: false,
+    editorIsOpen: true, editorHasSelection: tab.hasSelection === true,
+    editorHasMultipleSelections: tab.multipleSelections === true, editorLangId: tab.languageId,
+    activeEditor: diff ? 'workbench.editors.textDiffEditor' : text ? 'workbench.editors.textResourceEditor' : tab.viewType,
+    isInDiffEditor: diff, textCompareEditorActive: diff, textCompareEditorVisible: diff,
+  };
+}
+
+function enabledCommand(items, id) {
+  return items.some(item => item.visible && (item.children
+    ? enabledCommand(item.children, id) : item.id === id && item.enabled));
 }
 
 function setting(configuration, key, language, folder) {
@@ -77,24 +107,25 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     return [doc?.path, doc?.languageId, activeDiff()?.modified, doc?.uri?.toString()];
   };
 
-  function refresh(explorer, scm) {
+  function refresh(explorer, scm, tab) {
     const [file, editorLanguage, diffUri, virtualUri] = active();
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
     const provider = diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
     const editorPath = provider ? provider.path : file;
-    const path = explorer?.path ?? editorPath;
-    const resource = !explorer && provider ? provider : path && URI.file(path);
-    const language = explorer ? explorer.languageId : editorLanguage;
+    const activePath = explorer?.path ?? editorPath;
+    const resource = tab ? tabResource(tab) : !explorer && provider ? provider : activePath && URI.file(activePath);
+    const path = tab ? resource?.fsPath : activePath;
+    const language = tab ? tab.languageId : explorer ? explorer.languageId : editorLanguage;
     const folder = resource?.scheme === 'file' && configuration.folders.length
       ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
     const folderSettings = folder && configuration.folders[folder.index][1];
-    if (!explorer && !scm) last = [file, language, diffUri, virtualUri];
+    if (!explorer && !scm && !tab) last = [file, language, diffUri, virtualUri];
     const masks = new Map();
     // Precompute the small set of local editor states. GPUI can then handle
     // selection changes, dirty buffers and focus synchronously on keydown or
     // right click, while Code - OSS parses and evaluates the real when clauses.
-    const contexts = Array.from({ length: scm ? 1 : 16 }, (_, i) => {
-      const focus = scm ? 3 : i >> 2;
+    const contexts = Array.from({ length: scm || tab ? 1 : 16 }, (_, i) => {
+      const focus = scm || tab ? 3 : i >> 2;
       const editor = !explorer && !!(diff || editorPath) && focus === 0;
       const dirty = !provider && !!editorPath && !!(i & 2);
       const values = {
@@ -114,6 +145,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
         workspaceFolderCount: init.workspace.folders.length, isWorkspaceTrusted: true,
         workbenchState: init.workspace.configuration || init.workspace.folders.length > 1 ? 'workspace' : 'folder',
       };
+      if (tab) Object.assign(values, tabKeys(tab, resource));
       return {
         getValue(key) {
           if (scm && Object.hasOwn(scm.values, key)) return scm.values[key];
@@ -159,6 +191,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       }
       return items.sort(compare);
     }
+    if (tab) return build('editor/title/context');
     if (scm) return build(scm.name);
     if (explorer) {
       send({ type: 'explorerMenu', id: explorer.id, items: build('explorer/context') });
@@ -195,7 +228,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       send({ type: 'secondaryViews', views: secondary });
     }
     send({
-      type: 'menus', explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
+      type: 'menus', tab: menus.has('editor/title/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: build('editor/title'),
       bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: mask(when) & enabled(id) })),
     });
@@ -216,6 +249,16 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     },
     refresh: () => refresh(),
     explorer: event => refresh(event),
+    tab({ id, tab }) {
+      send({ type: 'tabMenu', id, items: refresh(undefined, undefined, tab) });
+    },
+    tabArguments({ tab, command }) {
+      // Native popups can outlive a setContext call, tab move, or a save.
+      if (!enabledCommand(refresh(undefined, undefined, tab), command)) return;
+      const uri = tabResource(tab);
+      const context = { groupId: tab.groupId, editorIndex: tab.editorIndex };
+      return uri ? [uri, context] : [context];
+    },
     scm: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     changed() {
       if (!last || active().some((value, i) => value !== last[i])) refresh();

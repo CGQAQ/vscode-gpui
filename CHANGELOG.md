@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.94.0
+
+Right-click a tab to see extension commands for that resource. Menus use the clicked editor’s language, group, pin and preview state, including inactive tabs. Commands receive the resource URI and tab location.
+
 ## 0.93.0
 
 Extensions can show virtual text documents in native, read-only editor tabs. Provider updates refresh the shared model. Tabs keep the full URI, selection and editor group separate from local files.

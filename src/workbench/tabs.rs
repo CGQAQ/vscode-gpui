@@ -10,6 +10,7 @@ pub(super) enum TabAction {
     Keep(String),
     Close(String),
     CloseSaved(String),
+    Extension(String, String),
 }
 
 impl Tab {
@@ -53,10 +54,41 @@ impl Tab {
 }
 
 impl Workbench {
-    pub(super) fn tab_menu(&self, ix: usize) -> NativeMenu {
+    pub(super) fn tab_context(&self, ix: usize, cx: &gpui::App) -> Option<Value> {
+        let tab = self.tabs.get(ix)?;
+        let group = self.groups.group_of(ix)?;
+        let slots = self.groups.indices(group);
+        let index = slots.iter().position(|slot| *slot == ix)?;
+        let mut context = tab.tab_snapshot();
+        context["groupId"] = (group + 1).into();
+        context["editorIndex"] = index.into();
+        context["groupCount"] = self.groups.len().into();
+        context["groupSize"] = slots.len().into();
+        context["pinned"] = self.groups.is_pinned(ix).into();
+        context["preview"] = self.groups.is_preview(ix).into();
+        if let Some(editor) = tab.editor() {
+            let state = editor.read(cx);
+            context["hasSelection"] = (!state.selected_range().is_empty()).into();
+            context["multipleSelections"] = (state.selections().len() > 1).into();
+        }
+        if let Some(doc) = tab.doc() {
+            context["languageId"] = doc.language().into();
+        } else if let Some(path) = context["path"]
+            .as_str()
+            .or_else(|| context["modified"].as_str())
+        {
+            context["languageId"] = document::language(Path::new(path)).into();
+        }
+        Some(context)
+    }
+
+    pub(super) fn tab_menu(&self, ix: usize, mut menu: NativeMenu) -> NativeMenu {
         let pinned = self.groups.is_pinned(ix);
         let id = self.tabs[ix].tab_id();
-        let mut menu = NativeMenu::new()
+        if !menu.is_empty() {
+            menu = menu.separator();
+        }
+        menu = menu
             .menu("Close", Box::new(TabAction::Close(id.clone())))
             .menu("Reopen Closed Editor", Box::new(Cmd("reopenClosed")))
             .menu(
@@ -84,12 +116,20 @@ impl Workbench {
             TabAction::Pin(id, _)
             | TabAction::Keep(id)
             | TabAction::Close(id)
+            | TabAction::Extension(id, _)
             | TabAction::CloseSaved(id) => id,
         };
         let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == *id) else {
             return;
         };
         match action {
+            TabAction::Extension(_, command) => {
+                if self.require_trust(cx)
+                    && let Some(tab) = self.tab_context(ix, cx)
+                {
+                    self.send(json!({"type":"tabCommand", "command":command, "tab":tab}));
+                }
+            }
             TabAction::Close(_) => self.close(ix, w, cx),
             TabAction::Keep(_) => self.keep_open(ix, cx),
             TabAction::Pin(_, pinned) => self.pin_tab(ix, *pinned, cx),

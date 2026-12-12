@@ -339,6 +339,11 @@ const events = {
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
   },
   explorerMenu: menus.explorer,
+  tabMenu: menus.tab,
+  tabCommand(event) {
+    const args = menus.tabArguments(event);
+    if (args) dispatch(execute(event.command, args));
+  },
   fileOperation: event => fileOperation(ext, event),
   colorTheme(event) { dispatch(themes.apply(event)); },
   format({ path, selectionOnly }) { dispatch(docs.format(path, selectionOnly)); },

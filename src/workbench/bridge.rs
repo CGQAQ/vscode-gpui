@@ -402,6 +402,7 @@ impl Workbench {
                     self.filter(cx);
                 }
             }
+            Event::TabMenu { id, items } => self.tab_reply(id, &items, window, cx),
             Event::ExplorerMenu { id, items } => self.explorer_reply(id, &items, window, cx),
             Event::Menus(menus) => {
                 self.contributions.set(Some(menus), cx);

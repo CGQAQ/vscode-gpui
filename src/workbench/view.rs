@@ -991,7 +991,7 @@ impl Workbench {
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |app, e: &gpui::MouseDownEvent, w, cx| {
-                            app.tab_menu(ix).show(e.position, w, cx);
+                            app.open_tab_menu(ix, e.position, w, cx);
                         }),
                     )
                     .on_click(cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {

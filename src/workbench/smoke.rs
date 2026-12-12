@@ -328,6 +328,30 @@ async fn exercise_renderer(
     );
 }
 
+// A native popup blocks the event loop on macOS. Build the menu in the normal
+// reply handler, then dispatch the same GPUI action as selecting its submenu.
+pub(super) fn select_tab_command(
+    items: &[host::MenuEntry],
+    tab_id: &str,
+    w: &mut Window,
+    cx: &mut App,
+) {
+    let tools = items.iter().find(|item| item.title == "Tab Tools").unwrap();
+    let item = tools
+        .children
+        .iter()
+        .find(|item| item.id.as_deref() == Some("menus.tab"))
+        .unwrap();
+    assert_ne!(item.enabled & item.visible & 1, 0);
+    w.dispatch_action(
+        Box::new(tabs::TabAction::Extension(
+            tab_id.into(),
+            item.id.clone().unwrap(),
+        )),
+        cx,
+    );
+}
+
 async fn exercise(
     handle: gpui::AnyWindowHandle,
     view: Entity<Workbench>,
@@ -703,6 +727,38 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_DEBUG_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         super::debug_smoke::exercise(handle, &view, &root, cx).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TAB_CONTEXT_PROBE").is_some() {
+        let other = root.join("Cargo.toml");
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&other, None, w, cx));
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.has_tab_contributions());
+        draw(cx, "tab-context-inactive");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let ix = app.index(&file).unwrap();
+                assert_ne!(ix, app.active);
+                app.open_tab_menu(ix, w.mouse_position(), w, cx);
+            })
+            .unwrap();
+        let expected = json!({"uri":file,"group":1,"slot":0,"active":other});
+        wait_for!(
+            |app: &Workbench, _: &App| app
+                .output
+                .iter()
+                .any(|s| serde_json::from_str::<Value>(s).ok().as_ref() == Some(&expected))
+        );
+        view.read_with(cx, |app, _| {
+            assert_eq!(app.active_path(), Some(other.as_path()))
+        });
+        println!(
+            "Verified inactive editor tab submenu, clicked URI and group arguments without changing focus."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_VIRTUAL_PROBE").is_some() {
