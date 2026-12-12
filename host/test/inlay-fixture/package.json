@@ -1,0 +1,15 @@
+{
+  "publisher": "gpui",
+  "name": "inlay-test",
+  "displayName": "Inlay Hint Provider Test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"],
+  "contributes": {
+    "commands": [
+      { "command": "test.changeInlays", "title": "Change Test Inlay Hints" },
+      { "command": "test.removeInlays", "title": "Remove Test Inlay Hints" }
+    ]
+  }
+}

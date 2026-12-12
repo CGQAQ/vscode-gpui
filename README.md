@@ -159,6 +159,8 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | Toggle breakpoint / step over / into / out | F9 / F10 / F11 / ⇧F11 |
 | Toggle word wrap | ⌥Z |
 
+Extensions can display **inlay hints** such as parameter names and inferred types directly in a saved document. The labels are read-only and stay out of copied or saved text. Set `"editor.inlayHints.enabled": "off"` in settings to hide them, including per-language overrides.
+
 Use **Selection → Expand Selection** repeatedly to select a word and its enclosing expressions. **Shrink Selection** retraces those steps to your original selection. Moving the caret or editing starts a new chain. Language extensions can supply syntax-aware ranges for saved documents. Without an extension host, word, line and document selection still work.
 
 Use **⇧⌘O** in a saved file to browse the symbols supplied by your language extension. Type part of the name to filter, or start with `@:` to sort by kind. Select a result to jump to the name. Deleting the `@` returns to file search.

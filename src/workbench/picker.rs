@@ -525,7 +525,8 @@ impl Workbench {
         }
         if let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::doc_mut) {
             doc.editor.update(cx, |state, cx| {
-                state.set_highlighter(document::grammar(&id).to_owned(), cx)
+                state.set_highlighter(document::grammar(&id).to_owned(), cx);
+                state.refresh(cx);
             });
             doc.mode = Some(id);
             if publish

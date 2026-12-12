@@ -102,6 +102,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/workspace-symbol-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/formatting-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/selection-range-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inlay-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -1054,6 +1055,68 @@ async fn exercise(
     println!(
         "Verified nested selection ranges, keyboard and extension commands, shrink and cursor reset."
     );
+
+    // Measure the actual caret after both labels. Hints affect layout but
+    // must leave the text and its UTF-16 coordinates completely unchanged.
+    let inlays = root.join("inlays.js");
+    let source = "/*🐈*/ const size = scale(42);\n";
+    fs::write(&inlays, source).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&inlays, Some(column(30)), w, cx));
+        })
+        .unwrap();
+    let caret_x = |cx: &mut gpui::AsyncApp| {
+        draw(cx, "");
+        view.read_with(cx, |app, cx| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert_eq!(doc.text.as_ref(), source);
+            assert_eq!(doc.current_selection(cx), (column(30), column(30)));
+            assert!(!doc.dirty());
+            f32::from(
+                doc.editor
+                    .read(cx)
+                    .prepaint_caret_geometry()
+                    .unwrap()
+                    .cursor_bounds()
+                    .left(),
+            )
+        })
+    };
+    let base = caret_x(cx);
+    let mut previous = base;
+    for (command, snapshot) in [
+        ("", "inlay-hints"),
+        ("test.changeInlays", "inlay-hints-changed"),
+        ("test.removeInlays", ""),
+    ] {
+        if !command.is_empty() {
+            view.read_with(cx, |a, _| a.execute(command));
+        }
+        let mut current = previous;
+        for _ in 0..90 {
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+            current = caret_x(cx);
+            if (current - previous).abs() > 2.0 {
+                break;
+            }
+        }
+        if snapshot.is_empty() {
+            assert!((current - base).abs() < 1.0);
+        } else {
+            draw(cx, snapshot);
+            assert!(
+                current > base + 50. && (current - previous).abs() > 2.,
+                "{snapshot}: {base} {previous} {current}"
+            );
+        }
+        previous = current;
+    }
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
+    println!("Verified inlay layout, refresh and disposal without text or selection changes.");
 
     // Split the two existing text editors, then switch groups with the mouse,
     // keyboard and extension events. Both editor entities must stay alive.

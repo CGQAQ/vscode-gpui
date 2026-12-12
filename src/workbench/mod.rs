@@ -14,6 +14,7 @@ mod files;
 mod gallery;
 mod groups;
 mod icons;
+mod inlays;
 mod installs;
 mod language;
 mod menus;
@@ -299,6 +300,7 @@ pub struct Workbench {
     completion: completions::Completions,
     signatures: signatures::Signatures,
     smart_select: smart_select::SmartSelect,
+    inlays: inlays::Inlays,
     picker: Option<Picker>,
     symbol_session: u64,
     choices: Vec<Choice>,
@@ -406,6 +408,7 @@ impl Workbench {
             completion: Default::default(),
             signatures: Default::default(),
             smart_select: Default::default(),
+            inlays: Default::default(),
             picker: None,
             symbol_session: 0,
             choices: vec![],

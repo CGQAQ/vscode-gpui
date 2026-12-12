@@ -230,7 +230,11 @@ await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
 // Extensions may wait for the active editor group during activation, before
 // the workbench has opened its first document.
 await tabs.initialize();
-settings.start(ext.ExtHostConfiguration, () => { menus.refresh(); themes.refresh(); });
+settings.start(ext.ExtHostConfiguration, () => {
+  menus.refresh();
+  themes.refresh();
+  docs.inlayHints.refresh();
+});
 await themes.initialize();
 const profile = { profileName: 'Default', path: process.env.SHELL || '/bin/sh', isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
@@ -281,6 +285,8 @@ const events = {
   workspaceSymbols(event) { dispatch(docs.workspaceSymbols.request(event)); },
   resolveWorkspaceSymbol(event) { dispatch(docs.workspaceSymbols.resolve(event)); },
   dismissWorkspaceSymbols: docs.workspaceSymbols.dismiss,
+  inlayHints(event) { dispatch(docs.inlayHints.request(event)); },
+  dismissInlayHints: docs.inlayHints.dismiss,
   selectionRanges(event) { dispatch(docs.selectionRanges.request(event)); },
   dismissSelectionRanges: docs.selectionRanges.dismiss,
   documentSymbols(event) { dispatch(docs.documentSymbols.request(event)); },

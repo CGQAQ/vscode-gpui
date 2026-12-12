@@ -99,6 +99,7 @@ impl Workbench {
         self.cancel_completion(cx);
         self.signatures = Default::default();
         self.reset_smart_select();
+        self.refresh_inlays(false, cx);
         self.dismiss_symbols(window, cx);
         self.last_tabs = None;
         self.progress.clear();
@@ -474,6 +475,15 @@ impl Workbench {
                 }
             }
             Event::TriggerSuggest => self.complete(window, cx),
+            Event::RefreshInlayHints { enabled } => self.refresh_inlays(enabled, cx),
+            Event::InlayHints {
+                session,
+                path,
+                version,
+                items,
+            } => {
+                self.receive_inlays(session, &path, version, items);
+            }
             Event::SmartSelect { shrink } => self.smart_select(shrink, cx),
             Event::SelectionRanges {
                 session,

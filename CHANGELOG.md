@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.36.0
+
+Language extensions can show read-only type and parameter hints inside the editor. Hints respond to edits, extension refresh events and `editor.inlayHints.enabled`. Added the public `vscode.executeInlayHintProvider` command.
+
 ## 0.35.0
 
 Expand and shrink the current selection with **⌃⌘⇧→** and **⌃⌘⇧←**. The Selection menu uses language extensions for nested expressions and supports basic expansion without a host. Extensions can request selection ranges for multiple positions.

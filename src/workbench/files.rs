@@ -222,6 +222,7 @@ impl Workbench {
                 .default_value(text.clone())
         });
         self.attach_language(&editor, cx);
+        self.attach_inlays(&editor, cx);
         let debug_lines = editor.update(cx, |state, cx| {
             state.create_line_decorations_collection(self.debug.markers(path.as_deref()), cx)
         });
@@ -354,6 +355,9 @@ impl Workbench {
         let text = doc.editor.read(cx).value();
         if doc.text == text {
             return;
+        }
+        if let Some(path) = &doc.path {
+            self.inlays.cancel(path, self.host.as_ref());
         }
         self.decorations.edited(doc, cx);
         doc.text = text;
@@ -643,6 +647,7 @@ impl Workbench {
         if let Some(d) = tab.doc()
             && let Some(path) = &d.path
         {
+            self.inlays.cancel(path, self.host.as_ref());
             self.send(json!({"type":"close","path":path}));
         }
         let next = self.groups.removed(ix);

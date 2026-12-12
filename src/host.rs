@@ -419,6 +419,15 @@ pub enum Event {
     Diagnostics {
         items: Vec<Problem>,
     },
+    RefreshInlayHints {
+        enabled: bool,
+    },
+    InlayHints {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Vec<lsp_types::InlayHint>,
+    },
     SmartSelect {
         shrink: bool,
     },

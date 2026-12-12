@@ -18,6 +18,7 @@ const providerCommands = new Map([
   ['_executeCompletionItemProvider', 'completion'],
   ['_executeDocumentSymbolProvider', 'documentSymbols'],
   ['_executeSelectionRangeProvider', 'selectionRanges'],
+  ['_executeInlayHintProvider', 'inlayHints'],
   ['_executeWorkspaceSymbolProvider', 'workspaceSymbols'],
 ]);
 
