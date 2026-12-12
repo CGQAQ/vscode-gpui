@@ -29,7 +29,7 @@ async function setup(t, text = 'hel', position = pos(3), settings) {
     return reply.items.map(i => i.text);
   }
   const shown = (session, index) => h.send({ type: 'shownInlineCompletion', session, index });
-  const accept = (session, index) => h.send({ type: 'acceptInlineCompletion', session, index });
+  const accept = (session, index, partial) => h.send({ type: 'acceptInlineCompletion', session, index, partial });
   const dismiss = (session, rejected = false) => h.send({ type: 'dismissInlineCompletions', session, rejected });
   const stats = () => {
     h.command('test.inlineStats');
@@ -44,7 +44,7 @@ async function setup(t, text = 'hel', position = pos(3), settings) {
     complete(session);
     assert.equal(await h.message(), 'waiting');
   }
-  return { h, doc, items, accept, shown, dismiss, update, stats, wait };
+  return { h, doc, complete, items, accept, shown, dismiss, update, stats, wait };
 }
 
 test('inline previews are suffixes, explicit and automatic requests report different trigger kinds', async t => {
@@ -189,5 +189,138 @@ test('per-language inline settings disable automatic requests and preserve manua
   assert.deepEqual(await items(1), []);
   assert.deepEqual(await items(2, false), suffixes);
   assert.deepEqual((await stats()).calls, ['explicit']);
+  await h.stop();
+});
+
+test('partial word acceptance preserves the original command until the final commit', async t => {
+  const { h, items, shown, accept, update, stats } = await setup(t);
+  await items(1);
+  shown(1, 0);
+  accept(1, 0, 'word');
+  const first = await h.next('inlineCompletionEdit');
+  assert.equal(first.text, 'helloWorld');
+  assert.deepEqual(first.position, pos(10));
+  assert.equal(first.remaining, '()');
+  assert.deepEqual((await stats()).partial, []);
+  update(first.text, first.position);
+  h.result(first);
+  shown(1, 0);
+  const info = await stats();
+  assert.deepEqual(info.partial, [['helloWorld()', 'Word', 10]]);
+  assert.deepEqual(info.shown, ['helloWorld()']);
+  assert.equal(info.accepted, 0);
+  assert.deepEqual(info.released, []);
+  accept(1, 1); // The alternate completion was discarded.
+  accept(1, 0);
+  const final = await h.next('inlineCompletionEdit');
+  assert.equal(final.session, 1);
+  assert.equal(final.version, 2);
+  assert.equal(final.text, 'helloWorld()');
+  assert.equal(final.remaining, undefined);
+  update(final.text, final.position);
+  h.result(final);
+  assert.equal((await h.next('message')).text, 'Inline accepted helloWorld()');
+  assert.equal((await stats()).accepted, 1);
+  await h.stop();
+});
+
+test('partial completion reindexes the selected alternative and still supports explicit rejection', async t => {
+  const { h, items, shown, accept, update, stats, dismiss } = await setup(t);
+  await items(1);
+  shown(1, 1);
+  accept(1, 1, 'word');
+  const edit = await h.next('inlineCompletionEdit');
+  assert.equal(edit.text, 'helpMe');
+  assert.equal(edit.remaining, '()');
+  update(edit.text, edit.position);
+  h.result(edit);
+  shown(1, 0);
+  dismiss(1, true);
+  const info = await stats();
+  assert.deepEqual(info.partial, [['helpMe()', 'Word', 6]]);
+  assert.deepEqual(info.shown, ['helpMe()']);
+  assert.equal(info.accepted, 0);
+  assert.equal(info.rejected, 1);
+  assert.deepEqual(info.ended, ['Ignored', 'Rejected']);
+  assert.deepEqual(info.released, ['NotTaken']);
+  await h.stop();
+});
+
+test('line acceptance preserves CRLF and reports cumulative normalized lengths through the final line', async t => {
+  const { h, items, accept, update, stats } = await setup(t, '🐈\r\nmulti\r\n', pos(5, 1));
+  h.command('test.inlineLine');
+  assert.equal((await h.next('inlineAction')).action, 'acceptNextLine');
+  await items(1, false);
+  const suggestion = 'multiple {\n  run();\n}';
+  for (const [version, length, position] of [[1, 11, pos(0, 2)], [2, 20, pos(0, 3)], [3, 21, pos(1, 3)]]) {
+    accept(1, 0, 'line');
+    const edit = await h.next('inlineCompletionEdit');
+    assert.equal(edit.version, version);
+    assert.equal(edit.text, '🐈\r\n' + suggestion.slice(0, length).replaceAll('\n', '\r\n') + '\r\n');
+    assert.equal(edit.remaining, suggestion.slice(length) || undefined);
+    assert.deepEqual(edit.position, position);
+    update(edit.text, edit.position);
+    h.result(edit);
+  }
+  const info = await stats();
+  assert.deepEqual(info.partial, [[suggestion, 'Line', 11], [suggestion, 'Line', 20]]);
+  assert.deepEqual(info.ended, ['Accepted']);
+  await h.stop();
+});
+
+test('word acceptance separates punctuation, whitespace and UTF-16 words, snippets commit atomically', async t => {
+  const { h, items, accept, update, stats } = await setup(t, 'punct', pos(5));
+  await items(1);
+  const suggestion = '.  [🐈] tail';
+  for (const length of [3, 4, 6, 8, suggestion.length]) {
+    accept(1, 0, 'word');
+    const edit = await h.next('inlineCompletionEdit');
+    assert.equal(edit.text, 'punct' + suggestion.slice(0, length));
+    assert.equal(edit.remaining, suggestion.slice(length) || undefined);
+    update(edit.text, edit.position);
+    h.result(edit);
+  }
+  assert.deepEqual((await stats()).partial, [3, 4, 6, 8].map(n => [suggestion, 'Word', n]));
+  update('snip', pos(4));
+  await items(2);
+  accept(2, 0, 'word');
+  const snippet = await h.next('inlineCompletionEdit');
+  assert.equal(snippet.text, 'snippet(value)');
+  assert.equal(snippet.remaining, undefined);
+  assert.equal(snippet.tabstops.length, 2);
+  h.result(snippet);
+  await h.stop();
+});
+
+test('failed or stale partial ACKs clear the preview without accepting or executing its command', async t => {
+  const { h, items, accept, update, stats } = await setup(t);
+  for (const session of [1, 2, 3, 4]) {
+    await items(session);
+    accept(session, 0, 'word');
+    const edit = await h.next('inlineCompletionEdit');
+    assert.equal(edit.session, session);
+    if (session === 3) update(edit.text, pos(1));
+    if (session === 4) update('unexpected', edit.position);
+    h.result(edit, null, session !== 1);
+    assert.equal((await h.next('dismissInlinePreview')).session, session);
+    accept(session, 0);
+    update('hel', pos(3));
+  }
+  const info = await stats();
+  assert.equal(info.accepted, 0);
+  assert.deepEqual(info.partial, []);
+  assert.deepEqual(info.released, Array(4).fill('NotTaken'));
+  await h.stop();
+});
+
+test('per-language toolbar preferences are sent with the inline preview', async t => {
+  const { h, complete } = await setup(t, 'hel', pos(3), {
+    'editor.inlineSuggest.showToolbar': 'always',
+    '[javascript]': { 'editor.inlineSuggest.showToolbar': 'never' },
+  });
+  complete(1);
+  const preview = await h.next('inlineCompletions');
+  assert.equal(preview.toolbar, 'never');
+  assert.deepEqual(preview.items.map(i => i.text), suffixes);
   await h.stop();
 });

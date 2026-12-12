@@ -238,8 +238,19 @@ pub enum InlineAction {
     Trigger,
     ShowNext,
     ShowPrevious,
+    AcceptNextWord,
+    AcceptNextLine,
     Commit,
     Hide,
+}
+
+#[derive(Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum InlineToolbar {
+    #[default]
+    OnHover,
+    Always,
+    Never,
 }
 
 #[derive(Debug, Deserialize)]
@@ -542,8 +553,17 @@ pub enum Event {
     InlineCompletions {
         session: u64,
         items: Vec<InlineCompletion>,
+        #[serde(default)]
+        toolbar: InlineToolbar,
     },
-    InlineCompletionEdit(CompletionEdit),
+    DismissInlinePreview {
+        session: u64,
+    },
+    InlineCompletionEdit {
+        #[serde(flatten)]
+        edit: CompletionEdit,
+        remaining: Option<String>,
+    },
     InlineAction {
         action: InlineAction,
     },

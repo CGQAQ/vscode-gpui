@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { DEFAULT_WORD_REGEXP, getWordAtText } from 'vs/editor/common/core/wordHelper.js';
-import { InlineCompletionEndOfLifeReasonKind as End, InlineCompletionTriggerKind as Trigger } from 'vs/editor/common/languages.js';
+import {
+  InlineCompletionEndOfLifeReasonKind as End, InlineCompletionTriggerKind as Trigger, PartialAcceptTriggerKind,
+} from 'vs/editor/common/languages.js';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { EditPositions } from './text-edits.mjs';
 
@@ -10,6 +12,22 @@ const maxItems = 20;
 const maxDocument = 16 * 1024 * 1024;
 const same = (a, b) => a.line === b.line && a.character === b.character;
 const origin = { line: 0, character: 0 };
+const nextWord = new RegExp(DEFAULT_WORD_REGEXP.source, DEFAULT_WORD_REGEXP.flags.replace('g', ''));
+
+// Follow Code OSS's word and line boundaries. Accept leading punctuation
+// separately from the next identifier, stopping at an earlier whitespace run.
+function acceptedLength(entry, partial) {
+  const { text, item } = entry;
+  if (!partial || typeof item.insertText !== 'string') return text.length;
+  if (partial === 'line') {
+    const newline = text.indexOf('\n');
+    return newline === -1 ? text.length : newline + 1;
+  }
+  const word = nextWord.exec(text);
+  const end = word ? word.index || word[0].length : text.length;
+  const space = /\s+/.exec(text);
+  return space ? Math.min(end, space.index + space[0].length) : end;
+}
 
 // The native preview is an insertion at the caret. A provider may replace
 // the surrounding word, but only if all existing text on both sides survives
@@ -36,9 +54,8 @@ function candidate(item, state, positions, defaultRange) {
   return { text, full, start, tabstops: expanded.tabstops, item };
 }
 
-function transaction({ doc, caret }, entry) {
+function transaction({ doc, caret }, entry, insert) {
   const { path, version } = doc;
-  const { insert } = entry;
   const text = doc.text.slice(0, caret) + insert + doc.text.slice(caret);
   const { lineNumber, column } = new EditPositions(text).getPosition(caret + insert.length);
   return {
@@ -103,8 +120,10 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     try {
       if (!fresh(state)) return;
       const { defaults, userLocal, workspace } = configuration;
-      if (automatic && defaults.merge(userLocal, workspace).override(doc.languageId)
-        .getValue('editor.inlineSuggest.enabled') === false) return;
+      const settings = defaults.merge(userLocal, workspace).override(doc.languageId);
+      if (automatic && settings.getValue('editor.inlineSuggest.enabled') === false) return;
+      const toolbar = settings.getValue('editor.inlineSuggest.showToolbar');
+      if (toolbar === 'always' || toolbar === 'never') reply.toolbar = toolbar;
       await activate('onLanguage:' + doc.languageId);
       if (!fresh(state)) return;
       const handles = providers(registry, doc);
@@ -168,6 +187,9 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
 
   function selected(session, index) {
     if (current && current.event.session === session && !current.applying && Number.isInteger(index) && fresh(current)) {
+      // The workbench keeps only the chosen alternative after a partial edit.
+      // Preserve the original list indices until the provider is released.
+      if (current.partial) return index === 0 ? current.partial : undefined;
       return current.items[index];
     }
   }
@@ -180,22 +202,55 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     if (events.has(handle)) features.$handleInlineCompletionDidShow(handle, pid, idx, entry.full).catch(console.warn);
   }
 
-  async function accept({ session, index }) {
+  function rebase(state, entry, edit, insert, remaining, partial) {
+    const doc = docs.get(edit.path);
+    if (!doc || doc.version <= edit.version || doc.text !== edit.text || doc.languageId !== state.doc.languageId) return false;
+    state.event = { ...state.event, version: doc.version, position: edit.position };
+    state.doc = doc;
+    if (!fresh(state)) return false;
+    state.caret += insert.length;
+    state.partial = state.shown = entry;
+    entry.text = remaining;
+    entry.insert = entry.insert.slice(insert.length);
+    const { handle, item: { pid, idx } } = entry;
+    if (events.has(handle)) {
+      // Provider callbacks count UTF-16 units from the original replacement
+      // start, including the prefix that was already in the editor.
+      const acceptedLength = doc.text.slice(entry.start, state.caret).replaceAll('\r\n', '\n').length;
+      const kind = partial === 'line' ? PartialAcceptTriggerKind.Line : PartialAcceptTriggerKind.Word;
+      features.$handleInlineCompletionPartialAccept(handle, pid, idx, acceptedLength, { kind, acceptedLength }).catch(console.warn);
+    }
+    return true;
+  }
+
+  async function accept({ session, index, partial }) {
     const entry = selected(session, index);
-    if (!entry) return;
+    if (!entry || (partial != null && partial !== 'word' && partial !== 'line')) return;
     const state = current;
+    const length = acceptedLength(entry, partial);
+    const remaining = entry.text.slice(length);
+    const prefix = entry.text.slice(0, length);
+    const insert = entry.insert.includes('\r\n') ? prefix.replaceAll('\n', '\r\n') : prefix;
     state.applying = true;
     let accepted;
     try {
-      const edit = transaction(state, entry);
+      const edit = transaction(state, entry, insert);
+      if (remaining) edit.remaining = remaining;
       const reply = await request({ type: 'inlineCompletionEdit', session, ...edit }, state.source.token);
       if (!reply.ok || current !== state) return;
+      if (remaining) {
+        state.applying = !rebase(state, entry, edit, insert, remaining, partial);
+        return;
+      }
       accepted = entry;
       current = undefined;
       const { command } = entry.item;
       if (command?.id) await execute(command.id, command.arguments);
     } finally {
-      release(state, accepted ? 'other' : 'notTaken', accepted);
+      if (state.applying) {
+        if (remaining) send({ type: 'dismissInlinePreview', session });
+        release(state, accepted ? 'other' : 'notTaken', accepted);
+      }
     }
   }
 

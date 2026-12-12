@@ -483,12 +483,15 @@ impl Workbench {
             Event::TriggerSuggest => self.complete(window, cx),
             Event::RefreshInlineCompletions { enabled } => self.refresh_inline(enabled, window, cx),
             Event::InlineAction { action } => self.inline_action(action, window, cx),
-            Event::InlineCompletions { session, items } => {
-                self.inline_results(session, items, window, cx)
-            }
-            Event::InlineCompletionEdit(edit) => {
+            Event::InlineCompletions {
+                session,
+                items,
+                toolbar,
+            } => self.inline_results(session, items, toolbar, window, cx),
+            Event::DismissInlinePreview { session } => self.dismiss_inline_preview(session, cx),
+            Event::InlineCompletionEdit { edit, remaining } => {
                 let id = edit.request_id;
-                let ok = self.apply_inline(edit, window, cx);
+                let ok = self.apply_inline(edit, remaining, window, cx);
                 self.reply(id, ok, Value::Null);
             }
             Event::HighlightProviders { enabled } => {

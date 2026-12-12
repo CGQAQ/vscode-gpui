@@ -1,6 +1,7 @@
 const {
   commands, languages, window, InlineCompletionItem, InlineCompletionList, InlineCompletionTriggerKind,
-  InlineCompletionEndOfLifeReasonKind, InlineCompletionsDisposeReasonKind, Range, SnippetString, EventEmitter,
+  InlineCompletionEndOfLifeReasonKind, InlineCompletionsDisposeReasonKind, PartialAcceptTriggerKind,
+  Range, SnippetString, EventEmitter,
 } = require('vscode');
 
 const selector = { scheme: 'file', language: 'javascript', pattern: '**/inline.js' };
@@ -9,7 +10,7 @@ const item = (text, range, command) => new InlineCompletionItem(text, range, com
 
 exports.activate = context => {
   const changes = new EventEmitter();
-  const stats = { shown: [], calls: [], ended: [], released: [], accepted: 0, rejected: 0 };
+  const stats = { shown: [], calls: [], ended: [], released: [], partial: [], accepted: 0, rejected: 0 };
   let pause = false;
   const provider = languages.registerInlineCompletionItemProvider(selector, {
     onDidChange: changes.event,
@@ -31,6 +32,7 @@ exports.activate = context => {
       if (before === 'many') return Array.from({ length: 50 }, (_, i) => item('many' + i));
       if (before.endsWith('snip')) return [item(new SnippetString('snippet(${1:value})$0'))];
       if (before.endsWith('multi')) return [item('multiple {\n  run();\n}')];
+      if (before === 'punct') return [item('.  [🐈] tail', point)];
       if (before === '🐈bad') {
         return [
           item('badly', new Range(0, 1, 0, 5)), item('badly', new Range(0, 2, 1, 1)),
@@ -46,6 +48,10 @@ exports.activate = context => {
       return new InlineCompletionList([item('helloWorld()', range, command), item('helpMe()')]);
     },
     handleDidShowCompletionItem(_item, text) { stats.shown.push(text); },
+    handleDidPartiallyAcceptCompletionItem(item, value) {
+      // The upstream adapter calls both the legacy and typed overloads.
+      if (typeof value !== 'number') stats.partial.push([item.insertText, PartialAcceptTriggerKind[value.kind], value.acceptedLength]);
+    },
     handleDidRejectCompletionItem() { stats.rejected++; },
     handleEndOfLifetime(_item, reason) { stats.ended.push(InlineCompletionEndOfLifeReasonKind[reason.kind]); },
     handleListEndOfLifetime(_list, reason) { stats.released.push(InlineCompletionsDisposeReasonKind[reason.kind]); },
@@ -53,6 +59,7 @@ exports.activate = context => {
   context.subscriptions.push(
     changes, provider,
     commands.registerCommand('test.triggerInline', () => commands.executeCommand('editor.action.inlineSuggest.trigger')),
+    commands.registerCommand('test.inlineLine', () => commands.executeCommand('editor.action.inlineSuggest.acceptNextLine')),
     commands.registerCommand('test.removeInline', () => provider.dispose()),
     commands.registerCommand('test.changeInline', () => changes.fire()),
     commands.registerCommand('test.inlineStats', () => report(stats)),

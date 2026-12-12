@@ -3,7 +3,7 @@
 use super::*;
 use gpui::{App, EntityId, Keystroke, Modifiers};
 use gpui_kit::component::input::{EditorMode, InputModeKind, RopeExt};
-use host::{InlineAction, InlineCompletion};
+use host::{InlineAction, InlineCompletion, InlineToolbar};
 
 #[derive(Default)]
 pub(super) struct Inline {
@@ -22,7 +22,9 @@ struct Request {
     index: usize,
     items: Vec<InlineCompletion>,
     automatic: bool,
-    accepting: bool,
+    accepting: Option<InlineAction>,
+    toolbar: InlineToolbar,
+    hovered: bool,
 }
 
 impl Request {
@@ -38,10 +40,44 @@ impl Request {
 }
 
 impl Inline {
+    pub(super) fn toolbar(&self) -> Option<(Entity<EditorState>, u64, usize, usize, &str)> {
+        let r = self.current.as_ref()?;
+        if r.accepting.is_some() || r.toolbar == InlineToolbar::Never {
+            return None;
+        }
+        let text = &r.items.get(r.index)?.text;
+        Some((
+            r.editor.clone(),
+            r.id,
+            r.index,
+            r.items.len(),
+            text.as_str(),
+        ))
+    }
+
+    pub(super) fn toolbar_visible(&self) -> bool {
+        self.current.as_ref().is_some_and(|r| {
+            r.accepting.is_none()
+                && !r.items.is_empty()
+                && (r.toolbar == InlineToolbar::Always
+                    || (r.toolbar == InlineToolbar::OnHover && r.hovered))
+        })
+    }
+
+    pub(super) fn set_hovered(&mut self, hovered: bool, cx: &mut Context<Workbench>) {
+        if let Some(r) = self.current.as_mut()
+            && r.toolbar == InlineToolbar::OnHover
+            && r.hovered != hovered
+        {
+            r.hovered = hovered;
+            cx.notify();
+        }
+    }
+
     // Called by the provider with EditorState already borrowed.
     pub(super) fn preview(&self, editor: EntityId, offset: usize) -> Option<&str> {
         let r = self.current.as_ref()?;
-        if r.accepting || r.editor.entity_id() != editor || r.offset != offset {
+        if r.accepting.is_some() || r.editor.entity_id() != editor || r.offset != offset {
             return None;
         }
         Some(&r.items.get(r.index)?.text)
@@ -89,6 +125,17 @@ impl Workbench {
         }
     }
 
+    pub(super) fn dismiss_inline_preview(&mut self, session: u64, cx: &mut Context<Self>) {
+        if self
+            .inline
+            .current
+            .as_ref()
+            .is_some_and(|r| r.id == session)
+        {
+            self.cancel_inline(false, cx);
+        }
+    }
+
     pub(super) fn refresh_inline(
         &mut self,
         enabled: bool,
@@ -98,7 +145,12 @@ impl Workbench {
         self.inline.enabled = enabled;
         if !enabled {
             self.cancel_inline(false, cx);
-        } else if let Some(r) = self.inline.current.as_ref().filter(|r| !r.accepting) {
+        } else if let Some(r) = self
+            .inline
+            .current
+            .as_ref()
+            .filter(|r| r.accepting.is_none())
+        {
             // Settings and provider events also cancel queries still in flight.
             self.request_inline(r.automatic, window, cx);
         }
@@ -156,7 +208,9 @@ impl Workbench {
             items: vec![],
             index: 0,
             automatic,
-            accepting: false,
+            accepting: None,
+            toolbar: Default::default(),
+            hovered: false,
         });
     }
 
@@ -164,6 +218,7 @@ impl Workbench {
         &mut self,
         session: u64,
         items: Vec<InlineCompletion>,
+        toolbar: InlineToolbar,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -183,7 +238,9 @@ impl Workbench {
             self.cancel_inline(false, cx);
             return;
         }
-        self.inline.current.as_mut().unwrap().items = items;
+        let r = self.inline.current.as_mut().unwrap();
+        r.items = items;
+        r.toolbar = toolbar;
         self.show_inline(window, cx);
     }
 
@@ -213,7 +270,7 @@ impl Workbench {
         let Some(r) = self.inline.current.as_ref() else {
             return;
         };
-        if r.accepting || r.items.is_empty() {
+        if r.accepting.is_some() || r.items.is_empty() {
             return;
         }
         if !self
@@ -224,13 +281,21 @@ impl Workbench {
             return;
         }
         let r = self.inline.current.as_mut().unwrap();
-        if matches!(action, InlineAction::Commit) {
+        if matches!(
+            action,
+            InlineAction::Commit | InlineAction::AcceptNextWord | InlineAction::AcceptNextLine
+        ) {
             if !EditorMode::has_inline_completion(r.editor.read(cx)) {
                 return;
             }
-            r.accepting = true;
+            let partial = match action {
+                InlineAction::AcceptNextWord => Some("word"),
+                InlineAction::AcceptNextLine => Some("line"),
+                _ => None,
+            };
+            r.accepting = Some(action);
             r.clear(cx);
-            let event = json!({"type":"acceptInlineCompletion","session":r.id,"index":r.index});
+            let event = json!({"type":"acceptInlineCompletion","session":r.id,"index":r.index,"partial":partial});
             self.send(event);
         } else {
             let n = r.items.len();
@@ -269,6 +334,9 @@ impl Workbench {
         }
         let action = match key.key.as_str() {
             "tab" if !key.modifiers.modified() => InlineAction::Commit,
+            "right" if key.modifiers == Modifiers::secondary_key(cx) => {
+                InlineAction::AcceptNextWord
+            }
             "]" if key.modifiers == Modifiers::alt() => InlineAction::ShowNext,
             "[" if key.modifiers == Modifiers::alt() => InlineAction::ShowPrevious,
             _ => return false,
@@ -280,13 +348,14 @@ impl Workbench {
     pub(super) fn apply_inline(
         &mut self,
         edit: host::CompletionEdit,
+        remaining: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(r) = self
+        let Some(mut r) = self
             .inline
             .current
-            .take_if(|r| r.id == edit.session && r.accepting)
+            .take_if(|r| r.id == edit.session && r.accepting.is_some())
         else {
             return false;
         };
@@ -298,13 +367,44 @@ impl Workbench {
         }
         let text = edit.text.replace("\r\n", "\n");
         let (before, after) = doc.text.split_at(r.offset);
-        if text
+        let Some(inserted) = text
             .strip_prefix(before)
-            .and_then(|rest| rest.strip_suffix(after))
-            != Some(&r.items[r.index].text)
+            .and_then(|s| s.strip_suffix(after))
+        else {
+            return false;
+        };
+        let preview = &r.items[r.index].text;
+        if inserted.is_empty()
+            || preview.strip_prefix(inserted) != Some(remaining.as_deref().unwrap_or_default())
         {
             return false;
         }
-        self.insert_suggestion(text, Some(edit.position), edit.tabstops, window, cx)
+        if remaining.is_some()
+            && (matches!(r.accepting, Some(InlineAction::Commit)) || !edit.tabstops.is_empty())
+        {
+            return false;
+        }
+        if !self.insert_suggestion(text, Some(edit.position), edit.tabstops, window, cx) {
+            return false;
+        }
+        // The document snapshot precedes the ACK. Keep the original session
+        // and only the unaccepted tail, so the provider retains its command.
+        if let Some(text) = remaining.filter(|s| !s.is_empty()) {
+            if let Some(doc) = self.inline_editor(window, cx) {
+                r.version = doc.version;
+                r.offset = doc.editor.read(cx).cursor();
+                r.items = vec![InlineCompletion { text }];
+                r.index = 0;
+                r.accepting = None;
+                r.hovered = false;
+                self.inline.current = Some(r);
+                self.show_inline(window, cx);
+            } else {
+                self.send(
+                    json!({"type":"dismissInlineCompletions","session":r.id,"rejected":false}),
+                );
+            }
+        }
+        true
     }
 }

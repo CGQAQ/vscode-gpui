@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.42.0
+
+Press **⌘→** to accept the next word of an inline suggestion or hover over it to accept a word, line or full suggestion. Partial edits preserve the remaining preview and each undo step. Extensions receive partial acceptance events and their command runs on final acceptance.
+
 ## 0.41.0
 
 Extensions can provide inline suggestions. Type or run **Trigger Inline Suggestion**, cycle alternatives with **⌥[** and **⌥]**, then press **Tab** to accept or **Esc** to dismiss. Multiline previews, snippets and follow-up commands are supported.

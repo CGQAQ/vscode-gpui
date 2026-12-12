@@ -1378,6 +1378,15 @@ async fn exercise(
         && a.tabs[a.active].doc().unwrap().text.starts_with("hel\n"));
     view.read_with(cx, |a, _| a.execute("test.triggerInline"));
     wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "loWorld()");
+    key(cx, "cmd-right");
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "()"
+        && selected(a, cx) == (column(10), column(10))
+        && a.tabs[a.active]
+            .doc()
+            .unwrap()
+            .text
+            .starts_with("helloWorld\n")
+        && !a.output.iter().any(|s| s.starts_with("Inline accepted ")));
     key(cx, "tab");
     wait_for!(
         |a: &Workbench, cx: &App| selected(a, cx) == (column(12), column(12))
@@ -1388,6 +1397,12 @@ async fn exercise(
                 .starts_with("helloWorld()\n")
             && a.output.iter().any(|s| s == "Inline accepted helloWorld()")
     );
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| a.tabs[a.active]
+        .doc()
+        .unwrap()
+        .text
+        .starts_with("helloWorld\n"));
     key(cx, "cmd-z");
     wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().text.starts_with("hel\n"));
     key(cx, "cmd-z");
@@ -1420,6 +1435,50 @@ async fn exercise(
     key(cx, "left");
     wait_for!(|a: &Workbench, cx: &App| ghost(a, cx).is_empty());
     assert!((row_y(cx, 2) - before).abs() < 1.);
+    trigger_at(cx, 1, 5);
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "ple {\n  run();\n}");
+    draw(cx, "");
+    let hover = view.read_with(cx, |app, cx| {
+        let state = app.tabs[app.active].doc().unwrap().editor.read(cx);
+        let geo = state.prepaint_caret_geometry().unwrap();
+        let p = geo.cursor_bounds();
+        gpui::point(p.right() + px(8.), p.top() + geo.scroll_offset().y + px(8.))
+    });
+    handle
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(
+                gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    position: hover,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| a.inline.toolbar_visible());
+    draw(cx, "inline-toolbar");
+    let b = view.read_with(cx, |a, cx| a.inline_toolbar_bounds(cx).unwrap());
+    click(cx, f32::from(b.right()) - 46., f32::from(b.top()) + 15.);
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "  run();\n}"
+        && a.tabs[a.active]
+            .doc()
+            .unwrap()
+            .text
+            .starts_with("he\nmultiple {\n\nsnip"));
+    view.read_with(cx, |a, _| a.execute("test.inlineLine"));
+    wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "}"
+        && a.tabs[a.active]
+            .doc()
+            .unwrap()
+            .text
+            .starts_with("he\nmultiple {\n  run();\n\nsnip"));
+    key(cx, "escape");
+    key(cx, "cmd-z");
+    key(cx, "cmd-z");
+    wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+    println!(
+        "Verified partial inline words, hover toolbar, successive lines, retained command and per-step undo."
+    );
     trigger_at(cx, 2, 4);
     wait_for!(|a: &Workbench, cx: &App| ghost(a, cx) == "pet(value)");
     key(cx, "tab");

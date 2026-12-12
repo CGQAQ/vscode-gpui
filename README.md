@@ -168,7 +168,7 @@ Language extensions can mark **color values** in the editor with their actual ba
 
 Click **CodeLens** links above a function or declaration to run commands provided by your extensions. Multiple actions share a row. Set `"editor.codeLens": false` to hide them.
 
-**Inline suggestions** appear as faint text after the caret when a language extension supplies them. Use **⌥]** or **⌥[** to cycle, **Tab** to accept and **Esc** to dismiss. Set `"editor.inlineSuggest.enabled": false` to turn off automatic previews. **Trigger Inline Suggestion** still works from the Command Palette. Previews currently require a single caret at the end of an unwrapped line or before trailing whitespace.
+**Inline suggestions** appear as faint text after the caret when a language extension supplies them. Use **⌥]** or **⌥[** to cycle, **Tab** to accept and **Esc** to dismiss. Set `"editor.inlineSuggest.enabled": false` to turn off automatic previews. **Trigger Inline Suggestion** still works from the Command Palette. Press **⌘→** to accept the next word. Hover over a preview for controls to accept one word, one line or the full suggestion. Use `editor.inlineSuggest.showToolbar` with `onHover`, `always` or `never`. Each accepted part has its own undo step. Snippets are accepted as a whole. Previews currently require a single caret at the end of an unwrapped line or before trailing whitespace.
 
 Extensions can display **inlay hints** such as parameter names and inferred types directly in a saved document. The labels are read-only and stay out of copied or saved text. Set `"editor.inlayHints.enabled": "off"` in settings to hide them, including per-language overrides.
 

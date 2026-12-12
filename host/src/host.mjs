@@ -98,7 +98,7 @@ const debug = createDebug({ ext, init, docs, request, send, report, workspace, a
 const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send });
 const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
-const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide']
+const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine']
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
 async function execute(id, args = []) {

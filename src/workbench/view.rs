@@ -2,6 +2,7 @@ mod debug;
 mod extension;
 mod gallery;
 mod hints;
+mod inline_toolbar;
 mod secondary;
 mod source_control;
 mod suggestions;
@@ -1628,6 +1629,8 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::explorer_action))
             .capture_key_down(cx.listener(Self::capture))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+                let hovered = !e.dragging() && this.inline_toolbar_hovered(e.position, cx);
+                this.inline.set_hovered(hovered, cx);
                 if let Some(side) = this.resizing {
                     if !e.dragging() {
                         this.resizing = None;
@@ -1710,6 +1713,9 @@ impl Render for Workbench {
                                 })),
                         ),
                 )
+            })
+            .when(self.inline.toolbar_visible(), |s| {
+                s.children(self.inline_toolbar(cx))
             })
             .when_some(self.picker.as_ref(), |s, p| s.child(self.overlay(p, cx)))
             .when(
