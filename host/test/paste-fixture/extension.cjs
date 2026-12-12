@@ -1,0 +1,38 @@
+const v = require('vscode');
+
+exports.activate = context => {
+  const kind = v.DocumentDropOrPasteEditKind.Text.append('pair');
+  const selector = { language: 'javascript', scheme: 'file' };
+  const provider = v.languages.registerDocumentPasteEditProvider(selector, {
+    async provideDocumentPasteEdits(doc, ranges, data, ctx, token) {
+      const text = await data.get('text/plain').asString();
+      if (ctx.triggerKind !== v.DocumentPasteTriggerKind.PasteAs) throw new Error('Invalid trigger');
+      if (text === 'wait') {
+        v.window.showInformationMessage('"waiting"');
+        return new Promise(resolve => token.onCancellationRequested(() => {
+          v.window.showInformationMessage('"cancelled"');
+          resolve([]);
+        }));
+      }
+      const pair = new v.DocumentPasteEdit('unresolved', 'Insert linked pair', kind);
+      pair.source = text;
+      pair.doc = doc;
+      const raw = new v.DocumentPasteEdit(JSON.stringify([ctx.only?.value, ...ranges.map(r => doc.getText(r))]),
+        'List ranges', kind.append('ranges'));
+      raw.yieldTo = [kind];
+      return [raw, pair];
+    },
+    resolveDocumentPasteEdit(edit) {
+      if (!edit.source) return;
+      edit.additionalEdit = new v.WorkspaceEdit();
+      edit.additionalEdit.insert(edit.doc.uri, new v.Position(0, 0), '// imported\n');
+      edit.insertText = new v.SnippetString().appendPlaceholder(edit.source).appendText(' = ').appendTabstop(1).appendText(';');
+      return edit;
+    },
+  }, { pasteMimeTypes: ['text/*'], providedPasteEditKinds: [kind, kind.append('ranges')] });
+  context.subscriptions.push(provider,
+    v.commands.registerCommand('test.disposePaste', () => provider.dispose()),
+    v.languages.registerDocumentPasteEditProvider(selector, {
+      provideDocumentPasteEdits() { throw new Error('Wrong MIME'); },
+    }, { pasteMimeTypes: ['image/png'], providedPasteEditKinds: [kind] }));
+};

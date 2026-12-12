@@ -76,6 +76,28 @@ impl Workbench {
         .detach();
     }
 
+    pub(super) fn paste_action(
+        &mut self,
+        text_only: bool,
+        arg: Option<Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.tabs.get(self.active).and_then(Tab::doc).is_none() {
+            return;
+        }
+        self.cancel_completion(cx);
+        if text_only || self.active_path().is_none() || !self.trust.trusted {
+            self.focus_editor(window, cx);
+            window.dispatch_action(Box::new(gpui_kit::component::input::Paste), cx);
+            return;
+        }
+        if self.host.is_some() || self.start_host(window, cx) {
+            let args = arg.into_iter().collect::<Vec<_>>();
+            self.send(json!({"type":"command", "id":"editor.action.pasteAs", "args":args}));
+        }
+    }
+
     pub(super) fn clipboard_request(
         &self,
         id: u64,
@@ -95,6 +117,11 @@ impl Workbench {
             }
         };
         if smoke_test() {
+            #[cfg(feature = "smoke")]
+            if operation == "read" && std::env::var_os("CODE_GPUI_PASTE_PROBE").is_some() {
+                self.reply(id, true, json!("name"));
+                return;
+            }
             self.reply(id, false, Value::Null);
             return;
         }

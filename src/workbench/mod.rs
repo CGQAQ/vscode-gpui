@@ -413,6 +413,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("inline.trigger", "Trigger Inline Suggestion", ""),
     ("signature", "Trigger Parameter Hints", "cmd-shift-space"),
     ("insertSnippet", "Snippets: Insert Snippet", ""),
+    ("pasteAs", "Paste As...", ""),
+    ("pasteAsText", "Paste as Text", ""),
     ("languageMode", "Change Language Mode", "cmd-k m"),
     (
         "editor.fold",
@@ -1260,6 +1262,9 @@ impl Workbench {
             "complete" => self.complete(window, cx),
             "inline.trigger" => self.inline_action(host::InlineAction::Trigger, window, cx),
             "signature" => self.request_signature(false, window, cx),
+            "pasteAs" | "pasteAsText" => {
+                self.paste_action(cmd.0 == "pasteAsText", None, window, cx);
+            }
             "insertSnippet" => {
                 if self.active_path().is_some() && self.host.is_some() {
                     self.cancel_completion(cx);

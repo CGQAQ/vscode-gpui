@@ -1,0 +1,8 @@
+{
+  "name": "paste-test",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript"],
+  "main": "./extension.cjs"
+}

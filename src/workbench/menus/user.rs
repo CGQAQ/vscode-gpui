@@ -399,6 +399,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "editor.action.inlineSuggest.trigger" => "inline.trigger",
         "editor.action.triggerParameterHints" => "signature",
         "editor.action.insertSnippet" => "insertSnippet",
+        "editor.action.pasteAs" => "pasteAs",
+        "editor.action.pasteAsText" => "pasteAsText",
         "editor.action.formatDocument" => "format",
         "editor.action.formatSelection" => "formatSelection",
         "editor.action.showHover" => "hover",

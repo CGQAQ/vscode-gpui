@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.159.0
+
+Add Paste As and Paste as Text, including extension-provided text actions, command preferences, on-demand resolution, snippets and additional workspace edits. Respect clipboard consent, cancellation and changed selections.
+
 ## 0.158.0
 
 Add Rerun Last Task and Restart Running Task to the task panel, Command Palette, user shortcuts and extension commands. Resolve tasks again in their original folders, refresh dependencies and inputs, wait for the previous execution to end, and require a fresh review before launch.

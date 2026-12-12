@@ -98,6 +98,10 @@ The host implements `vscode.prepareCallHierarchy`, `vscode.provideIncomingCalls`
 
 A `prepareSave` request carries the path, version, session and reason. Code actions and formatting can edit the file before `onWillSaveTextDocument` listeners run. Each edit needs a native acknowledgement and carries the session. The final `preparedSave` reply must match the current version. Typing, closure or timeout cancels the request. Participant edits are restricted to that document. The native app checks disk contents again before writing.
 
+### Paste As
+
+`languages.registerDocumentPasteEditProvider` supports explicit `editor.action.pasteAs` on local text files. The workbench prompts for clipboard access, matches `text/plain` and MIME wildcards, passes UTF-16 selections, honors `yieldTo`, and resolves the chosen edit. Pass `{ "kind": "text.plain" }` or an ordered `preferences` array to target a kind. Extensions calling `editor.action.pasteAsText` also need clipboard consent. Automatic paste, copy preparation and binary clipboard entries are outside this implementation.
+
 ### Completion queries
 
 Extensions can call `vscode.executeCompletionItemProvider(uri, position, triggerCharacter?, itemResolveCount?)` for a local file. Provider results retain snippet templates, command arguments, insertion and replacement ranges, commit characters and additional edits. The command resolves up to the requested number of items after sorting. A query can load another file into a background tab without dismissing an existing suggestion list. The query itself does not accept a suggestion, edit the document or run the returned commands.

@@ -173,6 +173,10 @@ async function execute(id, args = []) {
   if (acceptSuggestion.has(id)) return send({ type: 'acceptSuggestion', alternative: acceptSuggestion.get(id) });
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
+  if (id === 'editor.action.pasteAs' || id === 'editor.action.pasteAsText') {
+    return docs.paste(() => ui.services.MainThreadClipboard.$readText().catch(() => undefined),
+      id === 'editor.action.pasteAsText', args[0]);
+  }
   if (id === 'editor.action.triggerParameterHints') return send({ type: 'triggerSignature' });
   if (id === 'editor.action.wordHighlight.next' || id === 'editor.action.wordHighlight.prev') {
     return send({ type: 'navigateHighlight', previous: id.endsWith('.prev') });
@@ -261,6 +265,7 @@ const services = {
       'workbench.action.terminal.newWithProfile', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection',
       ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
+      'editor.action.pasteAs', 'editor.action.pasteAsText',
       ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],

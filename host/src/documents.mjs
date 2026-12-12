@@ -1,6 +1,7 @@
 import { raceTimeout } from 'vs/base/common/async.js';
 import { applyResources, prepareExplorer } from './resource-edits.mjs';
 import { createDocumentLinks } from './document-links.mjs';
+import { createPaste } from './paste.mjs';
 import { detectMode } from './modes.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createFormatting } from './formatting.mjs';
@@ -418,13 +419,15 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
 
   // Keep all changes in editors. The native transaction validates these
   // versions and disk snapshots again before changing the first buffer.
-  async function applyEdits(edits, versions = versionsOfDocuments()) {
+  async function applyEdits(edits, versions = versionsOfDocuments(), guard) {
     if (!edits.length) return true;
     if (edits.some(e => e.cellEdit)) return !saves.participant() && applyNotebookEdits(edits);
     if (edits.some(e => e.oldResource || e.newResource || e.metadata?.needsConfirmation)) {
       if (saves.participant()) return false;
       try {
-        return await applyResources(edits, resourceContext(versions));
+        const context = resourceContext(versions);
+        if (guard) context.request = event => guard.current() ? request(event, guard.token) : { ok: false };
+        return await applyResources(edits, context);
       } catch { return false; }
     }
     const groups = new Map();
@@ -471,9 +474,11 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
       const result = editTransaction(source, group, undefined, path);
       const tabstops = path === active ? result.tabstops : undefined;
       if (result.text !== source || tabstops) {
-        changes.push({ path, version, original: disk?.original, encoding: disk?.encoding, text: result.text, tabstops });
+        const selection = path === guard?.path ? { before: guard.before, after: guard.before } : undefined;
+        changes.push({ path, version, original: disk?.original, encoding: disk?.encoding, text: result.text, tabstops, selection });
       }
     }
+    if (guard && !guard.current()) return false;
     if (virtualChanges.length) return (await request({ type: 'workspaceEdit', changes, virtualChanges })).ok;
     if (!changes.length) return true;
     if (changes.length === 1 && changes[0].version != null) {
@@ -485,7 +490,8 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
   const { language, services, unregister, hierarchies, api, runApi, actionProviders, apiQueries } = createLanguage({
     ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit,
   });
-  queries.push(apiQueries);
+  const paste = createPaste({ ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
+  queries.push(apiQueries, paste);
   const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting });
 
   return {
@@ -494,6 +500,7 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
       for (const doc of virtual.dirty()) dirty.push('virtual:' + doc.uri.toString());
       return (await Promise.all(dirty.map(id => save(id)))).every(Boolean);
     },
+    paste: paste.paste,
     activeDocument: () => docs.get(active) ?? virtualEditor(active),
     virtual, text: path => docs.get(path)?.text,
     dirtyFiles: () => new Map([...docs].filter(([, doc]) => doc.dirty).map(([path, doc]) => [path, doc.text])),
@@ -600,6 +607,7 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
       },
       MainThreadLanguageFeatures: {
         ...services,
+        ...paste.services,
         ...documentSymbols.services,
         ...selectionRanges.services,
         ...documentColors.services,

@@ -176,6 +176,10 @@ With a JS or TS file open in the folder, rename or move a file or directory in E
 
 To use a different provider, set `"codeGPUI.typescript.enabled": false` in settings and reopen the folder. `--disable-extensions` also disables this service.
 
+## Paste with an extension
+
+Right-click a saved text document and choose **Paste As...** or use the Command Palette. Allow the clipboard read to share text with matching extension providers. Select a paste action or **Insert Plain Text**. Press Escape to cancel. **Paste as Text** in the Command Palette uses the native editor directly.
+
 ## Accept code suggestions
 
 Open a saved file with a matching completion provider or snippet extension. Pause while typing a word or a trigger character such as `.` to see suggestions beside the caret. Press **Control+Space** or run **Trigger Suggest** to request a list manually. Keep typing in the editor to narrow suggestions. Use **↑** and **↓** to select a row, then **Tab** or **Enter** to accept it. Clicking a row also accepts it. **Escape** cancels the request.

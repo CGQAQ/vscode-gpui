@@ -417,6 +417,10 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/resource-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_PASTE_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/paste-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_WORKSPACE_SNIPPET_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture")];
@@ -3653,6 +3657,51 @@ async fn exercise(
         draw(cx, "resource-edit");
         println!(
             "Verified ordered file operations, dirty rename, BOM creation, edit snapshots and extension notifications."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PASTE_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.paste-test"));
+        let file = root.join("pair.js");
+        fs::write(&file, "old").unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&file, None, w, cx));
+                app.set_selection(
+                    app.active,
+                    Pos {
+                        line: 0,
+                        character: 3,
+                    },
+                    Pos::default(),
+                    cx,
+                );
+            })
+            .unwrap();
+        draw(cx, "");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("pasteAs"), w, cx))
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. }))
+                && app
+                    .choices
+                    .first()
+                    .is_some_and(|choice| choice.title == "Insert linked pair")
+        );
+        draw(cx, "paste-as");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text == "// imported\nname = name;" && doc.snippet.is_some()));
+        key(cx, "x");
+        key(cx, "tab");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text == "// imported\nx = x;" && doc.snippet.is_none()));
+        assert_eq!(fs::read_to_string(file).unwrap(), "old");
+        println!(
+            "Verified Paste As, provider choice, lazy resolution, additional edits and linked fields."
         );
         return;
     }

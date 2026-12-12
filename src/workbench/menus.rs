@@ -436,7 +436,8 @@ impl Workbench {
                 }
                 menu = menu.separator();
             }
-            input::default_context_menu(menu, capabilities)
+            let menu = input::default_context_menu(menu, capabilities);
+            menu.menu("Paste As...", Box::new(Cmd("pasteAs")))
         } else if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
             let capabilities = doc
                 .editor
@@ -706,6 +707,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if id == "editor.action.pasteAs" {
+            self.paste_action(false, arg, window, cx);
+            return;
+        }
         let task_filter = arg.is_some()
             && matches!(
                 id,
