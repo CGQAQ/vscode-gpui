@@ -114,9 +114,33 @@ impl Workbench {
             .extension_paths
             .iter()
             .chain(&self.installed)
+            .filter(|_| !self.disable_extensions)
             .cloned()
             .collect::<Vec<_>>();
-        let (host, events) = match Host::start(&self.workspace, &paths, self.builtin_typescript()) {
+        // Another window may have changed enablement since the last launch.
+        // Never fall back to loading everything on a malformed profile.
+        let disabled = match self
+            .workspace
+            .project
+            .profile()
+            .and_then(|dir| crate::installed::enablement::read(&dir))
+        {
+            Ok(ids) => ids,
+            Err(e) => {
+                self.message(
+                    "error",
+                    format!("Cannot read extension preferences. {e:#}"),
+                    cx,
+                );
+                return false;
+            }
+        };
+        let (host, events) = match Host::start(
+            &self.workspace,
+            &paths,
+            &disabled,
+            self.builtin_typescript(),
+        ) {
             Ok(pair) => pair,
             Err(err) => {
                 self.message("error", format!("{err:#}"), cx);
@@ -125,6 +149,7 @@ impl Workbench {
         };
         self.host_task = None;
         self.clear_host(window, cx);
+        self.gallery.disabled = disabled;
         self.host = Some(host);
         if !self.debug.exception_settings.is_empty() {
             self.send(json!({"type":"debug","action":"restoreExceptions","settings":self.debug.exception_settings}));
@@ -135,7 +160,6 @@ impl Workbench {
         if !self.debug.functions.is_empty() {
             self.send(json!({"type":"debug","action":"restoreFunctions","functions":self.debug.functions}));
         }
-        self.refresh_file_icons(cx);
         for (ix, tab) in self.tabs.iter().enumerate() {
             if let Some(doc) = tab.doc()
                 && doc.path.is_some()
@@ -217,6 +241,7 @@ impl Workbench {
         self.debug.reset();
         self.sync_debug_markers(cx);
         self.extensions.clear();
+        self.gallery.inactive.clear();
         self.modes.clear();
         self.contributions.set(None, cx);
         self.contributed_themes.clear();
@@ -502,12 +527,18 @@ impl Workbench {
             Event::Ready {
                 icons,
                 extensions,
+                inactive,
                 languages,
             } => {
-                if self.finish_install(Some(&extensions), window, cx) {
+                if self.finish_install(Some((&extensions, &inactive)), window, cx) {
                     return Ok(());
                 }
-                self.register_icons(icons,cx);
+                if let Some(host) = &mut self.host {
+                    host.publish_roots(&extensions);
+                }
+                self.gallery.inactive = inactive;
+                self.refresh_file_icons(cx);
+                self.register_icons(icons, cx);
                 self.modes = languages;
                 if self.sidebar_visible && self.sidebar == Sidebar::Git {
                     self.send(json!({"type":"scm", "op":"open"}));

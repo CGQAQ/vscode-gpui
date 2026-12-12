@@ -165,6 +165,8 @@ impl Workbench {
         let action = if ((installed || loaded) && !update) || installing {
             let text = if installing {
                 "Checking…"
+            } else if installed && self.disabled_reason(&item.id).is_some() {
+                "Disabled"
             } else if installed {
                 "Installed"
             } else {
@@ -288,25 +290,56 @@ impl Workbench {
             || id.to_owned(),
             |ext| format!("{}  v{}", ext.id, ext.version),
         );
+        let (label, tooltip) = if let Some(reason) = self.disabled_reason(id) {
+            let tooltip = format!("{tooltip}\n{reason}");
+            let label = if self.explicitly_disabled(id) {
+                "Disabled"
+            } else {
+                "Blocked"
+            };
+            (label.to_owned(), tooltip)
+        } else {
+            (label, tooltip)
+        };
         let mut details = row()
             .gap(px(6.))
             .text_size(px(11.))
             .text_color(rgb(colors.dim))
             .child(div().flex_1().min_w_0().truncate().child(label));
         if let Some(package) = package.cloned() {
-            details = details.child(
-                div()
-                    .id("uninstall")
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .text_color(rgb(colors.link))
-                    .hover(|s| s.underline())
-                    .child("Uninstall")
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.uninstall_vsix(package.clone(), w, cx)
-                    })),
-            );
+            let id = id.to_owned();
+            let label = if self.explicitly_disabled(&id) {
+                "Enable"
+            } else {
+                "Disable"
+            };
+            details = details
+                .child(
+                    div()
+                        .id("toggle-extension")
+                        .flex_shrink_0()
+                        .cursor_pointer()
+                        .text_color(rgb(colors.link))
+                        .hover(|s| s.underline())
+                        .child(label)
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.request_enablement(&id, w, cx)
+                        })),
+                )
+                .child(
+                    div()
+                        .id("uninstall")
+                        .flex_shrink_0()
+                        .cursor_pointer()
+                        .text_color(rgb(colors.link))
+                        .hover(|s| s.underline())
+                        .child("Uninstall")
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.uninstall_vsix(package.clone(), w, cx)
+                        })),
+                );
         }
         let logo = match self.tabs.get(self.active) {
             Some(Tab::Extension(page)) if self.previewing(id, true) => {
@@ -352,10 +385,7 @@ impl Workbench {
         }
         for path in &self.installed {
             let id = path.file_stem().unwrap_or_default().to_string_lossy();
-            let loaded = self
-                .extensions
-                .iter()
-                .find(|ext| ext.id.eq_ignore_ascii_case(&id));
+            let loaded = self.local_info(&id);
             list = list.child(self.local_extension_row(&id, loaded, Some(path), cx));
         }
         let session = self

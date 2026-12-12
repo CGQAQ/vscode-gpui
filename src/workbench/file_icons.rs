@@ -195,7 +195,13 @@ impl Workbench {
         self.file_icons.hidden = self.active_file_icons().is_none();
         let selected = self
             .active_file_icons()
-            .filter(|id| !id.is_empty() && self.host.is_some())
+            .filter(|id| {
+                !id.is_empty()
+                    && self
+                        .host
+                        .as_ref()
+                        .is_some_and(|host| !host.extension_roots.is_empty())
+            })
             .map(str::to_owned);
         if self.file_icons.selected == selected {
             return;

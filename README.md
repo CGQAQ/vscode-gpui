@@ -30,6 +30,8 @@ When the trust prompt appears, choose **Trust Workspace** if you trust this chec
 3. Click **Install** in the list or the preview. Check the publisher, version, source and workspace, then choose **Install for Workspace** if you trust the extension.
 4. Press **Esc** in the search box to see installed extensions. Click **Uninstall** to remove one. For an installed package, choose **Check for Updates** and then **Update** on a newer listing. You can also install a newer local VSIX directly.
 
+Choose **Disable** on an installed extension or its details page to stop loading it for this workspace. Confirm the extension host restart. The package and settings stay in place, including through updates. Extensions that require it are also suspended. Choose **Enable** to restore it. Other windows pick up the change when their extension hosts restart.
+
 Required extension dependencies are resolved in batches. Approve the IDs before downloading from Open VSX, then review the full package set. The installer waits for the host to report the expected versions before replacing your old copy. This checks registration. Some features can still fail when activated. Extension packs are separate from required dependencies and are not expanded.
 
 The catalog is [Open VSX](https://open-vsx.org/). [Microsoft limits Marketplace access to its own products](https://code.visualstudio.com/docs/supporting/faq), so some extensions will be missing. Search terms go to Open VSX as you type. For a Marketplace listing link, Code GPUI extracts the extension ID locally and sends only that ID to Open VSX. Check the publisher on Open VSX even when the ID matches.

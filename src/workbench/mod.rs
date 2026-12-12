@@ -893,12 +893,10 @@ impl Workbench {
         this.watch_git(cx);
         this.refresh_git(cx);
         if !this.disable_extensions {
-            match this
-                .workspace
-                .project
-                .profile()
-                .and_then(|dir| crate::installed::list(&dir))
-            {
+            match this.workspace.project.profile().and_then(|dir| {
+                this.gallery.disabled = crate::installed::enablement::read(&dir)?;
+                crate::installed::list(&dir)
+            }) {
                 Ok(paths) => this.installed = paths,
                 Err(err) => this.message(
                     "error",

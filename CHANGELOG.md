@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.132.0
+
+Enable or disable installed extensions for a workspace from the Extensions list or details tab. An update keeps the extension disabled. Extensions that depend on it stop loading until you enable it again. The workbench checks for changes from other windows before saving a preference.
+
 ## 0.131.0
 
 Extensions can inspect notebooks without opening tabs, open them in specific editor groups and reveal cells while keeping focus elsewhere. The host tracks visible notebook editors and their columns as you move and close tabs.

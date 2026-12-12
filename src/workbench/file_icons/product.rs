@@ -36,7 +36,11 @@ impl ProductIcons {
 
 impl Workbench {
     pub(super) fn refresh_product_icons(&mut self, cx: &mut Context<Self>) {
-        if self.host.is_none() {
+        if self
+            .host
+            .as_ref()
+            .is_none_or(|host| host.extension_roots.is_empty())
+        {
             self.product_icons = ProductIcons::default();
             return;
         }

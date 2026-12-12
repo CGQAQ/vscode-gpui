@@ -1,6 +1,7 @@
 //! Only explicitly installed VSIX copies in Code GPUI's own profile persist.
 //! A project cannot opt itself in by supplying a .vscode directory.
 pub mod details;
+pub mod enablement;
 pub mod plan;
 
 use crate::vsix;

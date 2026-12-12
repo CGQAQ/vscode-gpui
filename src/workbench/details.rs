@@ -64,10 +64,7 @@ impl Workbench {
     }
 
     pub(super) fn preview_local(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let loaded = self
-            .extensions
-            .iter()
-            .find(|ext| ext.id.eq_ignore_ascii_case(id));
+        let loaded = self.local_info(id);
         let item = Listing {
             id: id.to_owned(),
             display_name: loaded.map_or_else(|| id.to_owned(), |ext| ext.name.clone()),

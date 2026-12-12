@@ -3,7 +3,7 @@ use crate::{
     installed::{self, plan::Plan},
     registry,
 };
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 
 pub(super) struct PendingInstall {
     plan: Plan,
@@ -123,7 +123,8 @@ impl Workbench {
         let session = self
             .extensions
             .iter()
-            .filter(|ext| !self.is_installed(&ext.id))
+            .chain(&self.gallery.inactive)
+            .filter(|ext| ext.root < self.extension_paths.len())
             .map(|ext| ext.id.to_ascii_lowercase())
             .collect();
         let session_paths = self.extension_paths.clone();
@@ -214,7 +215,7 @@ impl Workbench {
         .detach();
     }
 
-    fn test_install(
+    pub(super) fn test_install(
         &mut self,
         mut plan: Plan,
         w: &mut Window,
@@ -249,7 +250,7 @@ impl Workbench {
     // Return true if we replaced the host. Do not process the old host's event.
     pub(super) fn finish_install(
         &mut self,
-        ready: Option<&[host::Extension]>,
+        ready: Option<(&[host::Extension], &[host::Extension])>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -260,11 +261,15 @@ impl Workbench {
         let id = pending.plan.root().id.clone();
         let result = ready
             .context("The extension host did not finish loading.")
-            .and_then(|loaded| {
+            .and_then(|(loaded, inactive)| {
+                // A disabled update still goes through manifest and engine
+                // validation. An explicit session root cannot vouch for it.
                 pending.plan.commit(|id, version| {
-                    loaded
-                        .iter()
-                        .any(|ext| ext.id.eq_ignore_ascii_case(id) && ext.version == version)
+                    loaded.iter().chain(inactive).any(|ext| {
+                        ext.root >= self.extension_paths.len()
+                            && ext.id.eq_ignore_ascii_case(id)
+                            && ext.version == version
+                    })
                 })
             });
         match result {
@@ -282,6 +287,92 @@ impl Workbench {
                 restarted
             }
         }
+    }
+
+    pub(super) fn request_enablement(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disable_extensions
+            || self.gallery.installing.is_some()
+            || !self.can_restart_host(cx)
+        {
+            return;
+        }
+        let Some(path) = self.installed_package(id).cloned() else {
+            return;
+        };
+        let enabled = self.explicitly_disabled(id);
+        let action = if enabled { "Enable" } else { "Disable" };
+        let detail = if enabled {
+            "This extension and any extensions that require it can run as your user. The extension host will restart and close its panels and terminals."
+        } else {
+            "The package and settings will stay installed. Extensions that require it will also stop loading. The extension host will restart and close its panels and terminals."
+        };
+        let before = document::Stamp::read(&path);
+        let prompt = window.prompt(
+            PromptLevel::Warning,
+            &format!("{action} {id} for this workspace?"),
+            Some(detail),
+            &["Cancel", action],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if !matches!(prompt.await, Ok(1)) {
+                return;
+            }
+            let _ = this.update_in(cx, |app, w, cx| {
+                if let Err(e) = app.set_extension_enabled(&path, before, enabled, w, cx) {
+                    app.message(
+                        "error",
+                        format!("Could not change extension status. {e:#}"),
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn set_extension_enabled(
+        &mut self,
+        path: &Path,
+        before: Option<document::Stamp>,
+        enabled: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if self.disable_extensions
+            || self.gallery.installing.is_some()
+            || !self.can_restart_host(cx)
+        {
+            return Ok(());
+        }
+        let dir = self.workspace.project.profile()?;
+        let _lock = installed::plan::lock(&dir)?;
+        let id = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .context("Invalid extension name")?;
+        ensure!(
+            path.parent() == Some(&dir)
+                && self.installed_package(id).map(PathBuf::as_path) == Some(path)
+                && installed::list(&dir)? == self.installed
+                && path.symlink_metadata()?.is_file()
+                && before.is_some()
+                && before == document::Stamp::read(path)
+                && self.explicitly_disabled(id) == enabled,
+            "Installed extensions changed. Reopen this workspace."
+        );
+        let next = installed::enablement::change(&dir, &self.gallery.disabled, id, enabled)?;
+        if !self.start_host(w, cx) {
+            // Synchronous launch failure leaves the old host running.
+            installed::enablement::change(&dir, &next, id, !enabled)?;
+        }
+        cx.notify();
+        Ok(())
     }
 
     pub(super) fn uninstall_vsix(
@@ -329,11 +420,31 @@ impl Workbench {
                     );
                     return;
                 }
+                if !installed::enablement::read(dir).is_ok_and(|ids| ids == app.gallery.disabled) {
+                    app.message(
+                        "warn",
+                        "Extension preferences changed. Reopen this workspace.",
+                        cx,
+                    );
+                    return;
+                }
                 if let Err(err) = std::fs::remove_file(&path)
                     && err.kind() != std::io::ErrorKind::NotFound
                 {
                     app.message("error", format!("Uninstall failed. {err}"), cx);
                     return;
+                }
+                if let Some(id) = path.file_stem().and_then(|s| s.to_str())
+                    && app.explicitly_disabled(id)
+                {
+                    match installed::enablement::change(dir, &app.gallery.disabled, id, true) {
+                        Ok(ids) => app.gallery.disabled = ids,
+                        Err(e) => app.message(
+                            "warn",
+                            format!("Uninstalled {id}, but its disabled preference remains. {e:#}"),
+                            cx,
+                        ),
+                    }
                 }
                 app.installed.retain(|p| p != &path);
                 app.start_host(w, cx);

@@ -148,7 +148,7 @@ export function setup(workspace, roots, report) {
   const builtin = process.env.CODE_GPUI_BUILTIN_TYPESCRIPT === '1'
     ? resolve(import.meta.dirname, '../builtin/typescript') : undefined;
   if (builtin) roots = [builtin, ...roots];
-  const extensions = [];
+  const candidates = [];
   const activationEvents = Object.create(null);
   for (const [index, root] of roots.entries()) {
     try {
@@ -158,10 +158,51 @@ export function setup(workspace, roots, report) {
       const key = item.info.id.toLowerCase();
       if (activationEvents[key]) throw new Error('Duplicate extension ' + key);
       activationEvents[key] = item.events;
-      extensions.push(item);
+      candidates.push(item);
     } catch (error) {
       report(error);
     }
+  }
+  // Resolve disabled dependency chains before building any registry. In
+  // particular, merely omitting activation events still allows activation
+  // through vscode.extensions.getExtension(id).activate() or a dependency.
+  const disabled = JSON.parse(process.env.CODE_GPUI_DISABLED_EXTENSIONS ?? '[]');
+  delete process.env.CODE_GPUI_DISABLED_EXTENSIONS;
+  const blocked = new Map(disabled.map(id => [id, id]));
+  const dependents = new Map();
+  for (const item of candidates) {
+    if (item.description.isBuiltin) continue;
+    for (const dependency of many(item.description.extensionDependencies)) {
+      if (typeof dependency !== 'string') continue;
+      const key = dependency.toLowerCase();
+      if (!dependents.has(key)) dependents.set(key, []);
+      dependents.get(key).push(item.info.id.toLowerCase());
+    }
+  }
+  // Map iteration visits new entries as they are appended, including
+  // transitive dependents. A cycle visits each extension at most once.
+  for (const [id, reason] of blocked) {
+    for (const next of dependents.get(id) ?? []) {
+      if (!blocked.has(next)) blocked.set(next, reason);
+    }
+  }
+  const inactive = [];
+  const extensions = [];
+  let activeRoot = 0;
+  for (const item of candidates) {
+    if (!item.description.isBuiltin) {
+      const id = item.info.id.toLowerCase();
+      // Report the original launch slot for staged VSIX validation. Native
+      // icon lookups instead index only the compacted list of active roots.
+      item.info.root = item.rootIndex;
+      if (blocked.has(id)) {
+        delete activationEvents[id];
+        inactive.push({ ...item.info, commands: [], blockedBy: blocked.get(id) });
+        continue;
+      }
+      item.rootIndex = activeRoot++;
+    }
+    extensions.push(item);
   }
   const icons = collectIcons(extensions);
   const viewActions = new Map();
@@ -215,6 +256,7 @@ export function setup(workspace, roots, report) {
 
   return {
     // Only user extensions participate in install validation and the session list.
+    inactive,
     info: extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info),
     customEditors: extensions.flatMap(entry => entry.customEditors),
     views,

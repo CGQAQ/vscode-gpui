@@ -16,7 +16,7 @@ pub fn newer(candidate: &str, installed: &str) -> bool {
     }
 }
 
-fn identity(id: &str) -> Result<String> {
+pub(super) fn identity(id: &str) -> Result<String> {
     ensure!(
         id.len() <= 200
             && id
@@ -50,6 +50,7 @@ struct Package {
 
 pub struct Plan {
     dir: PathBuf,
+    disabled: enablement::Disabled,
     originals: BTreeMap<PathBuf, Stamp>,
     session: BTreeSet<String>,
     packages: Vec<Package>,
@@ -73,6 +74,7 @@ impl Plan {
             .collect::<Result<_>>()?;
         let mut plan = Self {
             dir: dir.to_owned(),
+            disabled: enablement::read(dir)?,
             originals,
             session,
             packages: vec![],
@@ -112,6 +114,10 @@ impl Plan {
     }
 
     fn check(&self) -> Result<()> {
+        ensure!(
+            enablement::read(&self.dir)? == self.disabled,
+            "Extension preferences changed. Reopen the workspace and try again."
+        );
         let paths = list(&self.dir)?;
         ensure!(
             paths.iter().eq(self.originals.keys())
@@ -389,6 +395,23 @@ mod tests {
         assert_eq!(list(dir)?, all);
         assert_eq!(all.len(), 5);
         assert_eq!(details::manifest(&old)?.version, "2.0.0");
+        Ok(())
+    }
+
+    #[test]
+    fn disabled_updates_validate_and_preserve_preferences_across_replacement() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let old = stage(dir, "root", "1.0.0", &[])?.install()?;
+        let stale = plan(dir, &[])?;
+        let disabled = enablement::change(dir, &Default::default(), "local.root", false)?;
+        assert!(stale.commit(|_, _| true).is_err());
+        assert_eq!(details::manifest(&old)?.version, "1.0.0");
+        let mut update = plan(dir, &[])?;
+        assert_eq!(update.testing_paths()?.len(), 1);
+        update.commit(|id, version| id == "local.root" && version == "2.0.0")?;
+        assert_eq!(details::manifest(&old)?.version, "2.0.0");
+        assert_eq!(enablement::read(dir)?, disabled);
         Ok(())
     }
 

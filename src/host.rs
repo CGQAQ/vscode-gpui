@@ -221,6 +221,9 @@ pub struct Menus {
 
 #[derive(Debug, Deserialize)]
 pub struct Extension {
+    pub root: usize,
+    #[serde(rename = "blockedBy")]
+    pub blocked_by: Option<String>,
     pub id: String,
     pub name: String,
     pub version: String,
@@ -543,6 +546,7 @@ pub enum Event {
         #[serde(default)]
         icons: Vec<ContributedIcon>,
         extensions: Vec<Extension>,
+        inactive: Vec<Extension>,
         languages: Vec<String>,
     },
     Mode {
@@ -930,6 +934,7 @@ pub enum Event {
 pub struct Host {
     child: Arc<Mutex<Child>>,
     pub sender: queue::Sender,
+    launch_roots: Vec<PathBuf>,
     pub extension_roots: Vec<PathBuf>,
     _archives: Vec<tempfile::TempDir>,
 }
@@ -938,6 +943,7 @@ impl Host {
     pub fn start(
         workspace: &crate::workspace::Workspace,
         extensions: &[PathBuf],
+        disabled: &crate::installed::enablement::Disabled,
         builtin_typescript: bool,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
         let exe = env::current_exe()?;
@@ -961,6 +967,10 @@ impl Host {
                 .unwrap_or_else(|| "node".into())
         };
         let mut command = Command::new(node);
+        command.env(
+            "CODE_GPUI_DISABLED_EXTENSIONS",
+            serde_json::to_string(disabled)?,
+        );
         command.env(
             "CODE_GPUI_BUILTIN_TYPESCRIPT",
             if builtin_typescript { "1" } else { "0" },
@@ -1057,12 +1067,22 @@ impl Host {
             Self {
                 child,
                 sender,
-                extension_roots,
+                launch_roots: extension_roots,
+                extension_roots: vec![],
                 _archives: archives,
             },
             events,
         ))
     }
+    // Only registered extensions can contribute native themes. The host
+    // indexes icon resources by this same compacted list, not launch order.
+    pub fn publish_roots(&mut self, loaded: &[Extension]) {
+        self.extension_roots = loaded
+            .iter()
+            .filter_map(|ext| self.launch_roots.get(ext.root).cloned())
+            .collect();
+    }
+
     pub fn send(&self, value: Value) {
         let _ = self.sender.send(value);
     }

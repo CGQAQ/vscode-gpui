@@ -30,10 +30,17 @@ pub(super) fn keystroke(key: &'static str) -> Keystroke {
 }
 
 pub(super) fn sample_archive(path: &Path) {
+    sample_archive_version(path, None);
+}
+
+fn sample_archive_version(path: &Path, version: Option<&str>) {
     let mut zip = ZipWriter::new(fs::File::create(path).unwrap());
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/workbench-extension");
     let mut manifest: Value =
         serde_json::from_slice(&fs::read(dir.join("package.json")).unwrap()).unwrap();
+    if let Some(version) = version {
+        manifest["version"] = json!(version);
+    }
     manifest["icon"] = json!("./art/icon.png");
     manifest["contributes"]["iconThemes"] = json!([{
         "id":"smoke-inspector", "label":"Inspector Icons", "path":"./art/icons.json"
@@ -257,6 +264,18 @@ pub(crate) fn run(cx: &mut App) {
             r#"{"workbench.colorTheme":"Default Dark Modern"}"#,
         )
         .unwrap();
+    }
+    if std::env::var_os("CODE_GPUI_ENABLEMENT_PROBE").is_some() {
+        let dependent = root.with_file_name("dependent");
+        fs::create_dir(&dependent).unwrap();
+        fs::write(dependent.join("package.json"), serde_json::to_vec(&json!({
+            "publisher":"test","name":"dependent","version":"1.0.0","engines":{"vscode":"^1.90.0"},
+            "extensionDependencies":["Code-GPUI.workbench-extension"]
+        })).unwrap()).unwrap();
+        launch.extensions = vec![
+            dependent,
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme"),
+        ];
     }
     if std::env::var_os("CODE_GPUI_OUTPUT_PROBE").is_some() {
         launch.extensions =
@@ -669,6 +688,97 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_ENABLEMENT_PROBE").is_some() {
+        use crate::installed::{self, enablement, plan::Plan};
+        let id = "code-gpui.workbench-extension";
+        let dependent = "test.dependent";
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded(id) && app.is_loaded(dependent));
+        let dir = installed::for_workspace(&root).unwrap();
+        let package = view.read_with(cx, |app, _| app.installed_package(id).unwrap().clone());
+        let original = fs::read(&package).unwrap();
+        let stamp = document::Stamp::read(&package);
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.testing.running = true;
+                app.set_extension_enabled(&package, stamp, false, w, cx)
+                    .unwrap();
+                app.testing.running = false;
+                assert!(enablement::read(&dir).unwrap().is_empty());
+                app.extension_paths.push(root.join("missing"));
+                app.set_extension_enabled(&package, stamp, false, w, cx)
+                    .unwrap();
+                app.extension_paths.pop();
+                assert!(app.is_loaded(id) && enablement::read(&dir).unwrap().is_empty());
+                // An earlier prompt cannot overwrite another window's decision.
+                let changed =
+                    enablement::change(&dir, &Default::default(), "test.other", false).unwrap();
+                assert!(
+                    app.set_extension_enabled(&package, stamp, false, w, cx)
+                        .is_err()
+                );
+                assert_eq!(enablement::read(&dir).unwrap(), changed);
+                enablement::change(&dir, &changed, "test.other", true).unwrap();
+                app.show_side(Sidebar::Extensions, w, cx);
+                app.set_extension_enabled(&package, stamp, false, w, cx)
+                    .unwrap();
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.gallery.inactive.len() == 2);
+        assert_eq!(fs::read(&package).unwrap(), original);
+        assert!(enablement::read(&dir).unwrap().contains(id));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(!app.is_loaded(id) && !app.is_loaded(dependent));
+                assert!(app.is_loaded("code-gpui.paper-theme"));
+                assert_eq!(app.host.as_ref().unwrap().extension_roots.len(), 1);
+                assert_eq!(app.local_info(id).unwrap().version, "0.1.0");
+                assert!(app.disabled_reason(dependent).unwrap().contains(id));
+                app.gallery.disabled.clear();
+                assert!(app.start_host(w, cx));
+                app.preview_local(id, w, cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.explicitly_disabled(id)
+            && app.gallery.inactive.len() == 2
+            && matches!(&app.tabs[app.active],
+                Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..})));
+        draw(cx, "");
+        let update = root.with_file_name("update.vsix");
+        sample_archive_version(&update, Some("0.1.1"));
+        let staged = installed::stage(&update, &dir).unwrap();
+        let plan = Plan::new(
+            &dir,
+            &installed::list(&dir).unwrap(),
+            Default::default(),
+            staged,
+            "local test".into(),
+        )
+        .unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.test_install(plan, w, cx).unwrap())
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| app.gallery.pending_install.is_none()
+                && app.local_info(id).is_some_and(|ext| ext.version == "0.1.1")
+        );
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.explicitly_disabled(id) && !app.is_loaded(id));
+                assert!(
+                    app.set_extension_enabled(&package, stamp, true, w, cx)
+                        .is_err()
+                );
+                app.set_extension_enabled(&package, document::Stamp::read(&package), true, w, cx)
+                    .unwrap();
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded(id) && app.is_loaded(dependent));
+        assert!(enablement::read(&dir).unwrap().is_empty());
+        println!(
+            "Verified workspace enablement, restart safety, suspended dependencies, disabled VSIX update and reactivation."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_OUTPUT_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         let invoke = |cx: &mut gpui::AsyncApp, channel: usize, calls: Value| {

@@ -2,6 +2,8 @@ use super::*;
 use crate::registry::{self, Listing};
 
 pub(super) struct Gallery {
+    pub disabled: crate::installed::enablement::Disabled,
+    pub inactive: Vec<host::Extension>,
     pub query: Entity<InputState>,
     pub results: Vec<Listing>,
     pub searching: bool,
@@ -31,6 +33,8 @@ impl Gallery {
         )
         .detach();
         Self {
+            disabled: Default::default(),
+            inactive: vec![],
             query,
             results: vec![],
             searching: false,
@@ -120,12 +124,35 @@ impl Workbench {
         })
     }
 
+    pub(super) fn explicitly_disabled(&self, id: &str) -> bool {
+        self.gallery.disabled.contains(&id.to_ascii_lowercase())
+    }
+
+    pub(super) fn disabled_reason(&self, id: &str) -> Option<String> {
+        if self.explicitly_disabled(id) {
+            return Some("Disabled for workspace".into());
+        }
+        let dependency = self
+            .gallery
+            .inactive
+            .iter()
+            .find(|ext| ext.id.eq_ignore_ascii_case(id))?
+            .blocked_by
+            .as_ref()?;
+        Some(format!("Requires disabled extension {dependency}"))
+    }
+
+    pub(super) fn local_info(&self, id: &str) -> Option<&host::Extension> {
+        self.extensions
+            .iter()
+            .chain(&self.gallery.inactive)
+            .find(|ext| ext.id.eq_ignore_ascii_case(id))
+    }
+
     pub(super) fn can_update(&self, listing: &Listing) -> bool {
         self.is_installed(&listing.id)
             && self
-                .extensions
-                .iter()
-                .find(|ext| ext.id.eq_ignore_ascii_case(&listing.id))
+                .local_info(&listing.id)
                 .is_none_or(|ext| crate::installed::plan::newer(&listing.version, &ext.version))
     }
 
