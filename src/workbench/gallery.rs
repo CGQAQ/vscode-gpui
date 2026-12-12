@@ -1,7 +1,9 @@
+mod filter;
 mod recommendations;
 
 use super::*;
 use crate::registry::{self, Listing};
+pub(super) use filter::ExtensionFilter;
 
 pub(super) struct Gallery {
     pub disabled: crate::installed::enablement::Disabled,
@@ -27,11 +29,7 @@ impl Gallery {
             window,
             |app, _, event: &InputEvent, w, cx| match event {
                 InputEvent::Change => app.search_extensions(cx),
-                InputEvent::PressEnter { .. } => {
-                    if let Some(item) = app.gallery.results.first().cloned() {
-                        app.preview_listing(item, w, cx);
-                    }
-                }
+                InputEvent::PressEnter { .. } => app.preview_first_extension(w, cx),
                 _ => {}
             },
         )
@@ -68,9 +66,19 @@ impl Workbench {
             return;
         }
         self.show_side(Sidebar::Extensions, window, cx);
-        self.gallery.query.update(cx, |input, cx| {
-            input.set_value(format!("@id:{id}"), window, cx)
-        });
+        self.set_extension_query(format!("@id:{id}"), window, cx);
+    }
+
+    pub(super) fn set_extension_query(
+        &mut self,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.gallery
+            .query
+            .update(cx, |input, cx| input.set_value(value, window, cx));
+        window.focus(&self.gallery.query.focus_handle(cx), cx);
         self.search_extensions(cx);
     }
 
@@ -93,7 +101,8 @@ impl Workbench {
     fn fetch_page(&mut self, offset: usize, cx: &mut Context<Self>) {
         let term = self.gallery.term(cx);
         self.gallery.error = None;
-        self.gallery.searching = !self.disable_extensions && !term.is_empty();
+        self.gallery.searching =
+            !self.disable_extensions && !term.is_empty() && ExtensionFilter::parse(&term).is_none();
         cx.notify();
         if !self.gallery.searching {
             return;
@@ -204,10 +213,20 @@ impl Workbench {
         }));
     }
 
-    pub(super) fn recommended_extensions(&self) -> Vec<&str> {
+    pub(super) fn is_recommended(&self, id: &str) -> bool {
+        self.trust.trusted
+            && self.gallery.recommendations.iter().any(|item| item == id)
+            && !self.is_installed(id)
+            && self.local_info(id).is_none()
+    }
+
+    pub(super) fn recommended_extensions(&self, terms: &str) -> Vec<&str> {
+        // IDs are normalized when loaded. Limit rows after matching so an
+        // exact search can reach suggestions beyond the first page.
         self.gallery
             .recommendations
             .iter()
+            .filter(|id| terms.split_whitespace().all(|term| id.contains(term)))
             .filter(|id| !self.is_installed(id) && self.local_info(id).is_none())
             .take(100)
             .map(String::as_str)

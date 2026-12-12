@@ -1,6 +1,7 @@
 //! Native Extensions sidebar. Searching never fetches publisher-hosted artwork.
 use super::*;
 use crate::registry::Listing;
+use crate::workbench::gallery::ExtensionFilter;
 
 pub(super) const DOWNLOAD: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4"/></svg>"#;
 
@@ -60,7 +61,7 @@ impl Workbench {
                         .mx(px(13.))
                         .text_size(px(11.))
                         .text_color(rgb(colors.dim))
-                        .child("Search terms are sent to Open VSX."),
+                        .child("Search Open VSX or type @ to filter."),
                 )
                 .when(!self.trust.trusted, |v| {
                     v.child(self.restricted_panel("Extension loading", cx))
@@ -68,6 +69,9 @@ impl Workbench {
                 .child(self.local_extensions(cx));
         }
 
+        if let Some((filter, query)) = ExtensionFilter::parse(&term) {
+            return view.child(self.filtered_extension_list(filter, query, cx));
+        }
         let count = self.gallery.results.len();
         let busy = self.gallery.searching;
         view = view.child(
@@ -373,6 +377,100 @@ impl Workbench {
             )
     }
 
+    fn recommendation_row(&self, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let id = id.to_owned();
+        let tooltip = format!("Look up {id} on Open VSX");
+        row()
+            .id(SharedString::from(format!("recommended-{id}")))
+            .h(px(26.))
+            .px(px(12.))
+            .gap(px(8.))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(colors.hover)))
+            .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+            .child(div().flex_1().min_w_0().truncate().child(id.clone()))
+            .child(icon(icons::SEARCH, 14., colors.dim))
+            .on_click(cx.listener(move |app, _, w, cx| {
+                if app.is_recommended(&id) {
+                    app.lookup_extension(&id, w, cx);
+                }
+            }))
+    }
+
+    fn filtered_extension_list(
+        &self,
+        filter: ExtensionFilter,
+        query: &str,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = theme::palette(cx);
+        if filter == ExtensionFilter::Help {
+            let mut choices = col().px(px(12.)).gap(px(4.)).child(label(filter.label()));
+            for (_, name) in ExtensionFilter::CHOICES {
+                choices = choices.child(
+                    row()
+                        .id(name)
+                        .h(px(26.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(colors.hover)))
+                        .child(name)
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            app.set_extension_query(format!("{name} "), w, cx);
+                        })),
+                );
+            }
+            return choices.child(
+                div()
+                    .text_color(rgb(colors.dim))
+                    .child("Use @id:publisher.name to search Open VSX."),
+            );
+        }
+        let ids = self.filtered_extensions(filter, query);
+        let mut list = col().child(section(filter.label(), ids.len(), colors));
+        if filter == ExtensionFilter::Recommended && !self.trust.trusted {
+            return list.child(self.restricted_panel("Workspace recommendations", cx));
+        }
+        if ids.is_empty() {
+            return list.child(
+                div()
+                    .px(px(12.))
+                    .text_color(rgb(colors.dim))
+                    .child("No matching extensions."),
+            );
+        }
+        if filter == ExtensionFilter::Recommended {
+            list = list.child(
+                div()
+                    .px(px(12.))
+                    .pb(px(4.))
+                    .text_size(px(11.))
+                    .text_color(rgb(colors.dim))
+                    .child("Select an ID or press Enter to look it up on Open VSX."),
+            );
+            for id in ids {
+                list = list.child(self.recommendation_row(id, cx));
+            }
+        } else {
+            for id in ids {
+                list = list.child(self.local_extension_row(
+                    id,
+                    self.local_info(id),
+                    self.installed_package(id),
+                    cx,
+                ));
+            }
+        }
+        col().flex_1().min_h_0().child(
+            div()
+                .id("filtered-extensions")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(list),
+        )
+    }
+
     fn local_extensions(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let mut list = col().pt(px(4.));
@@ -393,7 +491,7 @@ impl Workbench {
             .iter()
             .filter(|ext| !self.is_installed(&ext.id))
             .collect::<Vec<_>>();
-        let recommended = self.recommended_extensions();
+        let recommended = self.recommended_extensions("");
         if !session.is_empty() {
             list = list.child(section("LOADED FOR SESSION", session.len(), colors));
             for ext in session {
@@ -419,27 +517,7 @@ impl Workbench {
                         .child("Select a workspace suggestion to send its ID to Open VSX."),
                 );
             for id in recommended {
-                let id = id.to_owned();
-                let tooltip = format!("Look up {id} on Open VSX");
-                list = list.child(
-                    row()
-                        .id(SharedString::from(format!("recommended-{id}")))
-                        .h(px(26.))
-                        .px(px(12.))
-                        .gap(px(8.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(rgb(colors.hover)))
-                        .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                        .child(div().flex_1().min_w_0().truncate().child(id.clone()))
-                        .child(icon(icons::SEARCH, 14., colors.dim))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            if app.trust.trusted
-                                && app.recommended_extensions().contains(&id.as_str())
-                            {
-                                app.lookup_extension(&id, w, cx);
-                            }
-                        })),
-                );
+                list = list.child(self.recommendation_row(id, cx));
             }
         }
         let mut local = col()

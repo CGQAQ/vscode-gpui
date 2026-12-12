@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.135.0
+
+Type @ in Extensions to filter installed, enabled, disabled or recommended extensions locally. Add search terms to match names and IDs, then press Enter to open the first result. Incomplete filters stay local.
+
 ## 0.134.0
 
 Browse workspace extension recommendations in the Extensions sidebar. Trusted folders and saved workspaces contribute suggestions and exclusions. Only selecting a suggestion sends its ID to Open VSX.

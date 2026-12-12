@@ -822,6 +822,19 @@ async fn exercise(
                 assert_eq!(app.host.as_ref().unwrap().extension_roots.len(), 1);
                 assert_eq!(app.local_info(id).unwrap().version, "0.1.0");
                 assert!(app.disabled_reason(dependent).unwrap().contains(id));
+                use gallery::ExtensionFilter;
+                assert_eq!(
+                    app.filtered_extensions(ExtensionFilter::Disabled, ""),
+                    [id, dependent]
+                );
+                assert_eq!(
+                    app.filtered_extensions(ExtensionFilter::Enabled, ""),
+                    ["code-gpui.paper-theme"]
+                );
+                assert_eq!(
+                    app.filtered_extensions(ExtensionFilter::Installed, "inspector"),
+                    [id]
+                );
                 app.gallery.disabled.clear();
                 assert!(app.start_host(w, cx));
                 app.preview_local(id, w, cx);
@@ -963,22 +976,63 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_RECOMMENDATIONS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("code-gpui.paper-theme"));
         key(cx, "cmd-shift-x");
-        wait_for!(|app: &Workbench, _: &App| app.recommended_extensions() == ["local.review"]);
+        wait_for!(|app: &Workbench, _: &App| app.recommended_extensions("") == ["local.review"]);
         draw(cx, "workspace-recommendations");
         view.read_with(cx, |app, cx| {
             assert!(app.gallery.term(cx).is_empty());
             assert!(!app.gallery.searching && app.gallery.results.is_empty());
             assert!(app.gallery.installing.is_none());
         });
+        let mut suggestions = (0..100)
+            .map(|i| format!("local.other{i}"))
+            .collect::<Vec<_>>();
+        suggestions.push("local.changed".to_owned());
         fs::write(
             root.join(".vscode/extensions.json"),
-            r#"{"recommendations":["local.changed"]}"#,
+            serde_json::to_vec(&json!({"recommendations":suggestions})).unwrap(),
         )
         .unwrap();
         key(cx, "cmd-shift-x");
-        wait_for!(|app: &Workbench, _: &App| app.recommended_extensions() == ["local.changed"]);
+        wait_for!(
+            |app: &Workbench, _: &App| app.recommended_extensions("").len() == 100
+                && app.is_recommended("local.changed")
+        );
+        let filter = |cx: &mut gpui::AsyncApp, term: &str| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    app.set_extension_query(term.to_owned(), w, cx);
+                })
+                .unwrap();
+            draw(cx, "");
+            view.read_with(cx, |app, cx| {
+                assert!(!app.gallery.searching && app.gallery.results.is_empty());
+                assert_eq!(app.gallery.term(cx), term);
+            });
+        };
+        filter(cx, "@ins");
+        cx.background_executor()
+            .timer(Duration::from_millis(420))
+            .await;
+        view.read_with(cx, |app, _| {
+            assert!(!app.gallery.searching && app.gallery.error.is_none())
+        });
+        filter(cx, "@recommended CHAN");
+        view.read_with(cx, |app, _| {
+            assert_eq!(
+                app.filtered_extensions(gallery::ExtensionFilter::Recommended, "CHAN"),
+                ["local.changed"]
+            );
+        });
+        filter(cx, "@enabled paper");
+        draw(cx, "filtered-extensions");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.previewing("code-gpui.paper-theme", true));
+        key(cx, "cmd-shift-x");
+        filter(cx, "@installed code-gpui Inspector");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.previewing("code-gpui.workbench-extension", true));
         println!(
-            "Verified workspace recommendations, installed and session exclusions, idle search and refresh."
+            "Verified workspace recommendations, refresh, local filters and keyboard preview without a registry search."
         );
         return;
     }
