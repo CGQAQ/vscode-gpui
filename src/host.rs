@@ -632,6 +632,9 @@ pub enum Event {
     TriggerSuggest,
     ShowAllSymbols,
     ReopenClosedEditor,
+    EditorPicker {
+        id: String,
+    },
     Hierarchy(Box<Hierarchy>),
     HierarchyClosed {
         session: u64,

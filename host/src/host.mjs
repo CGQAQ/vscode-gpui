@@ -120,6 +120,13 @@ const acceptSuggestion = new Map([
   ['acceptSelectedSuggestion', false], ['acceptSelectedSuggestionOnEnter', false],
   ['acceptAlternativeSelectedSuggestion', true],
 ]);
+const editorPickers = new Set([
+  'workbench.action.showAllEditors', 'workbench.action.showAllEditorsByMostRecentlyUsed',
+  'workbench.action.showEditorsInActiveGroup', 'workbench.action.quickOpenPreviousRecentlyUsedEditor',
+  'workbench.action.quickOpenLeastRecentlyUsedEditor', 'workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup',
+  'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup',
+]);
+
 const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine']
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
@@ -140,6 +147,7 @@ async function execute(id, args = []) {
     return send({ type: 'smartSelect', shrink: false });
   }
   if (id === 'editor.action.smartSelect.shrink') return send({ type: 'smartSelect', shrink: true });
+  if (editorPickers.has(id)) return send({ type: 'editorPicker', id });
   if (id === 'workbench.action.reopenClosedEditor') return send({ type: 'reopenClosedEditor' });
   if (id === 'workbench.action.showAllSymbols') return send({ type: 'showAllSymbols' });
   if (id === 'workbench.action.gotoSymbol') return send({ type: 'gotoSymbol' });
@@ -227,7 +235,7 @@ const services = {
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile',
       'editor.action.formatDocument', 'editor.action.formatSelection',
-      ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing',
+      ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],

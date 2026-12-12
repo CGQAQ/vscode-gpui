@@ -132,3 +132,15 @@ test('the VS Code reopen command requests native history without replaying a sta
   assert.deepEqual(await h.next('reopenClosedEditor'), { type: 'reopenClosedEditor' });
   await h.stop();
 });
+
+test('extension commands request the native open editor lists', async t => {
+  const h = await launch(t, project(t), fixture);
+  for (const command of ['showAllEditors', 'showAllEditorsByMostRecentlyUsed', 'showEditorsInActiveGroup',
+    'quickOpenPreviousRecentlyUsedEditor', 'quickOpenLeastRecentlyUsedEditor',
+    'quickOpenPreviousRecentlyUsedEditorInGroup', 'quickOpenLeastRecentlyUsedEditorInGroup']) {
+    const id = 'workbench.action.' + command;
+    h.command(id);
+    assert.deepEqual(await h.next('editorPicker'), { type: 'editorPicker', id });
+  }
+  await h.stop();
+});

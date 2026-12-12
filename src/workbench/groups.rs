@@ -150,6 +150,7 @@ pub(super) struct Groups {
     panes: Vec<Pane>,
     pub layout: Layout,
     focused: usize,
+    recent: Vec<usize>,
 }
 
 impl Default for Groups {
@@ -158,6 +159,7 @@ impl Default for Groups {
             panes: vec![Pane::default()],
             layout: Layout::Leaf,
             focused: 0,
+            recent: Vec::new(),
         }
     }
 }
@@ -306,9 +308,47 @@ impl Groups {
         }
     }
 
+    // Keep visit order independent from pinning, drag-and-drop and layout.
+    // Only a foreground activation counts. Syncing a hidden model does not.
+    pub(super) fn visited(&mut self, ix: usize) {
+        if self.recent.first() != Some(&ix) && self.locate(ix).is_some() {
+            self.recent.retain(|entry| *entry != ix);
+            self.recent.insert(0, ix);
+        }
+    }
+
+    pub(super) fn editor_order(&self, order: super::editor_switch::Order) -> Vec<usize> {
+        use super::editor_switch::Order;
+        let mut visible = if order == Order::Group {
+            self.indices(self.focused).to_vec()
+        } else {
+            self.panes
+                .iter()
+                .flat_map(|pane| pane.indices.iter().copied())
+                .collect()
+        };
+        if order != Order::Appearance {
+            let mut rank = vec![usize::MAX; self.panes.iter().map(|p| p.indices.len()).sum()];
+            for (position, ix) in self.recent.iter().enumerate() {
+                rank[*ix] = position;
+            }
+            visible.sort_by_key(|ix| rank[*ix]);
+        }
+        visible
+    }
+
     pub(super) fn removed(&mut self, ix: usize) -> usize {
         if let Some((group, pos)) = self.locate(ix) {
             self.panes[group].remove(pos);
+            self.recent.retain_mut(|entry| {
+                if *entry == ix {
+                    return false;
+                }
+                if *entry > ix {
+                    *entry -= 1;
+                }
+                true
+            });
             for pane in &mut self.panes {
                 if let Some(preview) = &mut pane.preview
                     && *preview > ix
@@ -440,6 +480,33 @@ impl Groups {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_order_tracks_activation_and_survives_reorder_split_and_close() {
+        use crate::workbench::editor_switch::Order::*;
+        let mut g = Groups::default();
+        g.sync(4, 0);
+        for ix in [1, 2, 1, 0] {
+            g.visited(ix);
+        }
+        assert_eq!(g.editor_order(Recent), [0, 1, 2, 3]);
+        g.set_pinned(2, true);
+        assert_eq!(g.editor_order(Appearance), [2, 0, 1, 3]);
+        assert_eq!(g.editor_order(Recent), [0, 1, 2, 3]);
+        assert!(g.split_tab(1, false));
+        g.visited(1);
+        assert_eq!(g.editor_order(Group), [1]);
+        assert_eq!(g.editor_order(Appearance), [2, 0, 3, 1]);
+        assert_eq!(g.editor_order(Recent), [1, 0, 2, 3]);
+        g.removed(0);
+        assert_eq!(g.editor_order(Recent), [0, 1, 2]);
+        assert_eq!(g.editor_order(Group), [0]);
+        g.sync(4, 1);
+        g.visited(1);
+        // The fourth tab was appended in the other group before focus changed.
+        assert_eq!(g.editor_order(Group), [1, 2]);
+        assert_eq!(g.editor_order(Recent), [1, 0, 2, 3]);
+    }
 
     #[test]
     fn previews_keep_their_slot_and_stay_local_to_each_group() {

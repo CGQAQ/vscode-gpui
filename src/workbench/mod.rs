@@ -9,6 +9,7 @@ pub(crate) mod decorations;
 mod details;
 mod diagnostics;
 mod diff;
+mod editor_switch;
 mod explorer;
 mod file_icons;
 mod files;
@@ -224,8 +225,63 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("group.shiftRight", "View: Move Editor Right", ""),
     ("group.move", "View: Move Editor into Other Group", ""),
     ("group.join", "View: Join All Editor Groups", ""),
-    ("next", "View: Open Next Editor", "ctrl-tab"),
-    ("previous", "View: Open Previous Editor", "ctrl-shift-tab"),
+    (
+        "next",
+        "View: Open Next Editor",
+        if cfg!(target_os = "macos") {
+            "cmd-alt-right"
+        } else {
+            "ctrl-pagedown"
+        },
+    ),
+    (
+        "previous",
+        "View: Open Previous Editor",
+        if cfg!(target_os = "macos") {
+            "cmd-alt-left"
+        } else {
+            "ctrl-pageup"
+        },
+    ),
+    (
+        editor_switch::SHOW,
+        "File: Show All Editors by Appearance",
+        if cfg!(target_os = "macos") {
+            "cmd-alt-tab"
+        } else {
+            "cmd-k cmd-p"
+        },
+    ),
+    (
+        editor_switch::SHOW_MRU,
+        "View: Show All Editors by Most Recently Used",
+        "",
+    ),
+    (
+        editor_switch::SHOW_GROUP,
+        "View: Show Editors in Active Group by Most Recently Used",
+        "",
+    ),
+    (
+        editor_switch::PREVIOUS,
+        "View: Quick Open Previous Recently Used Editor",
+        "",
+    ),
+    (
+        editor_switch::LAST,
+        "View: Quick Open Least Recently Used Editor",
+        "",
+    ),
+    (
+        editor_switch::PREVIOUS_GROUP,
+        "View: Quick Open Previous Recently Used Editor in Group",
+        "ctrl-tab",
+    ),
+    (
+        editor_switch::LAST_GROUP,
+        "View: Quick Open Least Recently Used Editor in Group",
+        "ctrl-shift-tab",
+    ),
     ("load", "Extensions: Load Extension Directory…", ""),
     ("install", "Extensions: Install VSIX for Workspace…", ""),
     ("vsix", "Extensions: Load from VSIX…", ""),
@@ -817,6 +873,9 @@ impl Workbench {
     }
 
     fn command(&mut self, cmd: &Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor_switch_command(cmd.0, window, cx) {
+            return;
+        }
         if self.picker.is_some() {
             self.dismiss(window, cx);
         }

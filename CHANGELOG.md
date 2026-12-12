@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.99.0
+
+Hold Ctrl and press Tab to cycle through recent tabs in the active group. Release Ctrl to switch or press Escape to cancel. Open editors can also be filtered across groups in Quick Open.
+
 ## 0.98.0
 
 Set function breakpoints in Run and Debug or from an extension. The workbench remembers them across restarts, sends conditions and hit counts to supporting adapters, and reports rejected or unverified breakpoints.

@@ -714,6 +714,9 @@ impl Workbench {
             }
             Event::HierarchyCommand { id } => self.hierarchy_command(&id, window, cx),
             Event::ReopenClosedEditor => self.reopen_closed(window, cx),
+            Event::EditorPicker { id } => {
+                self.editor_switch_command(&id, window, cx);
+            }
             Event::ShowAllSymbols => self.workspace_symbols("#", window, cx),
             Event::WorkspaceSymbols { session, items } => {
                 if matches!(self.picker, Some(Picker::WorkspaceSymbols {

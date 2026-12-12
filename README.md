@@ -158,6 +158,10 @@ With a matching language extension loaded, type a trigger such as `(` in a saved
 
 ## Work in editor groups
 
+Hold **Ctrl** and press **Tab** to move through recently used editors in the active group. **Ctrl+Shift+Tab** moves the other way. Release **Ctrl** to switch or press **Escape** to cancel. To move by tab position, use **⌘⌥←** and **⌘⌥→** on macOS or **Ctrl+Page Up** and **Ctrl+Page Down** on Windows.
+
+In Quick Open, enter `edt ` to list open editors by group, `edt mru ` to sort them by recent use or `edt active ` to search only the active group. Type a file name or path after the space. These pickers are also in the **View** menu.
+
 Right-click a file in Explorer and choose **Open to the Side**. With two files open you can also press **⌘\\** to move the active tab to the right. If only one file is open, the new group starts with an untitled editor. Each file has a single editable tab and undo history. Opening an existing file to the side moves its tab.
 
 Press **⇧⌘T** or choose **File → Reopen Closed Editor** to restore a closed editor or a batch of tabs. The last 20 entries can include Settings, extension details, notebooks and custom editors. Text files and Settings persist across restarts. Unsaved untitled tabs, webview panels and diffs are excluded.

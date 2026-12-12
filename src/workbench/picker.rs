@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 
 pub(super) enum Picker {
     Commands,
+    Editors(editor_switch::Editors),
     Recent,
     Repositories(Vec<usize>),
     Branches {
@@ -81,6 +82,7 @@ impl Picker {
             Self::NewBranch(_) => "Enter a new branch name",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
+            Self::Editors(editors) => editors.prompt(),
             Self::Recent => "Search recently opened files, folders and workspaces",
             Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
             Self::DocumentSymbols { .. } => "Go to Symbol in Editor",
@@ -200,11 +202,14 @@ impl Workbench {
 
     pub(super) fn filter(&mut self, cx: &mut Context<Self>) {
         let Some(picker) = &self.picker else { return };
-        let query = self.query.read(cx).value().to_lowercase();
+        let input = self.query.read(cx).value().to_lowercase();
+        let query = match picker {
+            Picker::Editors(editors) => editors.term(&input),
+            _ => input.as_str(),
+        };
         let mut list = vec![];
         let mut add = |i, title: &str, detail: &str| {
-            let key =
-                score(title, &query).or_else(|| score(detail, &query).map(|rank| rank + 2048));
+            let key = score(title, query).or_else(|| score(detail, query).map(|rank| rank + 2048));
             if let Some(score) = key {
                 list.push(Choice {
                     glyph: None,
@@ -216,6 +221,7 @@ impl Workbench {
             }
         };
         match picker {
+            Picker::Editors(editors) => editors.choices(self, add),
             Picker::Recent => {
                 for (index, entry) in cx.global::<recent::List>().0.iter().enumerate() {
                     add(index, &entry.label(), &entry.detail());
@@ -268,7 +274,7 @@ impl Workbench {
             Picker::DocumentSymbols {
                 items: Some(items), ..
             } => {
-                let term = query.strip_prefix('@').unwrap_or(&query);
+                let term = query.strip_prefix('@').unwrap_or(query);
                 let grouped = term.starts_with(':');
                 let term = term.strip_prefix(':').unwrap_or(term).trim();
                 for (index, symbol) in items.iter().enumerate() {
@@ -407,7 +413,7 @@ impl Workbench {
             Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. }
         ) {
             list.sort_by_key(|c| c.score);
-            if picker.checked().is_none() {
+            if picker.checked().is_none() && !matches!(picker, Picker::Editors(_)) {
                 list.truncate(200);
             }
         }
@@ -459,6 +465,11 @@ impl Workbench {
             self.focus_editor(window, cx);
         }
         match picker {
+            Picker::Editors(editors) => {
+                if let Some(ix) = item.and_then(|row| editors.resolve(row, self)) {
+                    self.activate(ix, true, window, cx);
+                }
+            }
             Picker::Recent => {
                 if let Some(entry) = item
                     .and_then(|index| cx.global::<recent::List>().0.get(index))
@@ -615,12 +626,7 @@ impl Workbench {
                 "space"
                     if event.keystroke.modifiers == Default::default()
                         && self.toggle_choice(self.selected, window, cx) => {}
-                "up" | "down" if count > 0 => {
-                    self.selected =
-                        (self.selected + if key == "up" { count - 1 } else { 1 }) % count;
-                    self.choice_scroll
-                        .scroll_to_item(self.selected, ScrollStrategy::Nearest);
-                }
+                "up" | "down" if count > 0 => self.move_choice(key == "up", cx),
                 _ => return,
             }
         } else if key == "escape"

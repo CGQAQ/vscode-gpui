@@ -175,6 +175,9 @@ impl Workbench {
 
     pub(super) fn query_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.query.read(cx).value();
+        if self.editor_query(&query, window, cx) {
+            return;
+        }
         match (&self.picker, query.chars().next()) {
             (Some(Picker::Files | Picker::WorkspaceSymbols { .. }), Some('@')) => {
                 self.document_symbols(&query, window, cx)

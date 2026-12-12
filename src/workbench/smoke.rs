@@ -567,6 +567,101 @@ async fn exercise(
         println!("Verified native folding, extension regions, keyboard chords and source reveal.");
         return;
     }
+    if std::env::var_os("CODE_GPUI_EDITOR_SWITCH_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let cargo = root.join("Cargo.toml");
+        let source = root.join("src/main.rs");
+        let ctrl = |cx: &mut gpui::AsyncApp, pressed: bool| {
+            handle
+                .update(cx, |_, w, cx| {
+                    w.draw(cx).clear(cx);
+                    w.dispatch_event(
+                        gpui::PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
+                            modifiers: gpui::Modifiers {
+                                control: pressed,
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                })
+                .unwrap();
+        };
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&cargo, None, w, cx));
+                assert!(app.open_file(&source, None, w, cx));
+                assert!(app.open_file(&file, None, w, cx));
+            })
+            .unwrap();
+        ctrl(cx, true);
+        key(cx, "ctrl-tab");
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Editors(_)))
+                && a.choices.len() == 3
+                && a.choices[a.selected].title == "main.rs"
+                && a.active_path() == Some(&file)
+        );
+        key(cx, "ctrl-tab");
+        wait_for!(|a: &Workbench, _: &App| a.choices[a.selected].title == "Cargo.toml");
+        key(cx, "ctrl-shift-tab");
+        wait_for!(|a: &Workbench, _: &App| a.choices[a.selected].title == "main.rs");
+        draw(cx, "editor-switch-mru");
+        ctrl(cx, false);
+        wait_for!(|a: &Workbench, _: &App| a.picker.is_none() && a.active_path() == Some(&source));
+        ctrl(cx, true);
+        key(cx, "ctrl-shift-tab");
+        wait_for!(|a: &Workbench, _: &App| a.choices[a.selected].title == "Cargo.toml");
+        key(cx, "escape");
+        ctrl(cx, false);
+        wait_for!(|a: &Workbench, _: &App| a.picker.is_none() && a.active_path() == Some(&source));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.pin_tab(app.active, true, cx);
+                app.group_command("split", w, cx);
+                app.execute(editor_switch::SHOW_MRU);
+            })
+            .unwrap();
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Editors(_)))
+                && a.choices.len() == 3
+                && a.choices[0].title == "main.rs"
+                && a.choices[0].detail.contains("Group 2 · Active · Pinned")
+        );
+        key(cx, "escape");
+        key(cx, "cmd-p");
+        for ch in ["e", "d", "t", "space"] {
+            key(cx, ch);
+        }
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Editors(_)))
+                && a.choices.len() == 3
+                && a.choices[0].title == "notes.txt"
+                && a.choices[2].title == "main.rs"
+        );
+        draw(cx, "editor-switch-groups");
+        for ch in ["c", "a", "r", "g"] {
+            key(cx, ch);
+        }
+        wait_for!(
+            |a: &Workbench, _: &App| a.choices.len() == 1 && a.choices[0].title == "Cargo.toml"
+        );
+        key(cx, "enter");
+        wait_for!(
+            |a: &Workbench, _: &App| a.groups.focused() == 0 && a.active_path() == Some(&cargo)
+        );
+        ctrl(cx, true);
+        key(cx, "ctrl-tab");
+        wait_for!(|a: &Workbench, _: &App| a.choices.len() == 2
+            && a.choices[a.selected].title == "notes.txt");
+        ctrl(cx, false);
+        wait_for!(|a: &Workbench, _: &App| a.active_path() == Some(&file));
+        println!(
+            "Verified editor order, filtered cross-group navigation, pinning and Ctrl+Tab release/cancel."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_PREVIEW_PROBE").is_some() {
         wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
         let cargo = root.join("Cargo.toml");

@@ -39,6 +39,7 @@ impl Workbench {
             doc.preloaded = false;
         }
         self.groups.sync(self.tabs.len(), self.active);
+        self.groups.visited(self.active);
         self.sync_panels();
         self.sync_notebook_focus();
         let group = self.groups.focused();

@@ -855,6 +855,25 @@ impl Workbench {
 }
 
 impl Workbench {
+    fn tab_icon(&self, tab: &Tab, cx: &gpui::App) -> gpui::AnyElement {
+        let colors = theme::palette(cx);
+        match tab {
+            Tab::Diff(..) => icon(icons::DIFF, 16., colors.link).into_any_element(),
+            Tab::Settings(_) => icon(icons::SETTINGS_GEAR, 16., colors.link).into_any_element(),
+            Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link).into_any_element(),
+            Tab::Virtual(_) => icon(icons::PREVIEW, 16., colors.link).into_any_element(),
+            Tab::Notebook(_) => icon(icons::CODE, 16., colors.added).into_any_element(),
+            Tab::Web(_) | Tab::Custom(_) => {
+                icon(icons::PREVIEW, 16., colors.link).into_any_element()
+            }
+            Tab::Doc(doc) => self.file_icons.file(
+                doc.path.as_deref().unwrap_or(Path::new("")),
+                doc.language(),
+                cx,
+            ),
+        }
+    }
+
     fn tabs_view(&self, group: usize, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let mut tabs = row()
@@ -885,21 +904,7 @@ impl Workbench {
                 .map(|path| self.workspace.project.relative(path))
                 .filter(|p| !p.as_os_str().is_empty());
             let active = self.groups.selected(group) == Some(ix);
-            let glyph = match tab {
-                Tab::Diff(..) => icon(icons::DIFF, 16., colors.link).into_any_element(),
-                Tab::Settings(_) => icon(icons::SETTINGS_GEAR, 16., colors.link).into_any_element(),
-                Tab::Extension(_) => icon(icons::EXTENSIONS, 16., colors.link).into_any_element(),
-                Tab::Virtual(_) => icon(icons::PREVIEW, 16., colors.link).into_any_element(),
-                Tab::Notebook(_) => icon(icons::CODE, 16., colors.added).into_any_element(),
-                Tab::Web(_) | Tab::Custom(_) => {
-                    icon(icons::PREVIEW, 16., colors.link).into_any_element()
-                }
-                Tab::Doc(doc) => self.file_icons.file(
-                    doc.path.as_deref().unwrap_or(Path::new("")),
-                    doc.language(),
-                    cx,
-                ),
-            };
+            let glyph = self.tab_icon(tab, cx);
             let dirty = tab.dirty();
             tabs = tabs.child(
                 row()
@@ -1813,6 +1818,14 @@ impl Workbench {
         )
     }
 
+    fn editor_choice_icon(&self, index: usize, cx: &gpui::App) -> Option<gpui::AnyElement> {
+        let Picker::Editors(editors) = self.picker.as_ref()? else {
+            return None;
+        };
+        let ix = editors.resolve(index, self)?;
+        Some(self.tab_icon(&self.tabs[ix], cx))
+    }
+
     fn overlay(&self, picker: &Picker, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let height = (self.choices.len().min(12) * 25) as f32;
@@ -1915,6 +1928,10 @@ impl Workbench {
                                                     }),
                                             )
                                         },
+                                    )
+                                    .when_some(
+                                        this.editor_choice_icon(choice.index, cx),
+                                        |s, glyph| s.child(glyph),
                                     )
                                     .when_some(choice.glyph, |s, glyph| {
                                         s.child(icon(
@@ -2059,6 +2076,13 @@ impl Render for Workbench {
             )
             .on_action(cx.listener(Self::explorer_action))
             .capture_key_down(cx.listener(Self::capture))
+            .on_modifiers_changed(
+                cx.listener(|app, event: &gpui::ModifiersChangedEvent, w, cx| {
+                    if !event.modifiers.control {
+                        app.finish_editor_switch(w, cx);
+                    }
+                }),
+            )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
                 let hovered = !e.dragging() && this.inline_toolbar_hovered(e.position, cx);
                 this.inline.set_hovered(hovered, cx);

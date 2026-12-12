@@ -234,6 +234,19 @@ fn main() -> Result<()> {
                     item("Output", "output"),
                     item("Terminal", "terminal"),
                     MenuItem::separator(),
+                    item(
+                        "Show All Editors by Appearance",
+                        "workbench.action.showAllEditors",
+                    ),
+                    item(
+                        "Show All Editors by Most Recently Used",
+                        "workbench.action.showAllEditorsByMostRecentlyUsed",
+                    ),
+                    item(
+                        "Show Editors in Active Group",
+                        "workbench.action.showEditorsInActiveGroup",
+                    ),
+                    MenuItem::separator(),
                     item("Split Editor Right", "split"),
                     item("Split Editor Down", "split.down"),
                     item("Toggle Editor Group Layout", "group.toggleLayout"),
