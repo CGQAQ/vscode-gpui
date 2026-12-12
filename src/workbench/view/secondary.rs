@@ -1,0 +1,149 @@
+use super::*;
+
+pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M9 2v12h4l1-1V3l-1-1Z" fill="black"/></svg>"#;
+
+impl Workbench {
+    pub(super) fn secondary_sidebar(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let bar = &self.secondary;
+        let pane = self.secondary_pane();
+        let mut tabs = row()
+            .id("secondary-views")
+            .h_full()
+            .flex_1()
+            .min_w_0()
+            .overflow_x_scroll()
+            .gap(px(14.));
+        for view in &bar.views {
+            let id = view.view_id.clone();
+            let selected = Some(&id) == bar.selected.as_ref();
+            let label = if selected {
+                pane.map(|v| v.title.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&view.title)
+            } else {
+                &view.title
+            };
+            let tooltip = format!("{} · {}", view.title, view.extension_id);
+            tabs = tabs.child(
+                row()
+                    .id(SharedString::from(format!("secondary-{id}")))
+                    .h_full()
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_size(px(11.))
+                    .text_color(rgb(if selected {
+                        colors.sidebar_text
+                    } else {
+                        colors.dim
+                    }))
+                    .when(selected, |s| {
+                        s.border_b_1().border_color(rgb(colors.accent))
+                    })
+                    .hover(|s| s.text_color(rgb(colors.bright)))
+                    .child(div().max_w(px(240.)).truncate().child(label.to_uppercase()))
+                    .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                    .on_click(cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx))),
+            );
+        }
+        if bar.views.is_empty() {
+            tabs = tabs.child("SECONDARY SIDE BAR");
+        }
+        let mut actions = row().gap(px(8.)).flex_shrink_0();
+        if let Some(view) = bar
+            .views
+            .iter()
+            .find(|v| Some(&v.view_id) == bar.selected.as_ref())
+        {
+            for action in &view.actions {
+                let id = action.id.clone();
+                let title = action.title.clone();
+                actions = actions.child(
+                    div()
+                        .id(SharedString::from(id.clone()))
+                        .truncate()
+                        .max_w(px(95.))
+                        .cursor_pointer()
+                        .text_color(rgb(colors.link))
+                        .text_size(px(11.))
+                        .hover(|s| s.underline())
+                        .child(title.clone())
+                        .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                        .on_click(cx.listener(move |app, _, _, _| app.execute(&id))),
+                );
+            }
+        }
+        let header = row()
+            .h(px(35.))
+            .flex_shrink_0()
+            .pl(px(14.))
+            .pr(px(8.))
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(rgb(colors.border))
+            .child(tabs)
+            .child(actions)
+            .child(tool(
+                "secondary",
+                icons::CLOSE,
+                "Hide Secondary Side Bar",
+                cx,
+            ));
+        let mut body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
+        if let Some(pane) = pane {
+            body = body.child(pane.panel.element());
+        } else if let Some(id) = &bar.selected {
+            let id = id.clone();
+            body = body.child(
+                col()
+                    .p(px(16.))
+                    .gap(px(10.))
+                    .items_start()
+                    .child("Opening extension view…")
+                    .child(
+                        div()
+                            .id("retry-secondary")
+                            .text_color(rgb(colors.link))
+                            .cursor_pointer()
+                            .hover(|s| s.underline())
+                            .child("Retry")
+                            .on_click(
+                                cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx)),
+                            ),
+                    )
+                    .child(button("output", "Show Output", cx)),
+            );
+        } else {
+            body = body.child(
+                col()
+                    .p(px(18.))
+                    .gap(px(12.))
+                    .items_start()
+                    .child("No extensions have contributed a view to the secondary side bar.")
+                    .child(button("extensions", "Show Extensions", cx)),
+            );
+        }
+        row()
+            .items_stretch()
+            .w(px(bar.width))
+            .flex_shrink_0()
+            .min_h_0()
+            .bg(rgb(colors.sidebar))
+            .text_color(rgb(colors.sidebar_text))
+            .child(
+                div()
+                    .id("secondary-edge")
+                    .w(px(4.))
+                    .flex_shrink_0()
+                    .border_l_1()
+                    .border_color(rgb(colors.border))
+                    .cursor_col_resize()
+                    .hover(|s| s.bg(rgb(colors.accent)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|app, _, _, _| app.resizing = Some(Resize::Secondary)),
+                    ),
+            )
+            .child(col().flex_1().min_w_0().min_h_0().child(header).child(body))
+    }
+}

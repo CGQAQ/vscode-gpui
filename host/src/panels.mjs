@@ -1,8 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { SerializableObjectWithBuffers } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
 import { filePath } from './documents.mjs';
+
+// Code - OSS replaces typed arrays with references to a shared buffer list.
+// Keep the references intact and encode only the binary sections for JSON.
+function withinBudget(buffers, length) {
+  return Array.isArray(buffers) && buffers.length <= 1024 &&
+    buffers.reduce((n, buffer) => n + length(buffer), 0) <= 32 * 1024 * 1024;
+}
 
 export function createPanels({ ext, send, workspace }) {
   const panels = new Map();
@@ -15,9 +23,11 @@ export function createPanels({ ext, send, workspace }) {
     if (!reveal && panel.html === undefined) return;
     const { title, html = '', options, viewId } = panel;
     send({
-      type: 'panel', id, title, viewId, custom: panel.custom, html, enableScripts: options.enableScripts === true,
+      type: 'panel', id, title, viewId, secondary: panel.secondary, custom: panel.custom,
+      html, enableScripts: options.enableScripts === true,
       roots: (options.localResourceRoots || []).filter(uri => uri.scheme === 'file' && !uri.authority).map(filePath),
     });
+    panel.published = true;
   }
 
   function create(id, panel) {
@@ -36,11 +46,11 @@ export function createPanels({ ext, send, workspace }) {
     await panel.dispose?.();
   }
 
-  async function panelFocus({ id, sidebar = id }) {
+  async function panelFocus({ id, sidebar = id, secondary = id }) {
     focused = id;
     const states = {};
     for (const [handle, panel] of panels) {
-      const visible = handle === (panel.viewId ? sidebar : id);
+      const visible = handle === (panel.secondary ? secondary : panel.viewId ? sidebar : id);
       if (panel.viewId) {
         await ext.ExtHostWebviewViews.$onDidChangeWebviewViewVisibility(handle, visible);
       } else {
@@ -51,16 +61,16 @@ export function createPanels({ ext, send, workspace }) {
   }
 
   function reveal(id) {
-    if (panels.has(id)) send({ type: 'reveal', id });
+    if (panels.get(id)?.published) send({ type: 'reveal', id });
   }
 
-  async function showView({ viewId, title }) {
+  async function showView({ viewId, title, secondary }) {
     for (const [id, panel] of panels) if (panel.viewId === viewId) return reveal(id);
     const provider = providers.get(viewId);
     if (!provider) throw new Error('No provider registered for ' + viewId);
     const id = randomUUID();
     create(id, {
-      viewId, title, defaultTitle: title,
+      viewId, title, defaultTitle: title, secondary,
       options: { localResourceRoots: [URI.file(workspace), provider.location] },
     });
     try {
@@ -72,13 +82,16 @@ export function createPanels({ ext, send, workspace }) {
   }
 
   return {
-    showView, create, dispose, reveal, focused: () => focused,
+    showView, create, dispose, reveal, focused: () => focused, registered: viewId => providers.has(viewId),
     isViewFocused: () => !!panels.get(focused)?.viewId,
     events: {
       panelFocus,
       dispose: ({ id }) => dispose(id, false),
-      webviewMessage: ({ id, message }) => panels.has(id) &&
-        ext.ExtHostWebviews.$onMessage(id, JSON.stringify(message), new SerializableObjectWithBuffers([])),
+      webviewMessage({ id, message, buffers = [] }) {
+        if (!panels.has(id) || !withinBudget(buffers, value => typeof value === 'string' ? value.length : Infinity)) return;
+        const decoded = buffers.map(value => VSBuffer.wrap(Buffer.from(value, 'base64')));
+        return ext.ExtHostWebviews.$onMessage(id, JSON.stringify(message), new SerializableObjectWithBuffers(decoded));
+      },
     },
     services: {
       MainThreadWebviewPanels: {
@@ -106,8 +119,9 @@ export function createPanels({ ext, send, workspace }) {
         $setHtml: (id, html) => update(id, { html }),
         $setOptions: (id, options) => update(id, { options }),
         $postMessage(id, json, ...buffers) {
-          if (!panels.has(id) || buffers.length) return false;
-          send({ type: 'postMessage', id, message: JSON.parse(json) });
+          if (!panels.get(id)?.published || !withinBudget(buffers, b => 4 * Math.ceil(b.byteLength / 3))) return false;
+          const encoded = buffers.length ? buffers.map(b => Buffer.from(b.buffer).toString('base64')) : undefined;
+          send({ type: 'postMessage', id, message: JSON.parse(json), buffers: encoded });
           return true;
         },
       },

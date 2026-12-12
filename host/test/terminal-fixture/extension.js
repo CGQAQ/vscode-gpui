@@ -46,6 +46,12 @@ exports.activate = context => {
       terminal.sendText('hello');
       terminal.processId.then(pid => message({ pid }));
     }),
+    command('fixture.env', (strictEnv, cwd) => {
+      const env = context.environmentVariableCollection;
+      env.append('TEST_GPUI', '-appended');
+      env.getScoped({ workspaceFolder: vscode.workspace.workspaceFolders[0] }).replace('TEST_SCOPED', 'workspace');
+      vscode.window.createTerminal({ name: 'Environment', env: { TEST_GPUI: 'base' }, cwd, strictEnv }).show();
+    }),
     command('fixture.dispose', () => terminal.dispose()),
     vscode.window.onDidOpenTerminal(term => message({ opened: term.name })),
     vscode.window.onDidCloseTerminal(term => message({ closed: term.name, code: term.exitStatus?.code })),

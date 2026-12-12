@@ -73,6 +73,21 @@ test('Process terminal delegates its PTY to the workbench and forwards PID, inpu
   await h.stop();
 });
 
+test('Environment collections affect only new non-strict process terminals within scope', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  for (const [strict, cwd, expected] of [
+    [false, p.root, { TEST_GPUI: 'base-appended', TEST_SCOPED: 'workspace' }],
+    [true, p.root, { TEST_GPUI: 'base' }],
+    [false, p.dir, { TEST_GPUI: 'base-appended' }],
+  ]) {
+    h.send({ type: 'command', id: 'fixture.env', args: [strict, cwd] });
+    assert.deepEqual((await next(h, 'open')).env, expected);
+    await next(h, 'show');
+  }
+  await h.stop();
+});
+
 test('Cancelling an extension-created CustomExecution closes the pseudoterminal and finishes the task', async t => {
   const h = await launch(t, project(t), fixture);
   h.command('fixture.watch');

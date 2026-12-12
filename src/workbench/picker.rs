@@ -115,7 +115,15 @@ impl Workbench {
             self.dismiss(window, cx)
         }
         self.query.update(cx, |q, cx| {
-            q.set_placeholder(picker.prompt().to_string(), window, cx);
+            // GPUI shapes the placeholder as one line. Multiline details are
+            // rendered in full above the input, including workspace trust prompts.
+            let prompt = picker.prompt();
+            let hint = if prompt.contains(['\n', '\r']) {
+                ""
+            } else {
+                prompt
+            };
+            q.set_placeholder(hint.to_string(), window, cx);
             q.set_value("", window, cx);
             q.focus(window, cx);
         });

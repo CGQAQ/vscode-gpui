@@ -1,0 +1,104 @@
+//! Secondary webview containers are independent of the primary sidebar and editor.
+use super::*;
+use std::collections::HashSet;
+
+pub(super) struct Secondary {
+    pub visible: bool,
+    pub width: f32,
+    pub views: Vec<host::SecondaryView>,
+    pub selected: Option<String>,
+    pending: HashSet<String>,
+}
+
+impl Default for Secondary {
+    fn default() -> Self {
+        Self {
+            visible: false,
+            width: 390.,
+            views: Vec::new(),
+            selected: None,
+            pending: HashSet::new(),
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn secondary_pane(&self) -> Option<&WebPane> {
+        let id = self.secondary.selected.as_ref()?;
+        self.views
+            .iter()
+            .find(|view| view.secondary.as_ref() == Some(id))
+    }
+
+    pub(super) fn secondary_views(
+        &mut self,
+        views: Vec<host::SecondaryView>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.secondary.views = views;
+        if let Some(id) = &self.secondary.selected
+            && !self.secondary.views.iter().any(|v| &v.view_id == id)
+        {
+            self.secondary.selected = None;
+            self.sync_panels();
+        }
+        if self.secondary.visible && self.secondary.selected.is_none() {
+            self.set_secondary(true, w, cx);
+        }
+    }
+
+    pub(super) fn set_secondary(&mut self, visible: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.secondary.visible = visible;
+        if visible {
+            if let Some(id) = self
+                .secondary
+                .selected
+                .clone()
+                .or_else(|| self.secondary.views.first().map(|v| v.view_id.clone()))
+            {
+                self.open_secondary(&id, w, cx);
+                return;
+            }
+        } else {
+            self.focus_editor(w, cx);
+        }
+        self.sync_panels();
+        cx.notify();
+    }
+
+    pub(super) fn open_secondary(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.secondary.visible = true;
+        self.secondary.selected = Some(id.to_owned());
+        if self.secondary_pane().is_none() {
+            self.secondary.pending.insert(id.to_owned());
+            self.execute(&format!("{id}.focus"));
+        } else {
+            self.focus_secondary(w, cx);
+        }
+        self.sync_panels();
+        cx.notify();
+    }
+
+    fn focus_secondary(&self, _w: &mut Window, _cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if let Some(pane) = self.secondary_pane() {
+            _w.focus(&pane.panel.native().focus_handle(_cx), _cx);
+        }
+    }
+
+    pub(super) fn reveal_view(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.views[ix].secondary.clone() {
+            // A slow provider should not displace a more recent user selection.
+            if self.secondary.pending.remove(&id)
+                && (!self.secondary.visible || self.secondary.selected.as_ref() != Some(&id))
+            {
+                self.sync_panels();
+                return;
+            }
+            self.open_secondary(&id, w, cx);
+        } else {
+            self.show_side(Sidebar::Contributed(ix), w, cx);
+        }
+    }
+}

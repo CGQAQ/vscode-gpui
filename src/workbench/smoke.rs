@@ -1,6 +1,9 @@
 //! A real hidden macOS window, real extension host, and a disposable project.
 //! Run via cargo run --features smoke -- --smoke-test from the project root.
 use super::*;
+#[cfg(target_os = "macos")]
+#[path = "smoke/claude.rs"]
+mod claude;
 use gpui::{App, Bounds, Keystroke, TaskExt, WindowBounds, WindowOptions, px, size};
 use std::{fs, io::Write};
 use zip::{ZipWriter, write::SimpleFileOptions};
@@ -37,6 +40,11 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    #[cfg(target_os = "macos")]
+    if let Some(path) = std::env::var_os("CODE_GPUI_CLAUDE_VSIX") {
+        claude::run(project, root, path.into(), cx);
+        return;
+    }
     let vsix = project.path().join("inspector.vsix");
     sample_archive(&vsix);
     let installed = crate::installed::for_workspace(&root).unwrap();
@@ -59,6 +67,7 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/terminal-fixture"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/secondary-fixture"),
         ],
     };
     let options = WindowOptions {
@@ -311,6 +320,35 @@ async fn exercise(
     );
     view.read_with(cx, |app, _| app.execute("test.view.focus"));
     wait_for!(|a: &Workbench, _: &App| matches!(a.sidebar, Sidebar::Contributed(_)));
+    wait_for!(|a: &Workbench, _: &App| a
+        .secondary
+        .views
+        .iter()
+        .any(|v| v.view_id == "test.secondary"));
+    key(cx, "cmd-alt-b");
+    wait_for!(|a: &Workbench, _: &App| a.secondary.visible && a.secondary_pane().is_some());
+    draw(cx, "");
+    wait_for!(|a: &Workbench, _: &App| a
+        .output
+        .iter()
+        .any(|s| s.contains("Secondary view connected")));
+    let secondary_id = view.read_with(cx, |a, _| {
+        assert!(matches!(a.sidebar, Sidebar::Contributed(_)) && a.sidebar_visible);
+        a.secondary_pane().unwrap().id.clone()
+    });
+    key(cx, "cmd-alt-b");
+    wait_for!(|a: &Workbench, _: &App| !a.secondary.visible
+        && a.output
+            .iter()
+            .any(|s| s.contains("Secondary visible false")));
+    view.read_with(cx, |a, _| a.execute("test.openSidebar"));
+    wait_for!(|a: &Workbench, _: &App| a.secondary.visible
+        && a.secondary_pane().is_some_and(|p| p.id == secondary_id));
+    key(cx, "cmd-alt-b");
+    wait_for!(|a: &Workbench, _: &App| !a.secondary.visible);
+    println!(
+        "Verified independent secondary webview, messaging, toggle, and retained command reveal."
+    );
     draw(cx, "");
     wait_for!(|a: &Workbench, _: &App| a.problems.len() == 1);
     view.read_with(cx, |app, cx| {
@@ -363,6 +401,22 @@ async fn exercise(
         assert_eq!(a.tabs.len(), tab_count + 1);
         assert!(a.gallery.installing.is_none());
     });
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.preview_local("test.secondary-fixture", w, cx)
+        })
+        .unwrap();
+    wait_for!(
+        |a: &Workbench, _: &App| a.previewing("test.secondary-fixture", true)
+            && matches!(&a.tabs[a.active], Tab::Extension(page) if matches!(page.state, details::PageState::Ready{..}))
+    );
+    draw(cx, "secondary-action");
+    click(cx, 475., 171.);
+    wait_for!(|a: &Workbench, _: &App| a.secondary.visible
+        && a.secondary_pane().is_some_and(|p| p.id == secondary_id));
+    key(cx, "cmd-alt-b");
+    wait_for!(|a: &Workbench, _: &App| !a.secondary.visible);
+    println!("Verified Open in Side Bar from extension details.");
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == tab_count);
     key(cx, "cmd-shift-x");

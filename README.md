@@ -42,6 +42,14 @@ Changing extensions restarts the host and closes its panels and terminals. Close
 
 **Trust matters.** The host reports the workspace as trusted. Extensions can read files and run commands as your user. Only load extensions you trust in a workspace you trust. Browser-only bundles also run with local user privileges. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
 
+## Open the secondary side bar
+
+Open the folder where you installed the extension. Press **⇧⌘X**, select an extension such as **Claude Code for VS Code** and click **Open in Side Bar**. This action appears when the extension contributes an available webview to the secondary side bar. You can keep Explorer or Extensions open on the left.
+
+Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or show the right side. Drag its left edge to resize it. Hiding the bar keeps the view alive for the session.
+
+Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
+
 ## Build from source
 
 Use macOS with Xcode and the Metal toolchain, Rust via rustup, and Node.js 24 with npm. The project pins Rust 1.100.0. The first host build uses curl and tar to fetch and verify the pinned upstream sources.
@@ -87,7 +95,7 @@ Select **Paper** to apply it across windows. Select **Dark Modern** to restore t
 | New file / save / Save As | ⌘N / ⌘S / ⇧⌘S |
 | Find in editor / workspace | ⌘F / ⇧⌘F |
 | Explorer / Extensions | ⇧⌘E / ⇧⌘X |
-| Toggle sidebar / bottom panel | ⌘B / ⌘J |
+| Toggle primary side bar / secondary side bar / bottom panel | ⌘B / ⌥⌘B / ⌘J |
 | Toggle integrated terminal | Control and backtick |
 | Problems / Output | ⇧⌘M / ⇧⌘U |
 | Format Document / Trigger Suggest | ⇧⌥F / ⌃Space |
@@ -114,7 +122,7 @@ Language commands require a loaded extension that provides the feature for the c
 - [Tasks and extension terminals](docs/tasks.md) support JSONC workspace tasks, extension task providers, shell and process tasks, custom executions and extension-created terminals. **Tasks: Run Task** opens a review panel before execution. **⇧⌘B** filters build tasks.
 - [Native notebooks](docs/notebooks.md) use extension serializers and controllers. Use **Notebook: Open Notebook…** or **Notebook: Reopen Active File as Notebook**, then **Shift+Enter** to run the selected cell. Close notebooks before changing extensions.
 - [Custom editors](examples/custom-editors) support file selectors, Reopen Editor With, shared text documents and extension-owned binary models.
-- [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON messages, session state and theme variables. Native webviews currently require macOS.
+- [Webviews](src/webview/macos.rs) use GPUI native views with script permissions, local resource roots, JSON and binary messages, session state and theme variables. Native webviews currently require macOS.
 - [Run and Debug](examples/counter-debug) works with a trusted local debugger extension. Select a configuration with **F5** to start a session with source breakpoints, stepping, stack frames, variables and expression evaluation. The workbench never auto-starts a launch configuration.
 - Full parity still requires more workbench services, including advanced debugging, advanced task features, rich notebook outputs, OAuth callbacks, remote workspaces, full browser worker compatibility, additional menu locations, icon themes, and broader language features. Large extensions may fail to activate or call unsupported services.
 
@@ -140,6 +148,6 @@ cargo run --locked --example webview_smoke
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
 ```
 
-The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests theme selection and restoration, editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search and an interactive preview of clangd.
+The upstream test downloads checksum-pinned Microsoft samples and runs their unchanged entry points. The native smoke test creates a disposable workspace, packages the local sample as a VSIX, drives native and extension shortcuts, checks menu actions and tests theme selection and restoration, editing, formatting, saving, completions, diagnostics, hovers, navigation, rename, multi-file edits, quick fixes, search, tasks, extension terminals, a local debugging session, notebooks, custom editors, sidebar views and a panel message round trip. It renders screenshots into `target/smoke`. Set `CODE_GPUI_LIVE_REGISTRY=1` on the smoke test to include an Open VSX search and an interactive preview of clangd. On macOS, setting `CODE_GPUI_CLAUDE_VSIX` to a trusted local Claude Code VSIX opens a temporary window to check the sidebar for a sign-in screen or composer. Use a disposable profile for this check. The extension can run its bundled executable.
 
 The icons are unmodified [Microsoft Codicons](https://github.com/microsoft/vscode-codicons) from `@vscode/codicons@0.0.46-24` under [CC BY 4.0](assets/codicons/LICENSE). See also the [Code - OSS notice](host/CODE-OSS-LICENSE.txt). This is an independent project.

@@ -1,5 +1,7 @@
 // Installed by WebKit at document start, before the extension's own scripts.
 (() => {
+    const documentURL = window.location.href;
+    window.addEventListener("load", () => window.ipc.postMessage(documentURL), { once: true });
     const key = "vscode.webview.state";
     let acquired = false;
     let state;
@@ -10,28 +12,136 @@
         // Storage can be disabled. Keep state in memory for this document.
     }
 
-    Object.defineProperty(window, "acquireVsCodeApi", {
-        value() {
-            if (acquired) throw new Error("An instance of the VS Code API has already been acquired");
-            acquired = true;
-            return Object.freeze({
-                postMessage(message) {
-                    window.ipc.postMessage(JSON.stringify(message));
-                },
-                getState() {
-                    return state;
-                },
-                setState(value) {
-                    state = value;
-                    try {
-                        if (value === undefined) sessionStorage.removeItem(key);
-                        else sessionStorage.setItem(key, JSON.stringify(value));
-                    } catch {
-                        // The state stays available even when storage is disabled.
-                    }
-                    return value;
-                }
-            });
+    // Numeric tags follow Code - OSS WebviewMessageArrayBufferViewType.
+    const views = [null, Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
+        Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array];
+    const reference = "$$vscode_array_buffer_reference$$";
+    function encode(buffer) {
+        const bytes = new Uint8Array(buffer);
+        // Keep spread arguments small and encode on whole base64 triplets.
+        const chunk = 3 * 8192;
+        let base64 = "";
+        for (let i = 0; i < bytes.length; i += chunk) {
+            base64 += btoa(String.fromCharCode(...bytes.subarray(i, i + chunk)));
+        }
+        return base64;
+    }
+    function decode(encoded) {
+        const bytes = atob(encoded);
+        const array = new Uint8Array(bytes.length);
+        for (let i = 0; i < bytes.length; i++) array[i] = bytes.charCodeAt(i);
+        return array.buffer;
+    }
+    function deserialize(json, buffers) {
+        if (!buffers.length) return JSON.parse(json);
+        const decoded = buffers.map(decode);
+        return JSON.parse(json, (_, value) => {
+            if (value?.[reference] !== true || !Number.isInteger(value.index)) return value;
+            const buffer = decoded[value.index];
+            if (!buffer) return value;
+            const view = value.view;
+            if (!view) return buffer;
+            const type = Number.isInteger(view.type) && views[view.type];
+            if (!type) return value;
+            return new type(buffer, view.byteOffset, view.byteLength / type.BYTES_PER_ELEMENT);
+        });
+    }
+
+    // WKNavigationDelegate and even an entry module's load event may finish
+    // before a deferred import installs the page's message listener. Observe
+    // only the first registration, then restore the native method. Use real
+    // postMessage so WebKit supplies the actual origin and source window.
+    const deliver = window.postMessage.bind(window);
+    const original = window.addEventListener;
+    const own = Object.getOwnPropertyDescriptor(window, "addEventListener");
+    let pending = [];
+    let pendingBytes = 0;
+    let timeout;
+    function finish() {
+        if (!pending) return;
+        if (window.addEventListener === listen) {
+            if (own) Object.defineProperty(window, "addEventListener", own);
+            else delete window.addEventListener;
+        }
+        clearTimeout(timeout);
+        const messages = pending;
+        pending = null;
+        for (const [json, buffers] of messages) deliver(deserialize(json, buffers), "*");
+    }
+    function listen(type, listener) {
+        const target = this ?? window;
+        const result = original.apply(target, arguments);
+        if (target === window && type === "message" && listener) finish();
+        return result;
+    }
+    window.addEventListener = listen;
+    // Do not override the DOM's onmessage accessor. Poll that legacy path
+    // briefly only when the host has sent something before the listener.
+    function waitForHandler(deadline) {
+        if (window.onmessage || performance.now() >= deadline) finish();
+        else timeout = setTimeout(() => waitForHandler(deadline), 50);
+    }
+    Object.defineProperty(window, "__gpuiDeliver", {
+        value(url, json, buffers) {
+            if (url !== documentURL) return;
+            if (pending && window.onmessage) finish();
+            if (!pending) return deliver(deserialize(json, buffers), "*");
+            pendingBytes += json.length + buffers.reduce((sum, b) => sum + b.length, 0);
+            if (pending.length >= 1024 || pendingBytes > 64 * 1024 * 1024) {
+                finish();
+                return deliver(deserialize(json, buffers), "*");
+            }
+            pending.push([json, buffers]);
+            if (pending.length === 1) waitForHandler(performance.now() + 5000);
         }
     });
+
+    function postMessage(message) {
+        const indices = new Map();
+        const buffers = [];
+        let size = 0;
+        const json = JSON.stringify(message, (_, value) => {
+            const type = ArrayBuffer.isView(value) ? views.indexOf(value.constructor) : -1;
+            if (type < 1 && !(value instanceof ArrayBuffer)) return value;
+            const buffer = type > 0 ? value.buffer : value;
+            let index = indices.get(buffer);
+            if (index === undefined) {
+                size += Math.ceil(buffer.byteLength / 3) * 4;
+                if (buffers.length >= 1024 || size > 32 * 1024 * 1024) {
+                    throw new RangeError("Webview buffers too large");
+                }
+                index = buffers.length;
+                indices.set(buffer, index);
+                buffers.push(encode(buffer));
+            }
+            const ref = { [reference]: true, index };
+            if (type > 0) ref.view = { type, byteOffset: value.byteOffset, byteLength: value.byteLength };
+            return ref;
+        });
+        if (json !== undefined) {
+            window.ipc.postMessage('{"message":' + json + ',"buffers":' + JSON.stringify(buffers) + '}');
+        }
+    }
+
+    // Like the upstream API, the factory can be wrapped by extension scripts.
+    window.acquireVsCodeApi = () => {
+        if (acquired) throw new Error("An instance of the VS Code API has already been acquired");
+        acquired = true;
+        return Object.freeze({
+            postMessage,
+            getState() {
+                return state;
+            },
+            setState(value) {
+                state = value;
+                try {
+                    if (value === undefined) sessionStorage.removeItem(key);
+                    else sessionStorage.setItem(key, JSON.stringify(value));
+                } catch {
+                    // The state stays available even when storage is disabled.
+                }
+                return value;
+            }
+        });
+    };
 })();

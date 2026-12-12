@@ -124,27 +124,37 @@ impl Workbench {
             format!("v{}", item.version)
         };
         let id = item.id.clone();
-        let mut controls = row()
-            .gap(px(15.))
-            .mt(px(5.))
-            .child(self.extension_action(page, cx))
-            .child(
-                div()
-                    .id("copy-extension-id")
-                    .cursor_pointer()
-                    .text_color(rgb(colors.link))
-                    .text_size(px(12.))
-                    .hover(|s| s.underline())
-                    .child("Copy ID")
-                    .tooltip(move |w, cx| Tooltip::new(id.clone()).build(w, cx))
-                    .on_click(cx.listener({
-                        let id = item.id.clone();
-                        move |app, _, _, cx| {
-                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.clone()));
-                            app.message("info", "Extension ID copied.", cx);
-                        }
-                    })),
-            );
+        let mut controls = row().gap(px(12.)).flex_wrap().mt(px(5.));
+        if let Some(view) = self
+            .secondary
+            .views
+            .iter()
+            .find(|v| v.extension_id.eq_ignore_ascii_case(&item.id))
+        {
+            let id = view.view_id.clone();
+            controls =
+                controls
+                    .child(action("Open in Side Bar", colors).on_click(
+                        cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx)),
+                    ));
+        }
+        controls = controls.child(self.extension_action(page, cx)).child(
+            div()
+                .id("copy-extension-id")
+                .cursor_pointer()
+                .text_color(rgb(colors.link))
+                .text_size(px(12.))
+                .hover(|s| s.underline())
+                .child("Copy ID")
+                .tooltip(move |w, cx| Tooltip::new(id.clone()).build(w, cx))
+                .on_click(cx.listener({
+                    let id = item.id.clone();
+                    move |app, _, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.clone()));
+                        app.message("info", "Extension ID copied.", cx);
+                    }
+                })),
+        );
         if self.is_installed(&item.id) {
             controls = controls.child(
                 div()

@@ -54,13 +54,15 @@ function loadExtension(root) {
     if (debuggerType?.type) events.add('onDebugResolve:' + debuggerType.type);
   }
   const views = new Map();
-  for (const view of Object.values(contributes.views ?? {}).flat()) {
-    if (!view.id) continue;
-    const command = view.id + '.focus';
-    const title = label(view.name) || view.id;
-    events.add('onView:' + view.id);
-    views.set(command, { viewId: view.id, title, tree: view.type !== 'webview' });
-    if (!commands.some(entry => entry.id === command)) commands.push({ id: command, title: 'Show ' + title });
+  for (const [container, entries] of Object.entries(contributes.views ?? {})) {
+    for (const view of many(entries)) {
+      if (!view?.id) continue;
+      const command = view.id + '.focus';
+      const title = label(view.name) || view.id;
+      events.add('onView:' + view.id);
+      views.set(command, { viewId: view.id, title, tree: view.type !== 'webview', extensionId: id, container, when: view.when });
+      if (!commands.some(entry => entry.id === command)) commands.push({ id: command, title: 'Show ' + title });
+    }
   }
   const description = {
     ...manifest,
@@ -108,12 +110,26 @@ export function setup(workspace, roots, report) {
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
   const settings = createSettings(workspace, dataDir, defaults, report);
   const allExtensions = extensions.map(entry => entry.description);
+  const views = new Map(extensions.flatMap(entry => [...entry.views]));
+  const locations = new Map();
+  for (const { contributes } of allExtensions) {
+    for (const [location, containers] of Object.entries(contributes?.viewsContainers ?? {})) {
+      for (const container of many(containers)) {
+        if (container?.id) locations.set(container.id, { location, when: container.when });
+      }
+    }
+  }
+  for (const view of views.values()) {
+    const container = locations.get(view.container);
+    view.containerWhen = container?.when;
+    if (container?.location === 'secondarySidebar' && !view.tree) view.secondary = true;
+  }
   registerModes(allExtensions, settings.configuration, languages, report);
 
   return {
     info: extensions.map(entry => entry.info),
     customEditors: extensions.flatMap(entry => entry.customEditors),
-    views: new Map(extensions.flatMap(entry => [...entry.views])),
+    views,
     languages,
     configuration: settings.configuration, settings,
     storage: {

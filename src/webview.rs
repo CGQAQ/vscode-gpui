@@ -19,6 +19,7 @@ pub use macos::Panel;
 pub enum Panel {}
 
 #[cfg(not(target_os = "macos"))]
+#[allow(dead_code)]
 impl Panel {
     pub fn new(
         _: &mut Window,
@@ -27,6 +28,17 @@ impl Panel {
         _: bool,
         _: Vec<PathBuf>,
         _: impl Fn(Value) + 'static,
+    ) -> Result<Self> {
+        anyhow::bail!("Native webview panels currently require macOS")
+    }
+
+    pub fn new_with_buffers(
+        _: &mut Window,
+        _: &mut App,
+        _: &str,
+        _: bool,
+        _: Vec<PathBuf>,
+        _: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {
         anyhow::bail!("Native webview panels currently require macOS")
     }
@@ -40,6 +52,10 @@ impl Panel {
     }
 
     pub fn post_message(&self, _: &Value) -> Result<()> {
+        match *self {}
+    }
+
+    pub fn post_message_with_buffers(&self, _: &Value, _: &[String]) -> Result<()> {
         match *self {}
     }
 }

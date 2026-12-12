@@ -1,0 +1,32 @@
+{
+  "publisher": "test",
+  "name": "secondary-fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.106.0" },
+  "main": "extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [
+        { "id": "test-sidebar", "title": "Test Sidebar", "icon": "$(layout-sidebar-right)", "when": "!test.hidden" }
+      ]
+    },
+    "views": {
+      "test-sidebar": [
+        { "type": "webview", "id": "test.secondary", "name": "Secondary view", "when": "!test.disabled" }
+      ]
+    },
+    "commands": [
+      { "command": "test.openSidebar", "title": "Open Test Sidebar" },
+      { "command": "test.sidebarAction", "title": "New Session" },
+      { "command": "test.hideSidebar", "title": "Hide View" },
+      { "command": "test.resources", "title": "Inspect extension resources" },
+      { "command": "test.external", "title": "Open external URL" },
+      { "command": "test.groups", "title": "Read Editor Groups" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "test.sidebarAction", "group": "navigation@1", "when": "view == test.secondary && test.registered" }
+      ]
+    }
+  }
+}

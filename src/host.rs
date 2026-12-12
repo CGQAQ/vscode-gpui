@@ -76,11 +76,21 @@ pub struct Extension {
     pub version: String,
     pub commands: Vec<Contribution>,
 }
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Contribution {
     pub id: String,
     pub title: String,
 }
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondaryView {
+    pub view_id: String,
+    pub extension_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub actions: Vec<Contribution>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct TreeRow {
     pub handle: String,
@@ -236,7 +246,15 @@ pub enum Event {
         dirty: bool,
         close: bool,
     },
+    SecondaryViews {
+        views: Vec<SecondaryView>,
+    },
+    SecondaryBar {
+        visible: Option<bool>,
+    },
     Panel {
+        #[serde(default)]
+        secondary: bool,
         custom: Option<Custom>,
         view_id: Option<String>,
         id: String,
@@ -248,6 +266,12 @@ pub enum Event {
     PostMessage {
         id: String,
         message: Value,
+        #[serde(default)]
+        buffers: Vec<String>,
+    },
+    OpenExternal {
+        request_id: u64,
+        url: String,
     },
     Dispose {
         id: String,

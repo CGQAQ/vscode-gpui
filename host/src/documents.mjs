@@ -1,6 +1,7 @@
 import { detectMode } from './modes.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createLanguage } from './language.mjs';
+import { createVirtualDocuments } from './virtual-documents.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
@@ -69,6 +70,7 @@ function editedText(source, edits, endOfLine) {
 
 export function createDocuments({ ext, request, send, languages, activate, report, execute }) {
   const docs = new Map();
+  const virtual = createVirtualDocuments({ ext, activate, change });
   const formatters = new Map();
   const completions = new Map();
   let active = null;
@@ -281,6 +283,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
       },
     },
     services: {
+      ...virtual.services,
       MainThreadLanguages: {
         async $changeLanguage(resource, languageId) {
           const path = filePath(resource);
@@ -297,7 +300,7 @@ export function createDocuments({ ext, request, send, languages, activate, repor
         $tokensAtPosition() {},
       },
       MainThreadDocuments: {
-        $tryOpenDocument: async uri => URI.file(await open(uri)),
+        $tryOpenDocument: async uri => uri.scheme === 'file' ? URI.file(await open(uri)) : virtual.open(uri),
         $trySaveDocument: uri => save(filePath(uri)),
       },
       MainThreadTextEditors: {

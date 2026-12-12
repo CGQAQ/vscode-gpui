@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.18.0
+
+Added a resizable secondary side bar for extension webviews. Open it with **⌥⌘B** or **Open in Side Bar** on a supported extension page. Fixed empty-window activation, multiline prompts, early webview messages and binary data transfer. Verified Claude Code 2.1.346 through its sign-in screen.
+
 ## 0.17.0
 
 Click a search result, installed extension or loaded extension to open a native details tab. Review the README, publisher, release metadata and links before installation. Open VSX previews use the listed version. Local previews work offline.

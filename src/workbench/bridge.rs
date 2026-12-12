@@ -126,6 +126,7 @@ impl Workbench {
             self.sidebar = Sidebar::Extensions;
         }
         self.views.clear();
+        self.secondary = Default::default();
         self.trees.clear();
         self.status.clear();
         for i in (0..self.tabs.len()).rev() {
@@ -180,6 +181,16 @@ impl Workbench {
                 extension,
                 operation,
             } => {
+                #[cfg(feature = "smoke")]
+                if std::env::args_os()
+                    .nth(1)
+                    .is_some_and(|arg| arg == "--smoke-test")
+                    && std::env::var_os("CODE_GPUI_CLAUDE_VSIX").is_some()
+                {
+                    // Third-party UI smoke tests never read or update the login keychain.
+                    self.reply(request_id, true, Value::Null);
+                    return Ok(());
+                }
                 if let Some(host) = &self.host {
                     let sender = host.sender.clone();
                     cx.background_spawn(async move {
@@ -189,6 +200,41 @@ impl Workbench {
                     })
                     .detach();
                 }
+            }
+            Event::OpenExternal { request_id, url } => {
+                let Some(url) = crate::registry::details::https_link(&url) else {
+                    self.reply(request_id, false, json!(false));
+                    return Ok(());
+                };
+                #[cfg(feature = "smoke")]
+                if std::env::args_os()
+                    .nth(1)
+                    .is_some_and(|arg| arg == "--smoke-test")
+                {
+                    self.reply(request_id, false, json!(false));
+                    return Ok(());
+                }
+                let Some(host) = &self.host else {
+                    return Ok(());
+                };
+                let sender = host.sender.clone();
+                let prompt = window.prompt(
+                    PromptLevel::Warning,
+                    "Allow an extension to open your browser?",
+                    Some(&url),
+                    &["Cancel", "Open Link"],
+                    cx,
+                );
+                cx.spawn_in(window, async move |_, cx| {
+                    let allowed = matches!(prompt.await, Ok(1));
+                    if allowed {
+                        let _ = cx.update(|_, cx| cx.open_url(&url));
+                    }
+                    let _ = sender.send(
+                        json!({"type":"result","requestId":request_id,"ok":allowed,"value":allowed}),
+                    );
+                })
+                .detach();
             }
             Event::Consent {
                 request_id,
@@ -414,7 +460,12 @@ impl Workbench {
                     }
                 }
             }
+            Event::SecondaryViews { views } => self.secondary_views(views, window, cx),
+            Event::SecondaryBar { visible } => {
+                self.set_secondary(visible.unwrap_or(!self.secondary.visible), window, cx)
+            }
             Event::Panel {
+                secondary,
                 custom,
                 id,
                 title,
@@ -446,19 +497,24 @@ impl Workbench {
                 } else {
                     let sender = self.host.as_ref().unwrap().sender.clone();
                     let handle = id.clone();
-                    let panel = Panel::new(
+                    let panel = Panel::new_with_buffers(
                         window,
                         cx,
                         &html,
                         enable_scripts,
                         roots.clone(),
-                        move |message| {
+                        move |message, buffers| {
                             let _ = sender.send(
-                                json!({"type":"webviewMessage","id":handle,"message":message}),
+                                json!({"type":"webviewMessage","id":handle,"message":message,"buffers":buffers}),
                             );
                         },
                     )?;
+                    #[cfg(target_os = "macos")]
+                    if secondary {
+                        panel.native().reserve_action::<Cmd>();
+                    }
                     let pane = WebPane {
+                        secondary: view_id.clone().filter(|_| secondary),
                         id,
                         title,
                         panel,
@@ -480,32 +536,41 @@ impl Workbench {
                         self.attach_custom(pane, custom, window, cx);
                     } else if view_id.is_some() {
                         self.views.push(pane);
-                        self.show_side(Sidebar::Contributed(self.views.len() - 1), window, cx);
+                        self.reveal_view(self.views.len() - 1, window, cx);
                     } else {
                         self.tabs.push(Tab::Web(pane));
                         self.activate(self.tabs.len() - 1, false, window, cx);
                     }
                 }
             }
-            Event::PostMessage { id, message } => {
+            Event::PostMessage {
+                id,
+                message,
+                buffers,
+            } => {
                 if let Some(view) = self.views.iter().find(|v| v.id == id) {
-                    view.panel.post_message(&message)?;
+                    view.panel.post_message_with_buffers(&message, &buffers)?;
                 } else if let Some(ix) = self.panel_index(&id)
                     && let Some(view) = self.tabs[ix].pane()
                 {
-                    view.panel.post_message(&message)?;
+                    view.panel.post_message_with_buffers(&message, &buffers)?;
                 }
             }
             Event::Reveal { id } => {
                 if let Some(ix) = self.views.iter().position(|v| v.id == id) {
-                    self.show_side(Sidebar::Contributed(ix), window, cx);
+                    self.reveal_view(ix, window, cx);
                 } else if let Some(ix) = self.panel_index(&id) {
                     self.activate(ix, false, window, cx);
                 }
             }
             Event::Dispose { id } => {
                 if let Some(ix) = self.views.iter().position(|v| v.id == id) {
-                    self.views.remove(ix);
+                    let view = self.views.remove(ix);
+                    if view.secondary.is_some() && self.secondary.selected == view.secondary {
+                        self.secondary.selected = None;
+                        self.secondary.visible = false;
+                        self.focus_editor(window, cx);
+                    }
                     if let Sidebar::Contributed(active) = self.sidebar {
                         self.sidebar = if active == ix {
                             Sidebar::Explorer
@@ -540,7 +605,13 @@ impl Workbench {
             Sidebar::Tree(ix) if self.sidebar_visible => Some(&self.trees[ix].0.id),
             _ => None,
         };
-        self.send(json!({"type":"panelFocus","id":id,"sidebar":side,"tree":tree}));
+        let secondary = self
+            .secondary_pane()
+            .filter(|_| self.secondary.visible)
+            .map(|v| &v.id);
+        self.send(
+            json!({"type":"panelFocus","id":id,"sidebar":side,"tree":tree,"secondary":secondary}),
+        );
     }
 
     pub(super) fn panel_index(&self, key: &str) -> Option<usize> {

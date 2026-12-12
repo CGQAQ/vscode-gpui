@@ -15,6 +15,7 @@ mod menus;
 mod notebook;
 mod picker;
 mod reload;
+mod secondary;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
 mod tasks;
@@ -70,6 +71,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "View: Toggle Primary Side Bar Visibility",
         "cmd-b",
     ),
+    ("secondary", "View: Toggle Secondary Side Bar", "cmd-alt-b"),
     ("refresh", "File: Refresh Explorer", ""),
     ("problems", "View: Show Problems", "cmd-shift-m"),
     ("output", "View: Show Output", "cmd-shift-u"),
@@ -137,7 +139,15 @@ enum Bottom {
     Terminal,
 }
 
+#[derive(Clone, Copy)]
+enum Resize {
+    Primary,
+    Secondary,
+    Bottom,
+}
+
 struct WebPane {
+    secondary: Option<String>,
     id: String,
     title: String,
     panel: Panel,
@@ -202,7 +212,8 @@ pub struct Workbench {
     bottom: Bottom,
     bottom_visible: bool,
     bottom_height: f32,
-    resizing: Option<bool>,
+    secondary: secondary::Secondary,
+    resizing: Option<Resize>,
     terminal: Option<Entity<Terminal>>,
     tasks: tasks::Tasks,
     terminals: terminals::Terminals,
@@ -294,6 +305,7 @@ impl Workbench {
             bottom: Bottom::Terminal,
             bottom_visible: false,
             bottom_height: 245.,
+            secondary: Default::default(),
             resizing: None,
             terminal: None,
             tasks: Default::default(),
@@ -487,6 +499,7 @@ impl Workbench {
                     self.run_search(cx);
                 }
             }
+            "secondary" => self.set_secondary(!self.secondary.visible, window, cx),
             "sidebar" => {
                 self.sidebar_visible = !self.sidebar_visible;
                 self.sync_panels();

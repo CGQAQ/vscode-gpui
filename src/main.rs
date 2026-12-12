@@ -180,6 +180,7 @@ fn main() -> Result<()> {
                     item("Terminal", "terminal"),
                     MenuItem::separator(),
                     item("Toggle Primary Side Bar", "sidebar"),
+                    item("Toggle Secondary Side Bar", "secondary"),
                     item("Toggle Panel", "panel"),
                     item("Word Wrap", "wrap"),
                 ]),

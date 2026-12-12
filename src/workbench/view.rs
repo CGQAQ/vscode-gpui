@@ -1,6 +1,7 @@
 mod debug;
 mod extension;
 mod gallery;
+mod secondary;
 use super::*;
 use gpui::{
     Div, FontWeight, MouseButton, MouseMoveEvent, Stateful, WindowControlArea, div, px, relative,
@@ -163,7 +164,16 @@ impl Workbench {
                         "Toggle Primary Side Bar",
                         cx,
                     ))
-                    .child(tool("panel", icons::LAYOUT_PANEL, "Toggle Panel", cx)),
+                    .child(tool("panel", icons::LAYOUT_PANEL, "Toggle Panel", cx))
+                    .child(
+                        tool(
+                            "secondary",
+                            secondary::ICON,
+                            "Toggle Secondary Side Bar",
+                            cx,
+                        )
+                        .when(self.secondary.visible, |s| s.bg(rgb(colors.hover))),
+                    ),
             )
     }
 
@@ -249,6 +259,7 @@ impl Workbench {
             .views
             .iter()
             .enumerate()
+            .filter(|(_, view)| view.secondary.is_none())
             .map(|(ix, view)| (Sidebar::Contributed(ix), view.title.clone(), icons::PREVIEW));
         let trees =
             self.trees.iter().enumerate().map(|(ix, (tree, _))| {
@@ -366,7 +377,7 @@ impl Workbench {
                     .hover(|s| s.bg(rgb(colors.accent)))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _, _, _| this.resizing = Some(true)),
+                        cx.listener(|this, _, _, _| this.resizing = Some(Resize::Primary)),
                     ),
             )
     }
@@ -1053,7 +1064,7 @@ impl Workbench {
                     .hover(|s| s.bg(rgb(colors.accent)))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _, _, _| this.resizing = Some(false)),
+                        cx.listener(|this, _, _, _| this.resizing = Some(Resize::Bottom)),
                     ),
             )
     }
@@ -1188,6 +1199,17 @@ impl Workbench {
         {
             picker_view = picker_view.child(div().pb(px(6.)).child(title.clone()));
         }
+        if picker.prompt().contains(['\n', '\r']) {
+            picker_view = picker_view.child(
+                div()
+                    .id("picker-details")
+                    .max_h(px(170.))
+                    .overflow_y_scroll()
+                    .pb(px(8.))
+                    .text_color(rgb(colors.text))
+                    .child(picker.prompt().to_owned()),
+            );
+        }
         picker_view = picker_view.child(
             row()
                 .gap(px(3.))
@@ -1272,9 +1294,22 @@ impl Render for Workbench {
         self.bottom_height = self
             .bottom_height
             .min((f32::from(size.height) - 215.).max(95.));
+        let available = f32::from(size.width) - 48.;
+        let right_min = if self.secondary.visible { 260. } else { 0. };
         self.sidebar_width = self
             .sidebar_width
-            .min((f32::from(size.width) - 380.).max(155.));
+            .min((available - 315. - right_min).max(155.));
+        if self.secondary.visible {
+            let left = if self.sidebar_visible {
+                self.sidebar_width
+            } else {
+                0.
+            };
+            self.secondary.width = self
+                .secondary
+                .width
+                .min((available - left - 315.).max(right_min));
+        }
         col()
             .id("workbench")
             .size_full()
@@ -1295,11 +1330,19 @@ impl Render for Workbench {
                         this.resizing = None;
                         return;
                     }
-                    if side {
-                        this.sidebar_width = (f32::from(e.position.x) - 48.).max(155.)
-                    } else {
-                        this.bottom_height =
-                            (f32::from(window.viewport_size().height - e.position.y) - 22.).max(95.)
+                    match side {
+                        Resize::Primary => {
+                            this.sidebar_width = (f32::from(e.position.x) - 48.).max(155.)
+                        }
+                        Resize::Bottom => {
+                            this.bottom_height =
+                                (f32::from(window.viewport_size().height - e.position.y) - 22.)
+                                    .max(95.)
+                        }
+                        Resize::Secondary => {
+                            this.secondary.width =
+                                f32::from(window.viewport_size().width - e.position.x).max(260.)
+                        }
                     }
                     cx.notify();
                 }
@@ -1324,7 +1367,10 @@ impl Render for Workbench {
                             .min_h_0()
                             .child(self.editor_view(cx))
                             .when(self.bottom_visible, |s| s.child(self.bottom_view(cx))),
-                    ),
+                    )
+                    .when(self.secondary.visible, |s| {
+                        s.child(self.secondary_sidebar(cx))
+                    }),
             )
             .child(self.status_bar(cx))
             .when_some(self.toast.as_ref(), |s, (level, text)| {

@@ -1,5 +1,6 @@
 import { createPanels } from './panels.mjs';
 import { filePath } from './documents.mjs';
+import { URI } from 'vs/base/common/uri.js';
 
 function quickOpen({ request, ext, send }) {
   const waiting = new Map();
@@ -72,13 +73,34 @@ function diagnostics(send) {
 export function createUI({ ext, request, send, log, workspace }) {
   const channels = new Map();
   const panels = createPanels({ ext, send, workspace });
+  const handlers = new Map();
+  async function openExternal(resource, original) {
+    if (resource.scheme !== 'https' || !resource.authority) return false;
+    const url = original || URI.revive(resource).toString();
+    const target = URL.parse(url);
+    if (target?.protocol !== 'https:' || target.username || target.password) return false;
+    return (await request({ type: 'openExternal', url })).ok;
+  }
   return {
-    panels,
+    panels, openExternal,
     events: panels.events,
     showView: panels.showView,
     isViewFocused: panels.isViewFocused,
     services: {
       ...panels.services,
+      MainThreadWindow: {
+        $getInitialState: () => ({ isFocused: true, isActive: true }),
+        $asExternalUri: uri => uri,
+        $openUri: openExternal,
+      },
+      MainThreadUrls: {
+        $registerUriHandler(handle, extensionId) { handlers.set(handle, extensionId.value.toLowerCase()); },
+        $unregisterUriHandler(handle) { handlers.delete(handle); },
+        $createAppUri(uri) {
+          if (![...handlers.values()].includes(uri.authority?.toLowerCase())) throw new Error('No URI handler registered');
+          return uri;
+        },
+      },
       MainThreadQuickOpen: quickOpen({ request, ext, send }),
       MainThreadDiagnostics: diagnostics(send),
       MainThreadMessageService: {
@@ -108,7 +130,10 @@ export function createUI({ ext, request, send, log, workspace }) {
         $update() {},
       },
       MainThreadLogger: {
-        $createLogger() {}, $registerLogger() {}, $deregisterLogger() {}, $flush() {}, $setVisibility() {},
+        $createLogger(resource, options) {
+          if (options?.extensionId && options.name) channels.set(resource.path, options.name);
+        },
+        $registerLogger() {}, $deregisterLogger(resource) { channels.delete(resource.path); }, $flush() {}, $setVisibility() {},
         $log(resource, entries) {
           const channel = channels.get(resource.path);
           for (const [level, text] of entries) {

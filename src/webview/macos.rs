@@ -10,9 +10,35 @@ use std::{
     sync::Arc,
 };
 use wry::{
-    NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder, WebViewExtMacOS,
+    NewWindowResponse, WebView, WebViewBuilder, WebViewExtMacOS,
     http::{Method, Response, Uri},
 };
+
+const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_BUFFER_BYTES: usize = 32 * 1024 * 1024;
+const MAX_BUFFERS: usize = 1024;
+
+#[derive(serde::Deserialize)]
+struct Envelope {
+    message: Value,
+    #[serde(default)]
+    buffers: Vec<String>,
+}
+
+// Code - OSS represents typed arrays as references to a list of shared
+// buffers. The workbench carries each backing buffer as base64 on its JSON pipe.
+fn valid_buffers(buffers: &[String]) -> bool {
+    buffers.len() <= MAX_BUFFERS
+        && buffers.iter().map(String::len).sum::<usize>() <= MAX_BUFFER_BYTES
+        && buffers.iter().all(|value| {
+            let data = value.trim_end_matches('=');
+            value.len().is_multiple_of(4)
+                && value.len() - data.len() <= 2
+                && data
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
+        })
+}
 
 pub struct Panel {
     native: NativeView,
@@ -29,6 +55,7 @@ struct Page {
     html: String,
     ready: bool,
     pending: Vec<String>,
+    pending_bytes: usize,
     theme: Option<String>,
 }
 
@@ -39,6 +66,7 @@ fn theme_script(cx: &App) -> Option<String> {
 }
 
 impl Panel {
+    #[allow(dead_code)] // Convenience API for JSON-only panels.
     pub fn new(
         window: &mut Window,
         cx: &mut App,
@@ -46,6 +74,24 @@ impl Panel {
         enable_scripts: bool,
         roots: Vec<PathBuf>,
         on_message: impl Fn(Value) + 'static,
+    ) -> Result<Self> {
+        Self::new_with_buffers(
+            window,
+            cx,
+            html,
+            enable_scripts,
+            roots,
+            move |message, _| on_message(message),
+        )
+    }
+
+    pub fn new_with_buffers(
+        window: &mut Window,
+        cx: &mut App,
+        html: &str,
+        enable_scripts: bool,
+        roots: Vec<PathBuf>,
+        on_message: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {
         let roots: Arc<[PathBuf]> = roots
             .iter()
@@ -93,26 +139,28 @@ impl Panel {
                 .with_initialization_script(include_str!("bridge.js"))
                 .with_ipc_handler({
                     let page = page.clone();
-                    move |request| {
-                        if request.uri() == page.borrow().url.as_str()
-                            && let Ok(message) = serde_json::from_str(request.body())
-                        {
-                            on_message(message);
-                        }
-                    }
-                })
-                .with_on_page_load_handler({
-                    let page = page.clone();
                     let browser = weak_browser.clone();
-                    move |event, url| {
-                        if !matches!(event, PageLoadEvent::Finished) || url != page.borrow().url {
+                    move |request| {
+                        if request.uri() != page.borrow().url.as_str()
+                            || request.body().len() > MAX_MESSAGE_BYTES
+                        {
                             return;
                         }
-                        // WebKit can commit a page before its scripts have installed
-                        // their message listeners. Flush only on the matching load.
+                        // Wry reports the WKWebView's current URL, even if an
+                        // earlier navigation just finished. Wait for the actual
+                        // document to echo its revision-specific URL at load.
+                        if request.body() != &page.borrow().url {
+                            if let Ok(envelope) = serde_json::from_str::<Envelope>(request.body())
+                                && valid_buffers(&envelope.buffers)
+                            {
+                                on_message(envelope.message, envelope.buffers);
+                            }
+                            return;
+                        }
                         let pending = {
                             let mut page = page.borrow_mut();
                             page.ready = true;
+                            page.pending_bytes = 0;
                             let mut pending = std::mem::take(&mut page.pending);
                             if let Some(theme) = &page.theme {
                                 pending.insert(0, theme.clone());
@@ -176,6 +224,19 @@ impl Panel {
         self.native().clone().into_any_element()
     }
 
+    /// Read a JSON-serializable result in a smoke test. Wry drops callbacks
+    /// queued before initial navigation, so report null until the page is ready.
+    #[cfg(feature = "smoke")]
+    #[allow(dead_code)] // The standalone webview example also includes this module.
+    pub fn probe(&self, js: &str, f: impl Fn(String) + Send + 'static) -> Result<()> {
+        if self.page.borrow().ready {
+            self.browser.evaluate_script_with_callback(js, f)?;
+        } else {
+            f("null".to_owned());
+        }
+        Ok(())
+    }
+
     pub fn set_html(&mut self, html: &str) -> Result<()> {
         let url = {
             let mut page = self.page.borrow_mut();
@@ -183,6 +244,7 @@ impl Panel {
             page.url = format!("vscode-resource://local/.gpui-webview/{}", page.revision);
             page.ready = false;
             page.pending.clear();
+            page.pending_bytes = 0;
             html.clone_into(&mut page.html);
             page.url.clone()
         };
@@ -190,15 +252,36 @@ impl Panel {
         Ok(())
     }
 
+    #[allow(dead_code)] // Convenience API for JSON-only panels.
     pub fn post_message(&self, message: &Value) -> Result<()> {
+        self.post_message_with_buffers(message, &[])
+    }
+
+    pub fn post_message_with_buffers(&self, message: &Value, buffers: &[String]) -> Result<()> {
         anyhow::ensure!(self.scripts, "Scripts are disabled for this webview");
+        anyhow::ensure!(
+            valid_buffers(buffers),
+            "Invalid or oversized webview buffers"
+        );
         // Parse JSON as data, even for objects containing a "__proto__" key.
         let payload = serde_json::to_string(&message.to_string())?;
-        let script = format!("window.postMessage(JSON.parse({payload}), '*')");
+        let buffers = serde_json::to_string(buffers)?;
+        let url = serde_json::to_string(&self.page.borrow().url)?;
+        let script = format!("window.__gpuiDeliver({url},{payload},{buffers})");
+        anyhow::ensure!(
+            script.len() <= MAX_MESSAGE_BYTES,
+            "Webview message too large"
+        );
         if self.page.borrow().ready {
             self.browser.evaluate_script(&script)?;
         } else {
-            self.page.borrow_mut().pending.push(script);
+            let mut page = self.page.borrow_mut();
+            anyhow::ensure!(
+                page.pending.len() < 1024 && page.pending_bytes + script.len() <= MAX_MESSAGE_BYTES,
+                "Webview message queue full"
+            );
+            page.pending_bytes += script.len();
+            page.pending.push(script);
         }
         Ok(())
     }
@@ -236,6 +319,20 @@ fn missing() -> Response<Vec<u8>> {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn validates_encoded_buffers_before_crossing_the_webview_bridge() {
+        assert!(valid_buffers(&[
+            "".into(),
+            "AQIDBA==".into(),
+            "+/8=".into()
+        ]));
+        for bad in ["A", "A===", "A=AA", "🔥", "abcd?"] {
+            assert!(!valid_buffers(&[bad.into()]));
+        }
+        assert!(!valid_buffers(&vec![String::new(); MAX_BUFFERS + 1]));
+        assert!(!valid_buffers(&["AAAA".repeat(MAX_BUFFER_BYTES / 4 + 1)]));
+    }
 
     #[test]
     fn local_resources_require_an_allowed_canonical_path() {

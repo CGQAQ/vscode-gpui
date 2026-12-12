@@ -13,6 +13,7 @@ const api = new Map([
   ['_executeImplementationProvider', 'implementation'], ['_executeTypeDefinitionProvider', 'typeDefinition'],
   ['_executeDeclarationProvider', 'declaration'], ['_executeReferenceProvider', 'references'],
   ['_executeDocumentRenameProvider', 'renameSymbol'],
+  ['_executeLinkProvider', 'links'],
 ]);
 
 export function createLanguage({ ext, docs, activate, send, request, execute, open, applyEdits, providers, active }) {
@@ -33,6 +34,7 @@ export function createLanguage({ ext, docs, activate, send, request, execute, op
     $registerTypeDefinitionSupport: register('typeDefinition'),
     $registerImplementationSupport: register('implementation'),
     $registerReferenceSupport: register('references'),
+    $registerDocumentLinkProvider: register('links'),
     $registerRenameSupport(handle, selector, canPrepare) {
       rename(handle, selector);
       if (canPrepare) prepareRename.add(handle);
@@ -91,6 +93,24 @@ export function createLanguage({ ext, docs, activate, send, request, execute, op
     const handles = providers(registries[feature], doc);
     const uri = URI.file(path);
     if (feature === 'renameSymbol') return renameEdits(handles, uri, pos, name);
+    if (feature === 'links') {
+      const links = [];
+      let remaining = pos ?? 0;
+      for (const handle of handles) {
+        const list = await features.$provideDocumentLinks(handle, uri, none);
+        if (!list) continue;
+        try {
+          for (const link of list.links) {
+            const resolved = !link.url && link.cacheId && remaining-- > 0
+              ? await features.$resolveDocumentLink(handle, link.cacheId, none) : undefined;
+            links.push(resolved ?? link);
+          }
+        } finally {
+          if (list.cacheId != null) await features.$releaseDocumentLinks(handle, list.cacheId);
+        }
+      }
+      return links;
+    }
     return query(feature, handles, uri, pos, none);
   }
 

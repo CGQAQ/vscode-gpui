@@ -43,7 +43,7 @@ function setting(configuration, key, language) {
   }
 }
 
-export function createMenus({ info, init, configuration, send, activeDocument }) {
+export function createMenus({ info, init, configuration, send, activeDocument, views }) {
   const custom = new Map();
   const expressions = new Map();
   const commands = new Map(info.flatMap(ext => ext.commands.map(c => [c.id, c.title])));
@@ -68,7 +68,8 @@ export function createMenus({ info, init, configuration, send, activeDocument })
       if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when });
     }
   }
-  let last;
+  let last, publishedViews;
+  const visibleViews = new Set();
   const active = () => {
     const doc = activeDocument();
     return [doc?.path, doc?.languageId];
@@ -110,19 +111,20 @@ export function createMenus({ info, init, configuration, send, activeDocument })
         },
       };
     });
-    function mask(raw) {
+    function mask(raw, viewId) {
       if (raw == null || raw === '') return 0xffff;
       if (typeof raw !== 'string') return 0;
-      if (masks.has(raw)) return masks.get(raw);
+      if (!viewId && masks.has(raw)) return masks.get(raw);
       if (!expressions.has(raw)) expressions.set(raw, ContextKeyExpr.deserialize(raw));
       const expr = expressions.get(raw);
       let result = 0;
       if (expr) {
         for (const [i, context] of contexts.entries()) {
-          if (expr.evaluate(context)) result |= 1 << i;
+          const scoped = viewId ? { getValue: key => key === 'view' ? viewId : context.getValue(key) } : context;
+          if (expr.evaluate(scoped)) result |= 1 << i;
         }
       }
-      masks.set(raw, result);
+      if (!viewId) masks.set(raw, result);
       return result;
     }
     const enabled = id => mask(enablement.get(id));
@@ -155,6 +157,27 @@ export function createMenus({ info, init, configuration, send, activeDocument })
       const visible = entries.length ? entries.reduce((m, entry) => m | mask(entry.when), 0) : 0xffff;
       palette[id] = visible & enabled(id);
     }
+    const secondary = [];
+    visibleViews.clear();
+    for (const [id, view] of views) {
+      const { viewId, title, extensionId } = view;
+      const visible = mask(view.containerWhen) & mask(view.when);
+      palette[id] &= visible;
+      if (!visible) continue;
+      visibleViews.add(view);
+      if (!view.secondary) continue;
+      const actions = (menus.get('view/title') ?? [])
+        .filter(entry => entry?.command && commands.has(entry.command) && parseGroup(entry.group).group === 'navigation'
+          && (mask(entry.when, viewId) & mask(enablement.get(entry.command), viewId) & visible))
+        .map(entry => ({ id: entry.command, title: commands.get(entry.command), ...parseGroup(entry.group) }))
+        .sort(compare).map(({ id, title }) => ({ id, title }));
+      secondary.push({ viewId, title, extensionId, actions: actions.length ? actions : undefined });
+    }
+    const serialized = JSON.stringify(secondary);
+    if (publishedViews !== serialized) {
+      publishedViews = serialized;
+      send({ type: 'secondaryViews', views: secondary });
+    }
     send({
       type: 'menus', explorer: menus.has('explorer/context'), path, palette, editor: build('editor/context'), title: build('editor/title'),
       bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: mask(when) & enabled(id) })),
@@ -162,6 +185,18 @@ export function createMenus({ info, init, configuration, send, activeDocument })
   }
 
   return {
+    findView(id) {
+      if (views.has(id)) {
+        const view = views.get(id);
+        if (!visibleViews.has(view)) throw new Error('View is unavailable: ' + view.viewId);
+        return view;
+      }
+      if (id.startsWith('workbench.view.extension.')) {
+        const view = [...visibleViews].find(view => 'workbench.view.extension.' + view.container === id);
+        if (!view) throw new Error('View container is unavailable: ' + id);
+        return view;
+      }
+    },
     refresh: () => refresh(),
     explorer: event => refresh(event),
     changed() {

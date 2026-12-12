@@ -52,7 +52,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const timer = ['pick', 'consent', 'secret', 'taskConfirm'].includes(message.type) ? undefined : setTimeout(finish, 30000);
+    const timer = ['pick', 'consent', 'secret', 'taskConfirm', 'openExternal'].includes(message.type) ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => finish());
     requests.set(requestId, finish);
     send({ ...message, requestId });
@@ -82,7 +82,7 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
-const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument });
+const menus = createMenus({ info, init, configuration, send, activeDocument: docs.activeDocument, views });
 const terminals = createTerminals({ ext, send, dispatch, workspace, report });
 const tasks = createTasks({ ext, activate, workspace, terminals, extensions: init.extensions.allExtensions,
   activeFile: docs.activeFile, send, request, report, dispatch });
@@ -93,10 +93,13 @@ const commands = new Set();
 const declared = info.flatMap(extension => extension.commands.map(command => command.id));
 async function execute(id, args = []) {
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
+  if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
+  if (id === 'workbench.action.toggleAuxiliaryBar') return send({ type: 'secondaryBar' });
   if (docs.api.has(id)) return docs.runApi(id, args);
-  if (views.has(id)) {
-    const view = views.get(id);
-    await activate('onView:' + view.viewId);
+  const view = menus.findView(id);
+  if (view) {
+    // A provider may itself request focus from inside its activation callback.
+    if (!ui.panels.registered(view.viewId)) await activate('onView:' + view.viewId);
     return view.tree ? trees.show(view.viewId) : ui.showView(view);
   }
   if (id === 'workbench.action.files.save') {
@@ -107,7 +110,10 @@ async function execute(id, args = []) {
     return custom.open({ path: filePath(args[0]), viewType: args[1] });
   }
   if (id === 'editor.action.formatDocument') return docs.format();
-  if (id === 'vscode.open' || id === '_workbench.open') return custom.open({ path: filePath(args[0]) });
+  if (id === 'vscode.open' || id === '_workbench.open') {
+    if (args[0]?.scheme === 'https') return ui.openExternal(args[0]);
+    return custom.open({ path: filePath(args[0]) });
+  }
   if (id === 'setContext' || id === '_setContext') return menus.setContext(...args);
   if (id === 'workbench.action.tasks.runTask') return tasks.choose(undefined, args[0]);
   if (id === 'workbench.action.tasks.build') return tasks.choose('build');
@@ -144,7 +150,9 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
-    $getCommands: () => [...new Set([...commands, ...declared])],
+    $getCommands: () => [...new Set([...commands, ...declared,
+      ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
+      'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar'])],
     $fireCommandActivationEvent: id => activate('onCommand:' + id),
     $executeCommand: (id, args) => execute(id, args?.value ?? args),
   },
@@ -173,8 +181,6 @@ const services = {
   MainThreadConsole: { $logExtensionHostMessage: event => { log(event.arguments); } },
   MainThreadErrors: { $onUnexpectedError: report },
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
-  MainThreadWindow: { $getInitialState: () => ({ isFocused: true, isActive: true }) },
-  MainThreadFileSystem: { $ensureActivation() {} }, // The Node host supplies local fs.
   // Registration notifications sent by the host at startup.
   MainThreadLanguageModelTools: { $getTools: () => [] },
   MainThreadDebugService: debug.service,
@@ -198,6 +204,9 @@ const host = new ExtensionHostMain({
 }, null);
 
 await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
+// Extensions may wait for the active editor group during activation, before
+// the workbench has opened its first document.
+await ext.ExtHostEditorTabs.$acceptEditorTabModel([{ groupId: 1, viewColumn: 0, isActive: true, tabs: [] }]);
 settings.start(ext.ExtHostConfiguration, () => { menus.refresh(); themes.refresh(); });
 await themes.initialize();
 const profile = { profileName: 'Default', path: process.env.SHELL || '/bin/sh', isDefault: true };

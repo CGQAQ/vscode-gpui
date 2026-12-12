@@ -42,17 +42,17 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, the native picker, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
 | UI | Notifications, action prompts, single-choice quick picks, plain text input, status items and output |
 | [Tasks](../docs/tasks.md) | JSONC workspace tasks, extension providers, shell, process and custom executions, lifecycle events and cancellation |
-| Terminals | Extension-created processes and pseudoterminals, input, output, resize and lifecycle events |
+| Terminals | Extension-created processes and pseudoterminals, session-scoped environment variable collections for new processes, input, output, resize and lifecycle events |
 | Trees | Provider activation, native sidebar rows, lazy expansion, selection, command arguments, checkboxes, refresh, reveal and disposal |
 | Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain |
 | [Notebooks](../docs/notebooks.md) | Serializers, documents, editable cells, controllers, execution, cancellation and plain text output |
 | Custom editors | Local text and binary models, selectors, Reopen Editor With, save, undo and redo |
 | [Debugging](../examples/counter-debug) | One local DAP session, executable and inline adapters, initial configuration and resolution providers, descriptor and tracker factories, session events, custom requests, source breakpoints, stack frames, variables, stepping and evaluation |
-| Webviews | Panels, contributed views via `<viewId>.focus` in the sidebar, script options, local resource roots, JSON messages, visibility, reveal and disposal |
+| Webviews | Panels, contributed views via `<viewId>.focus` in either side bar, secondary view title actions, script options, local resource roots, JSON and binary messages, visibility, reveal and disposal |
 
 User settings live under `CODE_GPUI_DATA_DIR/settings.json` and workspace settings under `.vscode/settings.json`. Extensions can update both and receive configuration change events. These settings feed the extension API. Native editor preferences are separate. File watchers coalesce bursts of changes. Where recursive OS events are unavailable, a polling fallback checks up to 5,000 entries and skips `.git`, `target` and `node_modules`. Rapid changes and atomic replacements can be coalesced or classified as creates.
 
-The native bridge currently tracks one visible editor and one selection. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webview restore across restarts and binary postMessage payloads are unavailable. Output channels share one log.
+The native bridge currently tracks one visible editor and one selection. Snippets insert default text. Completion commands, additional edits and interactive tab stops are unsupported. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webviews retain state when hidden during a session. They do not restore across restarts. The host supplies an initial editor group for activation but does not yet mirror open tabs. External HTTPS links require approval. Custom URL callbacks to the app are unavailable. Output channels share one log.
 
 The [language adapter](src/language.mjs) routes provider registrations and requests through Code - OSS. Extensions can also invoke `vscode.executeHoverProvider`, `vscode.executeDefinitionProvider`, `vscode.executeDeclarationProvider`, `vscode.executeTypeDefinitionProvider`, `vscode.executeImplementationProvider`, `vscode.executeReferenceProvider` and `vscode.executeDocumentRenameProvider`. Navigation opens local files only.
 
@@ -90,8 +90,8 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `format`, `complete` | Both take `path`. Completion additionally takes `version, position` |
 | `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
 | `colorTheme` | `id, kind, persist?` updates the Code - OSS color theme and optionally saves the ID in user settings |
-| `panelFocus` | `id` is the current panel or null and `sidebar` identifies the visible contributed view. Send before `blur` or the new active document |
-| `webviewMessage`, `dispose` | `id` identifies the panel. Messages include `message` |
+| `panelFocus` | `id` is the current panel or null and `sidebar` and `secondary` identify the visible views in each side bar. Send before `blur` or the new active document |
+| `webviewMessage`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |
 | `result` | `requestId, ok, value?` replies to an open, edit, save request or picker |
 
 | From the host | Fields and behavior |
@@ -110,8 +110,11 @@ One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdo
 | `lookup` | `id?, path, version, feature, markdown?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |
 | `selection` | `path, anchor, activePosition` requests the native selection |
 | `pick` | `requestId, title?, placeholder?, initialValue?, items?`. Return the selected numeric handle, or a string when items are absent. Cancel with `ok: false` |
-| `panel` | `id, title, html, enableScripts, roots, viewId?` creates or updates a webview |
-| `postMessage`, `reveal`, `dispose` | `id` identifies the panel. Messages include `message` |
+| `secondaryViews` | `views` lists available secondary webviews with `viewId, title, extensionId, actions?` |
+| `secondaryBar` | `visible?` sets visibility or toggles the secondary side bar when omitted |
+| `openExternal` | `requestId, url` asks for approval to open an HTTPS link in the system browser |
+| `panel` | `id, title, html, enableScripts, roots, viewId?, secondary?` creates or updates a webview |
+| `postMessage`, `reveal`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |
 | `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
 | `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |
 | `debug` | `update.kind` is `state` with `name, status, reason?`, `points` with all source breakpoints, `stack` with `frames, selected`, `variables` with `parent, items`, or `output` with `text` |

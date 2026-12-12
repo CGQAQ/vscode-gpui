@@ -1,4 +1,6 @@
 import { TerminalExitReason as Reason } from 'vs/platform/terminal/common/terminal.js';
+import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
+import { relative, resolve, sep } from 'node:path';
 import { filePath } from './documents.mjs';
 
 // Code - OSS allocates a temporary UUID before its terminal-open notification.
@@ -6,6 +8,7 @@ import { filePath } from './documents.mjs';
 export function createTerminals({ ext, send, dispatch, workspace, report }) {
   const api = ext.ExtHostTerminalService;
   const entries = new Map();
+  const collections = new Map();
   let sequence = 0;
   let active;
   const emit = (term, op, data = {}) => send({ type: 'terminal', event: { id: term.id, op, ...data } });
@@ -53,13 +56,39 @@ export function createTerminals({ ext, send, dispatch, workspace, report }) {
     else term.pending.push(text);
   }
 
+  async function lookup(id) {
+    const term = entries.get(id);
+    // An extension can call show/sendText in the same turn as createTerminal.
+    if (term?.preparing) await term.preparing;
+    return term;
+  }
+
   async function open(alias, config) {
     const name = config.name || 'Terminal';
-    const term = allocate(alias, name, !!config.isExtensionCustomPtyTerminal, false);
+    const custom = !!config.isExtensionCustomPtyTerminal;
     const cwd = config.cwd && typeof config.cwd === 'object' ? filePath(config.cwd) : config.cwd || workspace;
+    const term = allocate(alias, name, custom, false);
+    const env = Object.assign(Object.create(null), config.env);
+    // Inherit only the values affected by a collection. Never mutate the host
+    // environment or send its unrelated variables over the workbench pipe.
+    if (!custom && !config.strictEnv && collections.size) {
+      const path = relative(workspace, resolve(workspace, cwd));
+      const scope = path === '..' || path.startsWith('..' + sep) ? undefined : { workspaceFolder: { index: 0 } };
+      const merged = new MergedEnvironmentVariableCollection(collections);
+      const inherited = Object.create(null);
+      for (const key of merged.getVariableMap(scope).keys()) {
+        inherited[key] = Object.hasOwn(env, key) ? env[key] : process.env[key];
+      }
+      term.preparing = merged.applyToProcessEnvironment(inherited, scope);
+      await term.preparing;
+      term.preparing = undefined;
+      for (const [key, value] of Object.entries(inherited)) {
+        if (value !== process.env[key] || Object.hasOwn(env, key)) env[key] = value;
+      }
+    }
     emit(term, 'open', { name, custom: term.custom, cwd, shell: config.shellPath,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],
-      env: config.env ?? {}, strict: !!config.strictEnv, message: config.initialText });
+      env, strict: !!config.strictEnv, message: config.initialText });
     await api.$acceptTerminalOpened(term.id, alias, name, { name });
     // The upstream listener attaches after $createTerminal resolves.
     if (term.custom) setImmediate(() => dispatch(start(term).catch(async error => {
@@ -102,15 +131,19 @@ export function createTerminals({ ext, send, dispatch, workspace, report }) {
     },
     service: {
       $registerProcessSupport() {},
+      $setEnvironmentVariableCollection(id, _persistent, entries) {
+        if (entries?.length) collections.set(id, { map: new Map(entries) });
+        else collections.delete(id);
+      },
       $createTerminal: open,
-      $dispose: id => close(entries.get(id), Reason.Extension),
-      $sendText: (id, text, execute) => input(entries.get(id), text + (execute ? '\r' : '')),
-      $show(id, preserveFocus) {
-        const term = entries.get(id);
+      $dispose: async id => close(await lookup(id), Reason.Extension),
+      $sendText: async (id, text, execute) => input(await lookup(id), text + (execute ? '\r' : '')),
+      async $show(id, preserveFocus) {
+        const term = await lookup(id);
         if (term) emit(term, term.task ? 'showTasks' : 'show', { preserveFocus: !!preserveFocus });
       },
-      $hide(id) {
-        const term = entries.get(id);
+      async $hide(id) {
+        const term = await lookup(id);
         if (term) emit(term, term.task ? 'hideTasks' : 'hide');
       },
       $sendProcessData(id, text) {
