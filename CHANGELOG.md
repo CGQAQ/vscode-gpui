@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.78.0
+
+Parse multiline compiler diagnostics in Tasks. Named and inline patterns can combine messages and locations across lines and loop over multiple findings for a single file. Matching stays separate for each output stream and build.
+
 ## 0.77.0
 
 Add, edit and refresh Watch expressions in Run and Debug. Expressions follow the selected stack frame and persist across restarts. Use Set Value on supported variables and watches while paused. The adapter controls which entries are editable.

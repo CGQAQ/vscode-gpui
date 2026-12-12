@@ -159,3 +159,134 @@ test('a named contributed watcher can reference a contributed problem pattern', 
   assert.equal((await end()).cancelled, true);
   await h.stop();
 });
+
+test('Named multiline task patterns loop with fresh ranges and messages across output batches', async t => {
+  const fixture = join(project(t).dir, 'multiline');
+  mkdirSync(fixture);
+  writeFileSync(join(fixture, 'package.json'), JSON.stringify({
+    name: 'multiline', publisher: 'test', version: '1.0.0', engines: { vscode: '^1.80.0' },
+    contributes: {
+      problemPatterns: [{ name: 'block', patterns: [
+        { regexp: '^file (.+): (.+)$', file: 1, message: 2 },
+        { regexp: '^([\\d,]+) (warning|error) (.+)$', location: 1, severity: 2, message: 3, loop: true },
+      ] }],
+      problemMatchers: [{ name: 'lint', pattern: '$block', owner: 'checker' }],
+    },
+  }));
+  const { root, h, start, end, diagnostics } = await setup(t, [
+    task('Lint', [{ base: '$lint', source: 'lint' }, '$gcc'], `
+      process.stdout.write('file a.js: usage\\r');
+      process.stderr.write('2,1 error unrelated\\n');
+      setTimeout(() => {
+        process.stdout.write('\\n3,4,3,6 warning obsolete\\n6,1 error missing\\n');
+        process.stdout.write('file b.js: syntax\\n1,2 warning extra\\n');
+        process.stdout.write('demo.c:1:2: note: done');
+      }, 250);`),
+  ], fixture);
+  await start();
+  assert.equal((await end()).code, 0);
+  const items = await diagnostics();
+  assert.deepEqual(items.map(d => [d.path, d.source, d.message, d.severity, d.line, d.character, d.endLine, d.endCharacter]), [
+    [join(root, 'a.js'), 'lint', 'usage\nobsolete', 'warn', 2, 3, 2, 5],
+    [join(root, 'a.js'), 'lint', 'usage\nmissing', 'error', 5, 0, 5, 0],
+    [join(root, 'b.js'), 'lint', 'syntax\nextra', 'warn', 0, 1, 0, 1],
+    [join(root, 'demo.c'), 'gcc', 'done', 'info', 0, 1, 0, 1],
+  ]);
+  await h.stop();
+});
+
+test('Multiline matchers recover overlapping starts and break at missing or oversized lines', async t => {
+  const { root, h, start, end, diagnostics } = await setup(t, [
+    task('Parse', [{ pattern: [
+      { regexp: '^file (.+)$', file: 1 },
+      { regexp: '^(.+)$', message: 1 },
+      { regexp: '^line (\\d+)$', line: 1 },
+    ] }, { pattern: [
+      { regexp: '^check (.+)$', file: 1, kind: 'file' },
+      { regexp: '^$' },
+      { regexp: '^notice (.+)$', message: 1 },
+    ] }], `
+      console.log('file ignored\\nbroken\\n\\nline 4');
+      console.log('file ignored\\nbroken\\n' + 'x'.repeat(4097) + '\\nline 4');
+      console.log('file old\\nfile actual\\nissue\\nline 7');
+      console.log('check config\\n\\nnotice malformed');
+      console.log('file incomplete\\nmissing last line');`),
+  ]);
+  await start();
+  await end();
+  assert.deepEqual((await diagnostics()).map(d => [d.path, d.line, d.message]), [
+    [join(root, 'actual'), 6, 'issue'], [join(root, 'config'), 0, 'malformed'],
+  ]);
+  await h.stop();
+});
+
+test('Multiline watcher state is scoped to its build, task and run', async t => {
+  const matcher = {
+    pattern: [
+      { regexp: '^file (.+)$', file: 1, kind: 'file' },
+      { regexp: '^issue (.+)$', message: 1, loop: true },
+    ],
+    background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: '^done$' },
+  };
+  const { root, h, start, end, diagnostics } = await setup(t, [{
+    ...task('Watch', matcher, `
+      const fs = require('node:fs');
+      if (fs.existsSync('ran')) {
+        console.error('issue stale\\nfile fresh\\nissue clean\\ndone');
+      } else {
+        fs.writeFileSync('ran', '');
+        console.log('begin\\nfile first\\nissue live\\ndone');
+        console.error('file old');
+        const wait = (file, run) => fs.existsSync(file) ? run() : setTimeout(() => wait(file, run), 20);
+        wait('rebuild', () => console.log('begin'));
+        wait('problems', () => console.error('issue stale\\nfile next\\nissue second\\nfile dangling'));
+        setTimeout(() => process.exit(1), 8000);
+      }`), isBackground: true,
+  }, task('Other', matcher, "console.error('issue stale\\nfile other\\nissue independent')")]);
+  await start();
+  assert.deepEqual((await diagnostics()).map(d => d.message), ['live']);
+  writeFileSync(join(root, 'rebuild'), '');
+  assert.deepEqual(await diagnostics(), []);
+  writeFileSync(join(root, 'problems'), '');
+  assert.deepEqual((await diagnostics()).map(d => d.message), ['second']);
+  h.send({ type: 'task', op: 'stop' });
+  assert.equal((await end()).cancelled, true);
+  await start(1);
+  await end();
+  assert.deepEqual((await diagnostics()).map(d => d.message), ['second', 'independent']);
+  await start();
+  await end();
+  assert.deepEqual((await diagnostics()).map(d => d.message), ['independent']);
+  assert.deepEqual((await diagnostics()).map(d => d.message), ['independent', 'clean']);
+  await h.stop();
+});
+
+test('A multiline watcher refuses invalid loops before review and errors block its dependent task', async t => {
+  const watcher = (label, loop) => ({
+    ...task(label, {
+      pattern: [
+        { regexp: '^file (.+)$', file: 1, loop },
+        { regexp: '^([0-9]+) (.+)$', line: 1, message: 2, loop: true },
+      ],
+      background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: '^ready$' },
+    }, "console.log('file app.js\\n5 missing\\nready'); setTimeout(() => {}, 8000)"),
+    isBackground: true,
+  });
+  const { h, end, diagnostics } = await setup(t, [
+    watcher('Invalid', true), watcher('Compile', false),
+    { ...task('Run', [], 'process.exit(7)'), dependsOn: 'Compile' },
+  ]);
+  h.send({ type: 'task', op: 'pick' });
+  h.result(await h.next('pick'), 0);
+  assert.match((await h.next('error')).text, /last task problem pattern can loop/);
+  h.send({ type: 'task', op: 'pick' });
+  h.result(await h.next('pick'), 2);
+  for (const name of ['Compile', 'Run']) {
+    const request = await h.next('taskConfirm');
+    assert.equal(request.name, name);
+    h.result(request, true);
+  }
+  assert.match((await end()).error, /Compile failed.*problem matcher/);
+  assert.equal((await diagnostics())[0].message, 'missing');
+  await h.stop(/Error: Only the last task problem pattern can loop/);
+});

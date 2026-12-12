@@ -23,9 +23,10 @@ const builtins = new Map([
   ['$eslint-compact', { source: 'eslint', pattern: {
     regexp: /^(.+?): line (\d+), col (\d+), (Warning|Error) - (.+)$/, severity: 4, message: 5,
   } }],
-  ['$eslint-stylish', { source: 'eslint', stylish: true, pattern: {
-    regexp: /^\s+(\d+):(\d+)\s+(warning|error)\s+(.+?)\s*$/, line: 1, column: 2, severity: 3, message: 4,
-  } }],
+  ['$eslint-stylish', { source: 'eslint', fileLocation: 'absolute', pattern: [
+    { regexp: /^\s*((?:[a-zA-Z]:[\\/]|[\\/]).+?)\s*$/, file: 1 },
+    { regexp: /^\s+(\d+):(\d+)\s+(warning|error)\s+(.+?)\s*$/, line: 1, column: 2, severity: 3, message: 4, loop: true },
+  ] }],
 ]);
 const severity = new Map([['warning', 4], ['warn', 4], ['w', 4], ['info', 2], ['i', 2],
   ['note', 2], ['message', 2], ['hint', 1], ['error', 8], ['e', 8], ['fatal error', 8]]);
@@ -36,7 +37,7 @@ const position = value => Number.isInteger(+value) && +value > 0 && +value <= 0x
 // derive from other matchers. Limit inheritance to avoid cycles in manifests.
 function definitions(extensions) {
   const matchers = new Map(builtins);
-  const patterns = new Map();
+  const patterns = new Map([...builtins].map(([name, rule]) => [name, rule.pattern]));
   for (const { contributes } of extensions) {
     for (const [kind, registry] of [['problemMatchers', matchers], ['problemPatterns', patterns]]) {
       const entries = contributes?.[kind];
@@ -60,7 +61,7 @@ function definitions(extensions) {
     if (typeof rule?.pattern === 'string') {
       const pattern = patterns.get(rule.pattern);
       if (!pattern) throw new Error('Unknown task problem pattern ' + rule.pattern.slice(0, 100));
-      rule = { ...rule, pattern };
+      rule = { ...rule, pattern: pattern.patterns ?? pattern };
     }
     return rule;
   };
@@ -75,10 +76,64 @@ function expression(value, label) {
   return new RegExp(pattern);
 }
 
+const fields = ['file', 'line', 'column', 'endLine', 'endColumn', 'location', 'severity', 'message'];
+
+function sequence(pattern) {
+  const parts = Array.isArray(pattern) ? pattern : [pattern];
+  if (!parts.length || parts.length > 16) throw new Error('Expected 1–16 lines in a task problem pattern');
+  const last = parts.length - 1;
+  const regexps = parts.map((part, i) => {
+    if (i < last && part?.loop === true) throw new Error('Only the last task problem pattern can loop');
+    if (i && part?.kind) throw new Error('Only the first task problem pattern can specify kind');
+    return expression(part, 'task problem');
+  });
+  const whole = parts[0].kind === 'file';
+  const captures = parts.map(part => {
+    // Only single-line patterns have implicit group numbers.
+    const groups = last ? part : { file: 1, line: 2, column: 3, message: whole ? 2 : 4, ...part };
+    return fields.filter(key => index(groups[key])).map(key => [key, groups[key]]);
+  });
+  if (last) {
+    const keys = new Set(captures.flat().map(([key]) => key));
+    if (!keys.has('file') || !keys.has('message') || (!whole && !keys.has('line') && !keys.has('location'))) {
+      throw new Error('Multiline task problem patterns require file, message and a location or kind "file"');
+    }
+  }
+  const streams = [[], []];
+  return {
+    whole, regexps,
+    reset() { streams[0] = []; streams[1] = []; },
+    match(matches, offset, row, stream) {
+      // Track overlapping prefixes so a mismatching sequence can still
+      // contain the start of the next one. Retain only captured fields.
+      const previous = streams[stream];
+      const next = [];
+      streams[stream] = next;
+      for (let i = last; i >= 0; i--) {
+        const match = matches[offset + i][row];
+        if (!match || (i && !previous[i])) continue;
+        const data = { ...previous[i] };
+        for (const [key, group] of captures[i]) {
+          const value = match[group]?.trim();
+          if (value == null) continue;
+          if (key === 'message' && data.message) data.message += '\n' + value;
+          else data[key] ??= value;
+        }
+        if (i === last) {
+          // Loop over the final line with the original header. Captures
+          // from one finding must never bleed into the next.
+          if (i && parts[i].loop === true) next[i] = previous[i];
+          return data;
+        }
+        next[i + 1] = data;
+      }
+    },
+  };
+}
+
 function compile(rule, workspace, cwd, layout, named) {
   if (rule.pattern == null && (rule.background || rule.watching)) return;
-  const pattern = Array.isArray(rule.pattern) && rule.pattern.length === 1 ? rule.pattern[0] : rule.pattern;
-  const regexp = expression(pattern, 'single-line task problem');
+  const pattern = sequence(rule.pattern);
   const location = rule.fileLocation;
   const [mode, directory] = Array.isArray(location) ? location : [location];
   if (typeof directory === 'string' && directory.length > 4096) throw new Error('Task problem matcher path is too long');
@@ -87,34 +142,24 @@ function compile(rule, workspace, cwd, layout, named) {
       (_, key, name) => key === 'cwd' ? cwd : name ? namedFolder(layout, name) : workspace))
     : named ? cwd : workspace;
   const source = [rule.source, rule.owner, 'task'].find(value => typeof value === 'string' && value).slice(0, 100);
-  const files = [];
   return {
-    regexp,
-    marker(match, line, stream) {
-      if (!match) {
-        if (rule.stylish && isAbsolute(line.trim())) files[stream] = line.trim();
-        return;
-      }
-      const field = (key, fallback) => {
-        const n = pattern[key] ?? fallback;
-        if (index(n)) return match[n]?.trim();
-      };
-      const file = rule.stylish ? files[stream] : field('file', 1);
-      const message = field('message', pattern.kind === 'file' ? 2 : 4);
+    ...pattern,
+    marker(data) {
+      const { file, message } = data;
       if (!file || !message || file.includes('\0') || (mode === 'absolute' && !isAbsolute(file))) return;
       const path = resolve(root, file);
       if (path.length > 4096) return;
-      const loc = field('location')?.split(',') ?? [];
-      const whole = pattern.kind === 'file';
-      const startLineNumber = whole ? 1 : position(loc[0] ?? field('line', 2));
+      const loc = data.location?.split(',') ?? [];
+      const whole = pattern.whole;
+      const startLineNumber = whole ? 1 : position(loc[0] ?? data.line);
       if (!startLineNumber) return;
-      const startColumn = whole ? 1 : position(loc[1] ?? field('column', 3)) ?? 1;
-      const endLineNumber = position(loc[2] ?? field('endLine')) ?? startLineNumber;
-      const endColumn = position(loc[3] ?? field('endColumn')) ?? startColumn;
+      const startColumn = whole ? 1 : position(loc[1] ?? data.column) ?? 1;
+      const endLineNumber = position(loc[2] ?? data.endLine) ?? startLineNumber;
+      const endColumn = position(loc[3] ?? data.endColumn) ?? startColumn;
       if (endLineNumber < startLineNumber || (endLineNumber === startLineNumber && endColumn < startColumn)) return;
       return { path, applyTo: rule.applyTo, marker: {
         startLineNumber, startColumn, endLineNumber, endColumn, message, source,
-        severity: severity.get((field('severity') || '').toLowerCase()) ?? severity.get(rule.severity) ?? 8,
+        severity: severity.get((data.severity || '').toLowerCase()) ?? severity.get(rule.severity) ?? 8,
       } };
     },
   };
@@ -122,7 +167,7 @@ function compile(rule, workspace, cwd, layout, named) {
 
 // A short line can still trigger exponential backtracking. Only static code
 // is run, with one wall-clock budget per batch, never per output line.
-const evaluate = new Script('patterns.map(pattern => lines.map(line => pattern.exec(line)))');
+const evaluate = new Script('patterns.map(pattern => lines.map(line => line == null ? null : pattern.exec(line)))');
 
 export function createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn }) {
   const owners = new Map();
@@ -165,13 +210,19 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
   };
 
   function collect(key, rules, monitors, watch) {
-    const patterns = [...rules.map(r => r.regexp), ...monitors.flatMap(m => [m.begin, m.end])];
+    const patterns = rules.flatMap(rule => rule.regexps);
+    const monitorStart = patterns.length;
+    const multiline = monitorStart > rules.length;
+    patterns.push(...monitors.flatMap(m => [m.begin, m.end]));
+    // Bound the regex result matrix even with multiple 16-line matchers.
+    const limit = Math.min(512, Math.floor(8192 / patterns.length));
     const owner = Symbol();
     const markers = new Map();
     let count = 0, timer, disabled = false, errors = false;
     // Complete lines follow arrival order, including diagnostics on stderr
     // before a readiness marker on stdout. Partial lines stay stream-local.
     const pending = ['', ''];
+    const endedCR = [false, false];
     const batch = [];
     function disable(message) {
       disabled = true;
@@ -179,19 +230,20 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
       watch?.failure(message);
     }
     function enqueue(line, stream) {
-      if (!line || line.length > 4096) return;
-      if (batch.length >= 512) {
-        // Never discard a watcher boundary among a large batch of log lines.
-        if (watch) flush();
+      if (!multiline && (!line || line.length > 4096)) return;
+      if (batch.length >= limit) {
+        // Never drop a watcher boundary or split a multiline sequence.
+        if (watch || multiline) flush();
         else batch.shift();
       }
-      batch.push({ text: stripVTControlCharacters(line), stream });
+      // Oversized lines break a sequence without running any regexp.
+      batch.push({ text: line.length <= 4096 ? stripVTControlCharacters(line) : null, stream });
     }
     function flush(final = false) {
       clearTimeout(timer);
       timer = undefined;
       if (disabled || (!watch && count >= 256)) return;
-      if (final) pending.forEach(enqueue);
+      if (final) pending.forEach((line, stream) => { if (line) enqueue(line, stream); });
       if (!batch.length || disabled) return;
       let matches;
       try {
@@ -202,21 +254,25 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         return;
       }
       const changed = new Set();
-      for (const [j, { text, stream }] of batch.entries()) {
+      for (const [j, { stream }] of batch.entries()) {
         const idle = monitors.length && !monitors.some(m => m.active);
         for (const [i, monitor] of monitors.entries()) {
-          if (matches[rules.length + 2 * i][j]) monitor.active = true;
+          if (matches[monitorStart + 2 * i][j]) monitor.active = true;
         }
         if (idle && monitors.some(m => m.active)) {
           // A fresh build replaces this task's findings only.
           if (markers.size) diagnostics.$clear(owner);
+          for (const rule of rules) rule.reset();
           markers.clear();
           changed.clear();
           errors = false;
           count = 0;
         }
-        for (const [i, rule] of rules.entries()) {
-          const item = rule.marker(matches[i][j], text, stream);
+        let offset = 0;
+        for (const rule of rules) {
+          const data = rule.match(matches, offset, j, stream);
+          offset += rule.regexps.length;
+          const item = data && rule.marker(data);
           if (!item) continue;
           const { path, applyTo, marker } = item;
           if ((applyTo === 'openDocuments' && !isOpen(path)) || (applyTo === 'closedDocuments' && isOpen(path))) continue;
@@ -229,7 +285,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         }
         let ended = false;
         for (const [i, monitor] of monitors.entries()) {
-          if (monitor.active && matches[rules.length + 2 * i + 1][j]) {
+          if (monitor.active && matches[monitorStart + 2 * i + 1][j]) {
             monitor.active = false;
             ended = true;
           }
@@ -244,11 +300,13 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     return {
       append(chunk, stream) {
         if (disabled || (!watch && count >= 256)) return;
+        if (endedCR[stream] && chunk.startsWith('\n')) chunk = chunk.slice(1);
+        endedCR[stream] = chunk.endsWith('\r');
         const parts = (pending[stream] + chunk).split(/\r\n?|\n/);
         pending[stream] = parts.pop().slice(0, 4097);
         for (const line of parts) {
           enqueue(line, stream);
-          if (disabled) return;
+          if (disabled || (!watch && count >= 256)) return;
         }
         timer ??= setTimeout(flush, 100);
       },
