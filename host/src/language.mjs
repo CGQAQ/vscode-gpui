@@ -1,6 +1,8 @@
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { Range } from 'vs/editor/common/core/range.js';
+import { createHierarchies } from './hierarchies.mjs';
+import { createEditorProviders } from './editor-providers.mjs';
 
 const none = CancellationToken.None;
 const asPosition = p => ({ lineNumber: p.line + 1, column: p.character + 1 });
@@ -9,6 +11,7 @@ const asRange = r => ({
   end: { line: r.endLineNumber - 1, character: r.endColumn - 1 },
 });
 const providerCommands = new Map([
+  ['editor.action.linkedEditing', 'linkedEditing'],
   ['_executeHoverProvider', 'hover'], ['_executeDefinitionProvider', 'definition'],
   ['_executeImplementationProvider', 'implementation'], ['_executeTypeDefinitionProvider', 'typeDefinition'],
   ['_executeDeclarationProvider', 'declaration'], ['_executeReferenceProvider', 'references'],
@@ -26,11 +29,13 @@ const providerCommands = new Map([
 
 export function createLanguage({
   ext, docs, activate, send, request, execute, open, applyEdits, providers, background,
-  workspaceSymbols, formatting, active,
+  workspaceSymbols, formatting, active, configuration, edit,
 }) {
   const api = new Map(providerCommands);
   // Some providers implement a family of commands that share registration.
-  const families = { formatting, ...background };
+  const hierarchies = createHierarchies({ ext, docs, activate, providers, active, open, send, request });
+  const editorProviders = createEditorProviders({ ext, docs, activate, providers, active, configuration, edit, request, send });
+  const families = { formatting, hierarchies, editorProviders, ...background };
   for (const [name, provider] of Object.entries(families)) {
     for (const id of provider.api ?? []) api.set(id, name);
   }
@@ -46,6 +51,8 @@ export function createLanguage({
   const rename = register('renameSymbol');
   const action = register('codeAction');
   const services = {
+    ...hierarchies.services,
+    ...editorProviders.services,
     $registerHoverProvider: register('hover'),
     $registerDefinitionSupport: register('definition'),
     $registerDeclarationSupport: register('declaration'),
@@ -64,6 +71,8 @@ export function createLanguage({
     },
   };
   function unregister(handle) {
+    hierarchies.unregister(handle);
+    editorProviders.unregister(handle);
     for (const registry of Object.values(registries)) registry.delete(handle);
     prepareRename.delete(handle);
     resolveAction.delete(handle);
@@ -107,6 +116,8 @@ export function createLanguage({
   // back to typed objects including Location, Hover and CompletionList.
   async function runApi(id, args) {
     const feature = api.get(id);
+    if (feature === 'hierarchies') return hierarchies.execute(id, ...args);
+    if (feature === 'linkedEditing') return editorProviders.linkedEditing();
     if (feature === 'workspaceSymbols') return workspaceSymbols.execute(...args);
     const [resource, pos, name] = args;
     const provider = families[feature];
@@ -206,7 +217,8 @@ export function createLanguage({
   }
 
   let preview;
-  async function language({ feature, id, path, version, position, anchor = position }) {
+  async function language({ feature, id, path, version, position, anchor = position, character }) {
+    if (feature === 'formatOnType') return editorProviders.typed(path, version, position, character);
     const doc = docs.get(path);
     const current = () => active() === path && docs.get(path)?.version === version;
     const reply = { type: 'lookup', id, feature, path, version };

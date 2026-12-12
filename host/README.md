@@ -63,6 +63,10 @@ For [web extensions](https://code.visualstudio.com/api/extension-guides/web-exte
 
 Other gaps include remote hosts, additional menu locations and context keys, tree drag and drop, built-in sign-in providers, OAuth callbacks and dynamic authentication, language service features beyond the table, advanced shell integration, task dependencies, compound debug sessions, notebook renderers, icon themes and custom editor backups. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
 
+### Hierarchies and editor providers
+
+The host implements `vscode.prepareCallHierarchy`, `vscode.provideIncomingCalls`, `vscode.provideOutgoingCalls`, `vscode.prepareTypeHierarchy`, `vscode.provideSupertypes` and `vscode.provideSubtypes`. Commands also expose folding ranges, inline values and format-on-type edits. Folding and inline values are provider queries only. The linked editing command uses matching non-overlapping ranges with identical text.
+
 ### Saving text files
 
 A `prepareSave` request carries the path, version, session and reason. Code actions and formatting can edit the file before `onWillSaveTextDocument` listeners run. Each edit needs a native acknowledgement and carries the session. The final `preparedSave` reply must match the current version. Typing, closure or timeout cancels the request. Participant edits are restricted to that document. The native app checks disk contents again before writing.

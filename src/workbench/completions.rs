@@ -177,6 +177,12 @@ impl Workbench {
             return;
         }
         let version = doc.version;
+        if self.settings.get("editor.formatOnType", doc.language()) == true {
+            self.send(
+                json!({"type":"language","feature":"formatOnType","path":doc.path,
+                "version":version,"position":doc.current_selection(cx).1,"character":ch}),
+            );
+        }
         self.schedule_inline(end, version, window, cx);
         self.completion.timer = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()

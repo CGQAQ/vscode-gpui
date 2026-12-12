@@ -187,6 +187,7 @@ const services = {
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'editor.action.formatDocument', 'editor.action.formatSelection',
+      'editor.showCallHierarchy', 'editor.showTypeHierarchy', 'editor.action.linkedEditing',
       'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],

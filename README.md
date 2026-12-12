@@ -200,6 +200,8 @@ Use **⌘T** to search across files with a workspace symbol provider. Follow the
 
 With a range formatter installed, **⌘K then ⌘F** formats the primary selection, or the current line if nothing is selected. Undo with **⌘Z**. **⇧⌥F** formats the whole document and can use a range formatter when no document formatter is available. If several formatters match, choose one in the picker or set `editor.defaultFormatter` to an extension ID in your user or workspace settings. Language-specific overrides such as `[javascript]` take precedence.
 
+Use **Go → Show Call Hierarchy** (⌃⇧H) or **Show Type Hierarchy** on a symbol. Select a direction and a related symbol to navigate. Use **Start Linked Editing** in the editor context menu to edit matching ranges together. Set `"editor.formatOnType": true` for matching providers to format on typed trigger characters.
+
 Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Filter multiple targets by file name or position. A rename or quick fix that changes several files leaves each changed tab open for review. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
 
 ![Command Palette in a GPUI window](docs/palette.png)

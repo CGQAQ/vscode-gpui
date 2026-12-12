@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.48.0
+
+Navigate callers, callees and type relationships with native pickers. Added linked editing, format on type and extension APIs for folding ranges and inline values.
+
 ## 0.47.0
 
 Commit staged changes from Source Control with **⌘Enter** or the Commit button. The app confirms the repository and checks that the branch and staged changes still match the preview.

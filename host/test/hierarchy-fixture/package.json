@@ -1,0 +1,18 @@
+{
+  "publisher": "gpui",
+  "name": "hierarchy-test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onLanguage:javascript", "onLanguage:plaintext"],
+  "contributes": {
+    "commands": [
+      { "command": "hierarchy.roundTrip", "title": "Test Hierarchy Commands" },
+      { "command": "hierarchy.sessions", "title": "Test Hierarchy Sessions" },
+      { "command": "hierarchy.folds", "title": "Test Folding" },
+      { "command": "hierarchy.format", "title": "Test On Type Formatting" },
+      { "command": "hierarchy.values", "title": "Test Inline Values" },
+      { "command": "hierarchy.ready", "title": "Check Test Providers" }
+    ]
+  }
+}

@@ -226,7 +226,7 @@ async fn exercise(
         return;
     }
     if std::env::var_os("CODE_GPUI_SAVE_PROBE").is_some() {
-        exercise_saving(view, root, cx).await;
+        exercise_saving(handle, view, root, cx).await;
         return;
     }
     key(cx, "cmd-shift-p");
@@ -2349,13 +2349,18 @@ async fn exercise(
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().language() == "rust");
     println!("Verified automatic reload, protected dirty edits and recovery via Save As.");
-    exercise_saving(view, root, cx).await;
+    exercise_saving(handle, view, root, cx).await;
     println!(
         "Verified VSIX activation, GPUI commands, document edits, save, completions, WKWebView, diagnostics and file search."
     );
 }
 
-async fn exercise_saving(view: Entity<Workbench>, root: PathBuf, cx: &mut gpui::AsyncApp) {
+async fn exercise_saving(
+    handle: gpui::AnyWindowHandle,
+    view: Entity<Workbench>,
+    root: PathBuf,
+    cx: &mut gpui::AsyncApp,
+) {
     macro_rules! wait_for {
         ($predicate:expr) => {
             wait_until!(view, cx, $predicate)
@@ -2368,6 +2373,7 @@ async fn exercise_saving(view: Entity<Workbench>, root: PathBuf, cx: &mut gpui::
         root.join(".vscode/settings.json"),
         r#"{
         "editor.formatOnSave":true,
+        "editor.formatOnType":true,
         "editor.codeActionsOnSave":{"source.fixAll":"explicit"},
         "files.autoSave":"afterDelay",
         "files.autoSaveDelay":120,
@@ -2376,8 +2382,10 @@ async fn exercise_saving(view: Entity<Workbench>, root: PathBuf, cx: &mut gpui::
     .unwrap();
     view.downgrade()
         .update_in(cx, |a, w, cx| {
-            a.extension_paths =
-                vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/save-fixture")];
+            a.extension_paths = vec![
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/save-fixture"),
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/hierarchy-fixture"),
+            ];
             assert!(a.start_host(w, cx));
             assert!(a.open_file(&sample, None, w, cx));
         })
@@ -2406,6 +2414,83 @@ async fn exercise_saving(view: Entity<Workbench>, root: PathBuf, cx: &mut gpui::
         .doc()
         .is_some_and(|doc| !doc.dirty() && doc.text.as_ref() == "hook new"));
     assert_eq!(fs::read_to_string(&sample).unwrap(), "hook new");
+    let linked = root.join("linked.js");
+    fs::write(&linked, "😀 demo() {\n  demo();\n}").unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.toggle_auto_save(w, cx);
+            assert!(app.open_file(
+                &linked,
+                Some(Pos {
+                    line: 1,
+                    character: 4
+                }),
+                w,
+                cx
+            ));
+        })
+        .unwrap();
+    handle
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+    wait_for!(
+        |app: &Workbench, _: &App| app.tabs[app.active].doc().unwrap().selection.1
+            == Pos {
+                line: 1,
+                character: 4
+            }
+    );
+    view.read_with(cx, |app, _| app.execute("editor.action.linkedEditing"));
+    wait_for!(|app: &Workbench, cx: &App| app.tabs[app.active]
+        .doc()
+        .unwrap()
+        .editor
+        .read(cx)
+        .selections()
+        .len()
+        == 2);
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.tabs[app.active]
+                .doc()
+                .unwrap()
+                .editor
+                .update(cx, |state, cx| state.replace("value", w, cx));
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+        .doc()
+        .unwrap()
+        .text
+        .matches("value")
+        .count()
+        == 2);
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let ix = app.active;
+            app.tabs[ix].doc_mut().unwrap().snippet = None;
+            let end = Pos {
+                line: 2,
+                character: 1,
+            };
+            app.set_selection(ix, end, end, cx);
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    handle
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            w.dispatch_keystroke(Keystroke::parse(";").unwrap(), cx);
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+        .doc()
+        .unwrap()
+        .text
+        .ends_with("    };"));
+    println!("Verified provider-linked edits and on-type formatting.");
     println!(
         "Verified manual fixes, formatting, will-save edits and delayed Auto Save through GPUI."
     );

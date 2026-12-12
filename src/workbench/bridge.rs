@@ -463,7 +463,9 @@ impl Workbench {
                     && self.active_path() == Some(&path)
                     && matches!(self.tabs.get(self.active), Some(Tab::Doc(_)))
                 {
-                    self.tabs[self.active].doc().unwrap().version == version
+                    let doc = self.tabs[self.active].doc().unwrap();
+                    doc.version == version
+                        && selection.is_none_or(|s| s.before == doc.current_selection(cx))
                         && self.insert_suggestion(text, None, tabstops, window, cx)
                 } else {
                     let change = host::Change {

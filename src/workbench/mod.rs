@@ -161,6 +161,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("insertSnippet", "Snippets: Insert Snippet", ""),
     ("languageMode", "Change Language Mode", "cmd-k m"),
     ("hover", "Show Hover", "cmd-k cmd-i"),
+    (
+        "editor.showCallHierarchy",
+        "Show Call Hierarchy",
+        "ctrl-shift-h",
+    ),
+    ("editor.showTypeHierarchy", "Show Type Hierarchy", ""),
+    ("editor.action.linkedEditing", "Start Linked Editing", ""),
     ("definition", "Go to Definition", "f12"),
     ("declaration", "Go to Declaration", ""),
     ("typeDefinition", "Go to Type Definition", ""),
@@ -665,6 +672,19 @@ impl Workbench {
             "hover" | "definition" | "declaration" | "typeDefinition" | "implementation"
             | "references" | "renameSymbol" | "codeAction" => {
                 self.language_command(cmd.0, window, cx)
+            }
+            "editor.showCallHierarchy"
+            | "editor.showTypeHierarchy"
+            | "editor.action.linkedEditing" => {
+                if self.active_path().is_some() && self.host.is_some() {
+                    self.execute(cmd.0);
+                } else {
+                    self.message(
+                        "info",
+                        "Open a saved file with a matching language extension first.",
+                        cx,
+                    );
+                }
             }
             "complete" => self.complete(window, cx),
             "inline.trigger" => self.inline_action(host::InlineAction::Trigger, window, cx),
