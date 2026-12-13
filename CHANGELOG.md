@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.221.0
+
+Report measured visible lines on the modified side of read-only comparisons. Map extension reveal requests through deleted lines and split alignment gaps. Keep separate viewport state and original revisions for comparisons sharing a modified document, and discard requests from replaced snapshots.
+
 ## 0.220.0
 
 Copy local text tabs between groups by dragging with Option on macOS or Ctrl on Windows, or call copyActiveEditor from an extension or keybinding. Duplicate groups in all four directions with independent cursors, shared undo, pins, preview and recent-tab order. Replace copied previews without closing their original views.

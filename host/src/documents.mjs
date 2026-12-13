@@ -25,7 +25,7 @@ import { createSignatures } from './signatures.mjs';
 import { createInlineCompletions } from './inline-completions.mjs';
 import { createCompletions } from './completions.mjs';
 import { absoluteTabstops, expandFragments, expandSnippet } from './snippets.mjs';
-import { targetColumn } from './tabs.mjs';
+import { tabResource, targetColumn } from './tabs.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { Range } from 'vs/editor/common/core/range.js';
@@ -94,8 +94,8 @@ function sameRanges(previous, ranges) {
 // Scroll events share one UTF-16 line index across all panes of a snapshot.
 // Unlike local snapshots, provider documents can change their version in place.
 const viewportPositions = new WeakMap();
-function measuredRanges(doc, snapshot) {
-  if (!snapshot || snapshot.version !== doc.version || snapshot.model !== doc.model) return;
+function measuredRanges(doc, snapshot, diff) {
+  if (diff ? diff.diffVersion !== snapshot.version : snapshot.version !== doc.version || snapshot.model !== doc.model) return;
   if (!snapshot.ranges.length) return [];
   let index = viewportPositions.get(doc);
   if (index?.version !== doc.version) {
@@ -225,6 +225,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   let activeEditor = null;
   const fileViews = new Map();
   const virtualTabs = new Map();
+  let diffViews = new Map();
   const viewports = new Map();
   const pendingViewports = new WeakMap();
   let layout;
@@ -262,6 +263,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   }
 
   const fileId = (path, tabId) => JSON.stringify([tabId, path]);
+  const diffId = (tabId, modified) => 'diff:' + JSON.stringify([tabId, modified]);
   function fileView(path, tabId, targeted = false) {
     // Save As can reuse a tab for a new model. Never rebind a live
     // TextEditor to a different TextDocument, even if its column is unchanged.
@@ -287,13 +289,11 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
 
   function editorDocument(id) {
     if (!id.startsWith('diff:')) return virtualEditor(id) ?? docs.get(fileViews.get(id)?.path ?? id);
-    const key = id.slice(5);
-    const uri = URI.parse(key, true);
-    if (uri.scheme !== 'file') return virtual.get(key);
+    const diff = diffViews.get(id);
+    if (!diff) return;
     // A local comparison can display a file that already has a live model.
     // Reuse its URI without giving the read-only editor a writable file ID.
-    const doc = docs.get(uri.fsPath);
-    return doc && { ...doc, uri };
+    return diff.uri.scheme === 'file' ? docs.get(diff.uri.fsPath) : virtual.get(diff.modified);
   }
 
   // Native layout and document snapshots can arrive in either order. Keep
@@ -308,7 +308,8 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       if (!doc) continue;
       next.set(id, editorPosition);
       const view = fileViews.get(id);
-      const tabId = view?.tabId ?? virtualTabs.get(id);
+      const diff = diffViews.get(id);
+      const tabId = view?.tabId ?? virtualTabs.get(id) ?? diff?.id;
       // A replacement provider tab can reuse the same URI in one layout delta.
       const replaced = visible.has(id) && viewports.get(id)?.tabId !== tabId;
       if (replaced) {
@@ -320,13 +321,13 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
           view.cursor ??= cursor(doc);
           view.modelClosed = false;
         }
-        const target = view ?? virtualEditor(id);
+        const target = view ?? diff ?? virtualEditor(id);
         const pending = pendingViewports.get(target);
         pendingViewports.delete(target);
         // Live panes start empty until layout has measured them. Legacy
-        // path-only and diff editors do not publish viewport snapshots.
-        const measured = pending && pending.tabId === tabId && measuredRanges(doc, pending);
-        const live = view ? view.targeted || layout?.paths.get(doc.path)?.shared : tabId;
+        // path-only and unversioned diff editors do not publish measurements.
+        const measured = pending && pending.tabId === tabId && measuredRanges(doc, pending, diff);
+        const live = view ? view.targeted || layout?.paths.get(doc.path)?.shared : diff ? diff.diffVersion != null : tabId;
         const ranges = measured || (live ? [] : [new PositionOffsetTransformer(doc.text).textLength.toRange()]);
         viewports.set(id, { tabId, ranges });
         (delta.addedEditors ??= []).push({
@@ -356,6 +357,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   function syncEditors({ tabs, groups, active: index }) {
     const retained = new Set();
     const paths = new Map();
+    const comparisons = new Map();
     virtualTabs.clear();
     const editors = tabs.map(tab => {
       if (tab.kind === 'virtual') {
@@ -363,7 +365,16 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         virtualTabs.set(id, tab.id);
         return id;
       }
-      if (tab.kind === 'diff') return 'diff:' + tab.modified;
+      if (tab.kind === 'diff') {
+        // Comparisons against different originals can share a modified URI.
+        // A snapshot refresh changes the generation, not the editor identity.
+        const id = diffId(tab.id, tab.modified);
+        const previous = diffViews.get(id);
+        const diffVersion = Number.isSafeInteger(tab.diffVersion) && tab.diffVersion >= 0 ? tab.diffVersion : undefined;
+        comparisons.set(id, previous && previous.diffVersion === diffVersion && previous.original === tab.original
+          ? previous : { id: tab.id, original: tab.original, modified: tab.modified, uri: tabResource(tab), diffVersion });
+        return id;
+      }
       if (tab.kind !== 'text' || !tab.path) return null;
       if (!groups) return tab.path;
       const other = paths.get(tab.path);
@@ -373,6 +384,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       retained.add(id);
       return id;
     });
+    diffViews = comparisons;
     const selected = editors[index] ?? null;
     if (groups) {
       // Keep selections for hidden tabs until the tab itself is closed.
@@ -383,7 +395,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         if (id) positions.set(id, column);
       }
       for (const id of editors) {
-        if (!positions.has(id)) pendingViewports.delete(fileViews.get(id) ?? virtualEditor(id));
+        if (!positions.has(id)) pendingViewports.delete(fileViews.get(id) ?? diffViews.get(id) ?? virtualEditor(id));
       }
       layout = { selected, positions, paths, retained, hasVisibleEditors: groups.some(group => group.active >= 0) };
     } else {
@@ -395,27 +407,37 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   }
 
   async function acceptVisibleRanges(event) {
-    const { path, tabId, uri, version, model, ranges } = event;
+    const { path, tabId, uri, modified, version, model, ranges } = event;
     if (typeof tabId !== 'string' || !tabId || !Number.isSafeInteger(version) || !Array.isArray(ranges)) return;
-    const local = typeof path === 'string' && path && uri === undefined && model === undefined;
-    if (!local && !(path === undefined && typeof uri === 'string' && uri && Number.isSafeInteger(model))) return;
-    const id = local ? fileId(path, tabId) : 'virtual:' + uri;
+    let id;
+    if (modified !== undefined) {
+      if (typeof modified !== 'string' || path !== undefined || uri !== undefined || model !== undefined) return;
+      id = diffId(tabId, modified);
+      if (diffViews.get(id)?.diffVersion !== version) return;
+    } else if (typeof path === 'string' && path && uri === undefined && model === undefined) {
+      id = fileId(path, tabId);
+    } else if (path === undefined && typeof uri === 'string' && uri && Number.isSafeInteger(model)) {
+      id = 'virtual:' + uri;
+    } else return;
     const view = fileViews.get(id);
+    const diff = diffViews.get(id);
     const doc = editorDocument(id);
-    if (doc && (doc.expired || doc.model !== model || doc.version !== version)) return;
+    if (doc && (doc.expired || (!diff && (doc.model !== model || doc.version !== version)))) return;
     const viewport = viewports.get(id);
     if (!viewport) {
       // Layout and document can straddle the first measurement. Stage only
       // for a known opening view, never a hidden or already-closed tab.
       if (view && (doc ? !layout?.retained.has(id) : !view.modelClosed && layout?.positions.has(id))) {
         pendingViewports.set(view, event);
-      } else if (!local && doc?.pending && !virtualTabs.has(id)) {
+      } else if (diff && !doc && layout?.positions.has(id)) {
+        pendingViewports.set(diff, event);
+      } else if (uri && doc?.pending && !virtualTabs.has(id)) {
         pendingViewports.set(doc, event);
       }
       return;
     }
     if (!doc || viewport.tabId !== tabId || sameRanges(viewport.ranges, ranges)) return;
-    const next = measuredRanges(doc, event);
+    const next = measuredRanges(doc, event, diff);
     if (!next) return;
     viewport.ranges = next;
     await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, {
@@ -783,7 +805,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     virtual, text: path => docs.get(path)?.text,
     encodingAt,
     openFiles: () => new Map([...docs].map(([path, doc]) => [path, doc.text])),
-    editorDocument, visibleEditors: () => visible,
+    editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id),
     syncEditors, saves,
     async prepareExplorer(event) {
       const state = resourceContext(versionsOfDocuments());
@@ -875,11 +897,15 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         },
         $tryShowTextDocument: showTextDocument,
         $tryRevealRange(id, range, kind) {
+          if (!visible.has(id)) return;
+          const diff = diffViews.get(id);
           const doc = virtualEditor(id);
           const target = fileTarget(id);
-          if (!visible.has(id) || (!target && !doc)) return;
+          if (!target && !doc && diff?.diffVersion == null) return;
           send({
-            ...(doc ? { type: 'virtualReveal', uri: doc.uri.toString() } : { type: 'revealRange', ...target }), kind,
+            ...(diff ? { type: 'diffReveal', tabId: diff.id, modified: diff.modified, version: diff.diffVersion }
+              : doc ? { type: 'virtualReveal', uri: doc.uri.toString() } : { type: 'revealRange', ...target }),
+            kind,
             start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
             end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
           });

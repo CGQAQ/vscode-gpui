@@ -424,7 +424,7 @@ Use **+** to stage the saved file and **−** to unstage it without changing its
 
 With a file open, choose **… → Compare Active File with Saved** or use the Command Palette. The left pane shows the file on disk. The right pane shows the current buffer, including unsaved edits. Use **F7** and **⇧F7** to move between changes. Narrow editors switch to a unified view. Reopen the comparison to refresh it.
 
-Extensions can also open a comparison with `vscode.diff`. When the extension contributes review actions, use the icons beside **…** or choose a command from that menu. The extension decides how to apply or reject the proposal. Closing the comparison leaves the files untouched.
+Extensions can also open a comparison with `vscode.diff`. They can follow visible lines and scroll to changes on the modified side in either layout when its document is loaded. When the extension contributes review actions, use the icons beside **…** or choose a command from that menu. The extension decides how to apply or reject the proposal. Closing the comparison leaves the files untouched.
 
 These comparisons are read-only text snapshots up to 16 MiB and 100,000 lines per side. The preview shortens lines longer than 4,096 UTF-8 bytes and may simplify alignment for highly repetitive files.
 

@@ -3,7 +3,7 @@ import { readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { launch, project } from './helpers.mjs';
+import { fileUri, launch, project } from './helpers.mjs';
 
 const fixture = resolve('test/diff-fixture');
 const command = (h, ...args) => h.send({ type: 'command', id: 'test.diff', args });
@@ -11,6 +11,130 @@ async function inspect(h) {
   h.command('test.inspectDiff');
   return h.message();
 }
+
+async function views(h, ...args) {
+  h.send({ type: 'command', id: 'test.diffViews', args });
+  return h.message();
+}
+
+function layout(h, tabs, active = 0) {
+  h.send({ type: 'tabs', active, tabs, groups: tabs.map((_, i) => ({ id: i + 1, active: i, indices: [i] })) });
+}
+
+const range = ([line, character, last, column]) => ({ start: { line, character }, end: { line: last, character: column } });
+const target = tab => ({ tabId: tab.id, modified: tab.modified, version: tab.diffVersion });
+const measurement = (tab, ...spans) => ({ type: 'visibleRanges', ...target(tab), ranges: spans.map(range) });
+const reveal = (tab, span, kind) => ({ type: 'diffReveal', ...target(tab), ...range(span), kind });
+
+test('comparisons sharing a modified URI retain independent views, reveals and refresh generations', async t => {
+  const h = await launch(t, project(t), fixture);
+  const tabs = [];
+  for (const id of ['a', 'b']) {
+    command(h, '_test_left:/sample.js?' + id);
+    const request = await h.next('diff');
+    const { title, original, modified } = request;
+    tabs.push({ id, kind: 'diff', title, original, modified, diffVersion: 20 + tabs.length });
+    layout(h, tabs);
+    h.result(request);
+  }
+  const [a, b] = tabs;
+  assert.equal(a.modified, b.modified);
+  assert.notEqual(a.original, b.original);
+  assert.deepEqual(await views(h), { active: 1, views: [[1, []], [2, []]], events: [] });
+  const top = [0, 0, 0, 8];
+  const next = [1, 2, 1, 7];
+  const end = [2, 0, 2, 0];
+  h.send(measurement(a, top, end));
+  h.send(measurement(b, next));
+  h.send(measurement(b, next));
+  const pair = [[1, [top, end]], [2, [next]]];
+  assert.deepEqual(await views(h, 2, top, 1), { active: 1, views: pair, events: pair });
+  assert.deepEqual(await h.next('diffReveal'), reveal(b, top, 1));
+  layout(h, [b, a]);
+  const swapped = [pair[1], pair[0]];
+  assert.deepEqual(await views(h, 1, end, 3), { active: 1, views: swapped, events: [] });
+  assert.deepEqual(await h.next('diffReveal'), reveal(b, end, 3));
+  assert.equal((await views(h, 2, 'edit')).edited, false);
+
+  const refreshed = { ...a, diffVersion: 23 };
+  layout(h, [b, refreshed]);
+  h.send(measurement(a, next));
+  h.send(measurement(refreshed, top, end));
+  for (const invalid of [
+    { modified: a.original }, { tabId: b.id }, { uri: a.modified }, { model: 1 },
+    { path: '/other' }, { version: 1 }, { version: 24 }, { ranges: [range([2, 0, 3, 0])] },
+  ]) h.send({ ...measurement(refreshed, next), ...invalid });
+  assert.deepEqual(await views(h, 2, next, 2), { active: 1, views: swapped, events: [] });
+  assert.deepEqual(await h.next('diffReveal'), reveal(refreshed, next, 2));
+  h.send(measurement(refreshed, next));
+  assert.deepEqual((await views(h)).events, [[1, [next]]]);
+  layout(h, [b]);
+  h.send(measurement(refreshed, top));
+  assert.deepEqual(await views(h), { active: 1, views: [pair[1]], events: [] });
+  await h.stop();
+});
+
+test('a local modified side routes reveals separately from its live file and cannot edit through the comparison', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const file = { id: 'file', title: 'test.js', path: p.path, kind: 'text' };
+  const diff = { id: 'diff', title: 'Review', kind: 'diff', original: 'saved:/test.js', modified: fileUri(p.path), diffVersion: 81 };
+  const span = [0, 0, 0, 4];
+  layout(h, [file, diff]);
+  h.send(measurement(diff, span));
+  h.send({ type: 'document', path: p.path, tabId: file.id, text: 'ab😀\r\nnext', active: true, dirty: true,
+    version: 7, languageId: 'javascript' });
+  const pair = [[1, []], [2, [span]]];
+  assert.deepEqual(await views(h, 2, 'edit'), { active: 1, views: pair, events: [], edited: false });
+  h.send(measurement(diff, [0, 0, 0, 3])); // splits the surrogate pair
+  h.send({ ...measurement(diff, [1, 0, 1, 4]), version: 7 }); // live document version
+  assert.deepEqual(await views(h, 2, span, 0), { active: 1, views: pair, events: [] });
+  assert.deepEqual(await h.next('diffReveal'), reveal(diff, span, 0));
+  await views(h, 1, span, 3);
+  assert.deepEqual(await h.next('revealRange'), { type: 'revealRange', path: file.path, tabId: file.id,
+    kind: 3, ...range(span) });
+  layout(h, [file, diff], 1);
+  h.send(measurement(diff, [1, 0, 1, 4]));
+  assert.deepEqual((await views(h)).events, [[2, [[1, 0, 1, 4]]]]);
+  assert.equal((await inspect(h)).text, 'ab😀\r\nnext');
+  await h.stop();
+});
+
+test('unversioned comparison tabs preserve the legacy full-document range and ignore viewport updates', async t => {
+  const h = await launch(t, project(t), fixture);
+  command(h);
+  const request = await h.next('diff');
+  const { title, original, modified } = request;
+  const legacy = { id: 'old', kind: 'diff', title, original, modified };
+  layout(h, [legacy]);
+  h.result(request);
+  const span = [1, 0, 1, 3];
+  h.send({ ...measurement(legacy, span), version: 1 });
+  assert.deepEqual(await views(h, 1, span, 1), { active: 1, views: [[1, [[0, 0, 2, 0]]]], events: [] });
+  assert.ok(!h.pendingTypes().includes('diffReveal'));
+  await h.stop();
+});
+
+test('side-by-side comparisons of the same resource each use their own source-control baseline', async t => {
+  const h = await launch(t, project(t), fixture, resolve('test/scm-info-fixture'));
+  h.send({ type: 'scm', op: 'open' });
+  const tabs = [];
+  for (const id of ['first', 'second']) {
+    command(h, '_test_left:/sample.js?' + id);
+    const request = await h.next('diff');
+    const { title, original, modified } = request;
+    tabs.push({ id, kind: 'diff', title, original, modified, diffVersion: 31 + tabs.length });
+    layout(h, tabs, tabs.length - 1);
+    h.result(request);
+  }
+  const results = new Map();
+  while (results.size < 2) {
+    const message = await h.message();
+    if (message.kind === 'editor') results.set(message.column, message.entries[0]?.original);
+  }
+  assert.deepEqual(results, new Map([[1, 'first'], [2, 'second']]));
+  await h.stop();
+});
 
 test('Provider-backed diff exposes virtual editors, title actions and a stable tab through focus and close', async t => {
   const h = await launch(t, project(t), fixture);

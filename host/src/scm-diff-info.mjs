@@ -38,9 +38,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
   // resource. Their original revisions and command results can differ.
   const jobKey = (uri, editor) => editor?.startsWith('diff:') ? '\0' + editor : uri.toString();
   const resource = doc => doc.uri ?? URI.file(doc.path);
-  const baseline = (uri, editor) => editor?.startsWith('diff:') && diff.active()?.modified === uri.toString()
-    ? diff.active().original : undefined;
-  docs.virtual.onChange(uri => schedule(diff.active()?.original === uri.toString()));
+  docs.virtual.onChange(() => schedule());
 
   function snapshot(uri) {
     return uri.scheme === 'file' ? docs.editorDocument(uri.fsPath) : docs.virtual.get(uri.toString());
@@ -107,10 +105,12 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
     for (const key of jobs.keys()) if (!requested.has(key)) stop(key);
     for (const [key, { uri, handles, editors, gutter }] of requested) {
       const doc = snapshot(uri);
-      const original = baseline(uri, editors[0]);
+      const comparison = docs.diffTab(editors[0]);
+      const original = comparison?.original;
       // Attaching another consumer to a pending/finished document must not
       // ask the provider or its content resolver for the same revision twice.
-      const signature = JSON.stringify([generation, doc?.version, doc?.languageId, original]);
+      const signature = JSON.stringify([generation, doc?.version, doc?.languageId, original,
+        comparison?.diffVersion, docs.virtual.get(original)?.version]);
       const consumers = JSON.stringify([handles, editors, gutter?.session]);
       let job = jobs.get(key);
       if (job?.signature !== signature) {
@@ -174,7 +174,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
     const cached = jobs.get(key);
     const source = cached ? undefined : new CancellationTokenSource();
     try {
-      const read = cached?.read ?? createReader(uri, doc, source.token, baseline(uri, editor));
+      const read = cached?.read ?? createReader(uri, doc, source.token, docs.diffTab(editor)?.original);
       const entries = await read();
       if (cached && jobs.get(key) !== cached) return [];
       if (!docs.visibleEditors().has(editor) || snapshot(uri)?.version !== doc.version) return [];

@@ -43,9 +43,33 @@ exports.activate = context => {
       });
     }),
     workspace.registerTextDocumentContentProvider('layout-viewport', {
-      provideTextDocumentContent: () => 'ab😀 '.repeat(6000),
+      provideTextDocumentContent(uri) {
+        if (uri.path === '/wrap.txt') return 'ab😀 '.repeat(6000);
+        const rows = Array.from({ length: 200 }, (_, i) => 'row ' + String(i).padStart(3, '0') + ' 😀');
+        if (uri.path === '/before.txt') {
+          // One pure deletion and one replacement. Splice in reverse so both
+          // offsets refer to the corresponding lines in the modified resource.
+          rows.splice(60, 0, ...Array.from({ length: 45 }, (_, i) => 'deleted ' + i));
+          rows.splice(5, 6, ...Array.from({ length: 15 }, (_, i) => 'old ' + i));
+        }
+        return rows.join('\n');
+      },
     }),
-    commands.registerCommand('test.layoutVisibleRanges', async (column, line) => {
+    commands.registerCommand('test.layoutDiff', async () => {
+      try {
+        const before = Uri.parse('layout-viewport:/before.txt');
+        const after = Uri.parse('layout-viewport:/after.txt');
+        await commands.executeCommand('vscode.diff', before, after, 'Viewport comparison');
+        const editor = window.activeTextEditor;
+        return respond({
+          focused: editor.viewColumn, editor: identity(editor), document: identity(editor.document),
+          uri: editor.document.uri.toString(), lines: editor.document.lineCount,
+        });
+      } catch (error) {
+        return respond({ error: error.message });
+      }
+    }),
+    commands.registerCommand('test.layoutVisibleRanges', async (column, line, atTop = false) => {
       try {
         if (column === 'provider') {
           const editor = await window.showTextDocument(Uri.parse('layout-viewport:/wrap.txt'));
@@ -54,7 +78,8 @@ exports.activate = context => {
         const editors = window.visibleTextEditors.slice().sort((a, b) => a.viewColumn - b.viewColumn);
         if (column !== undefined) {
           const editor = editors.find(e => e.viewColumn === column);
-          editor.revealRange(new Range(line, 0, line, 0), TextEditorRevealType.InCenter);
+          editor.revealRange(new Range(line, 0, line, 0),
+            atTop ? TextEditorRevealType.AtTop : TextEditorRevealType.InCenter);
         }
         return respond({
           focused: window.tabGroups.activeTabGroup.viewColumn,

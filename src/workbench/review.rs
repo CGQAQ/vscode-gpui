@@ -13,11 +13,14 @@ impl Workbench {
 
     pub(super) fn show_diff(
         &mut self,
-        editor: DiffEditor,
+        mut editor: DiffEditor,
         placement: host::Placement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Refreshing a comparison keeps its tab but replaces the immutable snapshot.
+        self.version += 1;
+        editor.version = self.version;
         let ix = if let Some((ix, current)) =
             self.tabs.iter_mut().enumerate().find_map(|(i, tab)| {
                 if let Tab::Diff(current, _) = tab
@@ -29,12 +32,8 @@ impl Workbench {
                 None
             }) {
             **current = editor;
-            // Refresh the host's virtual documents even if the URIs and
-            // title stayed the same while the proposed contents changed.
-            self.last_tabs = None;
             ix
         } else {
-            self.version += 1;
             self.tabs.push(Tab::Diff(Box::new(editor), self.version));
             self.tabs.len() - 1
         };

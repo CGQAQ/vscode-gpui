@@ -184,6 +184,93 @@ pub(super) async fn visible_ranges(
     );
 }
 
+pub(super) async fn diff_viewport(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+) {
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let normal = read_viewports(view, cx, &draw, "").await;
+    let opened = run_test(view, cx, "test.layoutDiff", json!([])).await;
+    assert_eq!(opened["uri"], "layout-viewport:/after.txt", "{opened}");
+    assert_eq!(opened["lines"], 200);
+    let range = |state: &Value| {
+        let editor = state["views"].as_array().unwrap().last().unwrap();
+        assert_eq!(editor["editor"], opened["editor"], "{state}");
+        assert_eq!(editor["document"], opened["document"]);
+        let ranges = &editor["ranges"];
+        let start = ranges[0][0].as_u64().unwrap();
+        let end = ranges[0][2].as_u64().unwrap();
+        // Each modified line ("row 000 😀") ends at UTF-16 column 10.
+        assert_eq!(*ranges, json!([[start, 0, end, 10]]), "{state}");
+        (start, end)
+    };
+    let wide = read_viewports(view, cx, &draw, "diff-viewport-wide").await;
+    assert_eq!(wide["views"].as_array().unwrap().len(), 1);
+    let (start, wide_end) = range(&wide);
+    assert_eq!(start, 0);
+    assert!((11..50).contains(&wide_end), "{wide}");
+
+    // A centered reveal must compensate for both the initial replacement
+    // and a 45-row deletion before modified line 60.
+    run_test(view, cx, VIEWPORTS, json!([1, 146])).await;
+    let centered = read_viewports(view, cx, &draw, "diff-viewport-center").await;
+    let (start, end) = range(&centered);
+    assert!(
+        start < 146 && end > 146 && (start + end).abs_diff(292) <= 1,
+        "{centered}"
+    );
+    let editor = &centered["views"][0];
+    assert_eq!(editor["events"]["last"], editor["ranges"]);
+    assert_eq!(editor["cursor"], wide["views"][0]["cursor"]);
+    assert_eq!(read_viewports(view, cx, &draw, "").await, centered);
+
+    run_test(view, cx, VIEWPORTS, json!([1, 57, true])).await;
+    let deleted = read_viewports(view, cx, &draw, "diff-viewport-deletions").await;
+    assert_eq!(range(&deleted), (57, 59), "{deleted}");
+    run_test(view, cx, VIEWPORTS, json!([1, 60, true])).await;
+    let after = read_viewports(view, cx, &draw, "").await;
+    // With the 15 original rows aligned against 6 modified rows, the top
+    // viewport contained 9 fillers. The unchanged region has none.
+    assert_eq!(range(&after), (60, 60 + wide_end + 9), "{after}");
+
+    run_test(view, cx, VIEWPORTS, json!([1, 0, true])).await;
+    let top = read_viewports(view, cx, &draw, "").await;
+    assert_eq!(range(&top), (0, wide_end));
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            a.command(&Cmd("workbench.action.moveEditorToRightGroup"), w, cx);
+        })
+        .unwrap();
+    // The narrow unified list puts all 15 original rows before the
+    // insertions, leaving six fewer modified lines than the split layout.
+    let narrow = read_viewports(view, cx, &draw, "diff-viewport-unified").await;
+    assert_eq!(narrow["focused"], 2, "{narrow}");
+    assert_eq!(range(&narrow), (0, wide_end - 6), "{narrow}");
+    let notes = &narrow["views"][0];
+    assert_eq!(notes["document"], normal["views"][0]["document"]);
+    assert_eq!(notes["ranges"], normal["views"][0]["ranges"]);
+    run_test(view, cx, VIEWPORTS, json!([2, 5, true])).await;
+    let inserted = read_viewports(view, cx, &draw, "diff-viewport-insertions").await;
+    assert_eq!(range(&inserted), (5, 5 + wide_end + 9), "{inserted}");
+    assert_eq!(inserted["views"][0], *notes);
+    assert_eq!(
+        inserted["views"][1]["events"]["last"],
+        inserted["views"][1]["ranges"]
+    );
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs.len() == 1
+        && a.diff_uri().is_none());
+    let remaining = read_viewports(view, cx, &draw, "").await;
+    assert_eq!(remaining["views"].as_array().unwrap().len(), 1);
+    assert_eq!(remaining["views"][0]["editor"], notes["editor"]);
+    println!(
+        "Verified split and unified diff viewports, UTF-16 endpoints, deletion gaps, centered and top reveals and neighboring file isolation."
+    );
+}
+
 pub(super) async fn split_editor(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,

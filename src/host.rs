@@ -726,6 +726,14 @@ pub enum Event {
         anchor: Pos,
         active_position: Pos,
     },
+    DiffReveal {
+        tab_id: String,
+        modified: String,
+        version: u64,
+        start: Pos,
+        end: Pos,
+        kind: u8,
+    },
     VirtualReveal {
         uri: String,
         start: Pos,

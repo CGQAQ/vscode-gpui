@@ -2,7 +2,8 @@
 //! including insertions and deletions that have no row in the other file.
 mod model;
 
-use super::{Workbench, icons};
+use super::{Workbench, icons, view::viewport::clip};
+use crate::document::Pos;
 use crate::theme::{self, Palette};
 use gpui::{
     Context, Div, HighlightStyle, Pixels, ScrollStrategy, StyledText, UniformListScrollHandle, div,
@@ -31,12 +32,21 @@ pub(super) struct DiffEditor {
     pub title: String,
     pub original: String,
     pub modified: String,
+    pub version: u64,
     pub git: Option<(std::path::PathBuf, bool)>,
     pub timeline_path: Option<std::path::PathBuf>,
     state: Rc<State>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Viewport {
+    layout: Layout,
+    first: usize,
+    end: usize,
+}
+
 struct State {
+    viewport: Cell<Option<Viewport>>,
     model: Model,
     scroll: UniformListScrollHandle,
     width: Cell<Pixels>,
@@ -83,9 +93,11 @@ impl DiffEditor {
             title,
             original,
             modified,
+            version: 0,
             git: None,
             timeline_path: None,
             state: Rc::new(State {
+                viewport: Cell::new(None),
                 model,
                 scroll,
                 width: Cell::new(px(800.)),
@@ -93,6 +105,41 @@ impl DiffEditor {
                 current: Cell::new(0),
             }),
         }
+    }
+
+    pub(super) fn viewport(&self) -> Option<Viewport> {
+        self.state.viewport.get()
+    }
+
+    pub(super) fn modified_range(&self, view: Viewport) -> Option<Range<Pos>> {
+        self.state
+            .model
+            .modified_range(view.first..view.end, view.layout)
+    }
+
+    pub(super) fn reveal(&self, start: Pos, end: Pos, kind: u8) {
+        let state = &self.state;
+        let layout = state.layout();
+        let Some(last) = state.model.new.len().checked_sub(1) else {
+            return;
+        };
+        // A trailing newline has a final caret position but no separate diff row.
+        let row = |p: Pos| state.model.modified_row(p.line.min(last), layout);
+        let (Some(first), Some(last)) = (row(start), row(end)) else {
+            return;
+        };
+        let visible = self.viewport().filter(|v| v.layout == layout);
+        let (row, strategy) = match kind {
+            3 => (first, ScrollStrategy::Top),
+            0 | 2 if visible.is_some_and(|v| v.first <= first && last < v.end) => return,
+            _ if visible.is_some_and(|v| last - first >= v.end - v.first) => {
+                (first, ScrollStrategy::Top)
+            }
+            1 | 2 => (first.midpoint(last), ScrollStrategy::Center),
+            _ if visible.is_some_and(|v| first < v.first) => (first, ScrollStrategy::Top),
+            _ => (last, ScrollStrategy::Bottom),
+        };
+        state.scroll.scroll_to_item_strict(row, strategy);
     }
 
     pub(super) fn navigate(&self, next: bool) {
@@ -284,15 +331,34 @@ impl DiffEditor {
             .vertical_scrollbar(&state.scroll);
         area.child(body)
             .on_children_prepainted(move |bounds, window, _| {
-                let width = bounds[0].size.width;
+                // Measure the list body after the header and optional preview notice.
+                let size = bounds.last().unwrap().size;
+                let width = size.width;
+                let top = -resize.scroll.0.borrow().base_handle.offset().y / px(LINE);
+                let count = resize.model.rows(layout);
+                resize
+                    .viewport
+                    .set((width > px(0.) && size.height > px(0.)).then(|| {
+                        let rows = clip(top, top + size.height / px(LINE), count);
+                        let first = if rows.is_empty() {
+                            (top as usize).min(count - 1)
+                        } else {
+                            rows.start
+                        };
+                        Viewport {
+                            layout,
+                            first,
+                            end: rows.end.max(first + 1),
+                        }
+                    }));
                 if width == resize.width.replace(width) {
                     return;
                 }
                 let changed = resize.layout() != layout;
                 if changed {
-                    let top =
-                        (-resize.scroll.0.borrow().base_handle.offset().y / px(LINE)) as usize;
-                    let row = resize.model.translate(top, layout, resize.layout());
+                    let row = resize
+                        .model
+                        .translate(top as usize, layout, resize.layout());
                     resize
                         .scroll
                         .scroll_to_item_strict(row, ScrollStrategy::Top);

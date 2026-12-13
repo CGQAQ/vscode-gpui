@@ -1,4 +1,5 @@
 //! Store only changed ranges and line offsets. Both layouts use the same hunks.
+use crate::document::Pos;
 use std::{collections::HashMap, ops::Range};
 
 const LINE_LIMIT: usize = 100_000;
@@ -14,15 +15,22 @@ pub(super) enum Layout {
 pub(super) struct Source {
     text: String,
     ends: Vec<usize>,
+    long_line_lengths: HashMap<usize, usize>,
     pub columns: usize,
 }
 
 impl Source {
     fn new(text: String) -> Self {
         let mut ends = vec![0];
+        let mut long_line_lengths = HashMap::new();
         let mut columns = 0;
         let mut end = 0;
         for line in text.split_inclusive('\n').take(LINE_LIMIT) {
+            // Never scan a multi-megabyte line on every viewport update.
+            if line.len() > DISPLAY_BYTES {
+                long_line_lengths
+                    .insert(ends.len() - 1, Self::content(line).0.encode_utf16().count());
+            }
             let bytes = &line.as_bytes()[..line.len().min(DISPLAY_BYTES)];
             let tabs = bytes.iter().filter(|&&c| c == b'\t').count();
             columns = columns.max(bytes.len() + tabs * 3);
@@ -32,6 +40,7 @@ impl Source {
         Self {
             text,
             ends,
+            long_line_lengths,
             columns,
         }
     }
@@ -42,7 +51,10 @@ impl Source {
 
     // Compare line content and the presence of a terminator, ignoring LF vs CRLF.
     fn line(&self, i: usize) -> (&str, bool) {
-        let raw = &self.text[self.ends[i]..self.ends[i + 1]];
+        Self::content(&self.text[self.ends[i]..self.ends[i + 1]])
+    }
+
+    fn content(raw: &str) -> (&str, bool) {
         if let Some(s) = raw.strip_suffix('\n') {
             (s.strip_suffix('\r').unwrap_or(s), true)
         } else {
@@ -83,6 +95,14 @@ impl Change {
         match layout {
             Layout::Split => self.split + self.old.len().max(self.new.len()),
             Layout::Unified => self.unified + self.old.len() + self.new.len(),
+        }
+    }
+
+    // Unified replacements display all deleted rows before the first insertion.
+    fn modified_start(&self, layout: Layout) -> usize {
+        match layout {
+            Layout::Split => self.split,
+            Layout::Unified => self.unified + self.old.len(),
         }
     }
 }
@@ -245,6 +265,70 @@ impl Model {
         })
     }
 
+    // Number of modified lines strictly before a display-row boundary. This
+    // stays flat through unified deletions (even those with a highlight pair)
+    // and split fillers, without walking every row of a large deleted hunk.
+    fn modified_before(&self, row: usize, layout: Layout) -> usize {
+        let count = self.changes.partition_point(|h| h.start(layout) <= row);
+        let Some(h) = self.changes[..count].last() else {
+            return row;
+        };
+        if row >= h.end(layout) {
+            h.new.end + (row - h.end(layout))
+        } else {
+            h.new.start
+                + row
+                    .saturating_sub(h.modified_start(layout))
+                    .min(h.new.len())
+        }
+    }
+
+    /// Visible modified text, in zero-based UTF-16 document coordinates.
+    pub(super) fn modified_range(&self, rows: Range<usize>, layout: Layout) -> Option<Range<Pos>> {
+        let end = rows.end.min(self.rows(layout));
+        if rows.start >= end {
+            return None;
+        }
+        let first = self.modified_before(rows.start, layout);
+        let past = self.modified_before(end, layout);
+        if first == past {
+            return None;
+        }
+        let last = past - 1;
+        let character = self
+            .new
+            .long_line_lengths
+            .get(&last)
+            .copied()
+            .unwrap_or_else(|| self.new.line(last).0.encode_utf16().count());
+        Some(
+            Pos {
+                line: first,
+                character: 0,
+            }..Pos {
+                line: last,
+                character,
+            },
+        )
+    }
+
+    /// Display row of a represented modified line, excluding a trailing
+    /// newline's implicit empty line and anything beyond the preview limit.
+    pub(super) fn modified_row(&self, line: usize, layout: Layout) -> Option<usize> {
+        if line >= self.new.len() {
+            return None;
+        }
+        let count = self.changes.partition_point(|h| h.new.start <= line);
+        let Some(h) = self.changes[..count].last() else {
+            return Some(line);
+        };
+        Some(if line < h.new.end {
+            h.modified_start(layout) + (line - h.new.start)
+        } else {
+            h.end(layout) + (line - h.new.end)
+        })
+    }
+
     /// Keep the first visible source line on screen when a resize crosses the
     /// threshold. The split row for a replacement maps to its deletion first.
     pub fn translate(&self, index: usize, from: Layout, to: Layout) -> usize {
@@ -317,6 +401,10 @@ pub(super) fn highlight(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
 mod tests {
     use super::{Layout::*, *};
 
+    fn at(line: usize, character: usize) -> Pos {
+        Pos { line, character }
+    }
+
     fn assert_alignment(model: &Model) {
         for mode in [Split, Unified] {
             let (mut a, mut b) = (0, 0);
@@ -335,10 +423,68 @@ mod tests {
                     && let Some(new) = row.new
                 {
                     assert_eq!(new, b);
+                    assert_eq!(model.modified_row(b, mode), Some(i));
+                    let end = model.new.line(b).0.encode_utf16().count();
+                    assert_eq!(
+                        model.modified_range(i..i + 1, mode),
+                        Some(at(b, 0)..at(b, end))
+                    );
                     b += 1;
+                } else {
+                    assert_eq!(model.modified_range(i..i + 1, mode), None);
                 }
             }
             assert_eq!((a, b), (model.old.len(), model.new.len()));
+            assert_eq!(model.modified_row(b, mode), None);
+        }
+    }
+
+    #[test]
+    fn modified_viewports_skip_deletions_and_fillers_and_keep_raw_utf16_columns() {
+        let model = Model::new(
+            "head\na\nb\nc\ntail\n".into(),
+            "head\r\n\t🦀é\r\ntail\r\n".into(),
+        );
+        assert_alignment(&model);
+        assert_eq!(model.row(1, Unified).new, Some(1)); // highlight pair only
+        assert_eq!(model.modified_range(1..4, Unified), None);
+        assert_eq!(model.modified_range(2..4, Split), None);
+        let changed = Some(at(1, 0)..at(1, 4));
+        assert_eq!(model.modified_range(1..5, Unified), changed);
+        assert_eq!(model.modified_range(1..4, Split), changed);
+        for layout in [Split, Unified] {
+            assert_eq!(model.modified_range(0..0, layout), None);
+            assert_eq!(model.modified_range(9..usize::MAX, layout), None);
+            assert_eq!(
+                model.modified_range(2..usize::MAX, layout),
+                Some(at(if layout == Unified { 1 } else { 2 }, 0)..at(2, 4))
+            );
+        }
+    }
+
+    #[test]
+    fn modified_endpoints_use_full_lines_and_stop_at_preview_limit() {
+        let long = "🦀".repeat(DISPLAY_BYTES);
+        let model = Model::new(String::new(), format!("{long}\r\n\n{long}"));
+        let limited = Model::new(String::new(), "\n".repeat(LINE_LIMIT + 1));
+        let deleted = Model::new("gone\n".into(), String::new());
+        for layout in [Split, Unified] {
+            assert_eq!(
+                model.modified_range(0..1, layout),
+                Some(at(0, 0)..at(0, DISPLAY_BYTES * 2))
+            );
+            assert_eq!(model.modified_range(1..2, layout), Some(at(1, 0)..at(1, 0)));
+            assert_eq!(
+                model.modified_range(0..3, layout),
+                Some(at(0, 0)..at(2, DISPLAY_BYTES * 2))
+            );
+            assert_eq!(limited.modified_row(LINE_LIMIT, layout), None);
+            assert_eq!(
+                limited.modified_range(0..usize::MAX, layout),
+                Some(at(0, 0)..at(LINE_LIMIT - 1, 0))
+            );
+            assert_eq!(deleted.modified_row(0, layout), None);
+            assert_eq!(deleted.modified_range(0..1, layout), None);
         }
     }
 

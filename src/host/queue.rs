@@ -32,7 +32,7 @@ impl Pending {
         if event["type"] == "visibleRanges"
             && let Some(last) = self.messages.back_mut()
             && last["type"] == "visibleRanges"
-            && ["tabId", "path", "uri", "model", "version"]
+            && ["tabId", "path", "uri", "modified", "model", "version"]
                 .iter()
                 .all(|&key| last.get(key) == event.get(key))
         {

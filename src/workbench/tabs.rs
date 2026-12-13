@@ -33,7 +33,7 @@ impl Tab {
     fn tab_snapshot(&self) -> Value {
         let mut item = match self {
             Self::Diff(editor, _) => {
-                json!({"kind":"diff","original":editor.original,"modified":editor.modified})
+                json!({"kind":"diff","original":editor.original,"modified":editor.modified,"diffVersion":editor.version})
             }
             Self::Doc(doc) => json!({"kind":"text","path":doc.path}),
             Self::Linked(view) => json!({"kind":"text","path":view.path}),

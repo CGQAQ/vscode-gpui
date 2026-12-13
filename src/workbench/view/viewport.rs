@@ -4,17 +4,23 @@ use super::*;
 use gpui::App;
 use std::ops::Range;
 
-pub(in crate::workbench) struct Measurement {
-    path: Option<PathBuf>,
-    version: u64,
-    model: Option<u64>,
-    // Delay UTF-16 conversion until the visible endpoints actually change.
-    bytes: Vec<Range<usize>>,
+// Delay UTF-16 conversion until the visible endpoints actually change.
+pub(in crate::workbench) enum Measurement {
+    Text {
+        path: Option<PathBuf>,
+        version: u64,
+        model: Option<u64>,
+        bytes: Vec<Range<usize>>,
+    },
+    Diff {
+        version: u64,
+        viewport: Option<crate::workbench::diff::Viewport>,
+    },
 }
 
 // Coordinates in units of line heights, relative to the top of this buffer
 // line. Extra space above a row (lenses, ghost text) isn't a line of code.
-fn clip(top: f32, bottom: f32, count: usize) -> Range<usize> {
+pub(in crate::workbench) fn clip(top: f32, bottom: f32, count: usize) -> Range<usize> {
     const EPS: f32 = 0.001;
     let first = ((top - EPS).ceil() as usize).min(count);
     let end = ((bottom + EPS).floor() as usize).min(count);
@@ -83,25 +89,60 @@ impl Workbench {
             let Some(tab) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix)) else {
                 continue;
             };
+            let hidden = self.groups.maximized() && self.groups.focused() != group;
             let (editor, version, model) = match tab {
+                Tab::Diff(diff, _) => {
+                    let id = tab.tab_id();
+                    let viewport = if hidden { None } else { diff.viewport() };
+                    if let Some(Measurement::Diff {
+                        version,
+                        viewport: last,
+                    }) = self.viewports.get(&id)
+                        && *version == diff.version
+                        && *last == viewport
+                    {
+                        continue;
+                    }
+                    let ranges = viewport
+                        .and_then(|v| diff.modified_range(v))
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                    host.send(
+                        json!({"type":"visibleRanges", "tabId":id, "modified":diff.modified,
+                        "version":diff.version, "ranges":ranges}),
+                    );
+                    self.viewports.insert(
+                        id,
+                        Measurement::Diff {
+                            version: diff.version,
+                            viewport,
+                        },
+                    );
+                    continue;
+                }
                 Tab::Doc(doc) if doc.path.is_some() => (&doc.editor, doc.version, None),
                 Tab::Linked(view) if view.path.is_some() => (&view.editor, view.version, None),
                 Tab::Virtual(doc) => (&doc.editor, doc.version, Some(doc.model)),
                 _ => continue,
             };
             let editor = editor.read(cx);
-            let bytes = if self.groups.maximized() && self.groups.focused() != group {
+            let bytes = if hidden {
                 Vec::new()
             } else {
                 visible_bytes(editor)
             };
             let id = tab.tab_id();
-            if self.viewports.get(&id).is_some_and(|last| {
-                last.path.as_deref() == tab.path()
-                    && last.version == version
-                    && last.model == model
-                    && last.bytes == bytes
-            }) {
+            if let Some(Measurement::Text {
+                path,
+                version: previous,
+                model: existing,
+                bytes: last,
+            }) = self.viewports.get(&id)
+                && path.as_deref() == tab.path()
+                && *previous == version
+                && *existing == model
+                && *last == bytes
+            {
                 continue;
             }
             let ranges = bytes
@@ -119,7 +160,7 @@ impl Workbench {
             host.send(event);
             self.viewports.insert(
                 id,
-                Measurement {
+                Measurement::Text {
                     path: tab.path().map(Path::to_owned),
                     version,
                     model,

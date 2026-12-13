@@ -383,6 +383,22 @@ impl Workbench {
                     super::multi_cursor::set(&doc.editor, (anchor,active_position), &secondary, cx);
                 }
             }
+            Event::DiffReveal { tab_id, modified, version, start, end, kind } => {
+                if start <= end && kind <= 3 {
+                    for group in 0..self.groups.len() {
+                        if self.groups.maximized() && group != self.groups.focused() {
+                            continue;
+                        }
+                        if let Some(tab @ Tab::Diff(editor, _)) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix))
+                            && editor.version == version && editor.modified == modified && tab.tab_id() == tab_id
+                        {
+                            editor.reveal(start, end, kind);
+                            cx.notify();
+                            break;
+                        }
+                    }
+                }
+            }
             Event::VirtualReveal {
                 uri,
                 start,
