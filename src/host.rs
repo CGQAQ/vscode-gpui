@@ -251,6 +251,7 @@ pub struct NotebookMenu {
 
 #[derive(Debug, Deserialize)]
 pub struct Menus {
+    pub panel: Option<String>,
     pub notebook: Option<Box<NotebookMenu>>,
     #[serde(rename = "diffUri", alias = "virtualUri")]
     pub menu_uri: Option<String>,
@@ -771,6 +772,8 @@ pub enum Event {
         #[serde(default)]
         icons: Vec<ContributedIcon>,
         extensions: Vec<Extension>,
+        #[serde(default)]
+        builtin_commands: Vec<Contribution>,
         inactive: Vec<Extension>,
         languages: Vec<String>,
         #[serde(default)]

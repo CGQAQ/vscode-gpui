@@ -120,7 +120,11 @@ impl Workbench {
     }
 
     fn title_sections(&self, width: f32, mask: u32) -> Sections<'_> {
-        if mask == 0 || (self.active_path().is_none() && self.menu_uri().is_none()) {
+        if mask == 0
+            || (self.active_path().is_none()
+                && self.menu_uri().is_none()
+                && self.menu_panel().is_none())
+        {
             return Sections::default();
         }
         let Some(state) = self.contributions.state.as_ref() else {
@@ -201,7 +205,7 @@ impl Workbench {
             Action::Command(id) => {
                 self.send(json!({
                     "type":"editorTitleCommand", "command":id, "groupId":command.group + 1,
-                    "resource":command.resource, "resourceUri":command.uri, "mask":mask
+                    "resource":command.resource, "resourceUri":command.uri, "panel":self.menu_panel(), "mask":mask
                 }));
             }
             Action::Submenu(index, title) => {

@@ -236,6 +236,14 @@ Inside a `<style>` block or a `style` attribute, complete CSS properties and val
 
 The editor analyzes the current buffer without fetching imports, loading external scripts or running page code. Module scripts keep their own scope. Formatting the HTML preserves embedded script and style bodies. To keep suggestions while hiding diagnostics, set `"html.validate.styles": false` or `"html.validate.scripts": false`. Disabling `codeGPUI.css.enabled` or `codeGPUI.typescript.enabled` also disables the corresponding embedded features. Set `"codeGPUI.html.enabled": false` and reopen the folder to disable the full HTML service.
 
+## Markdown
+
+Open a Markdown file in a trusted workspace. Press **Cmd+K V** on macOS or **Ctrl+K V** on Windows to preview it beside the editor. Use **Cmd+Shift+V** or **Ctrl+Shift+V** for the current group. The preview follows unsaved changes and the cursor. Double-click a block to return to its source line.
+
+Use the lock icon to keep a preview on one file when you switch Markdown editors. **Show Source** returns to the editor and **Refresh Preview** reloads the page. Workspace previews remember their source, lock and position across sessions. The preview displays tables, task lists, fenced code and local raster images. It treats embedded HTML as text and skips remote images. Opening an HTTPS link asks for confirmation.
+
+Use **Control+Space** for path and heading suggestions, **F12** to follow a link, or **F2** on a heading to rename it and update matching links. Set `markdown.validate.enabled` to check references and broken links. To disable the bundled service, set `"codeGPUI.markdown.enabled": false` and reopen the workspace.
+
 ## Drop files into an editor
 
 Drag files from Explorer or the system file manager into a text editor to open them. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. Choose a matching extension action or insert the paths at the pointer. Workspace files also offer a relative path. Press **Escape** to cancel.

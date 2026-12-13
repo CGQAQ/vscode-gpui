@@ -6,8 +6,13 @@ import { fileUri, launch, project } from './helpers.mjs';
 
 const pos = (line, character) => ({ line, character });
 
-async function editor(t, settings = {}) {
+async function editor(t, settings = {}, alias = false) {
   const p = project(t);
+  if (alias) {
+    const link = join(p.dir, 'workspace-alias');
+    symlinkSync(p.root, link, 'junction');
+    p.root = link;
+  }
   p.env = { CODE_GPUI_BUILTIN_MARKDOWN: '1' };
   mkdirSync(join(p.root, '.vscode'));
   writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify(settings));
@@ -139,6 +144,24 @@ test('folder completion and linked heading suggestions use in-memory target head
   const next = edit('guide.md', '[see](notes.md#', pos(0, 15));
   const items = await ask('complete', next);
   assert.deepEqual(items.map(i => i.label), ['#new-target']);
+  await h.stop();
+});
+
+test('workspace aliases keep paths consistent while canonical boundaries still apply to links', async t => {
+  const { h, edit, ask, root, dir } = await editor(t, {}, true);
+  const page = join(root, 'page.md');
+  writeFileSync(page, '# Topic');
+  const outside = join(dir, 'outside');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'file.md'), '# Outside');
+  symlinkSync(outside, join(root, 'escape'), 'junction');
+  const doc = edit('notes.md', '[home](', pos(0, 7));
+  assert.ok((await ask('complete', doc)).some(item => item.label === 'page.md'));
+  const next = edit('notes.md', '[local](page.md) [outside](escape/file.md)');
+  await h.next('refreshDocumentLinks');
+  assert.equal((await ask('documentLinks', next)).length, 1);
+  const symbols = await ask('workspaceSymbols', next, { query: 'Topic' });
+  assert.deepEqual(symbols.map(s => s.path), [page]);
   await h.stop();
 });
 

@@ -1,11 +1,13 @@
 import MarkdownIt from 'markdown-it';
+import { render } from './preview.mjs';
+import { asWebviewUri } from '../../src/webview-uri.mjs';
 import { createLanguageService, githubSlugifier } from 'vscode-markdown-languageservice';
 import { createHash } from 'node:crypto';
 import { decodeText, openEncoding } from '../../src/text-encoding.mjs';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { closeSync, constants, fstatSync, openSync, opendirSync, readSync, realpathSync, statSync } from 'node:fs';
-import { extname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { completions, serve } from '../worker.mjs';
 
 const engine = new MarkdownIt({ html: true });
@@ -33,6 +35,9 @@ function workspaceFor(doc, job, dependencies) {
     } catch { truncated = true; }
   }
   roots.sort((a,b) => b.length - a.length);
+  // Keep the editor's spelling for documents and edits (for example /var
+  // versus /private/var on macOS). Verify resolved disk paths separately.
+  const workspacePaths = [...new Set(folders.map(folder => folder.fsPath))];
   const source = URI.parse(doc.uri).fsPath;
   const documents = new Map([[source, doc]]);
   for (const other of job.open) {
@@ -51,7 +56,7 @@ function workspaceFor(doc, job, dependencies) {
       return true;
     }
     if (paths.has(path)) return paths.get(path);
-    if (!roots.some(base => inside(base, path))) return false;
+    if (!workspacePaths.some(base => inside(base, path))) return false;
     if (dependencies.size < 4096) dependencies.add(path);
     try {
       const canonical = realpathSync(path);
@@ -116,7 +121,7 @@ function workspaceFor(doc, job, dependencies) {
     get truncated() { return truncated; },
     async getAllMarkdownDocuments() {
       if (all) return all;
-      const queue = [...new Set(roots)];
+      const queue = [...workspacePaths];
       let budget = 20000;
       for (let i = 0; i < queue.length && budget > 0; i++) {
         const folder = queue[i];
@@ -193,6 +198,24 @@ async function links(service, doc, workspace) {
 serve(async (doc, job, dependencies) => {
   const { method, params, settings } = job;
   const workspace = workspaceFor(doc, job, dependencies);
+  if (method === 'preview') {
+    const source = URI.parse(doc.uri).fsPath;
+    const root = workspace.workspaceFolders.map(folder => folder.fsPath)
+      .filter(path => inside(path, source)).sort((a, b) => b.length - a.length)[0];
+    let remaining = 1024;
+    return render(doc.getText(), {
+      ...params, source: doc.uri,
+      resolveImage(src) {
+        if (!root || --remaining < 0) return;
+        const path = decodeURIComponent(src.split(/[?#]/, 1)[0]);
+        if (/[:\\\x00-\x1f]|^\/\//.test(path) || !/\.(?:png|gif|jpe?g|webp|bmp|avif)$/i.test(path)) return;
+        const file = path.startsWith('/') ? resolve(root, '.' + path) : resolve(dirname(source), path);
+        const uri = URI.file(file);
+        if (inside(root, file) && workspace.allowed(uri) && inside(realpathSync(root), realpathSync(file))
+            && statSync(file).isFile()) return asWebviewUri(uri);
+      },
+    });
+  }
   const service = createLanguageService({
     logger: { level: 0, log() {} }, parser, workspace, markdownFileExtensions: job.extensions,
     preferredMdPathExtensionStyle: settings.extensionStyle,
@@ -203,6 +226,13 @@ serve(async (doc, job, dependencies) => {
       case 'symbols': return (await service.getDocumentSymbols(doc, {}, token)).map(item => symbol(doc, item));
       case 'workspaceSymbols': return (await service.getWorkspaceSymbols(params.query, token)).slice(0, 5000);
       case 'links': return await links(service, doc, workspace);
+      case 'previewLink': {
+        const target = await service.resolveLinkTarget(params.href, URI.parse(doc.uri), token);
+        if (target?.kind !== 'file' || !workspace.allowed(target.uri)) return;
+        if (!workspace.hasMarkdownDocument(target.uri) && !statSync(target.uri.fsPath).isFile()) return;
+        const pos = target.positionOrRange;
+        return { uri: target.uri.with({ fragment: '' }).toString(), position: pos?.start ?? pos };
+      }
       case 'complete': {
         if (!settings.suggest) return [];
         const values = await service.getCompletionItems(doc, pos, {

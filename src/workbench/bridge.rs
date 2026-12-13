@@ -90,7 +90,11 @@ impl Workbench {
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE"),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE"),
-            markdown: enabled("codeGPUI.markdown.enabled", "CODE_GPUI_MARKDOWN_PROBE"),
+            markdown: enabled("codeGPUI.markdown.enabled", "CODE_GPUI_MARKDOWN_PROBE")
+                || enabled(
+                    "codeGPUI.markdown.enabled",
+                    "CODE_GPUI_MARKDOWN_PREVIEW_PROBE",
+                ),
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE"),
         }
@@ -98,6 +102,14 @@ impl Workbench {
 
     pub(super) fn has_script_tabs(&self) -> bool {
         let builtins = self.builtin_languages();
+        if builtins.markdown
+            && self.pending_webviews.iter().any(|draft| {
+                draft.owner == "gpui.markdown-language-features"
+                    && draft.view_type == "markdown.preview"
+            })
+        {
+            return true;
+        }
         self.tabs.iter().filter_map(Tab::doc).any(|doc| {
             doc.path.is_some()
                 && match doc.language() {
@@ -261,6 +273,7 @@ impl Workbench {
         self.repl.reset(window, cx);
         self.sync_debug_markers(cx);
         self.extensions.clear();
+        self.builtin_commands.clear();
         self.gallery.inactive.clear();
         self.modes.clear();
         self.comment_syntax.clear();
@@ -572,6 +585,7 @@ impl Workbench {
                 comments,
                 icons,
                 extensions,
+                builtin_commands,
                 inactive,
                 languages,
             } => {
@@ -600,6 +614,7 @@ impl Workbench {
                     extensions.len()
                 ));
                 self.extensions = extensions;
+                self.builtin_commands = builtin_commands;
                 if matches!(self.picker, Some(Picker::Commands)) {
                     self.filter(cx)
                 }

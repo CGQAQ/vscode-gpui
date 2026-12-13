@@ -288,6 +288,7 @@ export function setup(workspace, roots, report) {
     // Only user extensions participate in install validation and the session list.
     inactive,
     info: extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info),
+    builtinCommands: extensions.filter(entry => entry.description.isBuiltin).flatMap(entry => entry.info.commands),
     customEditors: extensions.flatMap(entry => entry.customEditors),
     views,
     viewActions, icons,

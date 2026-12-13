@@ -19,7 +19,7 @@ function snapshot(doc, method) {
   const ignored = cfg.get('validate.ignoredLinks');
   const open = [];
   let budget = 4 * 1024 * 1024, truncated = false;
-  const local = ['symbols', 'selection', 'fold', 'highlights'].includes(method);
+  const local = ['symbols', 'selection', 'fold', 'highlights', 'preview'].includes(method);
   for (const other of local ? [] : v.workspace.textDocuments) {
     if (!markdown(other) || other === doc || !v.workspace.getWorkspaceFolder(other.uri)) continue;
     if (!budget || open.length >= 256) { truncated = true; break; }
@@ -71,6 +71,7 @@ exports.activate = context => {
     watch: { glob: '**/*', matches: () => true },
   });
 
+  require('./panels.cjs')(v, context, query);
   const location = item => new v.Location(v.Uri.parse(item.uri), range(item.range));
   async function locations(method, doc, pos, token, includeDeclaration) {
     const items = await query(doc, method, { position: position(pos), includeDeclaration }, token);

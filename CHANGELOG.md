@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.191.0
+
+Preview Markdown in native webview tabs with live edits, source navigation, local images, locking and session restoration. Expose built-in commands and focused webview title actions through workbench menus.
+
 ## 0.190.0
 
 Give each debug session a selectable console with independent scroll, drafts, history and output. Honor MergeWithParent, automatic opening and close-on-end preferences.

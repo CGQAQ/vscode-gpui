@@ -77,11 +77,11 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ info, init, configuration, send, activeDocument, activeNotebook, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged, timelineChanged }) {
+export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged, timelineChanged }) {
   const custom = new Map();
   let debug = { inDebugMode: false, debugState: 'inactive', stepBackSupported: false };
   const expressions = new Map();
-  const commands = new Map(info.flatMap(ext => ext.commands.map(c => [c.id, c.title])));
+  const commands = new Map(contributedCommands.map(c => [c.id, c.title]));
   const enablement = new Map();
   const menus = new Map();
   const labels = new Map();
@@ -113,9 +113,11 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
   const visibleViews = new Set();
   const notebookKey = book => book && JSON.stringify([book.id, book.keys, cellKeys && book.cellRevision]);
   const active = (book = activeNotebook()) => {
-    const doc = book ? undefined : activeDocument();
+    const panel = book ? undefined : activePanel();
+    const doc = book || panel ? undefined : activeDocument();
     return {
-      file: doc?.path, editorLanguage: doc?.languageId, diffUri: book ? undefined : activeDiff()?.modified,
+      panel: panel?.id, webviewId: panel?.viewType,
+      file: doc?.path, editorLanguage: doc?.languageId, diffUri: book || panel ? undefined : activeDiff()?.modified,
       virtualUri: doc?.uri?.toString(), writable: doc?.writable, notebook: notebookKey(book),
     };
   };
@@ -156,8 +158,9 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
         resourceScheme: resource?.scheme, resourcePath: path, resourceFilename: path && basename(path),
         resourceExtname: path && extname(path), resourceDirname: path && dirname(path),
         resource: resource?.toString(), isFileSystemResource: resource?.scheme === 'file',
-        activeEditor: diff ? 'workbench.editors.textDiffEditor' : editorPath && 'workbench.editors.textResourceEditor',
-        activeEditorIsDirty: dirty, activeEditorIsReadonly: readonly, activeEditorIsUntitled: false, editorIsOpen: !!(diff || editorPath),
+        webviewId: state.webviewId,
+        activeEditor: state.panel ? 'workbench.editors.webviewInput' : diff ? 'workbench.editors.textDiffEditor' : editorPath && 'workbench.editors.textResourceEditor',
+        activeEditorIsDirty: dirty, activeEditorIsReadonly: readonly, activeEditorIsUntitled: false, editorIsOpen: !!(state.panel || diff || editorPath),
         explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false, listFocus: !!explorer,
@@ -274,7 +277,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       }
     } else notebook = undefined;
     send({
-      type: 'menus', notebook, tab: menus.has('editor/title/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
+      type: 'menus', notebook, panel: state.panel, tab: menus.has('editor/title/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: currentTitle,
       bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: (mask(when) & enabled(id)) >>> 0 })),
     });
@@ -315,13 +318,17 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       // toJSON serializes only the URI of the notebook in that editor.
       return [{ ui: true, notebookEditor: { notebookUri: book.uri }, source: 'notebookToolbar' }];
     },
-    titleArguments({ command, resource, resourceUri, groupId, mask }) {
+    titleArguments({ command, resource, resourceUri, panel, groupId, mask }) {
       // The native editor supplies the current focus/selection bit. Verify
       // the active resource and the whole submenu path again after activation.
       if (!Number.isSafeInteger(groupId) || groupId < 1 || !Number.isInteger(mask)
           || mask < 1 || mask > 0xffffffff || (mask & (mask - 1))) return;
       const state = active();
-      if (changed(state)) return;
+      if (changed(state) || state.panel !== (panel ?? undefined)) return;
+      if (state.panel) {
+        if (resource || resourceUri || !enabledCommand(currentTitle, command, mask)) return;
+        return [undefined, { groupId }];
+      }
       const { file, diffUri, virtualUri } = state;
       const uri = diffUri ?? virtualUri;
       if (uri ? uri !== resourceUri : !file || file !== resource) return;

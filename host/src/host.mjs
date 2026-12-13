@@ -85,7 +85,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, views, viewActions, icons, customEditors, init, configuration, languages, storage, settings } = setup(workspace, roots, report);
+const { info, inactive, builtinCommands, views, viewActions, icons, customEditors, init, configuration, languages, storage, settings } = setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -113,9 +113,10 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
+const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
 const menus = createMenus({
-  activeNotebook: notebooks.activeContext,
-  info, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions,
+  activeNotebook: notebooks.activeContext, activePanel: ui.panels.activeEditor,
+  contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
   timelineChanged: () => timeline.refreshMenus(),
 });
@@ -149,7 +150,7 @@ ExtHostApiCommands.register({
   registerCommand() {},
 });
 const commands = new Set();
-const declared = info.flatMap(extension => extension.commands.map(command => command.id));
+const declared = contributedCommands.map(command => command.id);
 const acceptSuggestion = new Map([
   ['acceptSelectedSuggestion', false], ['acceptSelectedSuggestionOnEnter', false],
   ['acceptAlternativeSelectedSuggestion', true],
@@ -410,7 +411,7 @@ const profile = { profileName: 'Default', path: shell, isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace(init.workspace, 1, true);
-send({ type: 'ready', extensions: info, inactive, icons, languages: [...languages], comments: comments.snapshot() });
+send({ type: 'ready', extensions: info, inactive, builtinCommands, icons, languages: [...languages], comments: comments.snapshot() });
 menus.refresh();
 themes.publish();
 
@@ -461,7 +462,7 @@ const events = {
   virtualWrite(event) { dispatch(docs.virtual.write(event)); },
   virtualRevert(event) { dispatch(docs.virtual.revert(event)); },
   restoreWebviews({ panels }) {
-    const owners = new Set(info.map(item => item.id.toLowerCase()));
+    const owners = new Set(init.extensions.allExtensions.map(item => item.identifier.value.toLowerCase()));
     for (const draft of panels) {
       if (owners.has(draft.owner)) dispatch(ui.panels.restore(draft, activate, dispatch));
     }

@@ -184,6 +184,10 @@ export function createPanels({ ext, send, workspace }) {
   return {
     showView, create, dispose, reveal, restore, focused: () => focused, registered: viewId => providers.has(viewId),
     isViewFocused: () => !!panels.get(focused)?.viewId,
+    activeEditor() {
+      const panel = panels.get(focused);
+      if (panel && !panel.viewId && !panel.custom) return { id: focused, viewType: panel.viewType };
+    },
     events: {
       panelFocus,
       dispose: ({ id }) => dispose(id, false),

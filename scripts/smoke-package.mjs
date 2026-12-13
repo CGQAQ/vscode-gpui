@@ -197,7 +197,7 @@ async function checkBuiltIn(languageId, filename, text, expected, triggerCharact
   });
   const exited = once(service, 'close');
   const send = message => service.stdin.write(JSON.stringify(message) + '\n');
-  let completed = false;
+  let completed = false, previewed = false;
   try {
     for await (const line of createInterface({ input: service.stdout })) {
       const msg = JSON.parse(line);
@@ -209,12 +209,20 @@ async function checkBuiltIn(languageId, filename, text, expected, triggerCharact
       } else if (msg.type === 'completions') {
         assert.ok(msg.items.some(item => item.label === expected));
         completed = true;
+        if (languageId === 'markdown') send({ type: 'command', id: 'markdown.showPreviewToSide', args: [] });
+        else service.stdin.end();
+      } else if (msg.type === 'panel' && msg.html.includes('data-preview=')) {
+        assert.equal(msg.viewType, 'markdown.preview');
+        assert.equal(msg.serializer, 'gpui.markdown-language-features');
+        assert.ok(msg.html.includes('[home]('));
+        previewed = true;
         service.stdin.end();
       }
     }
     assert.equal((await exited)[0], 0);
     assert.ok(completed);
-    console.log('Bundled ' + languageId + ' verified completion in a clean profile.');
+    if (languageId === 'markdown') assert.ok(previewed);
+    console.log('Bundled ' + languageId + ' verified completion' + (previewed ? ' and preview' : '') + ' in a clean profile.');
   } finally {
     if (service.exitCode === null) service.kill();
     rmSync(folder, { force: true, recursive: true });

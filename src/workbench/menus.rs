@@ -149,8 +149,11 @@ impl Contributions {
 
     pub(super) fn set(&mut self, mut menus: Option<Menus>, cx: &App) {
         if menus.is_none()
-            || menus.as_ref().map(|s| (&s.path, &s.menu_uri))
-                != self.state.as_ref().map(|s| (&s.path, &s.menu_uri))
+            || menus.as_ref().map(|s| (&s.path, &s.menu_uri, &s.panel))
+                != self
+                    .state
+                    .as_ref()
+                    .map(|s| (&s.path, &s.menu_uri, &s.panel))
         {
             self.pending = None;
         }
@@ -236,6 +239,13 @@ impl Contributions {
 }
 
 impl Workbench {
+    fn menu_panel(&self) -> Option<&str> {
+        match self.tabs.get(self.active)? {
+            Tab::Web(pane) => Some(&pane.id),
+            _ => None,
+        }
+    }
+
     pub(super) fn menu_uri(&self) -> Option<&str> {
         match self.tabs.get(self.active)? {
             Tab::Virtual(doc) => Some(&doc.uri),
@@ -260,6 +270,7 @@ impl Workbench {
         if state.notebook.as_ref().map(|menu| &menu.id) != book
             || state.path.as_deref() != current.and_then(|doc| doc.path.as_deref())
             || state.menu_uri.as_deref() != self.menu_uri()
+            || state.panel.as_deref() != self.menu_panel()
         {
             return 0;
         }
@@ -319,6 +330,7 @@ impl Workbench {
         self.extensions
             .iter()
             .flat_map(|ext| &ext.commands)
+            .chain(&self.builtin_commands)
             .filter_map(move |cmd| {
                 let state = self.contributions.state.as_ref()?;
                 let enabled = *state.palette.get(&cmd.id)?;

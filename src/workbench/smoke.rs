@@ -213,6 +213,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_CSS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_HTML_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_MARKDOWN_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_HTML_EMBEDDED_PROBE").is_some();
     if !builtin {
         let vsix = project.path().join("inspector.vsix");
@@ -6043,6 +6044,97 @@ async fn exercise(
         assert_eq!(fs::read_to_string(&path).unwrap(), source);
         eprintln!(
             "Verified HTML diagnostics and independent CSS and JavaScript completions in one unsaved buffer."
+        );
+        return;
+    }
+
+    if std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some() {
+        let path = root.join("guide.md");
+        let source = "# Guide\n\n## Install\n\n- [x] Open folder\n- [ ] Run tests\n";
+        fs::write(&path, source).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(
+                    &path,
+                    Some(Pos {
+                        line: 0,
+                        character: 7
+                    }),
+                    w,
+                    cx
+                ));
+            })
+            .unwrap();
+        let palette =
+            |a: &Workbench, cx: &App, id: &str| a.palette_entries(cx).any(|(c, _)| c.id == id);
+        wait_for!(
+            |a: &Workbench, cx: &App| palette(a, cx, "markdown.showPreviewToSide")
+                && a.editor_title_actions(600., 0, cx)
+                    .iter()
+                    .any(|b| b.tooltip.contains("Preview"))
+        );
+        key(cx, "cmd-k");
+        key(cx, "v");
+        let loaded = |a: &Workbench, locked: bool, line: usize, text: &str| {
+            a.tabs.iter().filter_map(Tab::pane).any(|pane| {
+                pane.view_type.as_deref() == Some("markdown.preview")
+                    && pane.html.contains(text)
+                    && pane
+                        .panel
+                        .state()
+                        .and_then(|state| serde_json::from_str::<Value>(&state).ok())
+                        .is_some_and(|v| {
+                            v["line"] == line
+                                && v["locked"] == locked
+                                && v["source"]
+                                    .as_str()
+                                    .is_some_and(|s| s.ends_with("/guide.md"))
+                        })
+            })
+        };
+        wait_for!(|a: &Workbench, cx: &App| a.groups.len() == 2
+            && loaded(a, false, 0, ">Guide</h1>")
+            && palette(a, cx, "markdown.showSource"));
+        draw(cx, "markdown-side-preview");
+        view.downgrade()
+            .update_in(cx, |a, w, cx| {
+                assert!(a.extensions.is_empty());
+                let buttons = a.editor_title_actions(600., 3, cx);
+                let lock = buttons
+                    .iter()
+                    .find(|b| b.tooltip.contains("Locking"))
+                    .unwrap();
+                a.run_editor_title(&lock.command, w, cx);
+            })
+            .unwrap();
+        wait_for!(|a: &Workbench, _: &App| loaded(a, true, 0, ">Guide</h1>"));
+        view.downgrade()
+            .update_in(cx, |a, w, cx| {
+                let buttons = a.editor_title_actions(600., 3, cx);
+                let show = buttons
+                    .iter()
+                    .find(|b| b.tooltip.contains("Show Source"))
+                    .unwrap();
+                a.run_editor_title(&show.command, w, cx);
+            })
+            .unwrap();
+        wait_for!(
+            |a: &Workbench, cx: &App| a.active_path() == Some(path.as_path())
+                && palette(a, cx, "markdown.showPreviewToSide")
+        );
+        key(cx, "x");
+        wait_for!(|a: &Workbench, _: &App| loaded(a, true, 0, ">Guidex</h1>"));
+        view.update(cx, |a, cx| {
+            let caret = Pos {
+                line: 4,
+                character: 1,
+            };
+            a.set_selection(a.active, caret, caret, cx);
+        });
+        wait_for!(|a: &Workbench, _: &App| loaded(a, true, 4, ">Guidex</h1>"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        println!(
+            "Verified live Markdown preview, title actions, editor groups, lock, source reveal and webview scroll state."
         );
         return;
     }
