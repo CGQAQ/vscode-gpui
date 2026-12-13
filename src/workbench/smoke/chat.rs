@@ -168,6 +168,17 @@ pub(super) async fn run(
         .output
         .iter()
         .any(|line| line == "You marked /count helpful."));
+    // A follow-up is independent of attachments waiting in the composer.
+    view.update(cx, |a, cx| {
+        a.toast = None;
+        let doc = a.tabs[a.active].doc().unwrap();
+        assert_eq!(doc.text.as_ref(), "abc 😀  \n");
+        doc.editor.update(cx, |editor, cx| {
+            editor.set_selected_range_with_direction(4..8, true, cx)
+        });
+    });
+    command(cx, "workbench.action.chat.attachSelection");
+    draw(cx, "");
     click(cx, 880., 226.);
     wait_until!(view, cx, |a: &Workbench, _: &App| a
         .chat
@@ -177,6 +188,101 @@ pub(super) async fn run(
         .is_some_and(|t| !t.running && t.response == "red × 2 · green × 1"));
     draw(cx, "");
     draw(cx, "chat-followup");
+    view.read_with(cx, |a, _| {
+        assert!(a.chat.current.turns.back().unwrap().attachments.is_empty());
+        assert_eq!(a.chat.current.attachments.len(), 1);
+    });
+    command(cx, "workbench.action.chat.newChat");
+    assert!(view.read_with(cx, |a, _| a.chat.current.attachments.is_empty()));
+    command(cx, "workbench.action.chat.openChatHistory");
+    key(cx, "enter");
+    assert!(view.read_with(cx, |a, _| a.chat.current.attachments.len() == 1));
+    command(cx, "workbench.action.chat.newChat");
+    // Use the paperclip, the keyboard picker and the palette command.
+    draw(cx, "chat-context-button");
+    click(cx, 830., 707.);
+    assert!(view.read_with(cx, |a, _| a.chat.menu == Some(chat::Menu::Context)));
+    draw(cx, "chat-context-picker");
+    key(cx, "down");
+    key(cx, "enter");
+    command(cx, "workbench.action.chat.attachSelection");
+    command(cx, "workbench.action.chat.attachFile");
+    view.read_with(cx, |a, _| {
+        let items = &a.chat.current.attachments;
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].label(), "notes.txt:1");
+        assert_eq!(
+            json!(items[0])["range"],
+            json!({"start":{"line":0,"character":4},"end":{"line":0,"character":6}})
+        );
+        assert_eq!(items[1].label(), "notes.txt");
+    });
+    prompt(cx, "private draft");
+    key(cx, "enter");
+    view.update(cx, |a, cx| {
+        assert!(a.chat.current.turns.is_empty());
+        assert_eq!(a.chat.input.read(cx).value().as_ref(), "private draft");
+        assert_eq!(a.chat.current.attachments.len(), 2);
+        assert!(a.toast.take().unwrap().1.contains("participant"));
+    });
+    prompt(cx, "@stats /count");
+    draw(cx, "chat-attachments");
+    key(cx, "enter");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .chat
+        .current
+        .turns
+        .back()
+        .is_some_and(|t| !t.running));
+    view.read_with(cx, |a, _| {
+        let turn = a.chat.current.turns.back().unwrap();
+        assert_eq!(turn.error, None);
+        assert_eq!(turn.response, "1 word · 10 characters · 3 lines");
+        assert_eq!(turn.attachments.len(), 2);
+        assert!(turn.followups.is_empty());
+        assert!(a.chat.current.attachments.is_empty());
+    });
+    draw(cx, "");
+    draw(cx, "chat-attachments-sent");
+    command(cx, "workbench.action.chat.attachSelection");
+    view.downgrade()
+        .update_in(cx, |a, w, cx| a.focus_editor(w, cx))
+        .unwrap();
+    key(cx, "x");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs[a.active]
+        .doc()
+        .unwrap()
+        .dirty());
+    command(cx, "workbench.action.chat.open");
+    prompt(cx, "@stats /count");
+    key(cx, "enter");
+    view.update(cx, |a, cx| {
+        assert_eq!(a.chat.current.turns.len(), 1);
+        assert_eq!(a.chat.current.attachments.len(), 1);
+        assert_eq!(a.chat.input.read(cx).value().as_ref(), "@stats /count");
+        assert!(a.toast.take().unwrap().1.contains("changed or closed"));
+    });
+    draw(cx, "chat-stale");
+    click(cx, 908., 595.);
+    assert!(view.read_with(cx, |a, _| a.chat.current.attachments.is_empty()));
+    // A caret reattaches the current line, including the unsaved edit.
+    command(cx, "workbench.action.chat.attachSelection");
+    key(cx, "enter");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .chat
+        .current
+        .turns
+        .len()
+        == 2
+        && a.chat.current.running().is_none());
+    view.read_with(cx, |a, _| {
+        let turn = a.chat.current.turns.back().unwrap();
+        assert_eq!(turn.error, None);
+        assert_eq!(turn.response, "2 words · 8 characters · 2 lines");
+    });
+    println!(
+        "Verified picker, draft isolation, UTF-16 selection and file references, direct model refusal and stale selection checks."
+    );
     println!(
         "Verified @participant and slash completions, contributed buttons, feedback and follow-up history."
     );

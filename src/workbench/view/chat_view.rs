@@ -12,7 +12,7 @@ pub(super) fn glyph(code: char) -> &'static [u8] {
     static GLYPHS: LazyLock<BTreeMap<char, Vec<u8>>> = LazyLock::new(|| {
         [
             '\u{eac7}', '\u{ea82}', '\u{ea81}', '\u{ebcc}', '\u{eaa1}', '\u{ead7}', '\u{eb6b}',
-            '\u{eb6c}', '\u{ec13}', '\u{ec14}',
+            '\u{eb6c}', '\u{ec13}', '\u{ec14}', '\u{ec34}',
         ]
         .into_iter()
         .filter_map(|c| icons::codicon(c).map(|svg| (c, svg)))
@@ -61,6 +61,12 @@ impl Workbench {
     fn chat_choices(&self, menu: Menu, cx: &mut Context<Self>) -> Div {
         let c = theme::palette(cx);
         let items: Vec<_> = match menu {
+            Menu::Context => self
+                .chat
+                .context_choices
+                .iter()
+                .map(|s| s.labels())
+                .collect(),
             Menu::Suggestions => self
                 .chat
                 .suggestions
@@ -98,7 +104,9 @@ impl Workbench {
                         .trim()
                         .lines()
                         .next()
-                        .unwrap_or("Draft")
+                        .map(str::to_owned)
+                        .or_else(|| chat.attachments.first().map(|item| item.label()))
+                        .unwrap_or_else(|| "Draft".into())
                         .chars()
                         .take(120)
                         .collect();
@@ -179,6 +187,7 @@ impl Workbench {
             .min_h_0()
             .child(
                 label(match menu {
+                    Menu::Context => "Add Context",
                     Menu::Models => "Select Language Model",
                     Menu::History => "Recent Chats",
                     Menu::Suggestions => "Chat Participants and Commands",
@@ -187,6 +196,57 @@ impl Workbench {
                 .my(px(4.)),
             )
             .child(list)
+    }
+
+    fn chat_context(&self, turn: Option<&Turn>, cx: &mut Context<Self>) -> Div {
+        let c = theme::palette(cx);
+        let items = turn
+            .map(|t| &t.attachments)
+            .unwrap_or(&self.chat.current.attachments);
+        let id = turn.map(|t| t.id).unwrap_or(0);
+        let chips = row()
+            .id(("chat-context", id as usize))
+            .w_full()
+            .gap(px(4.))
+            .flex_wrap()
+            .when(turn.is_none(), |r| r.max_h(px(80.)).overflow_y_scroll())
+            .children(items.iter().enumerate().map(|(ix, item)| {
+                let detail = item.detail();
+                row()
+                    .id(SharedString::from(format!("chat-context-{id}-{ix}")))
+                    .max_w(relative(1.))
+                    .h(px(23.))
+                    .gap(px(4.))
+                    .px(px(6.))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(rgb(c.input_border))
+                    .text_size(px(12.))
+                    .text_color(rgb(c.text))
+                    .child(icon(icons::FILE, 13., c.dim))
+                    .child(div().min_w_0().truncate().child(item.label()))
+                    .tooltip(move |w, cx| Tooltip::new(detail.clone()).build(w, cx))
+                    .when(turn.is_none(), |r| {
+                        r.child(
+                            tool_button(("chat-remove", ix), "Remove Attachment", cx)
+                                .size(px(17.))
+                                .child(icon(icons::CLOSE, 12., c.dim))
+                                .on_click(
+                                    cx.listener(move |app, _, w, cx| app.remove_context(ix, w, cx)),
+                                ),
+                        )
+                    })
+            }));
+        col().gap(px(4.)).child(chips).when(turn.is_none(), |s| {
+            let info = if let Some(target) = self.chat.recipient(cx) {
+                format!("Share with {}", target.extension_id)
+            } else if self.chat.participants.is_empty() {
+                "Attachments require a chat participant extension.".into()
+            } else {
+                "Choose a participant with @ to share attachments.".into()
+            };
+            s.child(div().text_size(px(11.)).text_color(rgb(c.dim)).child(info))
+        })
     }
 
     fn chat_turn(&self, turn: &Turn, cx: &mut Context<Self>) -> Div {
@@ -214,7 +274,10 @@ impl Workbench {
                     .bg(rgb(c.command))
                     .py(px(8.))
                     .px(px(12.))
-                    .child(turn.prompt.clone()),
+                    .child(turn.prompt.clone())
+                    .when(!turn.attachments.is_empty(), |s| {
+                        s.child(self.chat_context(Some(turn), cx).mt(px(6.)))
+                    }),
             )
             .child(
                 row()
@@ -381,6 +444,9 @@ impl Workbench {
             .border_1()
             .border_color(rgb(c.input_border))
             .bg(rgb(c.input))
+            .when(!chat.current.attachments.is_empty(), |s| {
+                s.child(self.chat_context(None, cx))
+            })
             .child(
                 Textarea::new(&chat.input)
                     .appearance(false)
@@ -392,6 +458,19 @@ impl Workbench {
                     .gap(px(4.))
                     .when(!chat.participants.is_empty(), |s| {
                         s.child(
+                            tool_button("chat-attach", "Add Context…", cx)
+                                .child(icon(
+                                    self.product_icons.get("attach", glyph('\u{ec34}')),
+                                    16.,
+                                    c.text,
+                                ))
+                                .on_click(
+                                    cx.listener(|app, _, w, cx| {
+                                        app.chat_menu(Menu::Context, w, cx)
+                                    }),
+                                ),
+                        )
+                        .child(
                             tool_button("chat-mentions", "Mention a Chat Participant", cx)
                                 .text_size(px(15.))
                                 .child("@")

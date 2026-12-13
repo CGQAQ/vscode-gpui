@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { fileUri, launch, project } from './helpers.mjs';
 
 const agent = { name: 'words', id: 'local.words', fullName: 'Word count', description: '%about%',
   commands: [{ name: 'count', description: 'Count' }, { name: 'hidden', when: 'chat.test' }] };
@@ -105,7 +105,7 @@ async function open(t, { provider = chat, participants = [agent], extra, options
   h.send({ type: 'chat', op: 'models' });
   assert.equal((await h.next('chatModels')).models[0].id, model);
   return {
-    ...h,
+    ...h, path: p.path,
     ask(prompt, fields) { h.send({ type: 'chat', op: 'send', model, participant: agent.id, ...key, prompt, ...fields }); },
     chat(op, fields) { h.send({ type: 'chat', op, ...key, ...fields }); },
     roster: async () => (await h.next('chatParticipants')).participants,
@@ -394,5 +394,91 @@ test('the offline participant example computes a reply and a follow-up from its 
   h.send({ ...event, id: 2, ...followup });
   assert.equal((await chunk()).text, 'red × 2 · green × 1');
   assert.ok(!(await h.next('chatDone')).error);
+  await h.stop();
+});
+
+function references(context) {
+  context.subscriptions.push(v.chat.createChatParticipant('local.words', async (request, session, stream) => {
+    const describe = ref => {
+      const selected = ref.value instanceof v.Location;
+      const uri = selected ? ref.value.uri : ref.value;
+      return { name: ref.name, id: ref.id, file: uri instanceof v.Uri && uri.fsPath,
+        selection: selected ? [ref.value.range.start, ref.value.range.end] : null };
+    };
+    const history = session.history.filter(turn => turn instanceof v.ChatRequestTurn);
+    const [ref] = request.references;
+    let text;
+    if (ref?.value instanceof v.Location) {
+      const doc = await v.workspace.openTextDocument(ref.value.uri);
+      text = doc.getText(ref.value.range);
+    }
+    stream.markdown(JSON.stringify({
+      prompt: request.prompt, current: request.references.map(describe), text,
+      history: history.map(turn => turn.references.map(describe)),
+    }));
+  }));
+}
+
+test('file and selection references preserve URI identity, live UTF-16 ranges and typed participant history', async t => {
+  const h = await open(t, { provider: references });
+  const path = h.path;
+  const anchor = { line: 0, character: 3 };
+  const end = { line: 1, character: 2 };
+  h.send({ type: 'document', path, languageId: 'javascript', version: 1, dirty: true, active: true,
+    text: '🔧 live\né test', anchor, activePosition: end });
+  const file = { name: 'test.js', id: fileUri(path), file: path, selection: null };
+  const selection = { ...file, id: file.id + '[1,4 -> 2,3]', selection: [anchor, end] };
+  h.ask('file', { attachments: [{ path }] });
+  assert.deepEqual(JSON.parse((await h.chunk()).text), { prompt: 'file', current: [file], history: [] });
+  assert.ok(!(await h.done()).error);
+  const closed = join(dirname(path), 'more text.md');
+  writeFileSync(closed, 'Outside the prompt');
+  const other = { name: 'more text.md', id: fileUri(closed), file: closed, selection: null };
+  const last = { line: 1, character: 6 };
+  const second = { ...file, id: file.id + '[2,3 -> 2,7]', selection: [end, last] };
+  const expected = [selection, other, file, second];
+  h.ask('selection', { id: 2, attachments: [
+    { path, version: 1, range: { start: end, end: anchor } }, { path: closed }, { path },
+    { path, range: { start: anchor, end } }, { path, range: { start: end, end: last } }, { path: closed },
+  ] });
+  assert.deepEqual(JSON.parse((await h.chunk()).text), {
+    prompt: 'selection', current: expected, text: 'live\né ', history: [[file]],
+  });
+  assert.ok(!(await h.done()).error);
+  h.ask('now', { id: 3 });
+  assert.deepEqual(JSON.parse((await h.chunk()).text), { prompt: 'now', current: [], history: [[file], expected] });
+  assert.ok(!(await h.done()).error);
+  h.chat('clear');
+  h.ask('new', { id: 4 });
+  assert.deepEqual(JSON.parse((await h.chunk()).text), { prompt: 'new', current: [], history: [] });
+  assert.ok(!(await h.done()).error);
+  await h.stop();
+});
+
+test('unresolvable or malformed attachments fail before activating a participant', async t => {
+  const h = await open(t);
+  const path = h.path;
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 2 } };
+  h.ask('closed selection', { attachments: [{ path, range }] });
+  assert.match((await h.done()).error, /chat selection/);
+  h.send({ type: 'document', path, languageId: 'javascript', version: 1, dirty: true, active: true, text: '🔧' });
+  let id = 1;
+  for (const attachments of [
+    null, {}, false, [null], Array(17).fill({ path }),
+    [{ path: 'test.js' }], [{ path: 'https://example.org/' }], [{ path: path + '\0' }],
+    [{ path: '//remote.example/path' }], [{ path, range: {} }], [{ path: dirname(path) }],
+    [{ path, range, version: 2 }], [{ path }, { path: path + '.missing' }],
+    ...[-1, 0, 1, 3, 0.25, 2 ** 31, '2'].map(character =>
+      [{ path, range: { ...range, end: { line: 0, character } } }]),
+    [{ path, range: { ...range, end: { line: 1, character: 0 } } }],
+  ]) {
+    h.ask('skip', { id: ++id, attachments });
+    assert.match((await h.done()).error, /chat attachment|chat selection/);
+  }
+  h.command('fixture.active');
+  assert.equal(await h.message(), false);
+  h.ask('valid', { id: ++id, attachments: Array(16).fill({ path, range }) });
+  assert.equal((await h.chunk()).text, 'ordinary');
+  assert.ok(!(await h.done()).error);
   await h.stop();
 });

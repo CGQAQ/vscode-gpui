@@ -416,6 +416,21 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("workbench.action.chat.cancel", "Chat: Cancel Request", ""),
+    (
+        "workbench.action.chat.attachContext",
+        "Chat: Add Context…",
+        "",
+    ),
+    (
+        "workbench.action.chat.attachFile",
+        "Chat: Add File to Chat",
+        "",
+    ),
+    (
+        "workbench.action.chat.attachSelection",
+        "Chat: Add Selection to Chat",
+        "",
+    ),
     ("explorer.file", "Explorer: New File…", ""),
     ("explorer.folder", "Explorer: New Folder…", ""),
     ("explorer.rename", "Explorer: Rename…", ""),
@@ -1510,6 +1525,9 @@ impl Workbench {
                 self.chat_menu(chat::Menu::History, window, cx);
             }
             "workbench.action.chat.cancel" => self.stop_chat(cx),
+            "workbench.action.chat.attachContext"
+            | "workbench.action.chat.attachFile"
+            | "workbench.action.chat.attachSelection" => self.attach_to_chat(cmd.0, window, cx),
             "sidebar" => {
                 self.sidebar_visible = !self.sidebar_visible;
                 self.sync_panels();

@@ -104,7 +104,7 @@ const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEd
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
 const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report, ui, send });
 const participants = createChatParticipants({
-  ext, activate, send, report, execute, extensions: init.extensions.allExtensions, hasModel: languageModels.hasModel,
+  ext, activate, send, report, execute, docs, extensions: init.extensions.allExtensions, hasModel: languageModels.hasModel,
 });
 const languageModelTools = createLanguageModelTools({
   ext, activate, extensions: init.extensions.allExtensions, ui, report, toolContext: participants.toolContext,

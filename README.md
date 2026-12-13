@@ -100,6 +100,10 @@ Choose **View → Chat** or press **⌥⌘I** on macOS or **Ctrl+Alt+I** on Wind
 
 Type **@** or click it to choose a chat participant, then type **/** to see its commands. Use the arrow keys and **Tab** or **Enter** to complete a name. The selected participant receives that request and can invoke a model or extension tools. Try the [offline participant](examples/offline-chat/participant) with `@stats /count red green red`, then choose **Most frequent words**. Feedback buttons report your vote to that participant.
 
+To attach local context, choose the paperclip in Chat, or run **Chat: Add File to Chat** or **Chat: Add Selection to Chat** from the Command Palette. With no selection, the latter adds the current line. Review the file chips and the receiving extension before sending. You can remove an attachment with **×**. Try `@stats /count` with the offline participant. Each message accepts up to 16 files or selections. Reattach a selection if its editor changes or closes.
+
+Attachments require an explicit **@** participant. Direct model chat takes text only. A selection is a file reference with a range. The receiving extension can access the whole file, including unsaved changes, and may send data to its own service.
+
 ## Run tests
 
 Choose the flask in the Activity Bar or **View: Show Testing**. Expand a suite, use its play button or run **Test: Run All Tests**. Click a test with a source location to open it. The results area shows output and failures. Extensions can provide debug and coverage profiles. Coverage is shown as counts per file. Choose **Test: Show Run History** to revisit up to 32 completed runs in this session. Select **Rerun These Tests** or **Back to Live Results**. The palette also offers **Test: Rerun Failed Tests from Last Run**.

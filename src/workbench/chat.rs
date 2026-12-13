@@ -4,7 +4,9 @@ use super::*;
 use gpui::{Keystroke, ScrollHandle, px};
 use gpui_kit::component::{input::TextareaState, text::TextViewState};
 use host::chat::{Button, Done, Followup, Model, Participant, Progress};
+mod attachments;
 mod participants;
+use attachments::{Attachment, Choice};
 use participants::{Message, Suggestion};
 
 const MAX_CHATS: usize = 12;
@@ -15,6 +17,7 @@ pub(super) enum Menu {
     Models,
     History,
     Suggestions,
+    Context,
 }
 
 pub(super) struct Chat {
@@ -22,6 +25,7 @@ pub(super) struct Chat {
     pub models: Vec<Model>,
     pub participants: Vec<Participant>,
     pub suggestions: Vec<Suggestion>,
+    pub context_choices: Vec<Choice>,
     pub loading: bool,
     pub opened: bool,
     pub error: Option<String>,
@@ -40,11 +44,13 @@ pub(super) struct Session {
     pub turns: VecDeque<Turn>,
     pub scroll: ScrollHandle,
     pub draft: SharedString,
+    pub attachments: Vec<Attachment>,
 }
 
 pub(super) struct Turn {
     pub id: u64,
     pub prompt: String,
+    pub attachments: Vec<Attachment>,
     pub label: String,
     pub response: String,
     pub markdown: Entity<TextViewState>,
@@ -89,6 +95,7 @@ impl Chat {
             models: vec![],
             participants: vec![],
             suggestions: vec![],
+            context_choices: vec![],
             loading: false,
             opened: false,
             error: None,
@@ -170,6 +177,7 @@ impl Chat {
             Menu::Models => self.models.len(),
             Menu::History => self.history.len(),
             Menu::Suggestions => self.suggestions.len(),
+            Menu::Context => self.context_choices.len(),
         }
     }
 
@@ -218,12 +226,16 @@ impl Workbench {
         let draft = self.chat.input.read(cx).value();
         if keep_draft {
             next.draft = draft;
+            next.attachments = std::mem::take(&mut self.chat.current.attachments);
         } else {
             self.chat.current.draft = draft;
         }
         let prompt = std::mem::take(&mut next.draft);
         let previous = std::mem::replace(&mut self.chat.current, next);
-        if !previous.turns.is_empty() || !previous.draft.is_empty() {
+        if !previous.turns.is_empty()
+            || !previous.draft.is_empty()
+            || !previous.attachments.is_empty()
+        {
             self.chat.history.push_front(previous);
         }
         if self.chat.history.len() >= MAX_CHATS {
@@ -265,6 +277,9 @@ impl Workbench {
     }
 
     pub(super) fn chat_menu(&mut self, menu: Menu, w: &mut Window, cx: &mut Context<Self>) {
+        if menu == Menu::Context {
+            self.chat.context_choices = self.context_choices(cx);
+        }
         self.chat.menu =
             (self.chat.menu != Some(menu) && self.chat.menu_len(menu) > 0).then_some(menu);
         self.chat.cursor = match menu {
@@ -274,7 +289,7 @@ impl Workbench {
                 .iter()
                 .position(|m| Some(&m.id) == self.chat.current.model.as_ref())
                 .unwrap_or(0),
-            Menu::History | Menu::Suggestions => 0,
+            Menu::History | Menu::Suggestions | Menu::Context => 0,
         };
         self.chat.menu_scroll.scroll_to_item(self.chat.cursor);
         w.focus(&self.chat.input.focus_handle(cx), cx);
@@ -305,6 +320,7 @@ impl Workbench {
                     self.switch_chat(next, true, w, cx);
                 }
             }
+            Menu::Context => self.choose_context(index, w, cx),
             Menu::Suggestions => {
                 if let Some(choice) = self.chat.suggestions.get(index) {
                     self.replace_prompt(choice.value.clone().into(), w, cx);
@@ -356,16 +372,26 @@ impl Workbench {
             display: prompt,
             label,
         } = message;
+        // Follow-up buttons may be clicked while a separate draft is pending.
+        let attachments = if clear_input {
+            let Some(items) = self.take_context(participant.as_deref(), cx) else {
+                return;
+            };
+            items
+        } else {
+            Vec::new()
+        };
         let id = self.chat.next_id();
         let session = &self.chat.current;
         self.send(
             json!({"type":"chat","op":"send","session":session.id,"id":id,"model":session.model,
-            "prompt":body,"participant":participant,"command":command}),
+            "prompt":body,"participant":participant,"command":command,"attachments":attachments}),
         );
         let session = &mut self.chat.current;
         session.turns.push_back(Turn {
             id,
             prompt,
+            attachments,
             label,
             response: String::new(),
             markdown: cx.new(|cx| TextViewState::markdown("", cx)),

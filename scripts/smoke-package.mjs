@@ -24,6 +24,7 @@ const child = spawn(join(contents, 'MacOS/node'), [
   join(repo, 'host/test/lens-fixture'), join(repo, 'host/test/inline-fixture'),
   join(repo, 'host/test/replace-fixture'),
   join(repo, 'examples/language-models/client'), join(repo, 'examples/language-models/provider'),
+  join(repo, 'examples/offline-chat/provider'), join(repo, 'examples/offline-chat/participant'),
 ], {
   cwd: dir, env: { HOME: dir, PATH: '', CODE_GPUI_DATA_DIR: join(dir, 'state') },
   stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
@@ -42,6 +43,7 @@ const js = (name, text = 'pair()', from = 5, to = from) => {
   return path;
 };
 let blobWorker = false, counted = false;
+let chatStarted = false, chatReply = '', chatDone = false;
 let lensSelected = false, inlineAccepted = false, replaced = false;
 let edited = false, expanded = false, signature = false, queried = false, formatted = false, highlighted = false;
 try {
@@ -170,9 +172,32 @@ try {
       replaced = true;
       js('markers', '// FIXME this TODO');
       send({ type: 'command', id: 'gpui.countMarkers', args: [] });
-    } else if (msg.type === 'message' && replaced) {
+    } else if (msg.type === 'message' && replaced && !counted) {
       assert.equal(msg.text, '1 TODO and 1 FIXME. First marker on line 1.');
       counted = true;
+      send({ type: 'chat', op: 'models' });
+    } else if (msg.type === 'chatModels' && counted && !chatStarted) {
+      const model = 'gpui-text/counter';
+      assert.ok(msg.models.some(item => item.id === model), msg.error);
+      chatStarted = true;
+      const first = js('first', 'red red red');
+      const second = js('second', 'yellow');
+      const selection = js('selection', 'on disk');
+      // Two whole-file URIs and a UTF-16 Location in a dirty editor. The
+      // participant must exclude the prompt and the unselected suffix.
+      const range = { start: { line: 0, character: 2 }, end: { line: 0, character: 11 } };
+      send({ ...document, path: selection, text: '🔴blue blue outside', version: 2, dirty: true,
+        languageId: 'javascript', anchor: range.start, activePosition: range.end });
+      send({ type: 'chat', op: 'send', session: 11, id: 1, model, participant: 'code-gpui.text-chat.stats',
+        command: 'top', prompt: 'Only the attachments', attachments: [
+          { path: first }, { path: second }, { path: selection, range },
+        ] });
+    } else if (msg.type === 'chatProgress' && msg.session === 11 && msg.id === 1) {
+      chatReply += msg.text ?? '';
+    } else if (msg.type === 'chatDone' && msg.session === 11 && msg.id === 1) {
+      assert.ok(!msg.error && !msg.cancelled, msg.error);
+      assert.equal(chatReply, 'red × 3 · blue × 2 · yellow × 1');
+      chatDone = true;
       child.stdin.end();
     }
   }
@@ -181,6 +206,8 @@ try {
   assert.ok(edited);
   assert.ok(expanded);
   assert.ok(signature && queried && formatted && highlighted && lensSelected && inlineAccepted && replaced && counted);
+  assert.ok(chatDone, 'Expected a chat reply from file and selection attachments');
+  console.log('Bundled Node verified a chat participant with two files and an unsaved UTF-16 selection.');
   console.log('Bundled Node verified browser modules, file and Blob workers, edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions, completion replacement and an offline model/tool round trip.');
 } finally {
   if (child.exitCode === null) child.kill();

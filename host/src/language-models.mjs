@@ -344,9 +344,12 @@ function createNativeChat({ api, providers, select, send, report, extensions, ne
     return new SerializableObjectWithBuffers(messages);
   }
 
-  async function submit({ session, id, model, prompt }) {
+  async function submit({ session, id, model, prompt, attachments = [] }) {
     const identity = { session, id };
     const reject = error => send({ type: 'chatDone', ...identity, error });
+    if (!Array.isArray(attachments) || attachments.length) {
+      return reject('Choose a chat participant with @ to send attachments.');
+    }
     const current = lookup(model);
     if (!selectable(current)) return reject('The selected language model is no longer available.');
     if (typeof prompt !== 'string' || !prompt.trim()) return reject('Enter a message.');

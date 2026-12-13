@@ -1,16 +1,21 @@
 // Contributed chat participants use the same upstream actor as vscode.chat.
 // Keep request DTOs, command arguments and result metadata in the host.
+import { stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import { raceCancellationError } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { CancellationError } from 'vs/base/common/errors.js';
 import { URI } from 'vs/base/common/uri.js';
 import { generateUuid } from 'vs/base/common/uuid.js';
 import { AmbiguousCharacters, InvisibleCharacters } from 'vs/base/common/strings.js';
+import { Range } from 'vs/editor/common/core/range.js';
 import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
 import { isProposedApiEnabled } from 'vs/workbench/services/extensions/common/extensions.js';
+import { toFileVariableEntry } from 'vs/workbench/contrib/chat/common/attachments/chatVariableEntries.js';
 import { ChatAgentLocation } from 'vs/workbench/contrib/chat/common/constants.js';
 import { LocalChatSessionUri } from 'vs/workbench/contrib/chat/common/model/chatUri.js';
 import { modelAccess } from './model-access.mjs';
+import { EditPositions } from './text-edits.mjs';
 
 const many = value => Array.isArray(value) ? value : [];
 const label = value => typeof value === 'string' ? value.trim() : '';
@@ -51,6 +56,66 @@ const maxSessions = 16;
 const replaced = 'The model or account changed. Start a new chat to continue.';
 const validId = value => Number.isSafeInteger(value) && value >= 0;
 
+// A selection points at the live editor, including unsaved changes.
+// EditPositions validates UTF-16 endpoints and Range sorts reversed selections.
+function selectionRange(range, positions) {
+  const { start, end } = range;
+  if (![start?.line, start?.character, end?.line, end?.character].every(validId)) {
+    throw new Error('Invalid chat selection range.');
+  }
+  const first = positions.offset(start.line + 1, start.character + 1, 'chat selection');
+  const last = positions.offset(end.line + 1, end.character + 1, 'chat selection');
+  if (first === last) throw new Error('Empty chat selection.');
+  return new Range(start.line + 1, start.character + 1, end.line + 1, end.character + 1);
+}
+
+async function attachments(items = [], docs) {
+  if (!Array.isArray(items) || items.length > 16) throw new Error('Expected up to 16 chat attachments.');
+  const files = new Set();
+  const positions = new Map();
+  const selections = new Map();
+  const entries = new Map();
+  for (const item of items) {
+    const { path, range } = item ?? {};
+    if (typeof path !== 'string' || !isAbsolute(path) || !path.isWellFormed() || path.includes('\0')
+      || path.length > 32768 || (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(path))) {
+      throw new Error('A chat attachment must be a local file.');
+    }
+    const uri = URI.file(path);
+    if (uri.authority) throw new Error('A chat attachment must be a local file.');
+    const file = uri.fsPath;
+    const text = docs.text(file);
+    let selection;
+    if (range != null) {
+      if (text === undefined) throw new Error('The chat selection is no longer open.');
+      const version = docs.editorDocument(file)?.version;
+      if (item.version != null && item.version !== version) throw new Error('Stale chat selection.');
+      selections.set(file, version);
+      if (!positions.has(file)) positions.set(file, new EditPositions(text));
+      selection = selectionRange(range, positions.get(file));
+    } else if (text === undefined) {
+      files.add(file);
+    }
+    // Upstream IDs include normalized ranges. Coalesce repeats in insertion order.
+    const entry = toFileVariableEntry(uri, selection);
+    entries.set(entry.id, entry);
+  }
+  // Closed files can be attached by the picker. Check them before activation
+  // without opening a document or appending any file content to the prompt.
+  await Promise.all([...files].map(async file => {
+    const info = await stat(file).catch(() => undefined);
+    if (!info?.isFile()) throw new Error('A chat attachment is missing or is not a file.');
+  }));
+  return {
+    variables: [...entries.values()],
+    checkSelections() {
+      for (const [file, version] of selections) {
+        if (docs.editorDocument(file)?.version !== version) throw new Error('Stale chat selection.');
+      }
+    },
+  };
+}
+
 function treeText(root) {
   const lines = [];
   function visit(item, depth) {
@@ -62,7 +127,7 @@ function treeText(root) {
   return '\n\n' + lines.join('\n') + '\n\n';
 }
 
-export function createChatParticipants({ ext, activate, extensions, send, report, execute, hasModel }) {
+export function createChatParticipants({ ext, activate, extensions, send, report, execute, docs, hasModel }) {
   const api = ext.ExtHostChatAgents2;
   const descriptors = new Map();
   const owners = new Map();
@@ -303,16 +368,21 @@ export function createChatParticipants({ ext, activate, extensions, send, report
     const entry = descriptors.get(participant);
     const token = turn.source.token;
     if (!visible(entry, command)) throw new Error('Unknown or disabled chat participant or command.');
+    const { variables, checkSelections } = await attachments(event.attachments, docs);
+    if (token.isCancellationRequested) throw new CancellationError();
+    if (variables.length) turn.size += JSON.stringify(variables).length;
     if (!entry.registration) {
       await raceCancellationError(activate('onChatParticipant:' + entry.id), token);
     }
     if (token.isCancellationRequested) throw new CancellationError();
     const registration = entry.registration;
     if (!registration || !visible(entry, command)) throw new Error('The chat participant is no longer available.');
+    // The user may have edited a selection during stat or lazy activation.
+    checkSelections();
     turn.registration = registration;
     const request = turn.request = {
       requestId: generateUuid(), sessionResource: session.resource, agentId: entry.id,
-      location: ChatAgentLocation.Chat, message: prompt, command, variables: { variables: [] },
+      location: ChatAgentLocation.Chat, message: prompt, command, variables: { variables },
       userSelectedModelId: model,
     };
     const history = session.turns.filter(t => t.registration === registration)

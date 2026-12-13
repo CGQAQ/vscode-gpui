@@ -42,6 +42,8 @@ test('the bundled example streams direct replies and compares only messages from
     await success(h, id, session);
     assert.equal(text, extra ? '3 words · 17 characters · 1 line\n\n1 more word than before.' : '2 words · 11 characters · 1 line');
   };
+  chat(h, 'send', { session: 1, id: 1, model, prompt: 'hello', attachments: [{ path: example }] });
+  assert.match((await h.next('chatDone')).error, /participant/);
   await send(1, 1, false);
   await send(1, 2, false);
   await send(2, 1, true);

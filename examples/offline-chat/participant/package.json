@@ -2,7 +2,7 @@
   "publisher": "code-gpui",
   "name": "text-chat",
   "displayName": "Offline Text Stats",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "engines": { "vscode": "^1.110.0" },
   "main": "./extension.cjs",
   "contributes": {
@@ -10,9 +10,9 @@
       "id": "code-gpui.text-chat.stats",
       "name": "stats",
       "fullName": "Text Stats",
-      "description": "Count text or find the most frequent words in a passage.",
+      "description": "Count words in a message, attached files or selections.",
       "commands": [
-        { "name": "count", "description": "Count words, characters and lines with Offline Text Counter." },
+        { "name": "count", "description": "Count words, characters and lines locally." },
         { "name": "top", "description": "Show the five most frequent words." }
       ]
     }]

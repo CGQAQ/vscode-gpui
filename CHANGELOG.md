@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.204.0
+
+Attach local files, editor selections and the current line to explicit chat participants. Review and remove references in the composer, preserve them with drafts and reject stale ranges before dispatch. The extension host delivers typed URI and Location references. Text Stats handles attachments offline, including live unsaved edits.
+
 ## 0.203.0
 
 Route native Chat messages to extension participants. Complete @mentions and slash commands, render streamed replies, invoke tools with the active request token, run command buttons, send feedback and follow up on prior turns.
