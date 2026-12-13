@@ -4060,11 +4060,25 @@ async fn exercise(
             .update_in(cx, |app, w, cx| {
                 app.command(&Cmd("toggleExtensionPaste"), w, cx);
                 assert!(!app.extension_paste.enabled);
+                let image = gpui::Image::from_bytes(
+                    gpui::ImageFormat::Png,
+                    crate::registry::details::TEST_PNG.to_vec(),
+                );
+                app.extension_paste.clipboard = Some(gpui::ClipboardItem::new_image(&image));
+                app.command(&Cmd("pasteAs"), w, cx);
             })
             .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .choices
+            .first()
+            .is_some_and(|c| c.title == "Insert PNG details"));
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text.contains("image.png / 137 / false")));
         assert_eq!(fs::read_to_string(file).unwrap(), "old");
         println!(
-            "Verified Paste As, provider choice, lazy resolution, linked fields, automatic paste with undo and prepared copy data."
+            "Verified Paste As, provider choice, lazy resolution, linked fields, automatic paste with undo, prepared copy data and PNG bytes."
         );
         return;
     }

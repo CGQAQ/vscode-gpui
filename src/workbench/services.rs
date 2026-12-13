@@ -113,6 +113,9 @@ impl Workbench {
         let sender = host.sender.clone();
         let question = match operation {
             "read" => "Allow an extension to read text from your clipboard?",
+            "paste" => {
+                "Allow extensions to read clipboard text, an image or copied files for Paste As?"
+            }
             "write" if text.is_some() => "Allow an extension to replace your clipboard text?",
             _ => {
                 self.reply(id, false, Value::Null);
@@ -121,18 +124,29 @@ impl Workbench {
         };
         if smoke_test() {
             #[cfg(feature = "smoke")]
-            if operation == "read" && std::env::var_os("CODE_GPUI_PASTE_PROBE").is_some() {
-                self.reply(id, true, json!("name"));
+            if operation == "paste" && std::env::var_os("CODE_GPUI_PASTE_PROBE").is_some() {
+                let value = self
+                    .extension_paste
+                    .clipboard
+                    .as_ref()
+                    .map(|item| paste::clipboard_value(item, true))
+                    .unwrap_or_else(|| json!("name"));
+                self.reply(id, true, value);
                 return;
             }
             self.reply(id, false, Value::Null);
             return;
         }
-        let read = operation == "read";
+        let rich = operation == "paste";
+        let read = rich || operation == "read";
         let prompt = window.prompt(
             PromptLevel::Warning,
             question,
-            Some("Only allow this if you expected an extension to use the clipboard."),
+            Some(if rich {
+                "Copied files may share their paths and contents. Allow only if you requested this paste and trust the extensions in this workspace."
+            } else {
+                "Only allow this if you expected an extension to use the clipboard."
+            }),
             &["Cancel", "Allow Once"],
             cx,
         );
@@ -140,12 +154,14 @@ impl Workbench {
             let value = if matches!(prompt.await, Ok(1)) {
                 cx.update(|_, cx| {
                     if read {
-                        let item = cx.read_from_clipboard();
-                        let id = item.as_ref().and_then(paste::copy_id).map(str::to_owned);
-                        (
-                            Value::String(item.and_then(|item| item.text()).unwrap_or_default()),
-                            id,
-                        )
+                        let Some(item) = cx.read_from_clipboard() else {
+                            return (json!(""), None);
+                        };
+                        let id = rich
+                            .then(|| paste::copy_id(&item))
+                            .flatten()
+                            .map(str::to_owned);
+                        (paste::clipboard_value(&item, rich), id)
                     } else {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                             text.unwrap_or_default(),

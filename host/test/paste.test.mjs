@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
@@ -13,7 +14,7 @@ async function setup(t, secondary) {
   return { h, event, async paste(value, args, id = 'editor.action.pasteAs') {
     h.send({ type: 'command', id, args: [args] });
     const read = await h.next('clipboard');
-    assert.equal(read.operation, 'read');
+    assert.equal(read.operation, id === 'editor.action.pasteAsText' ? 'read' : 'paste');
     h.result(read, value, value !== undefined);
   } };
 }
@@ -163,5 +164,38 @@ test('a newer copy cancels outstanding preparation and is usable after a cut', a
   const edit = await h.next('edit');
   assert.equal(edit.text, 'delay source here');
   h.result(edit);
+  await h.stop();
+});
+
+test('explicit Paste As supplies image bytes without inventing a file URI and honors refusal', async t => {
+  const { h, paste } = await setup(t);
+  const image = { mime: 'image/png', name: 'image.png', base64: 'iVBORw==' };
+  await paste(undefined);
+  await paste({ image }, undefined, 'editor.action.pasteAsText');
+  await paste({ image });
+  const pick = await h.next('pick');
+  assert.deepEqual(pick.items.map(i => i.label), ['Insert PNG details']);
+  h.result(pick, 0);
+  const edit = await h.next('edit');
+  assert.equal(edit.text, '😀 image.png / 137 / false tail\r\n');
+  h.result(edit);
+  await h.stop();
+});
+
+test('copied files offer lazy file bytes, URI list and workspace-relative paths', async t => {
+  const { h, paste, event } = await setup(t);
+  const file = join(dirname(event.path), 'a #.png');
+  writeFileSync(file, Buffer.from([31, 0, 99]));
+  await paste({ paths: [file] });
+  const pick = await h.next('pick');
+  assert.deepEqual(pick.items.map(i => i.label), ['Insert PNG details', 'Insert Path', 'Insert Relative Path']);
+  h.result(pick, 0);
+  const edit = await h.next('edit');
+  assert.equal(edit.text, '😀 a #.png / 31 / true tail\r\n');
+  h.result(edit);
+  await paste({ paths: [file] }, { kind: 'uri.path.relative' });
+  const relative = await h.next('edit');
+  assert.equal(relative.text, '😀 a #.png tail\r\n');
+  h.result(relative);
   await h.stop();
 });

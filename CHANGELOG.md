@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.171.0
+
+Support Paste As for clipboard images and copied files with separate one-time approval, request-scoped bytes, URI lists and relative path insertion.
+
 ## 0.170.0
 
 Show paused values in editor hovers using extension-provided evaluatable expressions and the selected debug frame. Fall back to cached locals on adapters without hover evaluation.

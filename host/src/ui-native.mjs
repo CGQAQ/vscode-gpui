@@ -102,9 +102,13 @@ export function createNativeUI({ ext, request, send }) {
   const publish = state => send({ type: 'progress', ...state });
   return {
     modalMessage,
-    async readForPaste() {
-      const { ok, value, copyId } = await prompt({ type: 'clipboard', operation: 'read' });
-      if (ok && typeof value === 'string') return { text: value, copyId };
+    async readForPaste(plain) {
+      const { ok, value, copyId } = await prompt({ type: 'clipboard', operation: plain ? 'read' : 'paste' });
+      if (!ok) return;
+      if (typeof value === 'string') return { text: value, copyId };
+      if (!plain && value?.error) send({ type: 'message', level: 'warn', text: value.error });
+      if (!plain && value?.image) return { image: value.image };
+      if (!plain && Array.isArray(value?.paths)) return { paths: value.paths };
     },
     saveAsPrompt: target => prompt({ type: 'saveAsRequest', target }),
     services: {

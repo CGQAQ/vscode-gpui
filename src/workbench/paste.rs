@@ -10,6 +10,39 @@ pub(super) fn copy_id(item: &ClipboardItem) -> Option<&str> {
         .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+// The read operation used by env.clipboard is text-only. Only the separate
+// Paste As prompt authorizes a file list or image for one transfer.
+pub(super) fn clipboard_value(item: &ClipboardItem, rich: bool) -> Value {
+    use base64::prelude::*;
+    use gpui::ClipboardEntry;
+    if rich {
+        for entry in item.entries() {
+            match entry {
+                ClipboardEntry::ExternalPaths(paths) => {
+                    let paths = paths.paths();
+                    if paths.len() > 64
+                        || paths
+                            .iter()
+                            .any(|p| !p.is_absolute() || p.to_str().is_none())
+                    {
+                        return json!({"error":"Paste up to 64 files with valid local paths."});
+                    }
+                    return json!({"paths":paths});
+                }
+                ClipboardEntry::Image(image) => {
+                    if image.bytes.len() > 16 * 1024 * 1024 {
+                        return json!({"error":"Clipboard image exceeds 16 MiB."});
+                    }
+                    return json!({"image":{"name":format!("image.{}",image.format.extension()),
+                        "mime":image.format.mime_type(),"base64":BASE64_STANDARD.encode(&image.bytes)}});
+                }
+                ClipboardEntry::String(_) => {}
+            }
+        }
+    }
+    Value::String(item.text().unwrap_or_default())
+}
+
 #[derive(Default)]
 pub(super) struct ExtensionPaste {
     pub support: host::PasteSupport,
@@ -200,5 +233,30 @@ impl Workbench {
         );
         host.sender.send(json!({"type":"automaticPaste", "text":text, "copyId":id,"path":doc.path,"version":doc.version,
             "anchor":anchor,"activePosition":active_position,"secondary":secondary,"preferences":preferences})).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_rich_paste_exposes_files_and_images() {
+        let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, vec![137, 80, 78, 71]);
+        let item = ClipboardItem::new_image(&image);
+        assert_eq!(clipboard_value(&item, false), json!(""));
+        assert_eq!(
+            clipboard_value(&item, true),
+            json!({"image":{
+            "mime":"image/png","name":"image.png","base64":"iVBORw=="}})
+        );
+        let path = std::env::temp_dir().join("a #.png");
+        let mut item = ClipboardItem::new_string("plain".into());
+        item.entries
+            .push(gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(
+                [path.clone()].into_iter().collect(),
+            )));
+        assert_eq!(clipboard_value(&item, false), json!("plain"));
+        assert_eq!(clipboard_value(&item, true), json!({"paths":[path]}));
     }
 }

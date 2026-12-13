@@ -19,6 +19,7 @@ exports.activate = context => {
       data.set(mime, new v.DataTransferItem(prepared));
     },
     async provideDocumentPasteEdits(doc, ranges, data, ctx, token) {
+      if (!data.get('text/plain')) return [];
       const text = await data.get('text/plain').asString();
       const item = data.get(mime);
       if (item) {
@@ -60,6 +61,13 @@ exports.activate = context => {
   context.subscriptions.push(provider,
     v.commands.registerCommand('test.disposePaste', () => provider.dispose()),
     v.languages.registerDocumentPasteEditProvider(selector, {
-      provideDocumentPasteEdits() { throw new Error('Wrong MIME'); },
+      async provideDocumentPasteEdits(doc, ranges, data, ctx) {
+        if (ctx.triggerKind !== v.DocumentPasteTriggerKind.PasteAs) throw new Error('Wrong trigger');
+        const file = data.get('image/png').asFile();
+        if (file.uri && !data.get('text/uri-list')) throw new Error('No URI list');
+        const bytes = await file.data();
+        return [new v.DocumentPasteEdit(file.name + ' / ' + bytes[0] + ' / ' + !!file.uri,
+          'Insert PNG details', kind)];
+      },
     }, { pasteMimeTypes: ['image/png'], providedPasteEditKinds: [kind] }));
 };

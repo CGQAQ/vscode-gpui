@@ -178,7 +178,8 @@ async function execute(id, args = [], current) {
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
   if (id === 'editor.action.pasteAs' || id === 'editor.action.pasteAsText') {
-    return docs.paste(ui.readForPaste, id === 'editor.action.pasteAsText', args[0]);
+    const plain = id === 'editor.action.pasteAsText';
+    return docs.paste(() => ui.readForPaste(plain), plain, args[0]);
   }
   if (id === 'editor.action.triggerParameterHints') return send({ type: 'triggerSignature' });
   if (id === 'editor.action.wordHighlight.next' || id === 'editor.action.wordHighlight.prev') {

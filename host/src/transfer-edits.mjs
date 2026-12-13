@@ -1,5 +1,5 @@
 import { createCopy } from './copy.mjs';
-import { dropFiles } from './drop-files.mjs';
+import { clipboardImage, transferFiles } from './drop-files.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { randomUUID } from 'node:crypto';
 import { raceTimeout } from 'vs/base/common/async.js';
@@ -98,13 +98,16 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
       // Use the same consent queue as vscode.env.clipboard. An extension can
       // invoke this command too, so it must never bypass the native prompt.
       const clipboard = drop ? undefined : automatic ?? await readClipboard();
-      const value = drop ? await dropFiles(drop.paths, folders) : clipboard?.text;
-      if (!current() || !value) return;
+      if (!current()) return;
+      const paths = drop?.paths ?? clipboard?.paths;
+      const files = paths ? await transferFiles(paths, folders) : clipboard?.image && clipboardImage(clipboard.image);
+      const value = clipboard?.text;
+      if (!current() || (!files && !value)) return;
       const only = typeof args?.kind === 'string' ? args.kind : undefined;
       const preferences = textOnly ? ['text.plain'] : only !== undefined ? [only] :
         Array.isArray(args?.preferences) ? args.preferences.filter(v => typeof v === 'string') : undefined;
       const accepts = kind => !preferences || preferences.some(prefix => contains(prefix, kind));
-      const data = drop ? value.data : { items: [['text/plain', { id: randomUUID(), asString: value }]] };
+      const data = files?.data ?? { items: [['text/plain', { id: randomUUID(), asString: value }]] };
       const context = { only, triggerKind: automatic ? DocumentPasteTriggerKind.Automatic : DocumentPasteTriggerKind.PasteAs };
       let items = [];
       if (!textOnly) {
@@ -115,7 +118,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
           await copy.merge(clipboard, data, matching.flatMap(handle => registrations.get(handle).pasteMimeTypes ?? []));
           if (!current()) return;
         }
-        const types = drop ? value.types : data.items.map(([mime]) => mime);
+        const types = files?.types ?? data.items.map(([mime]) => mime);
         const handles = matching.filter(handle => {
           const meta = registrations.get(handle);
           if (!meta) return false;
@@ -125,7 +128,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
         });
         session.handles = new Set(handles);
         const requestId = ++sequence;
-        if (drop) Object.assign(session, { requestId, resolve: value.resolve });
+        if (files) Object.assign(session, { requestId, resolve: files.resolve });
         const fetching = Promise.all(handles.map(async handle => {
           try {
             const edits = drop
@@ -152,7 +155,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
         }
         items = groups.flat().slice(0, 500);
       }
-      if (drop) items.push(...value.defaults);
+      if (files) items.push(...files.defaults.filter(item => accepts(item.kind)));
       else if (accepts('text.plain')) items.push({ kind: 'text.plain', edit: { title: 'Insert Plain Text', insertText: value } });
       if (!items.length) return send({ type: 'message', level: 'info', text: 'No matching paste action is available.' });
       items = ordered(items);
@@ -217,6 +220,15 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     }
   }
 
+  async function resolveFile(handle, requestId, id) {
+    const session = pending;
+    if (session?.requestId !== requestId || !session?.resolve || !session.handles.has(handle) ||
+        !session.current()) throw new Error('Expired file transfer');
+    const bytes = await session.resolve(id);
+    if (pending !== session || !session.current()) throw new Error('Expired file transfer');
+    return bytes;
+  }
+
   return {
     cancel,
     paste: (readClipboard, textOnly, args) => transfer({ readClipboard, textOnly, args }),
@@ -233,14 +245,8 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
         dropSelectors.set(handle, selector);
         registrations.set(handle, metadata ?? {});
       },
-      async $resolveDocumentOnDropFileData(handle, requestId, id) {
-        if (pending?.requestId !== requestId || !pending?.resolve || !pending.handles.has(handle) ||
-            !pending.current()) throw new Error('Expired file drop');
-        const session = pending;
-        const bytes = await session.resolve(id);
-        if (pending !== session || !session.current()) throw new Error('Expired file drop');
-        return bytes;
-      },
+      $resolveDocumentOnDropFileData: resolveFile,
+      $resolvePasteFileData: resolveFile,
     },
     invalidate() {
       if (pending && !pending.current()) cancel();

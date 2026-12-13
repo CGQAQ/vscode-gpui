@@ -76,5 +76,5 @@ test('a large file remains available for path insertion when the byte provider h
   assert.equal(edit.text, '😀large.pngx');
   h.result(edit);
   // Code OSS also logs the rejected file.data() call to the host console.
-  await h.stop(/Error: Dropped files exceed 16 MiB/);
+  await h.stop(/Error: Transferred files exceed 16 MiB/);
 });
