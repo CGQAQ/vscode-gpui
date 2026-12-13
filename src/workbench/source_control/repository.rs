@@ -592,6 +592,57 @@ mod tests {
     }
 
     #[test]
+    fn timeline_compares_moves_at_their_original_paths_even_after_reuse() -> Result<()> {
+        let f = Fixture::new();
+        let start = "old [x].rs";
+        let moved = "src/b #.rs";
+        let latest = "src/renamed.rs";
+        let original = "1\n2\n3\n4\n5\n6\n";
+        let changed = "1\n2\n3\n4\n5\nchange\n";
+        f.write(start, original);
+        f.commit("Create");
+        fs::create_dir(f.root.join("src"))?;
+        f.run(&["mv", "--", start, moved]);
+        f.write(moved, changed);
+        f.commit("Move and edit");
+        f.run(&["mv", "--", moved, latest]);
+        f.commit("Rename");
+        f.write(moved, "unrelated");
+        f.write(start, "another file");
+        f.commit("Reuse old paths");
+        let path = f.root.join(latest);
+        let history = Repository::timeline(&f.root, &path, 40)?;
+        assert_eq!(history.len(), 3);
+        assert_eq!(history[0].paths(), (f.root.join(moved), path.clone()));
+        assert_eq!(history[0].compare()?, (changed.into(), changed.into()));
+        assert_eq!(history[1].paths(), (f.root.join(start), f.root.join(moved)));
+        assert_eq!(history[1].compare()?, (original.into(), changed.into()));
+        assert_eq!(history[2].paths(), (f.root.join(start), f.root.join(start)));
+        assert_eq!(history[2].compare()?, (String::new(), original.into()));
+        let page = Repository::timeline(&f.root, &path, 1)?;
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].compare()?, history[0].compare()?);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeline_preserves_delimiters_in_old_names() -> Result<()> {
+        let f = Fixture::new();
+        let old = f.root.join("commit:⏎\t\n");
+        fs::write(&old, "old")?;
+        f.commit("original");
+        let path = f.root.join("new.txt");
+        fs::rename(&old, &path)?;
+        f.commit("moved");
+        let history = Repository::timeline(&f.root, &path, 10)?;
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].paths(), (old, path));
+        assert_eq!(history[0].compare()?, ("old".into(), "old".into()));
+        Ok(())
+    }
+
+    #[test]
     fn timeline_follows_one_literal_file_and_compares_immutable_commits() -> Result<()> {
         let f = Fixture::new();
         let root = f.root.join("src");

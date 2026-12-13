@@ -148,8 +148,9 @@ impl Workbench {
         let (title, detail, tooltip, glyph, clickable) = match entry {
             Row::Commit(commit) => {
                 let tip = format!(
-                    "{} • {} • {} • Git {}",
+                    "{} • {} • {} • {} • Git {}",
                     commit.subject,
+                    commit.description(),
                     commit.author,
                     commit.date,
                     &commit.hash[..8]

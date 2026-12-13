@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.173.0
+
+Follow Git renames in Explorer Timeline. Compare each commit at its original paths, including moves with edits, and show both names in diff tabs and tooltips.
+
 ## 0.172.0
 
 Add Explorer Timeline with extension events, workspace history, paging and pinning. Inspect local Git revisions as read-only diffs against their first parent.

@@ -842,13 +842,15 @@ async fn exercise(
             .any(|line| line.contains(r#"[true,true,true,"Saved notes.txt"#)));
         let more = bounds[2].center();
         click(cx, more.x.into(), more.y.into());
-        wait_for!(|app: &Workbench, _: &App| !app.timeline.more() && app.timeline.rows.len() == 3);
+        wait_for!(|app: &Workbench, _: &App| !app.timeline.more() && app.timeline.rows.len() == 4);
         draw(cx, "explorer-timeline-older");
         let list = view.read_with(cx, |app, _| app.timeline.bounds[1]);
-        click(cx, list.center().x.into(), f32::from(list.bottom()) - 11.);
+        click(cx, list.center().x.into(), f32::from(list.bottom()) - 33.);
         wait_for!(
             |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(editor,_))
-            if editor.timeline_path.as_ref() == Some(&file))
+            if editor.timeline_path.as_ref() == Some(&file)
+            && editor.original.contains("/before.txt?")
+            && editor.modified.contains("/notes.txt?"))
         );
         draw(cx, "explorer-timeline-git");
         let title = view.read_with(cx, |app, _| app.timeline.bounds[0]);
@@ -879,7 +881,7 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| first(app, "Whole workspace"));
         draw(cx, "explorer-timeline-workspace");
         println!(
-            "Verified Explorer Timeline, item commands, Git commit diffs, paging, collapse, refresh, pinning, editor changes and workspace providers."
+            "Verified Explorer Timeline, item commands, Git rename diffs, paging, collapse, refresh, pinning, editor changes and workspace providers."
         );
         return;
     }

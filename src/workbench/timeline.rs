@@ -301,19 +301,27 @@ impl Workbench {
             return;
         }
         let id = self.timeline.id;
-        let title = format!("{} ({})", name(&path), &revision.hash[..8]);
-        let Ok(uri) = url::Url::from_file_path(&path) else {
-            return;
+        let (old_path, new_path) = revision.paths();
+        let label = if old_path != new_path {
+            format!("{} → {}", name(&old_path), name(&new_path))
+        } else {
+            name(&new_path)
         };
-        let resource = |hash: &str| {
-            format!(
+        let title = format!("{label} ({})", &revision.hash[..8]);
+        let resource = |file: &Path, hash: &str| {
+            let uri = url::Url::from_file_path(file).ok()?;
+            Some(format!(
                 "{}?{}",
                 uri.as_str().replacen("file:", "code-gpui-commit:", 1),
                 hash
-            )
+            ))
         };
-        let before = resource(revision.parent.as_deref().unwrap_or("empty"));
-        let after = resource(&revision.hash);
+        let (Some(before), Some(after)) = (
+            resource(&old_path, revision.parent.as_deref().unwrap_or("empty")),
+            resource(&new_path, &revision.hash),
+        ) else {
+            return;
+        };
         let model = cx.background_spawn(async move {
             let (a, b) = revision.compare()?;
             anyhow::Ok(diff::Prepared::new(a, b))

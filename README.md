@@ -164,7 +164,7 @@ An extension can suggest changes such as updating imports when you rename a file
 
 ### Review the Timeline
 
-In a trusted workspace, **Timeline** appears below the Explorer tree when there is history for the active local file. Click a Git commit to compare that file with its first parent in a read-only diff. The initial version compares against an empty file. History covers the current path under local HEAD and stops at renames. Click an extension entry to run its command, or hover for its source and date.
+In a trusted workspace, **Timeline** appears below the Explorer tree when there is history for the active local file. Click a Git commit to compare that file with its first parent in a read-only diff. The initial version compares against an empty file. History follows renames detected by Git under local HEAD. Hover over a move to see both paths. A rewrite that Git treats as a new file may start a fresh history. Click an extension entry to run its command, or hover for its source and date.
 
 Right-click a file and choose **Open Timeline** to pin its history without switching editors. The pin button toggles whether Timeline follows the active editor. **Timeline: Show Workspace** pins the history supplied by workspace providers. Use **Timeline: Show Active File** to return. **View: Focus on Timeline** lets you select rows with the arrow keys and press Enter to open a change.
 

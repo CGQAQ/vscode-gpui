@@ -5,6 +5,7 @@ use super::*;
 pub(in crate::workbench) struct Revision {
     repo: Arc<Path>,
     relative: Arc<Path>,
+    previous: Arc<Path>,
     pub hash: String,
     pub parent: Option<String>,
     pub timestamp: i64,
@@ -43,54 +44,113 @@ impl Repository {
                 .args([
                     "log",
                     "-z",
-                    "--no-patch",
-                    "--no-renames",
+                    "--name-status",
+                    "--follow",
+                    "--find-renames=50%",
+                    "-l1000",
+                    "--no-color",
                     "--no-decorate",
                     "--no-ext-diff",
                     "--no-textconv",
                     "--no-show-signature",
                     "--no-notes",
-                    "--format=%H%x00%P%x00%ct%x00%cI%x00%an%x00%s",
+                    "--format=commit:%H%x00%P%x00%ct%x00%cI%x00%an%x00%s",
                 ])
                 .arg(format!("--max-count={limit}"))
                 .args(["HEAD", "--"])
                 .arg(relative),
             LIMIT,
         )?;
-        let repo: Arc<Path> = repo.into();
-        let relative: Arc<Path> = relative.into();
-        let data = String::from_utf8_lossy(&data);
-        let mut fields = data.split_terminator('\0');
-        let mut history = Vec::new();
-        while let Some(hash) = fields.next() {
-            let mut next = || fields.next().context("Incomplete Git history");
-            let parent = next()?.split_whitespace().next().map(oid).transpose()?;
-            let timestamp = next()?
-                .parse::<i64>()?
-                .checked_mul(1000)
-                .context("Invalid Git date")?;
-            let label = |s: &str| s.chars().filter(|c| !c.is_control()).take(512).collect();
-            history.push(Revision {
-                repo: repo.clone(),
-                relative: relative.clone(),
-                hash: oid(hash)?,
-                parent,
-                timestamp,
-                date: label(next()?),
-                author: label(next()?),
-                subject: label(next()?),
-            });
-        }
-        Ok(history)
+        history(repo, relative, &data)
     }
 }
 
+// --name-status -z separates paths with NUL, including names with tabs,
+// newlines and non-UTF8 bytes. Only decode the display fields as text.
+// A merge may have no name record, so remember the last known path too.
+fn history(repo: &Path, relative: &Path, data: &[u8]) -> Result<Vec<Revision>> {
+    let repo: Arc<Path> = repo.into();
+    let mut path: Arc<Path> = relative.into();
+    let mut fields = data.split(|&b| b == 0).peekable();
+    let mut entries = Vec::new();
+    while let Some(header) = fields.next() {
+        if header.is_empty() && fields.peek().is_none() {
+            break;
+        }
+        let hash = oid(std::str::from_utf8(
+            header
+                .strip_prefix(b"commit:")
+                .context("Invalid Git history header")?,
+        )?)?;
+        let mut next = || fields.next().context("Incomplete Git history");
+        let parent = std::str::from_utf8(next()?)?
+            .split_whitespace()
+            .next()
+            .map(oid)
+            .transpose()?;
+        let timestamp = std::str::from_utf8(next()?)?
+            .parse::<i64>()?
+            .checked_mul(1000)
+            .context("Invalid Git date")?;
+        let label = |raw: &[u8]| {
+            String::from_utf8_lossy(raw)
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(512)
+                .collect()
+        };
+        let date = label(next()?);
+        let author = label(next()?);
+        let subject = label(next()?);
+        let mut previous = path.clone();
+        while let Some(status) = fields.next_if(|s| !s.is_empty() && !s.starts_with(b"commit:")) {
+            let code = status.strip_prefix(b"\n").unwrap_or(status);
+            let mut read_path = || file_path(fields.next().context("Missing Git history path")?);
+            let first = read_path()?;
+            if matches!(code.first(), Some(b'R' | b'C')) {
+                let new = read_path()?;
+                if new == path.as_ref() {
+                    previous = first.into();
+                }
+            }
+        }
+        entries.push(Revision {
+            repo: repo.clone(),
+            relative: path,
+            previous: previous.clone(),
+            hash,
+            parent,
+            timestamp,
+            date,
+            author,
+            subject,
+        });
+        path = previous;
+    }
+    Ok(entries)
+}
+
 impl Revision {
-    fn snapshot(&self, hash: &str) -> Result<String> {
+    pub(in crate::workbench) fn paths(&self) -> (PathBuf, PathBuf) {
+        (
+            self.repo.join(&*self.previous),
+            self.repo.join(&*self.relative),
+        )
+    }
+
+    pub(in crate::workbench) fn description(&self) -> String {
+        if self.previous == self.relative {
+            self.relative.display().to_string()
+        } else {
+            format!("{} → {}", self.previous.display(), self.relative.display())
+        }
+    }
+
+    fn snapshot(&self, hash: &str, path: &Path) -> Result<String> {
         let data = output(
             git(&self.repo)
                 .args(["ls-tree", "-z", "--full-tree", hash, "--"])
-                .arg(self.relative.as_ref()),
+                .arg(path),
             65536,
         )?;
         if data.is_empty() {
@@ -104,7 +164,7 @@ impl Revision {
             .position(|b| *b == b'\t')
             .context("Invalid Git tree entry")?;
         ensure!(
-            file_path(&record[tab + 1..])? == self.relative.as_ref(),
+            file_path(&record[tab + 1..])? == path,
             "Unexpected Git path"
         );
         let mut metadata = record[..tab].split(|b| *b == b' ');
@@ -126,11 +186,25 @@ impl Revision {
         let before = self
             .parent
             .as_deref()
-            .map(|hash| self.snapshot(hash))
+            .map(|hash| self.snapshot(hash, &self.previous))
             .transpose()?
             .unwrap_or_default();
-        Ok((before, self.snapshot(&self.hash)?))
+        Ok((before, self.snapshot(&self.hash, &self.relative)?))
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn git_history_parses_raw_paths_separately_from_display_fields() -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let data = b"commit:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\0\0\
+        999\0date\0me\0subject\0\nR100\0commit:\xff\t\n\0file.txt\0";
+    let revisions = history(Path::new("/repo"), Path::new("file.txt"), data)?;
+    assert_eq!(
+        revisions[0].paths().0.as_os_str().as_bytes(),
+        b"/repo/commit:\xff\t\n"
+    );
+    Ok(())
 }
 
 #[cfg(feature = "smoke")]
@@ -139,11 +213,10 @@ impl Repository {
     pub(in crate::workbench) fn timeline_fixture(root: &Path) {
         assert!(!root.join(".git").exists());
         Self::init_fixture(root);
-        output(git(root).args(["add", "--", "notes.txt"]), 4096).unwrap();
-        output(
-            git(root)
-                .env("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z")
-                .args([
+        fs::write(root.join("before.txt"), "abc 😀  \nold\n").unwrap();
+        let commit = |message: &str, date: &str| {
+            output(
+                git(root).env("GIT_COMMITTER_DATE", date).args([
                     "-c",
                     "user.name=Fixture",
                     "-c",
@@ -151,10 +224,20 @@ impl Repository {
                     "commit",
                     "--no-gpg-sign",
                     "-qm",
-                    "Create notes",
+                    message,
                 ]),
+                4096,
+            )
+            .unwrap()
+        };
+        output(git(root).args(["add", "--", "before.txt"]), 4096).unwrap();
+        commit("Create notes", "2000-01-01T00:00:00Z");
+        fs::remove_file(root.join("before.txt")).unwrap();
+        output(
+            git(root).args(["add", "-A", "--", "before.txt", "notes.txt"]),
             4096,
         )
         .unwrap();
+        commit("Rename notes", "2000-01-02T00:00:00Z");
     }
 }
