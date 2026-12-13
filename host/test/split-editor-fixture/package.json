@@ -5,6 +5,9 @@
   "engines": { "vscode": "^1.100.0" },
   "main": "extension.cjs",
   "contributes": {
-    "commands": [{ "command": "test.splitEditors", "title": "Inspect split editors" }]
+    "commands": [
+      { "command": "test.splitEditors", "title": "Inspect split editors" },
+      { "command": "test.editorVisibility", "title": "Show or hide an editor" }
+    ]
   }
 }

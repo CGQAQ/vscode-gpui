@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.226.0
+
+Handle MainThreadTextEditors.$tryShowEditor and $tryHideEditor for legacy extensions. Reopen a model in the selected group and close its exact local, comparison or provider tab through the normal workbench checks.
+
 ## 0.225.0
 
 Add 22 word and word-part cursor commands for extensions and shortcuts. Navigate camelCase, acronyms and joined identifiers, extend reversed selections, and honor editor.wordSeparators in the active document.

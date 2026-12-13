@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
-import { launch, project } from './helpers.mjs';
+import { fileUri, launch, project } from './helpers.mjs';
 
 async function setup(t, ...extra) {
   const p = project(t);
@@ -65,6 +65,93 @@ async function sameFile(t) {
   assert.deepEqual(await h.message(), initial);
   return { h, tabs, first, beside, pos, snapshot, command, inspect, select, initial };
 }
+
+async function visibility(h, op, column, target, visible = true) {
+  h.send({ type: 'command', id: 'test.editorVisibility', args: [op, column, target] });
+  assert.deepEqual(await h.message(), { synchronous: true, visible });
+}
+
+async function closing(h, id) {
+  const { requestId, ...event } = await h.next('closeTabs');
+  assert.deepEqual(event, { type: 'closeTabs', ids: [id], preserveFocus: false });
+  return { requestId };
+}
+
+test('TextEditor.show targets the requested column and hide keeps the exact split across reorders and cancellation', async t => {
+  const { h, tabs, first, beside, inspect, initial } = await sameFile(t);
+  await visibility(h, 'show', 2, 2);
+  const { requestId, ...open } = await h.next('open');
+  assert.deepEqual(open, { type: 'open', path: first.path, column: 1, preserveFocus: false });
+  tabs(1, [first, beside], [0, 0], [1, 1]);
+  h.result({ requestId }, beside.id);
+  assert.deepEqual(await inspect(), { ...initial, active: 'beside' });
+  // The extension still holds the second editor. Move it into column one
+  // and focus its sibling before trying to close it.
+  tabs(0, [first, beside], [1, 1], [0, 0]);
+  await visibility(h, 'hide');
+  h.result(await closing(h, beside.id), undefined, false);
+  await visibility(h, 'hide');
+  const close = await closing(h, beside.id);
+  tabs(0, [first], [0, 0]);
+  h.result(close);
+  await visibility(h, 'hide', null, null, false);
+  await visibility(h, 'show', null, 1, false);
+  assert.deepEqual(await inspect(), { ...initial, views: [initial.views[0]] });
+  assert.ok(!h.pendingTypes().some(type => type === 'open' || type === 'closeTabs'));
+  await h.stop();
+});
+
+test('TextEditor.hide requires a matching selected tab on a legacy path-only snapshot', async t => {
+  const { h, left, right, document } = await setup(t, resolve('test/split-editor-fixture'));
+  document(left, true);
+  h.send({ type: 'tabs', active: 1, tabs: [left, right] });
+  await visibility(h, 'hide', 1);
+  assert.ok(!h.pendingTypes().includes('closeTabs'));
+  h.send({ type: 'tabs', active: 0, tabs: [left, right] });
+  await visibility(h, 'hide', 1);
+  h.result(await closing(h, left.id));
+  await h.stop();
+});
+
+test('TextEditor.show reopens the modified model and hide closes the comparison alone', async t => {
+  const { h, tabs, left, document } = await setup(t, resolve('test/split-editor-fixture'));
+  const diff = { id: 'review', kind: 'diff', title: 'Changes', original: 'saved:/left', modified: fileUri(left.path), diffVersion: 8 };
+  h.send({ type: 'diffDocument', tabId: diff.id, version: 8, modified: diff.modified, text: 'before' });
+  tabs(0, [diff], [0, 0]);
+  await visibility(h, 'show', 1, -2);
+  const { requestId, ...open } = await h.next('open');
+  assert.deepEqual(open, { type: 'open', path: left.path, column: -2, preserveFocus: false });
+  tabs(1, [diff, left], [0, 0], [1, 1]);
+  document(left, true);
+  h.result({ requestId }, left.id);
+  await visibility(h, 'hide', 1);
+  const close = await closing(h, diff.id);
+  tabs(0, [left], [0, 0]);
+  h.result(close);
+  await h.stop();
+});
+
+test('TextEditor.show and hide preserve provider identity and route through the native virtual tab', async t => {
+  const { h, tabs } = await setup(t, resolve('test/split-editor-fixture'), resolve('test/virtual-fixture'));
+  h.command('test.virtual');
+  const first = await h.next('virtualDocument');
+  const tab = { id: 'provider', kind: 'virtual', title: 'Snapshot', uri: first.uri };
+  tabs(0, [tab], [0, 0]);
+  h.result(first);
+  assert.equal((await h.message()).shown, first.uri);
+  await visibility(h, 'show', 1, 1);
+  const show = await h.next('virtualDocument');
+  assert.equal(show.uri, first.uri);
+  assert.equal(show.model, first.model);
+  assert.equal(show.column, 0);
+  assert.equal(show.preserveFocus, false);
+  h.result(show);
+  await visibility(h, 'hide', 1);
+  const close = await closing(h, tab.id);
+  tabs(-1, [], [-1]);
+  h.result(close);
+  await h.stop();
+});
 
 test('showTextDocument beside returns a distinct editor sharing one document across focus, reorder and close', async t => {
   const { h, tabs, first, beside, select, inspect, initial } = await sameFile(t);

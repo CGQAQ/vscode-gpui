@@ -231,7 +231,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   return { text, tabstops, crlf };
 }
 
-export function createDocuments({ comments, languageStatus, applyNotebookEdits, workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
+export function createDocuments({ comments, languageStatus, applyNotebookEdits, closeTab, workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
   const { folders } = workspace;
   const docs = new Map();
   const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
@@ -251,9 +251,11 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   const fileViews = new Map();
   const virtualTabs = new Map();
   let diffViews = new Map();
+  const editorTabId = id => fileViews.get(id)?.tabId ?? virtualTabs.get(id) ?? diffViews.get(id)?.id;
   const viewports = new Map();
   const pendingViewports = new WeakMap();
   let layout;
+  let legacyTextTab;
   let visible = new Map();
   const decorations = createDecorations({ docs, send, fileTarget });
   const formatting = createFormatting({
@@ -337,7 +339,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       next.set(id, editorPosition);
       const view = fileViews.get(id);
       const diff = diffViews.get(id);
-      const tabId = view?.tabId ?? virtualTabs.get(id) ?? diff?.id;
+      const tabId = editorTabId(id);
       // A TextEditor is bound to one document instance. When restoring
       // a comparison after closing its live file, replace both atomically.
       const rebind = diff?.uri.scheme === 'file' && removedPaths?.has(diff.uri.fsPath);
@@ -386,6 +388,9 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   }
 
   async function syncEditors({ tabs, groups, active: index }) {
+    // Before group snapshots, local editor IDs were paths. Only the selected
+    // text tab can be addressed safely by the legacy TextEditor.hide API.
+    legacyTextTab = !groups && tabs[index]?.kind === 'text' ? tabs[index] : undefined;
     const retained = new Set();
     const paths = new Map();
     const comparisons = new Map();
@@ -942,6 +947,18 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
           return editEditor(id, version, ranges.map(range => ({ range, template, keepWhitespace: options?.keepWhitespace })));
         },
         $tryShowTextDocument: showTextDocument,
+        // Legacy TextEditor.show opens the model in the requested column.
+        // hide closes only the originating tab, including a comparison.
+        async $tryShowEditor(id, position) {
+          if (!visible.has(id)) return;
+          const doc = editorDocument(id);
+          if (doc) await showTextDocument(doc.uri ?? URI.file(doc.path), { position, preserveFocus: false });
+        },
+        async $tryHideEditor(id) {
+          if (!visible.has(id)) return;
+          const tabId = editorTabId(id) ?? (legacyTextTab?.path === id ? legacyTextTab.id : undefined);
+          if (tabId) await closeTab(tabId);
+        },
         $tryRevealRange(id, range, kind) {
           if (!visible.has(id)) return;
           const diff = diffViews.get(id);

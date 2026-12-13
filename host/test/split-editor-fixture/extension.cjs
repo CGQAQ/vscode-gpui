@@ -2,7 +2,7 @@ const v = require('vscode');
 const { window, workspace } = v;
 
 exports.activate = context => {
-  let first, beside, document;
+  let first, beside, document, held;
   const changes = [];
   let saves = 0, closes = 0;
   const identity = editor => !editor ? null : editor === first ? 'first' : editor === beside ? 'beside' : 'other';
@@ -13,6 +13,11 @@ exports.activate = context => {
     }),
     workspace.onDidSaveTextDocument(saved => { if (saved === document) saves++; }),
     workspace.onDidCloseTextDocument(closed => { if (closed === document) closes++; }),
+    v.commands.registerCommand('test.editorVisibility', (op, column, target) => {
+      if (column) held = window.visibleTextEditors.find(e => e.viewColumn === column);
+      const result = op === 'show' ? held.show(target) : held.hide();
+      return report({ synchronous: result === undefined, visible: window.visibleTextEditors.includes(held) });
+    }),
     v.commands.registerCommand('test.splitEditors', async op => {
       if (op === 'split') {
         first = window.activeTextEditor;
