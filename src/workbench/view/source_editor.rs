@@ -97,6 +97,7 @@ impl Workbench {
             .child(editor)
             .children(review)
             .children(self.comment_layer(state, cx))
+            .children(self.inset_layer(state, cx))
             .child(guide_layer::layer(
                 state,
                 metrics.font,

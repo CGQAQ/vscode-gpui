@@ -329,6 +329,7 @@ impl Workbench {
             self.sidebar = Sidebar::Extensions;
         }
         self.views.clear();
+        self.insets = Default::default();
         let width = self.secondary.width;
         self.secondary = Default::default();
         self.secondary.width = width;
@@ -371,6 +372,7 @@ impl Workbench {
     ) -> anyhow::Result<()> {
         match event {
             Event::ReviewComments(data) => self.receive_comments(*data, window, cx),
+            Event::EditorInset(request) => self.handle_inset(*request, window, cx)?,
             Event::ReviewSubmitted {token} => self.review_submitted(token, window, cx),
             Event::FocusComments => self.show_bottom(Bottom::Comments, window, cx),
             Event::CommentCommand {id,file} => self.comment_command(&id,file,window,cx),

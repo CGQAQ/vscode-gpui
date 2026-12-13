@@ -111,14 +111,22 @@ impl Surface {
         }
     }
 
-    fn paint(self: &Rc<Self>, bounds: Bounds<Pixels>, window: &mut Window) -> Result<()> {
+    fn paint(
+        self: &Rc<Self>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        scrolling: bool,
+    ) -> Result<()> {
         let Some(browser) = self.browser.upgrade() else {
             return Ok(());
         };
-        let bounds = bounds.intersect(&window.content_mask().bounds);
-        if bounds.is_empty() {
+        let visible = bounds.intersect(&window.content_mask().bounds);
+        if visible.is_empty() {
             return Ok(());
         }
+        // A partially scrolled editor inset keeps its original page geometry.
+        // Clip the child window rather than reflowing content at the top edge.
+        let bounds = if scrolling { bounds } else { visible };
         let scale = window.scale_factor();
         let physical = |px: Pixels| (f32::from(px) * scale).round() as i32;
         let x = physical(bounds.left());
@@ -150,7 +158,7 @@ impl Surface {
         if moved {
             browser.set_bounds(rect)?;
         }
-        let holes = self
+        let mut holes = self
             .overlays
             .take()
             .unwrap_or_default()
@@ -165,6 +173,24 @@ impl Surface {
                 ]
             })
             .collect::<Vec<_>>();
+        if scrolling {
+            let top = physical(visible.top()) - y;
+            let bottom = physical(visible.bottom()) - y;
+            let left = physical(visible.left()) - x;
+            let right = physical(visible.right()) - x;
+            if top > 0 {
+                holes.push([0, 0, width, top]);
+            }
+            if bottom < height {
+                holes.push([0, bottom, width, height]);
+            }
+            if left > 0 {
+                holes.push([0, 0, left, height]);
+            }
+            if right < width {
+                holes.push([right, 0, width, height]);
+            }
+        }
         if mounted.bounds.get().is_none()
             || *mounted.holes.borrow() != holes
             || (moved && !holes.is_empty())
@@ -338,7 +364,7 @@ impl Child {
         }
     }
 
-    pub fn element(&self) -> AnyElement {
+    pub fn element(&self, scrolling: bool) -> AnyElement {
         let surface = self.surface.clone();
         surface.overlays.replace(Some(Vec::new()));
         div()
@@ -348,7 +374,7 @@ impl Child {
                 canvas(
                     |_, _, _| (),
                     move |bounds, _, window, _| {
-                        if let Err(error) = surface.paint(bounds, window) {
+                        if let Err(error) = surface.paint(bounds, window, scrolling) {
                             eprintln!("WebView2 layout failed: {error}");
                         }
                     },

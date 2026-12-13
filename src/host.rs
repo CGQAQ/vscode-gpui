@@ -1,5 +1,6 @@
 //! The native side of the Code - OSS bridge. Never block GPUI on an extension.
 pub mod debug;
+pub mod insets;
 pub mod notebook;
 pub mod power;
 mod queue;
@@ -776,6 +777,7 @@ pub enum Event {
     WorkspaceFolders(FolderEdit),
     ReviewComments(Box<review_comments::Snapshot>),
     FocusComments,
+    EditorInset(Box<insets::Request>),
     ReviewSubmitted {
         token: u64,
     },

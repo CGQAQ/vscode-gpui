@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.267.0
+
+Render extension editor insets between lines of source using native webviews. Reserve rows, clip to the editor, route messages to the correct split and dispose stale views.
+
 ## 0.266.0
 
 Expose trusted Git worktree status, HEAD and repository change events to extensions. Use the supplied Git extension when present or a read-only local provider with linked worktree support.

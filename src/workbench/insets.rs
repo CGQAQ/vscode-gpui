@@ -1,0 +1,428 @@
+//! An inset occupies rows in an existing source editor, never its own tab.
+//! Its native browser survives scrolling and folds but is owned by the
+//! particular visible TextEditor (including linked copies of a single file).
+use super::*;
+use gpui::{
+    AnyElement, App, AvailableSpace, Bounds, ContentMask, EntityId, canvas, div, point, px, size,
+};
+use gpui_kit::component::input::{EditorMode, InputModeKind, RopeExt};
+use host::insets::{Request, View};
+use std::collections::BTreeMap;
+
+struct Inset {
+    view: View,
+    editor: EntityId,
+    panel: Panel,
+    #[cfg(any(target_os = "macos", windows))]
+    _focus: gpui::Subscription,
+}
+
+#[derive(Default)]
+pub(super) struct Insets {
+    items: BTreeMap<u64, Inset>,
+    #[cfg(feature = "smoke")]
+    painted: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+struct Placement {
+    handle: u64,
+    line: usize,
+    offset: usize,
+    height: usize,
+}
+
+struct Layout {
+    gaps: Vec<(usize, usize)>,
+    placements: Vec<Placement>,
+}
+
+fn arrange(
+    comments: Vec<(usize, usize)>,
+    insets: impl Iterator<Item = (u64, usize, usize)>,
+) -> Layout {
+    let mut gaps = BTreeMap::from_iter(comments);
+    let mut placements = Vec::new();
+    for (handle, line, height) in insets {
+        let offset = gaps.entry(line).or_default();
+        placements.push(Placement {
+            handle,
+            line,
+            offset: *offset,
+            height,
+        });
+        *offset += height;
+    }
+    Layout {
+        gaps: gaps.into_iter().collect(),
+        placements,
+    }
+}
+
+impl Insets {
+    #[cfg(feature = "smoke")]
+    pub(super) fn counts(&self) -> (usize, usize) {
+        (self.items.len(), self.painted.get())
+    }
+
+    fn layout(&self, editor: EntityId, comments: Vec<(usize, usize)>) -> Layout {
+        if self.items.is_empty() {
+            return Layout {
+                gaps: comments,
+                placements: vec![],
+            };
+        }
+        arrange(
+            comments,
+            self.items
+                .values()
+                .filter(|inset| inset.editor == editor)
+                .map(|inset| (inset.view.handle, inset.view.line, inset.view.height)),
+        )
+    }
+
+    #[cfg(windows)]
+    pub(super) fn exclude_overlay(&self, bounds: Bounds<gpui::Pixels>) {
+        for inset in self.items.values() {
+            inset.panel.exclude_overlay(bounds);
+        }
+    }
+}
+
+impl Workbench {
+    fn inset_editor(&self, view: &View, cx: &App) -> Option<EntityId> {
+        let (ix, tab) = self
+            .tabs
+            .iter()
+            .enumerate()
+            .find(|(_, tab)| tab.tab_id() == view.tab_id)?;
+        let matches = match tab {
+            Tab::Doc(doc) => view.path.is_some() && view.path == doc.path,
+            Tab::Linked(doc) => view.path.is_some() && view.path == doc.path,
+            Tab::Virtual(doc) => view.uri.as_ref() == Some(&doc.uri),
+            _ => false,
+        };
+        let editor = tab.editor()?;
+        (matches && self.groups.visible(ix) && view.line < editor.read(cx).text().lines_len())
+            .then_some(editor.entity_id())
+    }
+
+    fn reject_inset(&mut self, handle: u64, generation: u64) {
+        self.insets.items.remove(&handle);
+        self.send(
+            json!({"type":"editorInset","event":"dispose","handle":handle,"generation":generation}),
+        );
+    }
+
+    pub(super) fn prune_insets(&mut self, cx: &App) {
+        let expired = self
+            .insets
+            .items
+            .values()
+            .filter(|item| self.inset_editor(&item.view, cx) != Some(item.editor))
+            .map(|item| (item.view.handle, item.view.generation))
+            .collect::<Vec<_>>();
+        for (handle, generation) in expired {
+            self.reject_inset(handle, generation);
+        }
+    }
+
+    fn open_inset(
+        &mut self,
+        view: View,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let (handle, generation) = (view.handle, view.generation);
+        let Some(editor) = self.inset_editor(&view, cx) else {
+            self.reject_inset(handle, generation);
+            return Ok(());
+        };
+        if !(1..=4096).contains(&view.height)
+            || (self.insets.items.len() >= 128 && !self.insets.items.contains_key(&handle))
+        {
+            self.reject_inset(handle, generation);
+            return Ok(());
+        }
+        if let Some(item) = self.insets.items.get_mut(&handle) {
+            if item.view.generation > generation {
+                return Ok(());
+            }
+            if item.editor == editor
+                && item.view.generation == generation
+                && item.view.enable_scripts == view.enable_scripts
+                && item.view.roots == view.roots
+            {
+                if item.view.html != view.html {
+                    item.panel.set_html(&view.html)?;
+                }
+                item.view = view;
+                return Ok(());
+            }
+        }
+        let Some(host) = &self.host else {
+            return Ok(());
+        };
+        let sender = host.sender.clone();
+        let panel = Panel::new(
+            window,
+            cx,
+            &view.html,
+            view.enable_scripts,
+            view.roots.clone(),
+            move |message| {
+                let _ = sender.send(json!({"type":"editorInset","event":"message","handle":handle,"generation":generation,"message":message}));
+            },
+        )?;
+        Self::watch_panel_activity(&panel, cx);
+        // Mouse input can go straight to the native browser, bypassing the
+        // editor's own listeners. Focus the correct split without moving it.
+        #[cfg(any(target_os = "macos", windows))]
+        let focus_subscription = {
+            let focus = panel.focus_handle(cx);
+            cx.on_focus(&panel.focus_handle(cx), window, move |app, window, cx| {
+                if !app
+                    .insets
+                    .items
+                    .get(&handle)
+                    .is_some_and(|item| item.view.generation == generation)
+                {
+                    return;
+                }
+                if app.picker.is_some() {
+                    app.dismiss(window, cx);
+                    window.focus(&focus, cx);
+                }
+                if let Some(index) = app
+                    .tabs
+                    .iter()
+                    .position(|tab| tab.editor().is_some_and(|e| e.entity_id() == editor))
+                    && index != app.active
+                    && app.groups.visible(index)
+                {
+                    app.activate(index, false, window, cx);
+                    window.focus(&focus, cx);
+                }
+            })
+        };
+        self.insets.items.insert(
+            handle,
+            Inset {
+                view,
+                editor,
+                panel,
+                #[cfg(any(target_os = "macos", windows))]
+                _focus: focus_subscription,
+            },
+        );
+        Ok(())
+    }
+
+    pub(super) fn handle_inset(
+        &mut self,
+        request: Request,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        match request {
+            Request::Open(view) => {
+                let (handle, generation) = (view.handle, view.generation);
+                if let Err(error) = self.open_inset(view, window, cx) {
+                    self.reject_inset(handle, generation);
+                    return Err(error);
+                }
+            }
+            Request::Dispose { handle } => {
+                self.insets.items.remove(&handle);
+            }
+            Request::Post {
+                request_id,
+                handle,
+                generation,
+                message,
+            } => {
+                let delivered = self.insets.items.get(&handle).is_some_and(|item| {
+                    item.view.generation == generation
+                        && item.view.enable_scripts
+                        && self.inset_editor(&item.view, cx) == Some(item.editor)
+                        && item.panel.post_message(&message).is_ok()
+                });
+                self.reply(request_id, true, json!(delivered));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn editor_gaps(
+        &self,
+        editor: &Entity<EditorState>,
+        cx: &App,
+    ) -> Vec<(usize, usize)> {
+        self.insets
+            .layout(editor.entity_id(), self.comment_blocks(editor, cx))
+            .gaps
+    }
+
+    pub(super) fn inset_layer(&self, editor: &Entity<EditorState>, cx: &App) -> Option<AnyElement> {
+        if self.insets.items.is_empty() {
+            return None;
+        }
+        let rows = self
+            .insets
+            .layout(editor.entity_id(), self.comment_blocks(editor, cx))
+            .placements;
+        if rows.is_empty() {
+            return None;
+        }
+        let browser_rows = rows
+            .into_iter()
+            .map(|row| {
+                let panel = &self.insets.items[&row.handle].panel;
+                #[cfg(windows)]
+                let browser = panel.inset_element();
+                #[cfg(not(windows))]
+                let browser = panel.element();
+                (row, browser)
+            })
+            .collect::<Vec<_>>();
+        let state = editor.read(cx);
+        let ghost = if EditorMode::has_inline_completion(state) {
+            self.inline
+                .preview(editor.entity_id(), state.cursor())
+                .map(|text| {
+                    (
+                        Pos::at(state.text(), state.cursor()).line,
+                        text.matches('\n').count(),
+                    )
+                })
+        } else {
+            None
+        };
+        let editor = editor.clone();
+        #[cfg(feature = "smoke")]
+        let painted = self.insets.painted.clone();
+        // Prepaint after the editor measured this frame's wrapped and folded
+        // rows. The content mask clips both the browser and its input hitbox.
+        Some(
+            canvas(
+                move |_, window, cx| {
+                    let state = editor.read(cx);
+                    let viewport = state.input_bounds();
+                    let h = state.line_height()?;
+                    let x = viewport.left() + state.line_number_width();
+                    let width = viewport.right() - x - px(12.);
+                    if width <= px(0.) {
+                        return None;
+                    }
+                    let mask = ContentMask { bounds: viewport };
+                    let mut layers = Vec::new();
+                    window.with_content_mask(Some(mask), |window| {
+                        for (row, browser) in browser_rows {
+                            let Some(line) = editor.read(cx).row_bounds(row.line) else {
+                                continue;
+                            };
+                            let extra = ghost
+                                .filter(|(line, _)| *line == row.line)
+                                .map_or(0, |(_, n)| n);
+                            let y = line.bottom() + h * (row.offset + extra) as f32;
+                            let rect = Bounds::new(point(x, y), size(width, h * row.height as f32));
+                            if rect.intersect(&viewport).is_empty() {
+                                continue;
+                            }
+                            let mut layer = div()
+                                .w(width)
+                                .h(rect.size.height)
+                                .overflow_hidden()
+                                .child(browser)
+                                .into_any_element();
+                            layer.prepaint_as_root(
+                                rect.origin,
+                                rect.size.map(AvailableSpace::Definite),
+                                window,
+                                cx,
+                            );
+                            layers.push(layer);
+                        }
+                    });
+                    Some((mask, layers))
+                },
+                move |_, layers, window, cx| {
+                    if let Some((mask, layers)) = layers {
+                        #[cfg(feature = "smoke")]
+                        painted.set(layers.len());
+                        window.with_content_mask(Some(mask), |window| {
+                            for mut layer in layers {
+                                layer.paint(window, cx);
+                            }
+                        });
+                    }
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multiple_insets_share_one_gap_below_existing_review_rows() {
+        let plan = arrange(
+            vec![(1, 3), (5, 4)],
+            [(0, 5, 2), (1, 3, 6), (2, 5, 3)].into_iter(),
+        );
+        assert_eq!(plan.gaps, [(1, 3), (3, 6), (5, 9)]);
+        assert_eq!(
+            plan.placements
+                .iter()
+                .map(|p| (p.handle, p.line, p.offset, p.height))
+                .collect::<Vec<_>>(),
+            [(0, 5, 4, 2), (1, 3, 0, 6), (2, 5, 6, 3)]
+        );
+    }
+
+    #[test]
+    fn inset_messages_use_typed_tab_handles_and_one_way_disposal() {
+        let event = |value| serde_json::from_value::<host::Event>(value).unwrap();
+        let create = json!({"type":"editorInset","op":"open","handle":7,"generation":2,"tabId":"text:3",
+            "path":"file","line":0,"height":5,"enableScripts":false,"roots":[],"html":"<b>Example</b>"});
+        let host::Event::EditorInset(request) = event(create) else {
+            panic!("wrong event")
+        };
+        assert!(matches!(
+            *request,
+            Request::Open(View {
+                handle: 7,
+                generation: 2,
+                line: 0,
+                height: 5,
+                ..
+            })
+        ));
+        let host::Event::EditorInset(request) =
+            event(json!({"type":"editorInset","op":"post","requestId":18,
+            "handle":7,"generation":2,"message":true}))
+        else {
+            panic!("wrong event")
+        };
+        assert!(matches!(
+            *request,
+            Request::Post {
+                request_id: 18,
+                handle: 7,
+                ..
+            }
+        ));
+        let host::Event::EditorInset(request) =
+            event(json!({"type":"editorInset","op":"dispose","handle":7}))
+        else {
+            panic!("wrong event")
+        };
+        assert!(matches!(*request, Request::Dispose { handle: 7 }));
+    }
+}

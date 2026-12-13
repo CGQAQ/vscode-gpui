@@ -878,6 +878,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     encodingAt,
     openFiles: () => new Map([...docs].map(([path, doc]) => [path, doc.text])),
     editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), diffDocument: diffDocuments.get,
+    editorTabId: id => editorTabId(id) ?? (legacyTextTab?.path === id ? legacyTextTab.id : undefined),
     syncEditors, saves,
     async prepareExplorer(event) {
       const state = resourceContext(versionsOfDocuments());

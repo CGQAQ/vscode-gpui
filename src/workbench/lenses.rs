@@ -184,6 +184,7 @@ impl Workbench {
     // Reconcile even without a lens provider. Comments can outlive a lens
     // session, and each linked view has its own wrap, fold and scroll state.
     pub(super) fn sync_editor_spacers(&mut self, cx: &mut Context<Self>) {
+        self.prune_insets(cx);
         let mut previous = std::mem::take(&mut self.lenses.spacers);
         for group in 0..self.groups.len() {
             if self.groups.maximized() && group != self.groups.focused() {
@@ -204,7 +205,7 @@ impl Workbench {
                 .iter()
                 .find(|s| s.editor == *editor)
                 .and_then(|s| s.lines.clone());
-            let below = self.comment_blocks(editor, cx);
+            let below = self.editor_gaps(editor, cx);
             if above.is_none() && below.is_empty() {
                 continue;
             }

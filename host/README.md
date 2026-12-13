@@ -173,6 +173,8 @@ The `embeddings` and `aiRelatedInformation` proposals accept independent embeddi
 
 Code GPUI Git provides local read-only `getAPI(1)` repository discovery, status, HEAD, change lists and open, close and state events. It identifies the subset with `codeGPUIReadOnly`. The pinned Git bridge looks up `vscode.git`. Supplied copies take priority and disabled providers stay disabled. Only trusted roots with their own worktree are scanned. Rust independently refreshes the selected pane on notifications. Remote operations, index mutations and authentication are outside this provider.
 
+The `editorInsets` proposal renders webviews in visible native text editors, including linked and virtual panes. Each inset is bound to one editor, document and generation. Layout reserves rows below the line alongside review threads. Changing permissions replaces the native view and invalidates outstanding messages. Unsupported diff targets dispose cleanly. A host can keep up to 128 insets of 1 to 4,096 lines each.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

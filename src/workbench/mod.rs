@@ -37,6 +37,7 @@ mod highlights;
 mod icons;
 mod indentation;
 mod inline;
+mod insets;
 mod installs;
 mod language;
 mod layers;
@@ -1402,6 +1403,7 @@ pub struct Workbench {
     layers: layers::Layers,
     folding: folding::Folding,
     lenses: lenses::Lenses,
+    insets: insets::Insets,
     links: document_links::DocumentLinks,
     highlights: highlights::Highlights,
     picker: Option<Picker>,
@@ -1546,6 +1548,7 @@ impl Workbench {
             layers: Default::default(),
             folding: Default::default(),
             lenses: Default::default(),
+            insets: Default::default(),
             links: Default::default(),
             highlights: Default::default(),
             picker: None,

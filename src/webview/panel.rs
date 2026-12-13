@@ -345,7 +345,12 @@ impl Panel {
             self.native().clone().into_any_element()
         }
         #[cfg(windows)]
-        self.native.element()
+        self.native.element(false)
+    }
+
+    #[cfg(windows)]
+    pub fn inset_element(&self) -> AnyElement {
+        self.native.element(true)
     }
 
     #[cfg(windows)]

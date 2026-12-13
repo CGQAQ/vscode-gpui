@@ -16,6 +16,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createShare, shareCommand } from './share.mjs';
 import { createProfiles } from './profiles.mjs';
 import { createUriOpeners } from './uri-openers.mjs';
+import { createEditorInsets } from './editor-insets.mjs';
 import { createSearch } from './search/index.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
@@ -174,6 +175,7 @@ const power = createPower({
     && init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('environmentPower')),
 });
 const openers = createUriOpeners({ ext, activate, request, configuration, ui, docs, execute, log });
+const editorInsets = createEditorInsets({ docs, ext, request, send, workspace: init.workspace, extensions: init.extensions.allExtensions });
 const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders: init.workspace.folders });
@@ -509,6 +511,7 @@ const services = {
   MainThreadWindow: { ...ui.services.MainThreadWindow, $openUri: openers.open },
   MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
   MainThreadEditorTabs: tabs.service,
+  MainThreadEditorInsets: editorInsets.service,
   MainThreadDownloadService: downloads.service,
   MainThreadDocumentDiff: createDocumentDiff(docs, notebooks),
   MainThreadTimeline: timeline.service,
@@ -644,6 +647,7 @@ function menuCommand(resolve) {
 const events = {
   power: power.changed,
   workspaceChanged: folderChanges.accept,
+  editorInset: editorInsets.event,
   ...docs.events, ...ui.events, ...dataChannels.events,
   languageStatusAction: languageStatus.click,
   gitUpdated() { gitExtension.refresh(); },
@@ -774,6 +778,7 @@ gitExtension.shutdown();
 identity.cancel();
 share.shutdown();
 openers.shutdown();
+editorInsets.shutdown();
 reviews.shutdown();
 profiles.shutdown();
 dataChannels.shutdown();

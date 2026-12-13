@@ -90,6 +90,10 @@ Try [the browser worker example](examples/browser-worker) with **Extensions: Loa
 
 Browser-only extensions can use ES modules, bundled CommonJS, workers launched from files or Blob URLs, and local assets. Desktop entries take precedence when available. All extensions can read files and run commands with your privileges. Only install extensions you trust. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
 
+## Inline extension webviews
+
+Extensions can place an interactive webview below a line in a text editor. The inset belongs to that pane of a split editor, scrolls with the source and closes when the editor is disposed. It uses the operating system’s webview and the extension’s script and local resource permissions. Comparison editors do not yet support insets.
+
 ## Open the secondary side bar
 
 Open the folder where you installed the extension. Press **⇧⌘X**, select an extension such as **Claude Code for VS Code** and click **Open in Side Bar**. This action appears when the extension contributes an available webview to the secondary side bar. You can keep Explorer or Extensions open on the left.

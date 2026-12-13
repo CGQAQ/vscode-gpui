@@ -580,6 +580,11 @@ pub(crate) fn run(cx: &mut App) {
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/drop-fixture")];
         fs::write(root.join("target.js"), "😀x").unwrap();
     }
+    if std::env::var_os("CODE_GPUI_INSET_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inset-fixture")];
+        fs::write(&file, "one\ntwo\nthree\n".repeat(60)).unwrap();
+    }
     if std::env::var_os("CODE_GPUI_WORKSPACE_SNIPPET_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_SNIPPET_PLACEHOLDER_PROBE").is_some()
     {
@@ -854,7 +859,9 @@ pub(crate) fn run(cx: &mut App) {
         ))),
         // Windows needs a visible HWND for its swap chain to acquire the
         // requested size. WebKit also needs a real frame for viewport checks.
-        show: cfg!(windows) || std::env::var_os("CODE_GPUI_SPLIT_PROBE").is_some(),
+        show: cfg!(windows)
+            || std::env::var_os("CODE_GPUI_SPLIT_PROBE").is_some()
+            || std::env::var_os("CODE_GPUI_INSET_PROBE").is_some(),
         focus: false,
         ..Default::default()
     };
@@ -922,6 +929,8 @@ mod custom_navigation_probe;
 mod edit_sequence_probe;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
+#[path = "smoke/insets.rs"]
+mod inset_probe;
 #[path = "smoke/layout.rs"]
 mod layout_probe;
 #[path = "smoke/multi_highlight.rs"]
@@ -1235,6 +1244,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_INSET_PROBE").is_some() {
+        inset_probe::exercise(&view, cx, draw).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_EDIT_SEQUENCE_PROBE").is_some() {
         edit_sequence_probe::exercise(&view, key, cx).await;
         return;

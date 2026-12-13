@@ -1,0 +1,12 @@
+{
+  "publisher": "test",
+  "name": "editor-inset",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "main": "./extension.cjs",
+  "enabledApiProposals": ["editorInsets"],
+  "contributes": { "commands": [
+    { "command": "test.inset.create", "title": "Create Editor Inset" },
+    { "command": "test.inset.dispose", "title": "Dispose Editor Inset" }
+  ] }
+}
