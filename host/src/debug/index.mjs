@@ -440,6 +440,9 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         line: (pos?.line ?? 0) + 1, column: (pos?.character ?? 0) + 1 });
     });
   }
+  commands.set('editor.debug.action.showDebugHover', () => {
+    if (active?.context) publish({ kind: 'showHover' });
+  });
   commands.set('workbench.action.debug.showLoadedScripts', () => action({ action: 'loadedSources' }));
   commands.set('workbench.debug.action.focusRepl', () => publish({ kind: 'focusConsole' }));
   commands.set('workbench.debug.action.toggleRepl', () => publish({ kind: 'toggleConsole' }));
@@ -447,6 +450,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
 
   return {
     action, commands,
+    hover: (...args) => active?.hover(...args),
     shutdown() { disconnected = true; return stop(); },
     service: {
       // Descriptor factories and trackers live in the upstream extension host.

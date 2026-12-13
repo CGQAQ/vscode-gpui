@@ -416,6 +416,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "editor.action.formatDocument" => "format",
         "editor.action.formatSelection" => "formatSelection",
         "editor.action.showHover" => "hover",
+        "editor.debug.action.showDebugHover" => "debug.showHover",
         "editor.action.revealDefinition" => "definition",
         "editor.action.goToReferences" => "references",
         "editor.action.rename" => "renameSymbol",

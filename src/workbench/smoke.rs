@@ -344,6 +344,10 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors")];
     }
+    if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug")];
+    }
     if std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_FRAME_CONTROL_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_REVERSE_PROBE").is_some()
@@ -2521,6 +2525,60 @@ async fn exercise(
         println!(
             "Verified automatic test reruns, failures, and cancellation via the native Testing view."
         );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some() {
+        use lsp_types::{HoverContents, MarkedString};
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug");
+        let program = root.join("demo.counter");
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::copy(
+            sample.join(".vscode/launch.json"),
+            root.join(".vscode/launch.json"),
+        )
+        .unwrap();
+        fs::copy(sample.join("demo.counter"), &program).unwrap();
+        let editor = view
+            .downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.toast = None;
+                app.open_file(&program, Some(Pos::default()), w, cx);
+                app.tabs[app.active].doc().unwrap().editor.clone()
+            })
+            .unwrap();
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, _: &App| app
+            .choices
+            .iter()
+            .any(|item| item.title == "Debug Counter"));
+        key(cx, "enter");
+        let value = |cx: &App, expected: &str| {
+            editor.read(cx).hover_popover().is_some_and(|popup|
+                matches!(&popup.hover.contents, HoverContents::Scalar(MarkedString::String(s)) if s.contains(expected)))
+        };
+        wait_for!(|app: &Workbench, _: &App| app.debug.context.is_some());
+        key(cx, "cmd-k");
+        key(cx, "cmd-i");
+        wait_for!(|_: &Workbench, cx: &App| value(cx, "count = 0"));
+        draw(cx, "debug-hover");
+        key(cx, "f10");
+        wait_for!(|app: &Workbench, cx: &App| app
+            .debug
+            .frames
+            .first()
+            .is_some_and(|f| f.line == 2)
+            && editor.read(cx).hover_popover().is_none());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("debug.showHover"), w, cx))
+            .unwrap();
+        wait_for!(|_: &Workbench, cx: &App| value(cx, "count = 2"));
+        key(cx, "shift-f5");
+        wait_for!(
+            |app: &Workbench, cx: &App| app.debug.status == host::debug::Status::Idle
+                && editor.read(cx).hover_popover().is_none()
+        );
+        println!("Verified debugger hover at the caret and invalidation on step and stop.");
         return;
     }
     if std::env::var_os("CODE_GPUI_FUNCTION_BREAKPOINTS_PROBE").is_some() {

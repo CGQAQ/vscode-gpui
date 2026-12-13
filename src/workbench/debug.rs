@@ -126,6 +126,17 @@ impl Debugger {
             .find(|frame| Some(frame.id) == self.selected)
     }
 
+    pub(super) fn hover_context(&self, path: &Path) -> Option<&str> {
+        let frame = self.active_frame()?;
+        if self.status != Status::Paused
+            || frame.uri.is_some()
+            || frame.path.as_deref() != Some(path)
+        {
+            return None;
+        }
+        self.context.as_deref()
+    }
+
     pub(super) fn accepts_source(&self, session: &str, context: Option<&str>, uri: &str) -> bool {
         self.sessions.iter().any(|s| s.id == session)
             && context.is_none_or(|token| {
@@ -243,6 +254,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match event {
+            Update::ShowHover => return self.debug_action("showHover", window, cx),
+            Update::ClearHover => return self.clear_debug_hover(cx),
             Update::FocusConsole => return self.debug_action("console", window, cx),
             Update::ToggleConsole => return self.debug_action("toggleConsole", window, cx),
             Update::ClearConsole => return self.debug_action("clearConsole", window, cx),
@@ -266,6 +279,7 @@ impl Workbench {
                 }
                 self.debug.sessions = sessions;
                 if self.debug.session_id != selected {
+                    self.clear_debug_hover(cx);
                     self.repl.reset(window, cx);
                     self.debug.clear_threads();
                     self.debug.exceptions.clear();
@@ -364,6 +378,7 @@ impl Workbench {
                 status,
                 reason,
             } => {
+                self.clear_debug_hover(cx);
                 self.repl.configure(None, None);
                 if status == Status::Idle {
                     self.debug.reset();
@@ -400,6 +415,7 @@ impl Workbench {
                 selected,
                 context,
             } => {
+                self.clear_debug_hover(cx);
                 if let Some(frame) = frames.iter().find(|frame| frame.id == selected)
                     && frame.uri.is_none()
                     && let Some(path) = &frame.path
@@ -553,6 +569,17 @@ impl Workbench {
     ) {
         match action {
             "view" => self.show_side(Sidebar::Debug, window, cx),
+            "showHover" => {
+                if self.debug.context.is_some() {
+                    self.language_command("hover", window, cx);
+                } else {
+                    self.message(
+                        "info",
+                        "Pause the debugger and select a stack frame first.",
+                        cx,
+                    );
+                }
+            }
             "functionAdd" => self.edit_function(&FunctionEdit::add(), window, cx),
             "watchAdd" => self.edit_watch(None, window, cx),
             "watchRefresh" => self.refresh_watches(),
@@ -709,6 +736,30 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hover_is_scoped_to_the_paused_local_frame() {
+        let path = Path::new("main.rs");
+        let mut debug = Debugger {
+            status: Status::Paused,
+            context: Some("session:1".into()),
+            frames: vec![
+                serde_json::from_value(json!({
+                    "id":0,"name":"main","path":path,"line":1,"column":1
+                }))
+                .unwrap(),
+            ],
+            selected: Some(0),
+            ..Debugger::default()
+        };
+        assert_eq!(debug.hover_context(path), Some("session:1"));
+        assert_eq!(debug.hover_context(Path::new("another.rs")), None);
+        debug.frames[0].uri = Some("debug:main.rs".into());
+        assert_eq!(debug.hover_context(path), None);
+        debug.frames[0].uri = None;
+        debug.status = Status::Running;
+        assert_eq!(debug.hover_context(path), None);
+    }
 
     #[test]
     fn reverse_requires_a_selected_stop_but_not_a_stack_frame() {

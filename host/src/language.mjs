@@ -3,6 +3,7 @@ import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cance
 import { Range } from 'vs/editor/common/core/range.js';
 import { createRenameSuggestions } from './rename-suggestions.mjs';
 import { createProviderCommands } from './provider-commands.mjs';
+import { debugExpression } from './debug/hover.mjs';
 import { createHierarchies } from './hierarchies.mjs';
 import { createEditorProviders } from './editor-providers.mjs';
 
@@ -68,6 +69,7 @@ export function createLanguage({
     ...editorProviders.services,
     $registerStructuralDiffProvider: register('structuralDiff'),
     $registerHoverProvider: register('hover'),
+    $registerEvaluatableExpressionProvider: register('evaluatableExpression'),
     $registerDefinitionSupport: register('definition'),
     $registerDeclarationSupport: register('declaration'),
     $registerTypeDefinitionSupport: register('typeDefinition'),
@@ -87,6 +89,7 @@ export function createLanguage({
   function unregister(handle) {
     hierarchies.unregister(handle);
     editorProviders.unregister(handle);
+    if (preview?.handles?.includes(handle)) preview.source.cancel();
     for (const registry of Object.values(registries)) registry.delete(handle);
     prepareRename.delete(handle);
     resolveAction.delete(handle);
@@ -189,7 +192,13 @@ export function createLanguage({
   }
 
   let preview;
-  async function language({ feature, id, path, version, position, anchor = position, character }) {
+  function cancelLookup(id) {
+    if (preview && (id == null || preview.id === id)) preview.source.cancel();
+  }
+  function invalidateLookup() {
+    if (preview && !preview.current()) preview.source.cancel();
+  }
+  async function language({ feature, id, path, version, position, anchor = position, character, debugContext }, debug) {
     if (feature === 'formatOnType') return editorProviders.typed(path, version, position, character);
     const doc = docs.get(path);
     // Capture the selection before activation. An extension may take time to
@@ -197,17 +206,17 @@ export function createLanguage({
     const before = feature === 'renameSymbol' && doc ? selections(doc) : undefined;
     const current = () => {
       const next = docs.get(path);
-      return active() === path && next && next.version === version && (!before ||
-        (next.model === doc.model && next.languageId === doc.languageId && next.text === doc.text &&
-          sameSelections(before, selections(next))));
+      return active() === path && next && doc && next.version === version &&
+        next.model === doc.model && next.languageId === doc.languageId && next.text === doc.text &&
+        (!before || sameSelections(before, selections(next)));
     };
     const reply = { type: 'lookup', id, feature, path, version };
     const lookup = feature !== 'renameSymbol' && feature !== 'codeAction';
-    if (id != null) {
-      preview?.cancel();
-      preview = new CancellationTokenSource();
+    const source = id != null ? new CancellationTokenSource() : undefined;
+    if (source) {
+      preview?.source.cancel();
+      preview = { id, source, current };
     }
-    const source = id != null ? preview : undefined;
     const token = source?.token ?? none;
     try {
       if (!doc || !current()) return;
@@ -220,6 +229,20 @@ export function createLanguage({
         const versions = new Map([...docs].map(([path, d]) => [path, d.version]));
         if (feature === 'renameSymbol') return renameSuggestions.run(handles, uri, pos, current, versions, doc);
         return codeActions(handles, uri, Range.fromPositions(asPosition(anchor), pos), current, versions);
+      }
+      if (feature === 'hover' && source && debugContext) {
+        const expressions = providers(registries.evaluatableExpression, doc);
+        preview.handles = expressions;
+        const value = await debug.hover(debugContext, path, token, hoverToken =>
+          debugExpression(doc, pos, expressions, handle =>
+            features.$provideEvaluatableExpression(handle, uri, pos, hoverToken)));
+        if (!current() || token.isCancellationRequested) return;
+        if (value) {
+          reply.markdown = value.markdown;
+          reply.range = asRange(value.range);
+          reply.debugContext = debugContext;
+          return;
+        }
       }
       const results = await query(feature, handles, uri, pos, token);
       if (!current() || token.isCancellationRequested) return;
@@ -239,10 +262,10 @@ export function createLanguage({
         reply.links = [...unique.values()];
       }
     } finally {
-      if (source === preview) preview = undefined;
+      if (source === preview?.source) preview = undefined;
       source?.dispose();
       if (lookup && (id != null || current())) send(reply);
     }
   }
-  return { services, unregister, hierarchies, renameSuggestions, language, api, runApi, actionProviders, apiQueries };
+  return { services, unregister, hierarchies, renameSuggestions, language, cancelLookup, invalidateLookup, api, runApi, actionProviders, apiQueries };
 }

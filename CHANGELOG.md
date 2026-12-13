@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.170.0
+
+Show paused values in editor hovers using extension-provided evaluatable expressions and the selected debug frame. Fall back to cached locals on adapters without hover evaluation.
+
 ## 0.169.0
 
 Carry prepared extension data between editor copy, cut and paste gestures. Keep private items in the host, match the original clipboard entry and preserve secondary selections.

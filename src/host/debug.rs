@@ -190,6 +190,8 @@ pub struct ConsoleItem {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Update {
+    ShowHover,
+    ClearHover,
     FocusConsole,
     ToggleConsole,
     ClearConsole,

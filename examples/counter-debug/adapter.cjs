@@ -93,7 +93,7 @@ function handle({ seq: request_seq, command, arguments: args }) {
       case 'initialize': return respond({
         supportsCompletionsRequest: true, supportsConfigurationDoneRequest: true, supportsConditionalBreakpoints: true,
         supportsHitConditionalBreakpoints: true, supportsLogPoints: true, supportsFunctionBreakpoints: true,
-        supportsStepBack: true, supportsDataBreakpoints: true, supportsSetVariable: true, supportsSetExpression: true,
+        supportsEvaluateForHovers: true, supportsStepBack: true, supportsDataBreakpoints: true, supportsSetVariable: true, supportsSetExpression: true,
       });
       case 'launch':
         config = args;

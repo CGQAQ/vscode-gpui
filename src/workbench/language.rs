@@ -3,7 +3,7 @@
 use super::*;
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, EntityId, WeakEntity};
-use gpui_kit::component::input::{DefinitionProvider, HoverProvider, Rope};
+use gpui_kit::component::input::{DefinitionProvider, HoverProvider, Rope, RopeExt};
 use host::Lookup;
 use lsp_types::{Hover, HoverContents, LocationLink, MarkedString};
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
@@ -13,6 +13,19 @@ use workspace::resource::{Operation, Origin, Plan, Snapshot};
 pub(super) struct Language {
     sequence: u64,
     pending: Option<async_channel::Sender<Lookup>>,
+    debug_editor: Option<WeakEntity<EditorState>>,
+}
+
+// The editor drops its hover task when the pointer moves, Escape is
+// pressed or the buffer changes. Forward cancellation to the adapter.
+struct CancelLookup<F: FnOnce()>(Option<F>);
+
+impl<F: FnOnce()> Drop for CancelLookup<F> {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.0.take() {
+            cancel();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -28,7 +41,7 @@ impl Provider {
         let this = self.clone();
         // A keyboard-triggered hover may be called while Workbench is borrowed.
         cx.spawn(async move |cx| {
-            let response = this
+            let (response, mut cancel) = this
                 .owner
                 .update(cx, |wb, _| {
                     let doc = wb.tabs.get(wb.active)?.doc()?;
@@ -40,16 +53,50 @@ impl Provider {
                     let (tx, rx) = async_channel::bounded(1);
                     wb.language.sequence += 1;
                     wb.language.pending = Some(tx);
+                    let id = wb.language.sequence;
+                    let context = if feature == "hover" {
+                        wb.debug.hover_context(path)
+                    } else {
+                        None
+                    };
+                    let cancel = context.map(|_| {
+                        wb.language.debug_editor = Some(doc.editor.downgrade());
+                        let sender = host.sender.clone();
+                        move || {
+                            let _ = sender.send(json!({"type":"cancelLookup","id":id}));
+                        }
+                    });
                     host.send(
-                        json!({"type":"language","feature":feature,"id":wb.language.sequence,
+                        json!({"type":"language","feature":feature,"id":id,"debugContext":context,
                                  "path":path,"version":doc.version,"position":position}),
                     );
-                    Some(rx)
+                    Some((rx, CancelLookup(cancel)))
                 })
                 .ok()??;
-            response.recv().await.ok()
+            let result = response.recv().await.ok();
+            cancel.0 = None;
+            result
         })
     }
+}
+
+fn hover_result(text: &Rope, result: Lookup) -> Option<Hover> {
+    // The bridge uses UTF-16 columns. GPUI's hover overlay expects scalar
+    // columns, even on lines containing supplementary Unicode characters.
+    let position = |p: lsp_types::Position| {
+        let pos = Pos {
+            line: p.line as usize,
+            character: p.character as usize,
+        };
+        text.offset_to_position(pos.byte(text))
+    };
+    let markdown = result.markdown.filter(|s| !s.is_empty())?;
+    Some(Hover {
+        contents: HoverContents::Scalar(MarkedString::String(markdown)),
+        range: result
+            .range
+            .map(|r| lsp_types::Range::new(position(r.start), position(r.end))),
+    })
 }
 
 impl HoverProvider for Provider {
@@ -61,16 +108,8 @@ impl HoverProvider for Provider {
         cx: &mut App,
     ) -> Task<Result<Option<Hover>>> {
         let task = self.lookup("hover", Pos::at(text, offset), cx);
-        cx.spawn(async move |_| {
-            Ok(task
-                .await
-                .and_then(|r| r.markdown)
-                .filter(|s| !s.is_empty())
-                .map(|text| Hover {
-                    contents: HoverContents::Scalar(MarkedString::String(text)),
-                    range: None,
-                }))
-        })
+        let text = text.clone();
+        cx.spawn(async move |_| Ok(task.await.and_then(|result| hover_result(&text, result))))
     }
 }
 
@@ -116,6 +155,12 @@ fn target(link: LocationLink) -> Option<Target> {
 }
 
 impl Workbench {
+    pub(super) fn clear_debug_hover(&mut self, cx: &mut Context<Self>) {
+        if let Some(editor) = self.language.debug_editor.take().and_then(|e| e.upgrade()) {
+            editor.update(cx, |state, cx| state.clear_hover_state(cx));
+        }
+    }
+
     pub(super) fn attach_language(&self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
         let provider = Rc::new(Provider {
             owner: cx.weak_entity(),
@@ -188,6 +233,10 @@ impl Workbench {
             if id == self.language.sequence
                 && let Some(tx) = self.language.pending.take()
                 && current
+                && result
+                    .debug_context
+                    .as_ref()
+                    .is_none_or(|ctx| self.debug.context.as_ref() == Some(ctx))
             {
                 let _ = tx.try_send(result);
             }
@@ -437,6 +486,23 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hover_range_after_emoji_uses_editor_columns() {
+        let lookup: Lookup = serde_json::from_value(json!({
+            "feature":"hover","version":1,"path":"/tmp/program","debugContext":"session:1",
+            "range":{"start":{"line":0,"character":3},"end":{"line":0,"character":8}},
+            "markdown":"count = 7"
+        }))
+        .unwrap();
+        assert_eq!(lookup.debug_context.as_deref(), Some("session:1"));
+        let text = Rope::from("😀 count");
+        let range = hover_result(&text, lookup).unwrap().range.unwrap();
+        assert_eq!(range.start.character, 2);
+        assert_eq!(range.end.character, 7);
+        assert_eq!(text.position_to_offset(&range.start), "😀 ".len());
+        assert_eq!(text.position_to_offset(&range.end), text.len());
+    }
 
     #[test]
     fn lookup_uses_target_selection_and_decodes_local_file_urls() {

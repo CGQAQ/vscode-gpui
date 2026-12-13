@@ -140,6 +140,12 @@ An adapter advertising `supportsCompletionsRequest` receives the complete input,
 
 Extensions can invoke `workbench.debug.action.focusRepl`, `workbench.debug.action.toggleRepl` and `workbench.debug.panel.action.clearReplAction`. **Copy All** is a local workbench action.
 
+### Debug hover
+
+In the selected paused frame’s local file, pointer hovers and `editor.debug.action.showDebugHover` query matching `languages.registerEvaluatableExpressionProvider` contributions. The first valid single-line range in selector order supplies the expression or the source text in that range. With no matching provider, the host looks for a simple identifier. When a provider declines, ordinary hover documentation remains available.
+
+With `supportsEvaluateForHovers`, the adapter receives `evaluate` with `context: "hover"`, the frame ID, source, line and column. Other adapters use an exact match in the first loaded local scope. A hover shows a text preview of up to 4,096 UTF-16 units. New lookups, edits, changes of frame or capability, and resuming cancel pending work. Adapters with `supportsCancelRequest` receive `cancel`.
+
 ### Debug threads
 
 Each debug session tracks up to 1,024 threads. The workbench uses DAP `threads`, `thread`, `stopped` and `continued` to keep paused and running threads distinct. Selecting a paused thread requests its stack, restores the selected frame by ID if available and refreshes scopes and watches. Extensions receive `debug.onDidChangeActiveStackItem` for the focused thread and stack frame. Switching threads invalidates outstanding frame and variable requests. Running threads have a pause control. Individual continue and single-thread stepping require `supportsSingleThreadExecutionRequests`.
@@ -233,7 +239,8 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `dismissSignature` | `session` cancels the query and releases its cached provider result |
 | `acceptCompletion`, `dismissCompletion` | Both take `session`. Acceptance uses the selected zero-based `index`. Pass `alternative: true` to invert `editor.suggest.insertMode` for paired ranges. Escape and superseding requests cancel the provider |
 | `renameSuggestions` | `session, revision, value, cancel` requests fresh names or stops generation for an active rename prompt. |
-| `language` | `path, version, feature, position, anchor?, id?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
+| `language` | `path, version, feature, position, anchor?, id?, debugContext?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
+| `cancelLookup` | `id` cancels the matching editor preview |
 | `prepareFileOperation` | `session, operation, path, newPath?, folder` collects extension edits for an Explorer operation |
 | `fileOperation` | `operation, path, newPath?, folder` reports a successful Explorer or workspace edit create, rename or move to Trash. Code - OSS publishes `workspace.onDidCreateFiles`, `onDidRenameFiles` or `onDidDeleteFiles` separately from raw file watchers |
 | `colorTheme` | `id, kind, persist?` updates the Code - OSS color theme and optionally saves the ID in user settings |
@@ -265,7 +272,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `resourceEdit` | `requestId, snapshots, operations, changes` stages local file and text changes in one ordered request |
 | `workspaceEdit` | `requestId, changes` proposes a batch of `path, text` with either an open document `version` or the closed file’s `original` text including its BOM and optional `encoding` for UTF-16 |
 | `renameSuggestions` | `session, revision, names` updates the matching rename prompt. Each entry contains `name` and `ai`. |
-| `lookup` | `id?, path, version, feature, markdown?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |
+| `lookup` | `id?, path, version, feature, markdown?, range?, debugContext?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |
 | `selection` | `path, anchor, activePosition` requests the native selection |
 | `pick` | `requestId, title?, placeholder?, initialValue?, items?, canPickMany?`. Return the selected numeric handle, an array of checked handles for a multi-select picker, or a string when items are absent. Cancel with `ok: false` |
 | `tree`, `treeMenus` | Tree snapshots include an array of selected handles in `selection`, a `token` and `actions` tables. Table zero belongs to the header. Each row’s `menu` selects its table. A menu update with the same token preserves the rows. |

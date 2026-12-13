@@ -238,6 +238,7 @@ impl Workbench {
         self.gutters.clear(cx);
         self.decorations.clear(cx);
         self.file_decorations = Default::default();
+        self.clear_debug_hover(cx);
         self.language = Default::default();
         self.disconnect_notebooks();
         self.tasks.disconnected();

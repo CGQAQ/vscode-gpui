@@ -5,6 +5,14 @@ exports.activate = context => {
   const status = window.createStatusBarItem();
   context.subscriptions.push(
     status,
+    vscode.languages.registerEvaluatableExpressionProvider({ scheme: 'file', pattern: '**/*.counter' }, {
+      provideEvaluatableExpression(document, position) {
+        const range = document.getWordRangeAtPosition(position);
+        if (range && ['add', 'sub', 'print'].includes(document.getText(range))) {
+          return new vscode.EvaluatableExpression(range, 'count');
+        }
+      },
+    }),
     debug.registerDebugConfigurationProvider('counter', {
       resolveDebugConfiguration(_folder, config) { return { ...config, initialValue: config.initialValue ?? 0 }; },
       resolveDebugConfigurationWithSubstitutedVariables(_folder, config) {

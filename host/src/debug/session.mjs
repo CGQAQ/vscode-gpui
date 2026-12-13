@@ -1,12 +1,13 @@
 // The upstream Node host runs executable and inline adapters. This endpoint
 // owns the DAP client sequence, request lifetimes and the native view model.
 import { randomUUID } from 'node:crypto';
-import { raceTimeout } from 'vs/base/common/async.js';
+import { raceCancellation, raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { exceptionInfo } from './exception-info.mjs';
 import { completionArgs, consoleItems, consoleTriggers } from './console.mjs';
 import { Threads } from './threads.mjs';
+import { hoverMarkdown } from './hover.mjs';
 import { sourceInfo } from './source.mjs';
 import { cursorLocation, RunToCursor } from './cursor.mjs';
 import { pickDebugTarget } from './step-target.mjs';
@@ -43,6 +44,8 @@ export class Session {
   #pendingTarget;
   #resuming = new WeakSet();
   #completion;
+  #hover;
+  #locals;
   #frames = [];
   #more = false;
   #sources = new Map();
@@ -160,6 +163,7 @@ export class Session {
   // A background adapter can pause, resume and hit breakpoints without
   // changing the extension host's active stack item or the selected editor.
   blur() {
+    this.#hover?.cancel();
     this.cancelCompletions();
     this.loaded.cancel();
     this.#pendingTarget?.source.cancel();
@@ -282,6 +286,11 @@ export class Session {
           'supportsHitConditionalBreakpoints', 'supportsLogPoints'].some(key =>
           body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
         const hadInfo = this.#capabilities.supportsExceptionInfoRequest === true;
+        if (body.capabilities?.supportsEvaluateForHovers !== undefined &&
+            body.capabilities.supportsEvaluateForHovers !== this.#capabilities.supportsEvaluateForHovers) {
+          this.#hover?.cancel();
+          if (this.context) this.publish({ kind: 'clearHover' });
+        }
         Object.assign(this.#capabilities, body.capabilities);
         if (body.capabilities?.supportsCompletionsRequest !== undefined ||
             body.capabilities?.completionTriggerCharacters !== undefined) this.#publishConsole();
@@ -315,6 +324,8 @@ export class Session {
   }
 
   #invalidateFrame() {
+    this.#hover?.cancel();
+    this.#locals = undefined;
     this.cancelCompletions();
     this.loaded.cancel();
     this.#pendingTarget?.source.cancel();
@@ -514,6 +525,7 @@ export class Session {
       name: scope.name, value: '', reference: scope.variablesReference,
     })) });
     const locals = scopes.find(scope => !scope.expensive && scope.variablesReference);
+    this.#locals = locals?.variablesReference;
     if (locals) await this.variables(locals.variablesReference);
   }
 
@@ -605,16 +617,66 @@ export class Session {
       triggers: consoleTriggers(this.#capabilities) });
   }
 
+  // Hover and console completions share the DAP cancellation protocol.
+  // Settle locally even when the adapter cannot cancel or sends a late reply.
+  #cancelRequest(seq) {
+    if (!this.#pending.has(seq)) return;
+    this.#pending.get(seq)();
+    if (!this.#stopping && this.#capabilities.supportsCancelRequest === true) {
+      this.request('cancel', { requestId: seq }, 2000).catch(() => {});
+    }
+  }
+
+  async hover(context, path, token, resolve) {
+    // A hover in another file must never evaluate its text against the
+    // focused frame, even if both files belong to the same session.
+    const frame = this.#frames.find(f => f.id === this.#frame);
+    if (!frame?.path || frame.path !== path) return;
+    const current = () => context && context === this.context && this.focused() &&
+      !this.#resuming.has(this.#threads.stops.get(this.#thread));
+    if (!current() || token.isCancellationRequested) return;
+    this.#hover?.cancel();
+    const source = this.#hover = new CancellationTokenSource(token);
+    const valid = () => current() && !source.token.isCancellationRequested;
+    let cancellation;
+    try {
+      const target = await raceTimeout(raceCancellation(resolve(source.token), source.token), 2000, () => source.cancel());
+      if (!target || !valid()) return;
+      const { expression, range } = target;
+      let markdown;
+      if (this.#capabilities.supportsEvaluateForHovers === true) {
+        const args = { frameId: this.#frame, context: 'hover', expression };
+        const raw = this.localSource(path);
+        // The upstream bridge converts stackTrace paths to URIs but does
+        // not convert evaluate arguments back to DAP's native path format.
+        if (raw) Object.assign(args, { source: { ...raw, path }, line: range.startLineNumber, column: range.startColumn });
+        const result = this.request('evaluate', args);
+        const seq = this.#seq;
+        cancellation = source.token.onCancellationRequested(() => this.#cancelRequest(seq));
+        const reply = await raceTimeout(result, 3000, () => source.cancel());
+        if (!valid()) return;
+        markdown = hoverMarkdown(expression, reply?.result, reply?.type);
+      } else {
+        // Never send evaluate without opt-in. Match only the focused frame's
+        // cached locals, not identically named children of unrelated variables.
+        const local = this.#variables.get(this.#locals)?.find(v => v.name === expression);
+        if (local) markdown = hoverMarkdown(expression, local.value, local.type);
+      }
+      if (markdown) return { markdown, range };
+    } catch {
+      // An unevaluable symbol should fall through to the normal hover.
+    } finally {
+      if (this.#hover === source) this.#hover = undefined;
+      cancellation?.dispose();
+      source.dispose();
+    }
+  }
+
   cancelCompletions(id) {
     const pending = this.#completion;
     if (!pending || (id != null && pending.id !== id)) return;
     this.#completion = undefined;
-    // Resolve locally as well. An adapter may not support cancellation or
-    // may still send a normal completions response after accepting cancel.
-    this.#pending.get(pending.seq)?.();
-    if (!this.#stopping && this.#capabilities.supportsCancelRequest === true) {
-      this.request('cancel', { requestId: pending.seq }, 2000).catch(() => {});
-    }
+    this.#cancelRequest(pending.seq);
   }
 
   async completions({ context, id, text, offset }) {
@@ -723,6 +785,7 @@ export class Session {
     const before = new Map(this.#threads.stops);
     this.#resuming.add(stop);
     if (threadId === this.#thread || !singleThread) {
+      this.#hover?.cancel();
       this.#pendingTarget?.source.cancel();
       this.#dataSource?.cancel();
       this.cancelCompletions();

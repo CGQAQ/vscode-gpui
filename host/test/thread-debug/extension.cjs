@@ -8,7 +8,7 @@ function createDebugAdapterDescriptor({ configuration }) {
   const emitter = new vscode.EventEmitter();
   let seq = 0, launch, selected, pendingStack, pendingList, pendingResume, pendingTargets;
   const controls = [];
-  let pendingBind, pendingCompletions, cursorLine = 1;
+  let pendingBind, pendingCompletions, pendingHover, cursorLine = 1;
   const threads = new Map([[0, 'Main'], [7, 'Worker']]);
   const send = msg => emitter.fire({ seq: ++seq, ...msg });
   const emit = (event, body) => send({ type: 'event', event, body });
@@ -29,6 +29,7 @@ function createDebugAdapterDescriptor({ configuration }) {
             supportsConditionalBreakpoints: !!configuration.cursor,
             supportsGotoTargetsRequest: !!configuration.jump,
             supportsCompletionsRequest: !!configuration.console,
+            supportsEvaluateForHovers: !!configuration.hover,
             supportsCancelRequest: !!configuration.cancel,
             supportsStepBack: !!configuration.reverse,
             supportsRestartFrame: !!configuration.frameControl,
@@ -82,8 +83,19 @@ function createDebugAdapterDescriptor({ configuration }) {
         case 'cancel':
           controls.push({ command, ...args });
           reply();
-          return output('Completion cancelled');
+          return output(pendingHover ? 'Hover cancelled' : 'Completion cancelled');
         case 'evaluate':
+          if (args.context === 'hover') {
+            controls.push({ command, ...args, seq: request.seq });
+            if (args.expression === 'wait') {
+              pendingHover = () => reply({ result: 'stale' });
+              return output('Hover pending');
+            }
+            if (args.expression === 'missing') return send({
+              type: 'response', request_seq: request.seq, command, success: false, message: 'Unknown symbol',
+            });
+            return reply({ result: configuration.value ?? threads.get(selected), type: 'string', variablesReference: 0 });
+          }
           if (configuration.console && args.context === 'repl') controls.push({ command, ...args });
           return reply({ result: threads.get(selected) ?? 'global', variablesReference: 0 });
         case 'pause':
@@ -185,6 +197,8 @@ function createDebugAdapterDescriptor({ configuration }) {
           pendingTargets?.();
           pendingBind?.();
           pendingCompletions?.();
+          pendingHover?.();
+          pendingHover = undefined;
           pendingResume?.();
           reply();
           return output('Requests flushed');
@@ -196,11 +210,32 @@ function createDebugAdapterDescriptor({ configuration }) {
 
 exports.activate = context => {
   const focus = [];
+  const selector = { scheme: 'file', pattern: '**/*.demo' };
+  const hover = vscode.languages.registerEvaluatableExpressionProvider(selector, {
+    provideEvaluatableExpression(doc, pos, token) {
+      const range = doc.getWordRangeAtPosition(pos);
+      if (!range) return;
+      const name = doc.getText(range);
+      if (name === 'skip') return;
+      if (name === 'slow') {
+        debug.activeDebugConsole.appendLine('Provider pending');
+        return new Promise(resolve => token.onCancellationRequested(() => {
+          debug.activeDebugConsole.appendLine('Provider cancelled');
+          resolve(new vscode.EvaluatableExpression(range, 'stale'));
+        }));
+      }
+      if (name === 'wrong') return new vscode.EvaluatableExpression(new vscode.Range(0, 0, 0, 1), 'wrong');
+      return new vscode.EvaluatableExpression(range, name === 'alias' ? 'owner' : undefined);
+    },
+  });
   const serialize = item => item ? {
     session: item.session.name, thread: item.threadId, frame: item.frameId,
     kind: item instanceof vscode.DebugStackFrame ? 'frame' : item instanceof vscode.DebugThread ? 'thread' : 'unknown',
   } : null;
   context.subscriptions.push(
+    hover,
+    commands.registerCommand('threaded.dropHover', () => hover.dispose()),
+    vscode.languages.registerHoverProvider(selector, { provideHover: () => new vscode.Hover('Language docs') }),
     debug.registerDebugAdapterDescriptorFactory('threaded', { createDebugAdapterDescriptor }),
     debug.onDidChangeActiveStackItem(item => focus.push(serialize(item))),
     commands.registerCommand('threaded.event', (event, body) => debug.activeDebugSession.customRequest('event', { event, body })),

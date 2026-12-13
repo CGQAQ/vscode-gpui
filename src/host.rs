@@ -37,6 +37,9 @@ pub struct Lookup {
     pub path: PathBuf,
     pub version: u64,
     pub markdown: Option<String>,
+    #[serde(rename = "debugContext")]
+    pub debug_context: Option<String>,
+    pub range: Option<lsp_types::Range>,
     #[serde(default)]
     pub links: Vec<lsp_types::LocationLink>,
 }

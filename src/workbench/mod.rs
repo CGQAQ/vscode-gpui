@@ -603,6 +603,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("debug.watchRefresh", "Debug: Refresh Watch Expressions", ""),
+    ("debug.showHover", "Debug: Show Hover", ""),
     ("debug.evaluate", "Debug: Evaluate Expression…", ""),
     ("quit", "File: Close Window", "cmd-q"),
 ];
