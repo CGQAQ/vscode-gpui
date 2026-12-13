@@ -1,0 +1,9 @@
+{
+  "publisher": "test",
+  "name": "recommendations",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onCommand:test.providers", "onCommand:workbench.action.searchSettingsAndCommandsWithProvider"],
+  "enabledApiProposals": ["aiRelatedInformation", "aiSettingsSearch"]
+}

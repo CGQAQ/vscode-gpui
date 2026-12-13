@@ -1320,6 +1320,10 @@ pub enum Event {
     QuickOpen {
         query: String,
     },
+    RevealRelated {
+        setting: bool,
+        key: String,
+    },
     ShowAllSymbols,
     ReopenClosedEditor,
     LayoutCommand {

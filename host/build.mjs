@@ -91,7 +91,14 @@ await build({
         if (source.split(search).length !== 2) throw new Error('Review Code - OSS AI text search identity');
         const compute = 'extHostEmbeddings.computeEmbeddings(embeddingsModel, input, token)';
         if (source.split(compute).length !== 3) throw new Error('Review Code - OSS embedding request identity');
+        const relatedSignature = 'getRelatedInformation(query: string, types: vscode.RelatedInformationType[])';
+        const relatedCall = 'extHostAiRelatedInformation.getRelatedInformation(extension, query, types)';
+        if (![relatedSignature, relatedCall].every(marker => source.split(marker).length === 2)) {
+          throw new Error('Review Code - OSS related information request cancellation');
+        }
         return { loader: 'ts', contents: source.replace(chat, '').replace(interactive, '').replace(fallback, '')
+          .replace(relatedSignature, relatedSignature.slice(0, -1) + ', token?: vscode.CancellationToken)')
+          .replace(relatedCall, relatedCall.slice(0, -1) + ', token)')
           .replace(search, 'extHostSearch.registerAITextSearchProvider(scheme, provider, extension.identifier.value)')
           .replaceAll(compute, 'extHostEmbeddings.computeEmbeddings(embeddingsModel, input, token, extension.identifier.value)') };
       });
@@ -157,6 +164,32 @@ await build({
         return { loader: 'ts', contents: source
           .replace(register, register.replace('):', ', owner: string):'))
           .replace(rpc, '$registerAITextSearchProvider(handle, this._transformScheme(scheme), owner)') };
+      });
+      // These RPCs omit identity. Bind consent to the real extension, pass
+      // the declared cancellation token, and distinguish repeated settings
+      // queries even when a cancelled provider reports late progress.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostAi(RelatedInformation|SettingsSearch)\.ts$/ }, ({ path }) => {
+        let source = readFileSync(path, 'utf8');
+        const related = path.endsWith('RelatedInformation.ts');
+        const edits = related ? [
+          ['$registerAiRelatedInformationProvider(handle, type)', '$registerAiRelatedInformationProvider(handle, type, extension.identifier.value)'],
+          ['types: RelatedInformationType[])', 'types: RelatedInformationType[], token?: CancellationToken)'],
+          ['$getAiRelatedInformation(query, types)', '$getAiRelatedInformation(queryText(query), requestedTypes(types), extension.identifier.value, token)'],
+          ['return result;', 'return relatedResults(result);'],
+        ] : [
+          ['$registerAiSettingsSearchProvider(handle)', '$registerAiSettingsSearchProvider(handle, extension.identifier.value)'],
+          ['option: AiSettingsSearchProviderOptions, token:', 'option: AiSettingsSearchProviderOptions, requestId: number, token:'],
+          ['this._proxy.$handleSearchResult(handle, AiSettingsSearch.fromSettingsSearchResult(data));',
+            'if (token.isCancellationRequested || !this._settingsSearchProviders.has(handle)) return; ' +
+            'const result = settingsResult(data, query, option.limit); ' +
+            'if (result) this._proxy.$handleSearchResult(handle, AiSettingsSearch.fromSettingsSearchResult(result), requestId);'],
+        ];
+        for (const [before, after] of edits) {
+          if (source.split(before).length !== 2) throw new Error('Review Code - OSS settings and related provider adapters');
+          source = source.replace(before, after);
+        }
+        const adapter = JSON.stringify(resolve('src/related-data.mjs'));
+        return { loader: 'ts', contents: 'import { queryText, requestedTypes, relatedResults, settingsResult } from ' + adapter + ';\n' + source };
       });
       // Pinned embedding RPCs omit both extension identities. Bind the
       // prompt to the actual requester and provider. Check the size of text

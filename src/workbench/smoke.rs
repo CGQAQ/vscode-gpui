@@ -682,6 +682,11 @@ pub(crate) fn run(cx: &mut App) {
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-fixture"));
     }
+    if std::env::var_os("CODE_GPUI_RELATED_SEARCH_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/related-fixture")];
+        modal::install(cx);
+    }
     if std::env::var_os("CODE_GPUI_SEMANTIC_SEARCH_PROBE").is_some() {
         fs::write(root.join("test.js"), "source").unwrap();
         launch.extensions = vec![
@@ -4058,6 +4063,34 @@ async fn exercise(
         println!(
             "Verified native change markers, overview ruler, keyboard navigation and settings."
         );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_RELATED_SEARCH_PROBE").is_some() {
+        const RELATED: &str = "workbench.action.searchSettingsAndCommandsWithProvider";
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_entries(cx)
+            .any(|(cmd, _)| cmd.id == RELATED));
+        view.read_with(cx, |app, _| app.execute(RELATED));
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 3
+            && app.choices[0].title == "test.recommendations");
+        key(cx, "enter");
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. }))
+                && app.choices.is_empty()
+        );
+        for ch in ["t", "a", "b"] {
+            key(cx, ch);
+        }
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 5
+            && app.choices[1].title == "editor.tabSize");
+        key(cx, "down");
+        key(cx, "enter");
+        wait_for!(
+            |app: &Workbench, cx: &App| matches!(&app.tabs[app.active], Tab::Settings(page)
+            if page.filter.read(cx).value().as_ref() == "editor.tabSize")
+        );
+        println!("Verified extension suggestions open a filtered native Settings editor.");
         return;
     }
     if std::env::var_os("CODE_GPUI_SEMANTIC_SEARCH_PROBE").is_some() {

@@ -183,6 +183,8 @@ For independent authentication providers, `Accounts: Sign Out...` and `_signOutO
 
 The `aiTextSearchProvider` and `textSearchProvider2` proposals enable an explicit search command for local files. The command activates `onSearch:file`, asks for per-query approval and sends the selected root and query to its registered provider. File matches must satisfy workspace boundaries, configured excludes and current file identity. Keyword searches require fresh approval. Progress can be cancelled and calls time out after 60 seconds. This command leaves ordinary text search and telemetry unchanged.
 
+The `aiRelatedInformation` and `aiSettingsSearch` proposals support independent providers of command and setting suggestions. Requests confirm each recipient before dispatch. Streamed settings results are grouped by operation and merged into at most five matches. Cancelling or removing a provider invalidates late replies, even for repeated queries. Selecting a suggestion supplies a native search filter only.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

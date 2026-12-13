@@ -844,11 +844,20 @@ impl Workbench {
     }
 
     pub(super) fn show_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_commands_filtered("", window, cx);
+    }
+
+    pub(super) fn show_commands_filtered(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.parts.previous = window.focused(cx).map(|focus| focus.downgrade());
         self.contributions.palette_focus = self.binding_focus(window, cx);
         self.contributions.palette_keys =
             user::Keys::new(self, self.contributions.palette_focus, window, cx);
-        self.pick(Picker::Commands, window, cx);
+        self.pick_with_query(Picker::Commands, command_filter(id), window, cx);
     }
 
     pub(super) fn binding_focus(&self, window: &Window, cx: &App) -> u16 {
@@ -1044,9 +1053,43 @@ impl Workbench {
     }
 }
 
+// Native commands are searched by title. Contributed commands also expose
+// their full identifier as the searchable detail in the palette.
+fn command_filter(id: &str) -> &str {
+    let local = user::alias(id).unwrap_or(id);
+    COMMANDS
+        .iter()
+        .find(|(key, _, _)| *key == local)
+        .map_or(id, |(_, title, _)| *title)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn related_results_filter_native_and_contributed_commands_without_executing() {
+        let host::Event::RevealRelated {
+            setting: false,
+            key,
+        } = serde_json::from_value(json!({
+            "type":"revealRelated","setting":false,"key":"workbench.action.openSettings"
+        }))
+        .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            command_filter(&key),
+            COMMANDS
+                .iter()
+                .find(|entry| entry.0 == "settings")
+                .unwrap()
+                .1
+        );
+        assert_eq!(command_filter("extension.run"), "extension.run");
+        assert_eq!(command_filter(""), "");
+    }
 
     #[test]
     fn clicked_tab_menu_uses_its_own_visibility_mask_and_keeps_disabled_items() {

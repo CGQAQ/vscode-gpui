@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 416/564 | 414/473 | 0 |
+| MainContext | 422/564 | 420/473 | 0 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -18,8 +18,6 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 
 | Actor | Registered | Missing | Review |
 | --- | ---: | --- | --- |
-| MainThreadAiRelatedInformation | 0/3 | $getAiRelatedInformation, $registerAiRelatedInformationProvider, $unregisterAiRelatedInformationProvider |  |
-| MainThreadAiSettingsSearch | 0/3 | $handleSearchResult, $registerAiSettingsSearchProvider, $unregisterAiSettingsSearchProvider |  |
 | MainThreadAuthentication | 7/14 | $promptForClientRegistration, $promptForResourceClientSecret, $registerDynamicAuthenticationProvider, $sendDidChangeDynamicProviderInfo, $setSessionsForDynamicAuthProvider, $showContinueNotification, $showDeviceCodeModal |  |
 | MainThreadBrowserTunnelProxy | 0/5 | $closeNetworkConnection, $endNetworkConnection, $openNetworkConnection, $readNetworkConnection, $writeNetworkConnection |  |
 | MainThreadBrowsers | 0/5 | $closeBrowserTab, $closeCDPSession, $openBrowserTab, $sendCDPMessage, $startCDPSession |  |

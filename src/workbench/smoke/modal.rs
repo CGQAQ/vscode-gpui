@@ -34,6 +34,13 @@ pub(super) fn install(cx: &mut App) {
     cx.set_prompt_builder(|level, text, detail, buttons, handle, window, cx| {
         let probe = cx.global_mut::<MessageProbe>();
         let answer = match probe.0.len() {
+            0 if text == "Share this search with the extension?" => {
+                assert!(detail.is_some_and(|body| body.contains("Provider test.recommendations")));
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new("Allow Once"))
+                    .unwrap()
+            }
             0 if text == "Share this search with local.semantic?" => {
                 let body = detail.expect("search approval must include the query and folder");
                 assert!(body.contains("Query find") && body.contains("hello-world"));

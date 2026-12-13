@@ -164,6 +164,10 @@ Use **Space** to select individual entries and **Enter** to review them. Nothing
 
 This covers a subset of user settings and small preferences an extension has marked for sync. Workspace data, secrets, free-form strings, tasks, keybindings and extension packages stay out of the transfer. A profile file can be up to 2 MiB.
 
+## Find settings and commands with an extension
+
+Run **Search Settings and Commands with Extension...** when a provider is available. Select a provider and enter a query. Review the provider name, use **Preview Text** to check what will be shared, then choose **Allow Once**. Selecting a result filters Settings or the Command Palette. You decide whether to edit a setting or run a command. If the key has no native control, use **Open JSON** to inspect it.
+
 ## Preferences and keyboard shortcuts
 
 Press **⌘,** or click the gear to search common settings. Choose **User** or **Workspace** before changing a value. Changes apply to the selected scope immediately. Use **Open JSON** to edit other options, including language overrides. The editor honors `editor.tabSize` and `editor.insertSpaces`. In a saved workspace, the Workspace tab updates the `settings` block of the `.code-workspace` file. Each folder’s `.vscode/settings.json` can override indentation, auto save and format on type. Open tabs with duplicate filenames show their directories.

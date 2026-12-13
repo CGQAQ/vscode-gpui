@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.272.0
+
+Find settings and commands through approved third-party providers. Preview queries, discard stale search results and open native filters without executing suggested commands or changing settings.
+
 ## 0.271.0
 
 Search a trusted folder through an independent extension after approval. Check exclusions and file identity, open exact match ranges and request fresh consent for suggested keywords.

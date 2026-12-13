@@ -1083,6 +1083,20 @@ impl Workbench {
             Event::EditorPicker { id } => {
                 self.editor_switch_command(&id, window, cx);
             }
+            Event::RevealRelated { setting, key } => {
+                // A provider can suggest a filter, never invoke an action.
+                if key.is_empty() || key.len() > 256 || key.chars().any(char::is_control) {
+                    return Ok(());
+                }
+                if setting {
+                    self.show_preferences(window, cx);
+                    if let Some(Tab::Settings(page)) = self.tabs.get(self.active) {
+                        page.filter.update(cx, |input, cx| input.set_value(key, window, cx));
+                    }
+                } else {
+                    self.show_commands_filtered(&key, window, cx);
+                }
+            }
             Event::QuickOpen {query} => {
                 if let Some(filter) = query.strip_prefix('>') {
                     self.pick_with_query(Picker::Commands, filter.trim_start(), window, cx);

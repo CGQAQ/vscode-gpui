@@ -1,23 +1,23 @@
 # Code GPUI roadmap
 
-**Current release** [0.271.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.272.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Inspect settings and commands suggested by an extension without running its suggestions.
+**Next up** · Open files at a line and column from the command line and compare two files without modifying either source.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered in scope | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 414/473 (87.5%) | 59 | 0 |
+| Workbench | 420/473 (88.8%) | 53 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.271.0**, integration tests called **408/473 workbench methods** and 322/428 extension-host methods. That leaves 59 missing handlers and 6 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+At **0.272.0**, integration tests called **414/473 workbench methods** and 324/428 extension-host methods. That leaves 53 missing handlers and 6 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
 Some methods are tested without a separate call across the host boundary. For example, the pinned extension host reads a power blocker’s `isStarted` flag locally. The [service tests](host/test/power.test.mjs) check the workbench query separately. The pinned testing API also batches four test updates into one call. [Run and observer tests](host/test/testing-runtime.test.mjs) exercise their effects. The [account tests](host/test/accounts.test.mjs) verify sign-out through the shared removal service and the reverse call into the provider. The pinned extension API never sends a separate forward removal request. These six individual methods still count as untraced above.
 
@@ -27,11 +27,13 @@ Some methods are tested without a separate call across the host boundary. For ex
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Settings and command search** — Show results from an approved extension and let the user inspect them before taking any action.
-2. **Command line** — Open files at a line and column and compare two files without modifying either source.
-3. **Browser tabs** — Open, select and close standalone OS webviews in the editor. Separate page navigation from extension webview permissions.
+1. **Command line** — Open files at a line and column and compare two files without modifying either source.
+2. **Browser tabs** — Open, select and close standalone OS webviews in the editor. Separate page navigation from extension webview permissions.
+3. **Port forwarding** — Review proposed local ports, apply extension port attributes and close temporary forwards when the workspace closes.
 
 ## Recent milestones
+
+- [x] **0.272** · [Find settings and commands](README.md#find-settings-and-commands-with-an-extension) with a selected extension. Review suggestions in the native workbench before acting on them.
 
 - [x] **0.271** · [Search a trusted folder with an extension](README.md#search-with-an-extension) and open a selected match at the reported source range.
 - [x] **0.270** · Add [account sign-out for extension providers](README.md#extension-accounts), show session and access details, and recheck approvals after provider changes.
@@ -79,7 +81,7 @@ The [method list](host/protocol/coverage.md#main-thread) tracks each remaining c
 - [ ] **Documents and UI** — Embedded browser tabs and support for insets in comparison editors.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, tunnels, port attributes, managed sockets, browser connections, remote hosts and generic network authentication.
-- [ ] **Third-party providers** — Generic authentication prompts, speech, settings and command search, and MCP integrations that can run independently of built-in Chat.
+- [ ] **Third-party providers** — Generic authentication prompts, speech and MCP integrations that can run independently of built-in Chat.
 - [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Verify cancellation, disposal and user-visible effects as remaining methods land.
 
 ## Native workbench checklist
