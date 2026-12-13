@@ -120,7 +120,7 @@ const menus = createMenus({
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate });
 const terminals = createTerminals({
-  taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1',
+  taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
   report, activate, request, extensions: init.extensions.allExtensions,
 });
@@ -244,6 +244,7 @@ async function execute(id, args = [], current) {
   }
   if (id === 'setContext' || id === '_setContext') return menus.setContext(...args);
   if (terminalFind.has(id)) return terminals.find(id);
+  if (id === 'workbench.action.terminal.showQuickFixes') return terminals.quickFixes();
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
   if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
   await activate('onCommand:' + id);
@@ -275,7 +276,7 @@ const services = {
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
-      'workbench.action.terminal.newWithProfile', ...terminalFind,
+      'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection',
       ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',

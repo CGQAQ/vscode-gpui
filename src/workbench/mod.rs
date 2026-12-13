@@ -304,6 +304,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.action.terminal.showQuickFixes",
+        "Terminal: Show Terminal Quick Fixes",
+        "",
+    ),
+    (
         "workbench.action.terminal.focusFind",
         "Terminal: Focus Find",
         "",

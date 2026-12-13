@@ -137,6 +137,9 @@ function loadExtension(root) {
     profile.title = label(profile.title) || profile.id;
     events.add('onTerminalProfile:' + profile.id);
   }
+  for (const fix of many(contributes.terminalQuickFixes)) {
+    if (typeof fix?.id === 'string' && fix.id) events.add('onTerminalQuickFixRequest:' + fix.id);
+  }
   for (const task of many(contributes.taskDefinitions)) events.add('onTaskType:' + task.type);
   for (const debuggerType of many(contributes.debuggers)) {
     if (debuggerType?.type) events.add('onDebugResolve:' + debuggerType.type);

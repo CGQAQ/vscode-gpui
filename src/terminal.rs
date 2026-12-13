@@ -501,6 +501,10 @@ impl Terminal {
             .screen_mut()
             .set_scrollback(0);
         if self.session.master.is_some() {
+            if self.restart_dir.is_none() && !self.session.task {
+                // Invalidate extension fixes without forwarding typed secrets.
+                cx.emit(TerminalEvent::ShellInput);
+            }
             let _ = self.session.input.send(text);
         } else {
             cx.emit(TerminalEvent::Input(text));

@@ -25,6 +25,8 @@ pub struct Launch {
     pub message: Option<String>,
     #[serde(default, rename = "linkProvider")]
     pub link_provider: bool,
+    #[serde(default, rename = "quickFixes")]
+    pub quick_fixes: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -52,6 +54,14 @@ pub enum Action {
     },
     Find {
         command: String,
+    },
+    QuickFixes {
+        session: Option<u64>,
+    },
+    QuickFixInput {
+        session: u64,
+        text: String,
+        run: bool,
     },
     LinkProvider {
         enabled: bool,

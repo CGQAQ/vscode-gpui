@@ -69,6 +69,11 @@ pub const CHEVRON_RIGHT: &[u8] = include_bytes!("../../assets/codicons/chevron-r
 pub const CIRCLE_FILLED: &[u8] = include_bytes!("../../assets/codicons/circle-filled.svg");
 pub const HISTORY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.25"><path d="M2 2v4h4M2 6a6.25 6.25 0 1 1 0 4M8 4v4l3 2"/></svg>"#;
 pub const CLOSE: &[u8] = include_bytes!("../../assets/codicons/close.svg");
+pub fn lightbulb() -> &'static [u8] {
+    static LIGHTBULB: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{ea61}').unwrap());
+    &LIGHTBULB
+}
 pub fn pin() -> &'static [u8] {
     static PIN: std::sync::LazyLock<Vec<u8>> =
         std::sync::LazyLock::new(|| codicon('\u{eb2b}').unwrap());

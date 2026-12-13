@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.177.0
+
+Show extension quick fixes in the terminal toolbar and picker after Bash or Zsh commands. Support insertion, confirmed execution, HTTPS links and extension commands.
+
 ## 0.176.0
 
 Render inline values for the selected paused debug frame. Support extension text, variable lookups, expression evaluation, refresh events and the debug.inlineValues preference.

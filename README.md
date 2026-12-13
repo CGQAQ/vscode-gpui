@@ -94,6 +94,8 @@ Choose **Start Continuous Run** in Testing for extensions that support it. Use t
 
 ## Use an extension terminal
 
+After a command finishes in an extension-owned Bash or Zsh session, use the lightbulb or press **Cmd+.** on macOS or **Ctrl+.** on Linux to see [terminal quick fixes](docs/terminal-fixes.md). You can insert a suggestion at the prompt. Running a suggested line or opening an HTTPS link requires confirmation.
+
 Use **Terminal: Create New Terminal** or the **+** button to open another private shell. In multi-folder workspaces, choose the starting folder. The active file’s folder is listed first.
 
 Use **Split Terminal** or press **Ctrl+Shift+5** with a terminal focused. On macOS, **⌘\** also splits. The new private shell starts in the same workspace folder. Drag the divider to resize, or double-click it to equalize the two panes. Move between panes with **⌘⌥←** and **⌘⌥→** on macOS or **Alt+←** and **Alt+→** on Windows. **Terminal: Unsplit Terminal** moves the active pane into its own group and keeps the process running.

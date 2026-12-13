@@ -93,6 +93,47 @@ await build({
             Object.assign(bp, { enabled: bpd.enabled, condition: bpd.condition, hitCondition: bpd.hitCondition });
           } else ${edit}`) };
       });
+      // The pinned proposal declares shouldExecute, but its constructor drops
+      // the argument. Default to insertion unless the caller requests a run.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostTypes\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const ctor = 'constructor(terminalCommand: string) {';
+        if (!source.includes(ctor)) throw new Error('Review Code - OSS terminal quick fix constructor');
+        return { loader: 'ts', contents: source.replace(ctor,
+          'constructor(terminalCommand: string, public shouldExecute?: boolean) {') };
+      });
+      // Upstream makes a fresh uncancellable token and replaces a single global
+      // command store on every result. Keep each provider's opaque command
+      // arguments alive until that provider or its terminal releases them.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostTerminalService\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const imports = 'Disposable, MutableDisposable }';
+        const cache = 'private readonly _lastQuickFixCommands: MutableDisposable<IDisposable> = this._register(new MutableDisposable());';
+        const signature = '$provideTerminalQuickFixes(id: string, matchResult: TerminalCommandMatchResultDto)';
+        const token = 'const token = new CancellationTokenSource().token;';
+        const result = 'const quickFixes = await provider.provideTerminalQuickFixes(matchResult, token);';
+        const save = 'this._lastQuickFixCommands.value = store;';
+        const start = source.indexOf(signature);
+        const method = source.slice(start, source.indexOf('public async $createContributedProfileTerminal', start));
+        if (!source.includes(imports) || !source.includes(cache) || ![signature, token, result, save].every(part => method.includes(part))) {
+          throw new Error('Review Code - OSS terminal quick fix lifetime');
+        }
+        return { loader: 'ts', contents: source
+          .replace(imports, 'Disposable, DisposableMap }')
+          .replace(cache, `private readonly _quickFixCommands = this._register(new DisposableMap());
+            public $releaseTerminalQuickFixes(handle: number) { this._quickFixCommands.deleteAndDispose(handle); }`)
+          .replace(method, method
+            .replace(signature, '$provideTerminalQuickFixes(id, matchResult, handle, token)')
+            .replace(token, '')
+            .replace(result, `const unpack = ({ captures, index, groups }, input) =>
+                Object.assign(captures.map(value => value ?? undefined), { index, groups, input });
+              matchResult.commandLineMatch = unpack(matchResult.commandLineMatch, matchResult.commandLine);
+              const output = matchResult.outputMatch;
+              output.regexMatch = unpack(output.regexMatch, output.outputLines.join('\\n'));
+              ${result}
+              if (token.isCancellationRequested || this._quickFixProviders.get(id) !== provider) return;`)
+            .replace(save, 'this._quickFixCommands.set(handle, store);')) };
+      });
       // Persist an opaque backup ID before Code - OSS retires its predecessor.
       // An abandoned connection is ambiguous: leave both provider copies intact.
       context.onLoad({ filter: /[\\/]common[\\/]extHostCustomEditors\.ts$/ }, ({ path }) => {

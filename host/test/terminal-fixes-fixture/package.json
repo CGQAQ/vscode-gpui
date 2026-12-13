@@ -1,0 +1,31 @@
+{
+  "publisher": "test",
+  "name": "terminal-fixes",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "enabledApiProposals": ["terminalQuickFixProvider"],
+  "contributes": {
+    "terminalQuickFixes": [
+      {
+        "id": "test.result",
+        "commandLineMatcher": "^printf .*?(?<number>\\d+)$",
+        "commandExitResult": "success",
+        "outputMatcher": {
+          "lineMatcher": "Result (?<value>\\d+)",
+          "anchor": "top", "offset": 0, "length": 2
+        }
+      },
+      {
+        "id": "test.bottom",
+        "commandLineMatcher": "^fail (.*)$",
+        "commandExitResult": "error",
+        "kind": "explain",
+        "outputMatcher": {
+          "lineMatcher": "last: (.*)$",
+          "anchor": "bottom", "offset": 1, "length": 100
+        }
+      }
+    ]
+  }
+}

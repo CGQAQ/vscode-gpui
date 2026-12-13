@@ -15,6 +15,7 @@ struct Pane {
     name: String,
     terminal: Entity<Terminal>,
     folder: usize,
+    fixes: Option<u64>,
 }
 
 #[derive(Default)]
@@ -64,7 +65,18 @@ impl Workbench {
         self.create_shell(index, None, window, cx);
     }
 
-    pub(super) fn terminal_find_key(
+    pub(super) fn terminal_fixes(&self) -> Option<(u64, u64)> {
+        let id = self.terminals.layout.selected?;
+        Some((id.host()?, self.terminals.panes.get(&id)?.fixes?))
+    }
+
+    fn show_terminal_fixes(&self) {
+        if let Some((id, session)) = self.terminal_fixes() {
+            self.send(json!({"type":"terminal","op":"showQuickFixes","id":id,"session":session}));
+        }
+    }
+
+    pub(super) fn terminal_key(
         &self,
         key: &gpui::Keystroke,
         window: &mut Window,
@@ -76,6 +88,13 @@ impl Workbench {
         let Some(term) = self.active_terminal() else {
             return false;
         };
+        if key.key == "."
+            && key.modifiers == gpui::Modifiers::secondary_key(cx)
+            && term.focus_handle(cx).is_focused(window)
+        {
+            self.show_terminal_fixes();
+            return true;
+        }
         let Some(action) = term.read(cx).find_key(key, window, cx) else {
             return false;
         };
@@ -104,6 +123,15 @@ impl Workbench {
             "workbench.action.terminal.focusNextPane" => self.terminals.layout.focus(false),
             "workbench.action.terminal.focusPreviousPane" => self.terminals.layout.focus(true),
             "workbench.action.terminal.kill" => return self.close_terminal(window, cx),
+            "workbench.action.terminal.showQuickFixes" => {
+                if self.terminal_fixes().is_some() {
+                    self.show_bottom(Bottom::Terminal, window, cx);
+                    self.show_terminal_fixes();
+                } else {
+                    self.message("info", "No terminal quick fixes available.", cx);
+                }
+                return;
+            }
             _ => return self.terminal_find_command(command, window, cx),
         }
         self.show_bottom(Bottom::Terminal, window, cx);
@@ -182,6 +210,7 @@ impl Workbench {
                 name: label,
                 terminal,
                 folder: index,
+                fixes: None,
             },
         );
         self.terminals.layout.open(id, parent);
@@ -425,16 +454,25 @@ impl Workbench {
                 if config.link_provider {
                     terminal.update(cx, |term, cx| term.enable_links(true, cx));
                 }
-                cx.subscribe(&terminal, move |this, terminal, event, _| {
+                let track_input = config.quick_fixes;
+                cx.subscribe(&terminal, move |this, terminal, event, cx| {
                     if this.terminals.panes.get(&key).is_none_or(|p| p.terminal != terminal) { return; }
-                    this.send(match event {
+                    let message = match event {
                         FromTerminal::Links { session, line } => json!({"type":"terminal","op":"links","id":id,"session":session,"line":line}),
                         FromTerminal::ActivateLink { session, link } => json!({"type":"terminal","op":"activateLink","id":id,"session":session,"link":link}),
+                        FromTerminal::ShellInput if track_input => {
+                            if let Some(pane) = this.terminals.panes.get_mut(&key) && pane.fixes.take().is_some() {
+                                cx.notify();
+                            }
+                            json!({"type":"terminal","op":"shellInput","id":id})
+                        }
+                        FromTerminal::ShellInput => return,
                         FromTerminal::ShellOutput(data) => json!({"type":"terminal","op":"shellOutput","id":id,"data":BASE64_STANDARD.encode(data)}),
                         FromTerminal::Input(text) => json!({"type":"terminal","op":"input","id":id,"text":text}),
                         FromTerminal::Resize { rows, columns } => json!({"type":"terminal","op":"resize","id":id,"rows":rows,"columns":columns}),
                         FromTerminal::Exit(code) => json!({"type":"terminal","op":"exit","id":id,"code":code}),
-                    });
+                    };
+                    this.send(message);
                 }).detach();
                 if let Some(pid) = terminal.read(cx).pid() {
                     self.send(json!({"type":"terminal","op":"pid","id":id,"pid":pid}));
@@ -449,6 +487,7 @@ impl Workbench {
                         name: config.name,
                         terminal,
                         folder,
+                        fixes: None,
                     },
                 );
                 self.terminals
@@ -461,6 +500,26 @@ impl Workbench {
                     && self.terminals.layout.selected == Some(key)
                 {
                     self.terminal_find_command(&command, window, cx);
+                }
+            }
+            Action::QuickFixes { session } => {
+                if let Some(pane) = self.terminals.panes.get_mut(&key) {
+                    pane.fixes = session;
+                }
+            }
+            Action::QuickFixInput { session, text, run } => {
+                // A newer prompt, terminal input or pane switch can race a
+                // picker reply on the host pipe. Never retarget the action.
+                if self.bottom_visible
+                    && self.bottom == Bottom::Terminal
+                    && self.terminal_fixes() == Some((id, session))
+                    && let Some(input) = quick_fix_input(text, run)
+                    && let Some(pane) = self.terminals.panes.get_mut(&key)
+                {
+                    pane.fixes = None;
+                    pane.terminal
+                        .update(cx, |term, cx| term.send_text(input, cx));
+                    self.show_bottom(Bottom::Terminal, window, cx);
                 }
             }
             Action::LinkProvider { enabled } => {
@@ -528,9 +587,36 @@ impl Workbench {
         Ok(())
     }
 }
+
+fn quick_fix_input(mut text: String, run: bool) -> Option<String> {
+    if text.trim().is_empty() || text.chars().any(char::is_control) {
+        return None;
+    }
+    if run {
+        text.push('\r');
+    }
+    Some(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_quick_fix_input_only_submits_an_explicit_run() {
+        assert_eq!(
+            quick_fix_input("echo ok".into(), false).as_deref(),
+            Some("echo ok")
+        );
+        assert_eq!(
+            quick_fix_input("echo ok".into(), true).as_deref(),
+            Some("echo ok\r")
+        );
+        for text in ["", " ", "echo ok\nother", "echo ok\r", "a\x1b[B", "a\0"] {
+            assert_eq!(quick_fix_input(text.into(), false), None);
+            assert_eq!(quick_fix_input(text.into(), true), None);
+        }
+    }
 
     #[test]
     fn shell_picker_prefers_innermost_root_without_changing_original_indices() -> anyhow::Result<()>

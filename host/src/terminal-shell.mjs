@@ -13,7 +13,7 @@ import zlogin from 'vs/workbench/contrib/terminal/common/scripts/shellIntegratio
 
 // Inject the pinned Code - OSS startup scripts only into interactive system
 // shells. Never change arbitrary executables, -c scripts or strict environments.
-export function shellIntegration(term, config, env, api, input) {
+export function shellIntegration(term, config, env, api, input, fixes) {
   if (term.custom || config.strictEnv || process.platform === 'win32') return;
   const shell = config.shellPath || process.env.SHELL;
   if (!/^\/(?:usr\/)?bin\/(?:bash|zsh)$/.test(shell)) return;
@@ -43,7 +43,7 @@ export function shellIntegration(term, config, env, api, input) {
       vars.USER_ZDOTDIR = env.ZDOTDIR || process.env.ZDOTDIR || env.HOME || homedir();
       vars.ZDOTDIR = dir;
     }
-    return { launch: { shell, args, env: vars }, ...monitor(term, nonce, api, input, dispose) };
+    return { launch: { shell, args, env: vars }, ...monitor(term, nonce, api, input, dispose, fixes) };
   } catch (error) {
     dispose();
     throw error;
@@ -87,7 +87,7 @@ function scanner(osc, output) {
   };
 }
 
-function monitor(term, nonce, api, input, dispose) {
+function monitor(term, nonce, api, input, dispose, fixes) {
   const { id } = term;
   const queue = [];
   let cwd, requested, running, command, status, closed = false;
@@ -99,7 +99,8 @@ function monitor(term, nonce, api, input, dispose) {
   }
   function end(code) {
     if (!running) return;
-    const { line, trusted } = running;
+    const { line, trusted, capture } = running;
+    if (!closed) fixes.finished(term, code, capture);
     running = undefined;
     events.push(['$shellExecutionEnd', line, Confidence.High, trusted, code]);
   }
@@ -115,7 +116,10 @@ function monitor(term, nonce, api, input, dispose) {
   function output(text) {
     if (!text) return;
     status = command = undefined;
-    if (running) events.push(['$shellExecutionData', text]);
+    if (running) {
+      running.capture?.write(text);
+      events.push(['$shellExecutionData', text]);
+    }
   }
   const scan = scanner(value => {
     // Only accept the E+C and D+Cwd pairs emitted by this shell. OSC strings
@@ -135,7 +139,8 @@ function monitor(term, nonce, api, input, dispose) {
       const line = command;
       const trusted = requested === line;
       requested = command = undefined;
-      running = { line, trusted };
+      fixes.clear(term);
+      running = { line, trusted, capture: fixes.capture?.(line) };
       events.push(['$shellExecutionStart', true, line, Confidence.High, trusted, cwd]);
     } else if (/^D;\d{1,3}$/.test(value) && running) {
       // A D marker alone is unauthenticated. Wait for the signed cwd update.
@@ -146,6 +151,10 @@ function monitor(term, nonce, api, input, dispose) {
   }, output);
 
   return {
+    inputChanged() {
+      if (running) running.capture = undefined;
+      fixes.clear(term);
+    },
     execute(line) {
       if (closed || !cwd || typeof line !== 'string') return;
       queue.push(line);
@@ -160,6 +169,7 @@ function monitor(term, nonce, api, input, dispose) {
     async close(code) {
       if (closed) return;
       closed = true;
+      fixes.clear(term);
       try {
         scan();
         end(code);

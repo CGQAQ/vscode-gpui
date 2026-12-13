@@ -310,6 +310,13 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/quick-input-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_TERMINAL_FIXES_PROBE").is_some() {
+        let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test");
+        launch.extensions = vec![
+            tests.join("terminal-fixture"),
+            tests.join("terminal-fixes-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_COLORS_PROBE").is_some() {
         fs::create_dir_all(root.join(".vscode")).unwrap();
         fs::write(
@@ -2077,6 +2084,44 @@ async fn exercise(
             .unwrap();
         println!(
             "Verified split terminal layout, drag resizing, pointer and keyboard focus, host cleanup and shell lifetime."
+        );
+        return;
+    }
+    #[cfg(unix)]
+    if std::env::var_os("CODE_GPUI_TERMINAL_FIXES_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.update(cx, |app, _| app.execute("fixture.integrated"));
+        wait_for!(|app: &Workbench, _: &App| app.terminal_fixes().is_some());
+        draw(cx, "terminal-lightbulb");
+        key(cx, "cmd-.");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+            && app.choices.len() == 4
+            && app.choices[0].title == "Explain result 42");
+        draw(cx, "terminal-quick-fixes");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#""same":true"#)));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("workbench.action.terminal.showQuickFixes"), w, cx)
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+            && app.choices.len() == 4
+            && app.choices[1].title == "Insert: echo inserted-42");
+        key(cx, "down");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, cx: &App| app.terminal_fixes().is_none()
+            && app
+                .active_terminal()
+                .is_some_and(|term| term.read(cx).contents().contains("echo inserted-42")));
+        draw(cx, "terminal-quick-fix-insert");
+        view.update(cx, |app, _| app.execute("fixture.dispose"));
+        wait_for!(|app: &Workbench, _: &App| app.active_terminal().is_none());
+        println!(
+            "Verified terminal quick fixes from a real Bash execution, shortcut, command arguments and insertion."
         );
         return;
     }

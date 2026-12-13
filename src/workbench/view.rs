@@ -2031,6 +2031,14 @@ impl Workbench {
             })
             .when(self.bottom == Bottom::Terminal, |s| {
                 s.child(self.terminal_tabs(cx))
+                    .when(self.terminal_fixes().is_some(), |s| {
+                        s.child(tool(
+                            "workbench.action.terminal.showQuickFixes",
+                            self.product_icons.get("lightbulb", icons::lightbulb()),
+                            "Show Terminal Quick Fixes",
+                            cx,
+                        ))
+                    })
                     .child(tool(
                         "terminalNew",
                         self.product_icons.get("add", icons::ADD),
