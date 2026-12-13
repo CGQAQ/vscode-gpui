@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.214.0
+
+Move individual editors within a tab strip or between groups from View, keyboard shortcuts or extension commands. Create empty groups on all four sides, retain groups when their last tab closes, and choose where new tabs appear. Preserve dirty buffers and undo history across moves.
+
 ## 0.213.0
 
 Navigate and move whole editor groups with directional shortcuts and extension commands. Match shared edges, prefer the most recently used neighbor and support wrap-free focus. Empty groups now accept focus without opening a document, including during background loads.

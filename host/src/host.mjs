@@ -231,6 +231,11 @@ const layoutCommands = new Set([
     'workbench.action.focus' + direction + 'Group', 'workbench.action.focus' + direction + 'GroupWithoutWrap',
   ]),
   ...['Left', 'Right', 'Up', 'Down'].map(direction => 'workbench.action.moveActiveEditorGroup' + direction),
+  ...['Left', 'Right', 'Above', 'Below'].map(direction => 'workbench.action.newGroup' + direction),
+  ...['Left', 'Right', 'Above', 'Below', 'Previous', 'Next', 'First', 'Last']
+    .map(target => 'workbench.action.moveEditorTo' + target + 'Group'),
+  'workbench.action.moveEditorLeftInGroup', 'workbench.action.moveEditorRightInGroup',
+  'workbench.action.moveEditorToStart', 'workbench.action.moveEditorToEnd', 'moveActiveEditor',
   getLayout, ...setLayoutCommands,
   ...['Single', 'TwoColumns', 'ThreeColumns', 'TwoRows', 'ThreeRows', 'TwoByTwoGrid', 'TwoColumnsBottom', 'TwoRowsRight']
     .map(name => 'workbench.action.editorLayout' + name),
@@ -245,6 +250,19 @@ const terminalFind = new Set(['focusFind', 'findNext', 'findPrevious', 'hideFind
 
 const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine']
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
+
+function moveEditorArguments(options) {
+  // Omitting the argument uses the native defaults. An explicit options
+  // object requires a target, as in the moveActiveEditor command metadata.
+  if (options === undefined) return {};
+  const { to, by, value } = options ?? {};
+  if (!['first', 'last', 'left', 'right', 'up', 'down', 'center', 'position', 'previous', 'next'].includes(to)
+    || (by !== undefined && by !== 'tab' && by !== 'group')
+    || (value !== undefined && (!Number.isInteger(value) || value < -2147483648 || value > 2147483647))) {
+    throw new Error('Invalid moveActiveEditor arguments.');
+  }
+  return { to, by, value };
+}
 
 // Only forward the fields in Code - OSS EditorGroupLayout. Child splits
 // alternate axes, and size can be a fraction or a measured grid dimension.
@@ -355,8 +373,10 @@ async function execute(id, args = [], current) {
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
   if (id === 'workbench.action.toggleAuxiliaryBar') return send({ type: 'secondaryBar' });
   if (layoutCommands.has(id)) {
-    const layout = setLayoutCommands.has(id) ? editorLayout(args?.[0]) : undefined;
-    const { ok, value } = await request({ type: 'layoutCommand', id, layout });
+    const command = { type: 'layoutCommand', id };
+    if (setLayoutCommands.has(id)) command.layout = editorLayout(args?.[0]);
+    if (id === 'moveActiveEditor') command.args = moveEditorArguments(args?.[0]);
+    const { ok, value } = await request(command);
     if (!ok) {
       const fallback = id === getLayout ? 'Could not read the editor layout.' : 'Could not change the workbench layout.';
       throw new Error(typeof value === 'string' && value ? value : fallback);

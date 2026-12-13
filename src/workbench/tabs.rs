@@ -200,6 +200,9 @@ impl Workbench {
         let origin = self.groups.focused();
         let mut had_editor = self.groups.selected(origin).is_some();
         let empty_focus = !had_editor && previous == NO_EDITOR;
+        if !placement.background {
+            self.groups.position_new(ix, self.tabs.len());
+        }
         if empty_focus && placement.background {
             self.groups.sync_background(self.tabs.len());
         } else {
@@ -369,14 +372,6 @@ impl Workbench {
                 self.groups.cancel_expansion();
                 self.groups.layout.transpose();
                 cx.notify();
-            }
-            "group.shiftLeft" | "group.shiftRight" => {
-                if self
-                    .groups
-                    .shift(self.active, command == "group.shiftRight")
-                {
-                    self.activate(self.active, false, w, cx);
-                }
             }
             "group.join" => {
                 self.groups.merge();

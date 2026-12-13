@@ -23,15 +23,24 @@ const navigation = [
   'focusLeftGroupWithoutWrap', 'focusRightGroupWithoutWrap', 'focusAboveGroupWithoutWrap', 'focusBelowGroupWithoutWrap',
   'moveActiveEditorGroupLeft', 'moveActiveEditorGroupRight', 'moveActiveEditorGroupUp', 'moveActiveEditorGroupDown',
 ].map(name => 'workbench.action.' + name);
+const movement = [
+  'newGroupLeft', 'newGroupRight', 'newGroupAbove', 'newGroupBelow',
+  'moveEditorToLeftGroup', 'moveEditorToRightGroup', 'moveEditorToAboveGroup', 'moveEditorToBelowGroup',
+  'moveEditorToPreviousGroup', 'moveEditorToNextGroup', 'moveEditorToFirstGroup', 'moveEditorToLastGroup',
+  'moveEditorLeftInGroup', 'moveEditorRightInGroup', 'moveEditorToStart', 'moveEditorToEnd',
+].map(name => 'workbench.action.' + name);
 
 function invoke(h, ...args) {
   h.send({ type: 'command', id: 'test.layout', args });
 }
 
-async function request(h, id, layout) {
+async function request(h, id, argument) {
   const { requestId, ...payload } = await h.next('layoutCommand');
   assert.ok(Number.isSafeInteger(requestId));
-  assert.deepEqual(payload, layout ? { type: 'layoutCommand', id, layout } : { type: 'layoutCommand', id });
+  const expected = { type: 'layoutCommand', id };
+  if (id === 'moveActiveEditor') expected.args = argument;
+  else if (argument) expected.layout = argument;
+  assert.deepEqual(payload, expected);
   return { requestId };
 }
 
@@ -80,6 +89,59 @@ test('extensions discover and execute indexed, directional and move-group comman
     invoke(h, id);
     h.result(await request(h, id), null);
     await inspect(h, { orientation: 0, groups: [{}] }, [[]]);
+  }
+  await h.stop();
+});
+
+test('extensions discover editor placement settings, group creation and movement commands', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command('test.layoutSettings');
+  assert.deepEqual(await h.message(), [true, 'right', 'right']);
+  const requested = [...movement, 'moveActiveEditor'];
+  h.send({ type: 'command', id: 'test.layoutCommands', args: [requested] });
+  assert.deepEqual(await h.message(), requested.sort());
+  for (const id of movement) {
+    invoke(h, id, { to: 'left', value: 2 });
+    h.result(await request(h, id), null);
+    await inspect(h, { orientation: 0, groups: [{}] }, [[]]);
+  }
+  await h.stop();
+});
+
+test('moveActiveEditor forwards only its command fields and waits for the new active group', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const id = 'moveActiveEditor';
+  const tabs = [{ id: 'file', title: 'test.js', path: p.path, kind: 'text' }, { id: 'B', title: 'B', kind: 'text' }];
+  h.send({ type: 'document', path: p.path, active: true, text: 'source', languageId: 'javascript', version: 1 });
+  h.send({ type: 'tabs', tabs, active: 0, groups: [
+    { id: 1, indices: [0, 1], active: 0 }, { id: 2, indices: [], active: -1 },
+  ] });
+  const move = { to: 'position', by: 'group', value: 2 };
+  h.send({ type: 'command', id: 'test.layoutFocus', args: [id, { ...move, unrelated: true }, 'ignored'] });
+  const change = await request(h, id, move);
+  h.send({ type: 'tabs', tabs, active: 0, groups: [
+    { id: 1, indices: [1], active: 1 }, { id: 2, indices: [0], active: 0 },
+  ] });
+  h.result(change, null);
+  assert.deepEqual(await h.message(), { focused: 2, editor: p.path, groups: [['B'], ['test.js']] });
+  await h.stop();
+});
+
+test('moveActiveEditor supports omitted arguments, checks target and unit, and bounds signed offsets', async t => {
+  const h = await launch(t, project(t), fixture);
+  const id = 'moveActiveEditor';
+  for (const argument of [null, 1, [], {}, { to: 'unknown' }, { to: 'up', by: 'column' },
+    ...['1', null, 1.5, -(2 ** 31) - 1, 2 ** 31].map(value => ({ to: 'left', value }))]) {
+    invoke(h, id, argument);
+    assert.match((await h.message()).error, /moveActiveEditor/);
+  }
+  for (const argument of [undefined, { to: 'center' }, { to: 'previous', by: 'group' },
+    ...[0, -(2 ** 31), 2 ** 31 - 1].map(value => ({ to: 'right', by: 'tab', value }))]) {
+    if (argument === undefined) invoke(h, id);
+    else invoke(h, id, argument);
+    h.result(await request(h, id, argument ?? {}), 'Move refused', false);
+    assert.deepEqual(await h.message(), { error: 'Move refused' });
   }
   await h.stop();
 });

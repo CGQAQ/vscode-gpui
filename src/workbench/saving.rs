@@ -123,6 +123,14 @@ impl Workbench {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.refresh_zen(cx);
+        self.groups
+            .set_close_empty(self.settings.get("workbench.editor.closeEmptyGroups", "") != false);
+        self.groups.set_open_position(
+            self.settings
+                .get("workbench.editor.openPositioning", "")
+                .as_str()
+                .unwrap_or("right"),
+        );
         self.refresh_color_themes(None, cx);
         self.refresh_file_icons(cx);
         self.configure_terminals(cx);

@@ -34,6 +34,24 @@ const SETTINGS: &[Setting] = &[
         values: &["auto", "\n", "\r\n"],
     },
     Setting {
+        key: "workbench.editor.closeEmptyGroups",
+        title: "Workbench · Close Empty Groups",
+        help: "Close an editor group when its last editor is closed or moved.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "workbench.editor.openSideBySideDirection",
+        title: "Workbench · Open Side By Side Direction",
+        help: "Choose where to open editors beside the active group.",
+        values: &["right", "down"],
+    },
+    Setting {
+        key: "workbench.editor.openPositioning",
+        title: "Workbench · Open Positioning",
+        help: "Open new tabs beside the active editor or at either end of the group.",
+        values: &["right", "left", "first", "last"],
+    },
+    Setting {
         key: "workbench.editor.enablePreview",
         title: "Workbench · Enable Preview",
         help: "Reuse a preview tab when you single-click a file in Explorer or Search.",

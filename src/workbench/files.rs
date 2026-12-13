@@ -42,6 +42,7 @@ impl Workbench {
         if let Some(doc) = self.tabs.get_mut(self.active).and_then(Tab::doc_mut) {
             doc.preloaded = false;
         }
+        self.groups.position_new(self.active, self.tabs.len());
         self.groups.sync(self.tabs.len(), self.active);
         self.groups.visited(self.active);
         self.sync_panels();

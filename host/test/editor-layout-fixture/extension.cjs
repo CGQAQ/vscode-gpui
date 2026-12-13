@@ -10,10 +10,14 @@ exports.activate = context => {
       return respond(available.filter(id => id.startsWith('workbench.action.editorLayout')
         || id === 'vscode.getEditorLayout' || id === 'vscode.setEditorLayout' || id === 'layoutEditorGroups').sort());
     }),
-    commands.registerCommand('test.layoutFocus', async id => {
+    commands.registerCommand('test.layoutSettings', () => {
+      const settings = workspace.getConfiguration('workbench.editor');
+      return respond(['closeEmptyGroups', 'openSideBySideDirection', 'openPositioning'].map(key => settings.get(key)));
+    }),
+    commands.registerCommand('test.layoutFocus', async (id, ...args) => {
       if (id === 'preload') {
         await workspace.openTextDocument(Uri.joinPath(workspace.workspaceFolders[0].uri, 'src', 'main.rs'));
-      } else if (id) await commands.executeCommand(id);
+      } else if (id) await commands.executeCommand(id, ...args);
       const active = window.tabGroups.activeTabGroup;
       if (!active.isActive || (!active.tabs.length && active.activeTab !== undefined)) throw new Error('Invalid tab group focus');
       return respond({ focused: active.viewColumn, editor: window.activeTextEditor?.document.fileName ?? null, groups: groups() });

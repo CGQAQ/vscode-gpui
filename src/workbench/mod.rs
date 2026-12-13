@@ -65,6 +65,7 @@ mod smart_select;
 pub(crate) mod smoke;
 mod source_control;
 mod symbols;
+mod tab_moves;
 mod tabs;
 mod tasks;
 mod terminals;
@@ -763,12 +764,114 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("group.last", "View: Focus Last Editor Group", "cmd-9"),
     ("group.next", "View: Focus Next Editor Group", ""),
     ("group.previous", "View: Focus Previous Editor Group", ""),
-    ("group.shiftLeft", "View: Move Editor Left", ""),
+    (
+        "workbench.action.moveEditorLeftInGroup",
+        "View: Move Editor Left",
+        if cfg!(target_os = "macos") {
+            "cmd-k cmd-shift-left"
+        } else {
+            "ctrl-shift-pageup"
+        },
+    ),
+    (
+        "workbench.action.moveEditorRightInGroup",
+        "View: Move Editor Right",
+        if cfg!(target_os = "macos") {
+            "cmd-k cmd-shift-right"
+        } else {
+            "ctrl-shift-pagedown"
+        },
+    ),
+    (
+        "workbench.action.moveEditorToStart",
+        "View: Move Editor to Start",
+        "",
+    ),
+    (
+        "workbench.action.moveEditorToEnd",
+        "View: Move Editor to End",
+        "",
+    ),
+    (
+        "workbench.action.moveEditorToPreviousGroup",
+        "View: Move Editor into Previous Group",
+        if cfg!(target_os = "macos") {
+            "cmd-ctrl-left"
+        } else {
+            "ctrl-alt-left"
+        },
+    ),
+    (
+        "workbench.action.moveEditorToNextGroup",
+        "View: Move Editor into Next Group",
+        if cfg!(target_os = "macos") {
+            "cmd-ctrl-right"
+        } else {
+            "ctrl-alt-right"
+        },
+    ),
+    (
+        "workbench.action.moveEditorToFirstGroup",
+        "View: Move Editor into First Group",
+        if cfg!(target_os = "macos") {
+            "cmd-ctrl-1"
+        } else {
+            "shift-alt-1"
+        },
+    ),
+    (
+        "workbench.action.moveEditorToLastGroup",
+        "View: Move Editor into Last Group",
+        if cfg!(target_os = "macos") {
+            "cmd-ctrl-9"
+        } else {
+            "shift-alt-9"
+        },
+    ),
+    (
+        "workbench.action.moveEditorToLeftGroup",
+        "View: Move Editor into Group Left",
+        "",
+    ),
+    (
+        "workbench.action.moveEditorToRightGroup",
+        "View: Move Editor into Group Right",
+        "",
+    ),
+    (
+        "workbench.action.moveEditorToAboveGroup",
+        "View: Move Editor into Group Above",
+        "",
+    ),
+    (
+        "workbench.action.moveEditorToBelowGroup",
+        "View: Move Editor into Group Below",
+        "",
+    ),
+    (
+        "workbench.action.newGroupLeft",
+        "View: New Editor Group Left",
+        "",
+    ),
+    (
+        "workbench.action.newGroupRight",
+        "View: New Editor Group Right",
+        "",
+    ),
+    (
+        "workbench.action.newGroupAbove",
+        "View: New Editor Group Above",
+        "",
+    ),
+    (
+        "workbench.action.newGroupBelow",
+        "View: New Editor Group Below",
+        "",
+    ),
     ("group.pin", "View: Pin Editor", ""),
     ("group.keep", "View: Keep Open", "cmd-k enter"),
     ("group.unpin", "View: Unpin Editor", ""),
     ("group.closeSaved", "View: Close Saved Editors in Group", ""),
-    ("group.shiftRight", "View: Move Editor Right", ""),
     ("group.move", "View: Move Editor into Other Group", ""),
     ("group.join", "View: Join All Editor Groups", ""),
     (
@@ -1635,6 +1738,7 @@ impl Workbench {
                     self.close(self.active, window, cx)
                 }
             }
+            id if tab_moves::handles(id) => self.move_editor_command(id, &Value::Null, window, cx),
             id if matches!(id, "split" | "split.down") || id.starts_with("group.") => {
                 self.group_command(cmd.0, window, cx)
             }

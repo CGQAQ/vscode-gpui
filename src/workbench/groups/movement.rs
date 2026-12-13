@@ -38,6 +38,17 @@ impl Groups {
     }
 
     pub(in crate::workbench) fn add_empty_after(&mut self, group: usize, stacked: bool) -> bool {
+        self.add_empty(
+            group,
+            if stacked {
+                Direction::Down
+            } else {
+                Direction::Right
+            },
+        )
+    }
+
+    pub(in crate::workbench) fn add_empty(&mut self, group: usize, direction: Direction) -> bool {
         if group >= self.len() || self.len() >= 64 {
             return false;
         }
@@ -45,15 +56,17 @@ impl Groups {
         if self.indices(group).is_empty() {
             self.panes[group].reserved = true;
         }
-        self.layout.insert_group(group, stacked, true);
+        let after = direction.positive();
+        let new_group = group + usize::from(after);
+        self.layout.insert_group(group, direction.stacked(), after);
         self.panes.insert(
-            group + 1,
+            new_group,
             Pane {
                 reserved: true,
                 ..Default::default()
             },
         );
-        self.focused = group + 1;
+        self.focused = new_group;
         self.record_group_focus();
         true
     }
@@ -327,5 +340,103 @@ mod tests {
         assert_eq!(g.layout.root(), (true, 1. / 3.));
         g.apply_layout(columns(&[1.; 64]), false);
         assert!(!g.add_empty_after(0, true));
+    }
+
+    #[test]
+    fn new_group_uses_the_reference_even_when_another_group_is_focused() {
+        for direction in [Left, Right, Up, Down] {
+            let mut g = Groups::default();
+            g.sync(3, 0);
+            assert!(g.move_to(2, 1));
+            assert!(g.add_empty(0, direction));
+            let empty = usize::from(direction.positive());
+            assert_eq!(g.reserved_empty_groups(), [empty]);
+            assert_eq!(g.focused(), empty);
+            assert_eq!(g.indices(1 - empty), [0, 1]);
+            assert_eq!(g.indices(2), [2]);
+            let minimum = if direction.stacked() {
+                [380., 220.]
+            } else {
+                [570., 110.]
+            };
+            assert_eq!(g.layout.minimum(), minimum);
+            assert!(g.close_empty(empty));
+            assert_eq!(g.indices(0), [0, 1]);
+            assert_eq!(g.indices(1), [2]);
+        }
+    }
+
+    #[test]
+    fn closing_the_last_editor_can_keep_its_group_focused_until_manual_close() {
+        let mut g = Groups::default();
+        g.sync(3, 0);
+        assert!(g.move_to(2, 1));
+        g.set_pinned(2, true);
+        g.set_close_empty(false);
+        assert_eq!(g.removed(2), usize::MAX);
+        assert_eq!(g.focused(), 1);
+        assert_eq!(g.reserved_empty_groups(), [1]);
+        assert_eq!(g.pinned_count(1), 0);
+        assert_eq!(g.snapshot()[1]["active"], -1);
+        assert_eq!(g.removed(0), usize::MAX);
+        assert!(g.close_empty(1));
+        assert_eq!(g.selected(g.focused()), Some(0));
+        assert!(!g.close_empty(0));
+    }
+
+    #[test]
+    fn retaining_groups_applies_to_drops_column_placement_and_commands() {
+        let mut g = Groups::default();
+        g.set_close_empty(false);
+        g.sync(1, 0);
+        assert!(g.add_empty(0, Left));
+        assert!(g.insert_at(0, 0, 0));
+        assert_eq!(g.reserved_empty_groups(), [1]);
+        g.place_column(0, 1, false);
+        assert_eq!(g.reserved_empty_groups(), [0]);
+        assert!(g.move_active_to_group(0, usize::MAX));
+        assert_eq!(g.reserved_empty_groups(), [1]);
+        assert!(g.move_to(0, 2));
+        assert_eq!(g.reserved_empty_groups(), [0, 1]);
+        assert_eq!(g.removed(0), 0);
+        assert_eq!(g.reserved_empty_groups(), [0, 1, 2]);
+        assert_eq!(g.focused(), 2);
+        g.sync(1, 0);
+        g.set_close_empty(true);
+        assert!(g.move_active_to_group(0, 0));
+        assert_eq!(g.len(), 2);
+        assert_eq!(g.reserved_empty_groups(), [1]);
+    }
+
+    #[test]
+    fn command_slots_adopt_the_target_pin_state_only_within_a_group() {
+        let mut g = Groups::default();
+        g.sync(5, 1);
+        g.set_pinned(3, true);
+        g.set_pinned(0, true);
+        assert!(g.move_active_to_group(0, 4));
+        assert_eq!(g.indices(0), [3, 0, 2, 4, 1]);
+        assert!(g.move_active_to_group(0, 3));
+        assert_eq!(g.indices(0), [3, 0, 2, 1, 4]);
+        g.preview_tab(1);
+        assert!(g.move_active_to_group(0, 0));
+        assert_eq!(g.indices(0), [1, 3, 0, 2, 4]);
+        assert!(g.is_pinned(1) && !g.is_preview(1));
+        assert_eq!(g.pinned_count(0), 3);
+        assert!(g.move_active_to_group(0, usize::MAX));
+        assert_eq!(g.indices(0), [3, 0, 2, 4, 1]);
+        assert!(!g.is_pinned(1));
+        assert_eq!(g.pinned_count(0), 2);
+        assert!(g.add_empty(0, Down));
+        assert!(!g.move_active_to_group(0, 0));
+        g.sync(5, 3);
+        assert!(g.move_active_to_group(1, usize::MAX));
+        assert!(g.is_pinned(3));
+        assert!(!g.move_active_to_group(2, 0));
+        g.sync(5, 2);
+        assert!(g.move_active_to_group(1, 0));
+        assert_eq!(g.indices(1), [3, 2]);
+        assert_eq!(g.selected(1), Some(2));
+        assert!(!g.is_pinned(2));
     }
 }

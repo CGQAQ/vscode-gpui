@@ -14,6 +14,7 @@ async fn run_test(view: &Entity<Workbench>, cx: &mut AsyncApp, id: &str, args: V
         a.output.iter().skip(count).find_map(|line| {
             let value = serde_json::from_str::<Value>(line).ok()?;
             (value.get("layout").is_some()
+                || (id == "test.layoutSettings" && value.is_array())
                 || value.get("focused").is_some()
                 || value.get("error").is_some())
             .then_some(value)
@@ -288,5 +289,137 @@ pub(super) async fn navigation(
     });
     println!(
         "Verified directional focus, wrap, MRU, real empty groups, extension state, background loading, group movement and undo."
+    );
+}
+
+pub(super) async fn tab_moves(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+) {
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let command = |cx: &mut AsyncApp, id| {
+        view.downgrade()
+            .update_in(cx, |a, w, cx| a.command(&Cmd(id), w, cx))
+            .unwrap()
+    };
+    assert_eq!(
+        run_test(view, cx, "test.layoutSettings", json!([])).await,
+        json!([true, "right", "right"])
+    );
+    command(cx, "new");
+    key(cx, "q");
+    let ix = view.read_with(cx, |a, _| a.active);
+    let moved = run_test(
+        view,
+        cx,
+        "test.layoutFocus",
+        json!(["workbench.action.moveEditorToRightGroup"]),
+    )
+    .await;
+    assert_eq!(moved["focused"], 2);
+    assert_eq!(moved["groups"], json!([["notes.txt"], ["Untitled-1"]]));
+    view.update(cx, |a, cx| {
+        a.write_preference(true, "workbench.editor.closeEmptyGroups", json!(false), cx)
+            .unwrap();
+        a.write_preference(
+            true,
+            "workbench.editor.openSideBySideDirection",
+            json!("down"),
+            cx,
+        )
+        .unwrap();
+    });
+    let returned = run_test(
+        view,
+        cx,
+        "test.layoutFocus",
+        json!(["moveActiveEditor",{"by":"group","to":"position","value":1}]),
+    )
+    .await;
+    assert_eq!(returned["focused"], 1);
+    assert_eq!(returned["groups"], json!([["notes.txt", "Untitled-1"], []]));
+    if cfg!(target_os = "macos") {
+        key(cx, "cmd-k");
+        key(cx, "cmd-shift-left");
+    } else {
+        key(cx, "ctrl-shift-pageup");
+    }
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.indices(0)
+        == [ix, 0]);
+    command(cx, "new");
+    let inserted = run_test(view, cx, "test.layoutFocus", json!([])).await;
+    assert_eq!(
+        inserted["groups"],
+        json!([["Untitled-1", "Untitled-2", "notes.txt"], []])
+    );
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs.len() == 2);
+    view.downgrade()
+        .update_in(cx, |a, w, cx| a.activate(ix, false, w, cx))
+        .unwrap();
+    key(
+        cx,
+        if cfg!(target_os = "macos") {
+            "cmd-ctrl-right"
+        } else {
+            "ctrl-alt-right"
+        },
+    );
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.focused() == 1
+        && a.active == ix);
+    let next = run_test(
+        view,
+        cx,
+        "test.layoutFocus",
+        json!(["workbench.action.moveEditorToNextGroup"]),
+    )
+    .await;
+    assert_eq!(next["groups"], json!([["notes.txt"], [], ["Untitled-1"]]));
+    view.read_with(cx, |a, _| {
+        assert!(a.tabs[ix].dirty());
+        let groups::Layout::Split { children, .. } = &a.groups.layout else {
+            panic!()
+        };
+        assert!(children[1].root().0);
+    });
+    draw(cx, "tab-moved-down");
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs[ix]
+        .doc()
+        .unwrap()
+        .text
+        .is_empty());
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs.len() == 1
+        && a.active == NO_EDITOR);
+    let empty = run_test(
+        view,
+        cx,
+        "test.layoutFocus",
+        json!(["workbench.action.moveEditorToLeftGroup"]),
+    )
+    .await;
+    assert_eq!(
+        empty,
+        json!({"focused":3,"editor":null,"groups":[["notes.txt"],[],[]]})
+    );
+    let added = run_test(
+        view,
+        cx,
+        "test.layoutFocus",
+        json!(["workbench.action.newGroupAbove"]),
+    )
+    .await;
+    assert_eq!(
+        added,
+        json!({"focused":3,"editor":null,"groups":[["notes.txt"],[],[],[]]})
+    );
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 3);
+    println!(
+        "Verified tab moves, insertion order, keyboard shortcuts, retained empty groups, directional creation, undo and extension state."
     );
 }

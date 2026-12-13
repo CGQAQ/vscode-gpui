@@ -1166,6 +1166,8 @@ pub enum Event {
     LayoutCommand {
         request_id: u64,
         #[serde(default)]
+        args: Value,
+        #[serde(default)]
         layout: Value,
         id: String,
     },

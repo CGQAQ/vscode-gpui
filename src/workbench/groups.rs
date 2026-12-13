@@ -3,6 +3,7 @@
 mod movement;
 mod sizing;
 
+use super::NO_EDITOR;
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -174,7 +175,16 @@ impl Layout {
     }
 }
 
+#[derive(Clone, Copy)]
+enum OpenPosition {
+    First,
+    Left,
+    Right,
+    Last,
+}
+
 pub(super) struct Groups {
+    open_position: OpenPosition,
     panes: Vec<Pane>,
     pub layout: Layout,
     // A single group has no divider to carry its orientation. A root with
@@ -183,6 +193,7 @@ pub(super) struct Groups {
     wrapped_root: bool,
     maximized: bool,
     expanded: bool,
+    close_empty_groups: bool,
     focused: usize,
     recent: Vec<usize>,
 }
@@ -199,6 +210,8 @@ impl Default for Groups {
             wrapped_root: false,
             maximized: false,
             expanded: false,
+            close_empty_groups: true,
+            open_position: OpenPosition::Right,
             focused: 0,
             recent: Vec::new(),
         }
@@ -206,6 +219,10 @@ impl Default for Groups {
 }
 
 impl Groups {
+    pub(super) fn set_close_empty(&mut self, enabled: bool) {
+        self.close_empty_groups = enabled;
+    }
+
     pub(super) fn root_stacked(&self) -> bool {
         match &self.layout {
             Layout::Leaf => self.single_stacked,
@@ -332,11 +349,11 @@ impl Groups {
         let Some((from, pos)) = self.locate(ix) else {
             return false;
         };
-        if self.indices(from).len() < 2 {
+        if self.close_empty_groups && self.indices(from).len() < 2 {
             return false;
         }
         let pinned = usize::from(pos < self.panes[from].pinned);
-        self.panes[from].remove(pos);
+        self.take_tab(from, pos);
         self.insert_pane(
             from,
             stacked,
@@ -351,6 +368,41 @@ impl Groups {
         true
     }
 
+    pub(super) fn set_open_position(&mut self, value: &str) {
+        self.open_position = match value {
+            "first" => OpenPosition::First,
+            "left" => OpenPosition::Left,
+            "last" => OpenPosition::Last,
+            _ => OpenPosition::Right,
+        };
+    }
+
+    pub(super) fn open_slot(&self, group: usize) -> usize {
+        let pane = &self.panes[group];
+        match self.open_position {
+            OpenPosition::First => 0,
+            OpenPosition::Left => pane.selected,
+            OpenPosition::Right => (pane.selected + 1).min(pane.indices.len()),
+            OpenPosition::Last => pane.indices.len(),
+        }
+    }
+
+    // A fresh foreground editor has the next global index. Session restore,
+    // background loads and explicit drops supply their own ordering.
+    pub(super) fn position_new(&mut self, ix: usize, len: usize) {
+        if len.checked_sub(1) != Some(ix)
+            || self.panes.iter().map(|p| p.indices.len()).sum::<usize>() != ix
+        {
+            return;
+        }
+        let slot = self.open_slot(self.focused);
+        let pane = &mut self.panes[self.focused];
+        let inserted = pane.insert(ix, slot, false);
+        if pane.indices.len() > 1 && inserted <= pane.selected {
+            pane.selected += 1;
+        }
+    }
+
     fn append_missing(&mut self, len: usize, background: bool) {
         let mut known = self
             .panes
@@ -359,7 +411,11 @@ impl Groups {
             .sum::<usize>();
         if len < known {
             // A reset without individual remove notifications loses tab identity.
-            *self = Self::default();
+            *self = Self {
+                close_empty_groups: self.close_empty_groups,
+                open_position: self.open_position,
+                ..Self::default()
+            };
             known = 0;
         }
         if len == known {
@@ -386,7 +442,7 @@ impl Groups {
     pub(super) fn sync(&mut self, len: usize, active: usize) {
         self.append_missing(len, false);
         // An empty group can have keyboard focus while other groups hold tabs.
-        if active != usize::MAX
+        if active != NO_EDITOR
             && let Some((group, pos)) = self.locate(active.min(len.saturating_sub(1)))
         {
             self.select_group(group);
@@ -414,10 +470,22 @@ impl Groups {
         }
     }
 
+    fn take_tab(&mut self, group: usize, pos: usize) {
+        let pane = &mut self.panes[group];
+        pane.remove(pos);
+        if !self.close_empty_groups && pane.indices.is_empty() {
+            pane.reserved = true;
+        }
+    }
+
     // Sparse ViewColumn requests can leave gaps. Trailing placeholders no
     // longer serve a purpose once the last populated group to their right
     // is closed. Keep interior group numbers stable until a real removal.
-    fn trim_empty_tail(&mut self, preserve_empty_focus: bool) {
+    fn close_after_departure(&mut self, group: usize, preserve_empty_focus: bool) {
+        if !self.close_empty_groups {
+            return;
+        }
+        self.collapse_empty(group);
         while self.split()
             && self
                 .panes
@@ -474,9 +542,10 @@ impl Groups {
 
     pub(super) fn removed(&mut self, ix: usize) -> usize {
         let focused = &self.panes[self.focused];
-        let preserve_empty_focus = focused.reserved && focused.indices.is_empty();
+        let preserve_empty_focus =
+            !self.close_empty_groups || (focused.reserved && focused.indices.is_empty());
         if let Some((group, pos)) = self.locate(ix) {
-            self.panes[group].remove(pos);
+            self.take_tab(group, pos);
             self.recent.retain_mut(|entry| {
                 if *entry == ix {
                     return false;
@@ -498,12 +567,11 @@ impl Groups {
                     }
                 }
             }
-            self.collapse_empty(group);
-            self.trim_empty_tail(preserve_empty_focus);
+            self.close_after_departure(group, preserve_empty_focus);
         }
         self.selected(self.focused).unwrap_or_else(|| {
             if preserve_empty_focus && self.panes.iter().any(|p| !p.indices.is_empty()) {
-                usize::MAX
+                NO_EDITOR
             } else {
                 0
             }
@@ -539,12 +607,12 @@ impl Groups {
             return;
         }
         let pinned = pos < self.panes[from].pinned;
-        self.panes[from].remove(pos);
+        self.take_tab(from, pos);
+        let slot = self.open_slot(target);
         let pane = &mut self.panes[target];
-        pane.selected = pane.insert(ix, pane.indices.len(), pinned);
+        pane.selected = pane.insert(ix, slot, pinned);
         if from > target {
-            self.collapse_empty(from);
-            self.trim_empty_tail(false);
+            self.close_after_departure(from, false);
         }
     }
 
@@ -552,7 +620,7 @@ impl Groups {
         let Some((from, pos)) = self.locate(ix) else {
             return false;
         };
-        if group == self.len() && self.indices(from).len() > 1 {
+        if group == self.len() && (!self.close_empty_groups || self.indices(from).len() > 1) {
             self.insert_pane(group - 1, false, Pane::default());
         }
         if from == group {
@@ -561,6 +629,25 @@ impl Groups {
             return true;
         }
         self.insert_at(ix, group, self.indices(group).len())
+    }
+
+    // Commands name the final tab index. Moving within a strip adopts the
+    // destination's sticky state, while crossing groups preserves the pin.
+    pub(super) fn move_active_to_group(&mut self, target: usize, slot: usize) -> bool {
+        let Some(ix) = self.selected(self.focused) else {
+            return false;
+        };
+        if target != self.focused {
+            return self.insert_at(ix, target, slot.min(self.indices(target).len()));
+        }
+        let pane = &mut self.panes[target];
+        let destination = slot.min(pane.indices.len() - 1);
+        if destination != pane.selected {
+            let pinned = destination < pane.pinned;
+            pane.remove(pane.selected);
+            pane.selected = pane.insert(ix, destination, pinned);
+        }
+        true
     }
 
     // Slots are gaps in the strip before the source tab is removed.
@@ -573,12 +660,11 @@ impl Groups {
         }
         let destination = slot - usize::from(group == from && slot > pos);
         let pinned = pos < self.panes[from].pinned;
-        self.panes[from].remove(pos);
+        self.take_tab(from, pos);
         let target = &mut self.panes[group];
         target.selected = target.insert(ix, destination, pinned);
         self.select_group(group);
-        self.collapse_empty(from);
-        self.trim_empty_tail(false);
+        self.close_after_departure(from, false);
         true
     }
 
@@ -596,11 +682,11 @@ impl Groups {
         let Some((from, pos)) = self.locate(ix) else {
             return;
         };
-        if self.indices(from).len() < 2 {
+        if self.close_empty_groups && self.indices(from).len() < 2 {
             return;
         }
         self.reset_sizing();
-        self.panes[from].remove(pos);
+        self.take_tab(from, pos);
         self.panes.insert(
             group,
             Pane {
@@ -611,19 +697,6 @@ impl Groups {
         self.focused = group;
         self.record_group_focus();
         self.layout = layout;
-    }
-
-    pub(super) fn shift(&mut self, ix: usize, right: bool) -> bool {
-        let Some((group, pos)) = self.locate(ix) else {
-            return false;
-        };
-        if right && pos + 1 < self.indices(group).len() {
-            self.insert_at(ix, group, pos + 2)
-        } else if !right && pos > 0 {
-            self.insert_at(ix, group, pos - 1)
-        } else {
-            false
-        }
     }
 
     // Reuse groups in grid order. Only surplus groups move their editors,
@@ -741,7 +814,7 @@ mod tests {
         let mut g = Groups::default();
         g.sync(3, 0);
         g.apply_layout(grid(), false);
-        assert!(g.shift(0, true));
+        assert!(g.move_active_to_group(0, 1));
         g.removed(2);
         assert_eq!(g.layout, grid());
         g.place_column(1, 6, false);
@@ -914,12 +987,43 @@ mod tests {
     }
 
     #[test]
+    fn fresh_tabs_follow_the_open_position_and_respect_the_pinned_prefix() {
+        for (position, order) in [
+            ("right", [0, 1, 3, 2]),
+            ("left", [0, 3, 1, 2]),
+            ("first", [3, 0, 1, 2]),
+            ("last", [0, 1, 2, 3]),
+        ] {
+            let mut groups = Groups::default();
+            groups.sync(3, 1);
+            groups.set_open_position(position);
+            groups.position_new(3, 4);
+            assert_eq!(groups.selected(0), Some(1));
+            groups.sync(4, 3);
+            groups.position_new(3, 4);
+            assert_eq!(groups.indices(0), order);
+        }
+        let mut groups = Groups::default();
+        groups.sync(3, 0);
+        groups.set_pinned(0, true);
+        groups.set_pinned(1, true);
+        groups.set_open_position("first");
+        groups.position_new(3, 4);
+        groups.sync(4, 3);
+        assert_eq!(groups.indices(0), [0, 1, 3, 2]);
+        assert!(!groups.is_pinned(3));
+        groups.place_column(3, -2, false);
+        groups.place_column(2, 1, false);
+        assert_eq!(groups.indices(1), [2, 3]);
+    }
+
+    #[test]
     fn reorder_and_transfer_tabs_without_changing_global_indices() {
         let mut g = Groups::default();
         g.sync(4, 0);
         assert!(g.insert_at(0, 0, 3));
         assert_eq!(g.indices(0), &[1, 2, 0, 3]);
-        assert!(g.shift(0, false));
+        assert!(g.move_active_to_group(0, 1));
         assert_eq!(g.indices(0), &[1, 0, 2, 3]);
         assert!(g.split_tab(1, false));
         assert!(g.insert_at(3, 1, 0));

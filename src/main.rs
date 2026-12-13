@@ -405,6 +405,53 @@ fn main() -> Result<()> {
                         ),
                     ])),
                     item("Toggle Editor Group Layout", "group.toggleLayout"),
+                    MenuItem::submenu(Menu::new("Move Editor").items([
+                        item("Move Editor Left", "workbench.action.moveEditorLeftInGroup"),
+                        item(
+                            "Move Editor Right",
+                            "workbench.action.moveEditorRightInGroup",
+                        ),
+                        item("Move Editor to Start", "workbench.action.moveEditorToStart"),
+                        item("Move Editor to End", "workbench.action.moveEditorToEnd"),
+                        item(
+                            "Move Editor into Previous Group",
+                            "workbench.action.moveEditorToPreviousGroup",
+                        ),
+                        item(
+                            "Move Editor into Next Group",
+                            "workbench.action.moveEditorToNextGroup",
+                        ),
+                        item(
+                            "Move Editor into First Group",
+                            "workbench.action.moveEditorToFirstGroup",
+                        ),
+                        item(
+                            "Move Editor into Last Group",
+                            "workbench.action.moveEditorToLastGroup",
+                        ),
+                        item(
+                            "Move Editor into Group Left",
+                            "workbench.action.moveEditorToLeftGroup",
+                        ),
+                        item(
+                            "Move Editor into Group Right",
+                            "workbench.action.moveEditorToRightGroup",
+                        ),
+                        item(
+                            "Move Editor into Group Above",
+                            "workbench.action.moveEditorToAboveGroup",
+                        ),
+                        item(
+                            "Move Editor into Group Below",
+                            "workbench.action.moveEditorToBelowGroup",
+                        ),
+                    ])),
+                    MenuItem::submenu(Menu::new("New Editor Group").items([
+                        item("New Editor Group Left", "workbench.action.newGroupLeft"),
+                        item("New Editor Group Right", "workbench.action.newGroupRight"),
+                        item("New Editor Group Above", "workbench.action.newGroupAbove"),
+                        item("New Editor Group Below", "workbench.action.newGroupBelow"),
+                    ])),
                     item("Move Editor into Other Group", "group.move"),
                     MenuItem::submenu(Menu::new("Navigate Editor Groups").items([
                         item("Focus Left", "workbench.action.focusLeftGroup"),

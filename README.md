@@ -382,13 +382,19 @@ Right-click an editor tab to see extension actions for that tab. You can run a c
 
 Right-click an editor tab and choose **Pin** to keep it at the start of the group. Click its pin to unpin it. **Close Saved Editors in Group** leaves pinned tabs and unsaved changes open. You can still close a pinned tab individually with **⌘W** or its context menu.
 
-Use **View → Split Editor Down** or **Split Editor Right** in any group to build a grid. **Toggle Editor Group Layout** swaps rows and columns. Press **⌘1** through **⌘8** to focus a numbered group and **⌘9** to focus the last group, or cycle with **Focus Next Editor Group**. An extension can open an editor directly in a later column. Use the intervening empty groups to open files, drop tabs or create new documents. Close an empty group with its **×** button. Drag any divider to resize its two sections and double-click it to return to equal sizes. Drag a tab onto either half of a tab to place it before or after that tab, or drop it on blank strip space to append it. The palette also offers **Move Editor Left** and **Move Editor Right**. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. Closing the last tab in either group expands the remaining group.
+Use **View → Split Editor Down** or **Split Editor Right** in any group to build a grid. **Toggle Editor Group Layout** swaps rows and columns. Press **⌘1** through **⌘8** to focus a numbered group and **⌘9** to focus the last group, or cycle with **Focus Next Editor Group**. An extension can open an editor directly in a later column. Use the intervening empty groups to open files, drop tabs or create new documents. Close an empty group with its **×** button. Drag any divider to resize its two sections and double-click it to return to equal sizes. Drag a tab onto either half of a tab to place it before or after that tab, or drop it on blank strip space to append it. The palette also offers **Move Editor Left** and **Move Editor Right**. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. By default, closing the last tab in a group expands the remaining groups.
 
 ## Navigate a grid
 
 Focus the group on the other side of a divider with **⌘K** then **⌘** plus an arrow on macOS or **Ctrl+K** then **Ctrl** plus an arrow on Windows. The commands wrap at the edge. Search for **Without Wrap** in the Command Palette to stop at the edge instead. Where several groups meet the same edge, the editor prefers the most recently focused one.
 
 Use **⌘K** or **Ctrl+K** followed by an arrow without modifiers to move the entire group, including its pinned and preview tabs. Click an empty group or focus it from the keyboard to make it the destination for the next file. Press **⌘N** or **Ctrl+N** to start a file there, or close the empty group with **⌘W** or **Ctrl+W**.
+
+## Move a tab or create a group
+
+Use **View → Move Editor** to reorder the active tab or send it to another group. On macOS, press **⌘K** then **⌘⇧←** or **⌘⇧→** to reorder tabs. Press **⌃⌘←** or **⌃⌘→** to move a tab to the previous or next group, or **⌃⌘1** or **⌃⌘9** for the first or last group. On Windows and Linux, use **Ctrl+Shift+Page Up/Down**, **Ctrl+Alt+←/→**, or **Shift+Alt+1/9** respectively. Moving a tab across the pinned boundary within a group changes its pin. Moving it between groups preserves its pin.
+
+**View → New Editor Group** creates an empty group on any side. Moving a tab toward a missing neighbor also creates a group. Set `workbench.editor.closeEmptyGroups` to `false` to retain the source group when you move or close its last tab. Set `workbench.editor.openSideBySideDirection` to `down` to add the next group below the last one. New tabs open to the right of the active tab by default. Set `workbench.editor.openPositioning` to `left`, `first`, or `last` to change this.
 
 ## Resize the editor groups
 

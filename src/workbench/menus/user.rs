@@ -401,8 +401,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         id if group_navigation::indexed_alias(id).is_some() => {
             return group_navigation::indexed_alias(id);
         }
-        "workbench.action.moveEditorLeftInGroup" => "group.shiftLeft",
-        "workbench.action.moveEditorRightInGroup" => "group.shiftRight",
+        "group.shiftLeft" => "workbench.action.moveEditorLeftInGroup",
+        "group.shiftRight" => "workbench.action.moveEditorRightInGroup",
         "workbench.action.joinAllGroups" => "group.join",
         "workbench.action.pinEditor" => "group.pin",
         "workbench.action.keepEditor" => "group.keep",

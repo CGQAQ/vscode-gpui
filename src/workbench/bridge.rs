@@ -961,9 +961,12 @@ impl Workbench {
             }
             Event::HierarchyCommand { id } => self.hierarchy_command(&id, window, cx),
             Event::ReopenClosedEditor => self.reopen_closed(window, cx),
-            Event::LayoutCommand { request_id, id, layout } => {
+            Event::LayoutCommand { request_id, id, layout, args } => {
                 let result = if id == centered::TOGGLE {
                     self.command(&Cmd(centered::TOGGLE), window, cx);
+                    Ok(Value::Null)
+                } else if tab_moves::handles(&id) {
+                    self.move_editor_command(&id, &args, window, cx);
                     Ok(Value::Null)
                 } else if group_navigation::handles(&id) {
                     self.navigate_group(&id,window,cx);
