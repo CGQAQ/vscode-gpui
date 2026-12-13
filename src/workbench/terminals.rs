@@ -14,7 +14,7 @@ use layout::Layout;
 struct Pane {
     name: String,
     terminal: Entity<Terminal>,
-    folder: usize,
+    folder: PathBuf,
     fixes: Option<u64>,
 }
 
@@ -55,7 +55,7 @@ pub(super) fn shell_folders(project: &workspace::Project, file: Option<&Path>) -
 impl Workbench {
     pub(super) fn new_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.workspace.project.folders.len() > 1 {
-            self.pick(Picker::TerminalFolder, window, cx);
+            self.pick(Picker::TerminalFolder(None), window, cx);
         } else {
             self.open_shell(0, window, cx);
         }
@@ -125,8 +125,17 @@ impl Workbench {
         };
         match command {
             "workbench.action.terminal.split" => {
-                let folder = self.terminals.panes[&id].folder;
-                return self.create_shell(folder, Some(id), window, cx);
+                let path = &self.terminals.panes[&id].folder;
+                if let Some(index) = self
+                    .workspace
+                    .project
+                    .folders
+                    .iter()
+                    .position(|f| &f.path == path)
+                {
+                    return self.create_shell(index, Some(id), window, cx);
+                }
+                return self.pick(Picker::TerminalFolder(Some(id)), window, cx);
             }
             "workbench.action.terminal.unsplit" => self.terminals.layout.unsplit(),
             "workbench.action.terminal.focusNextPane" => self.terminals.layout.focus(false),
@@ -199,7 +208,7 @@ impl Workbench {
         }
     }
 
-    fn create_shell(
+    pub(super) fn create_shell(
         &mut self,
         index: usize,
         parent: Option<Id>,
@@ -225,7 +234,7 @@ impl Workbench {
             Pane {
                 name: label,
                 terminal,
-                folder: index,
+                folder: folder.path.clone(),
                 fixes: None,
             },
         );
@@ -509,7 +518,7 @@ impl Workbench {
                     Pane {
                         name: config.name,
                         terminal,
-                        folder,
+                        folder: self.workspace.project.folders[folder].path.clone(),
                         fixes: None,
                     },
                 );

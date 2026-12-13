@@ -766,8 +766,8 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = pick.await else { return };
             if matches!(kind, "folder" | "openWorkspace" | "addFolder") {
-                let _ = this.update(cx, |this,cx| {
-                    if kind == "addFolder" {this.change_folders(None,paths,cx);}
+                let _ = this.update_in(cx, |this,window,cx| {
+                    if kind == "addFolder" {this.change_folders(None,paths,window,cx);}
                     else {this.open_project(workspace::Project::open(paths),cx);}
                 });
                 return;

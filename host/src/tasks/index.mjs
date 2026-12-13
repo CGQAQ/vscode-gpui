@@ -29,14 +29,15 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   const emit = event => send({ type: 'task', event });
   const warn = error => send({ type: 'message', level: 'warn', text: error.message });
   const matchers = createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn });
-  const multi = !!workspace.configuration || workspace.folders.length > 1;
+  const multi = () => !!workspace.configuration || workspace.folders.length > 1;
   function sourceLabel(task, label) {
-    const folder = multi && taskFolder(task, workspace);
+    const folder = multi() && taskFolder(task, workspace);
     return folder ? folder.name + ' · ' + label : label;
   }
   let disconnected = false;
 
   async function fetchTasks(filter, includeHidden = false) {
+    const started = generation;
     const include = type => !filter?.type || type === filter.type;
     const jsonSupported = await systems.jsonSupported();
     let configured = (await workspaceTasks(workspace, warn, systems))
@@ -72,9 +73,11 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       const provided = await api.$provideTasks(handle, valid).catch(warn);
       if (provided) collected.push(...provided.tasks.filter(t => needed(t.definition.type)));
     }
+    if (started !== generation) return [];
     const result = new Map();
     for (const task of collected) {
       if (!systems.supports(task) || !enabled(task.definition.type)) continue;
+      if (task.source.scope?.scheme && !taskFolder(task, workspace)) continue;
       task._id ??= fingerprint(task);
       known.set(task._id, task);
       discovered.add(task);
@@ -205,7 +208,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     if (disconnected || token.isCancellationRequested) return false;
     const tasks = await fetchTasks(undefined, true);
     if (disconnected || token.isCancellationRequested) return false;
-    const candidates = multi ? tasks.filter(task => folderUri
+    const candidates = multi() ? tasks.filter(task => folderUri
       ? taskFolder(task, workspace)?.uri.toString() === folderUri.toString()
       : task.source.scope === TaskScope.Workspace) : tasks;
     const task = matchTask(candidates, ref, phase);
@@ -334,7 +337,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       send({ type: 'message', level: 'info', text: 'No matching tasks. Add tasks to .vscode/tasks.json or load a task provider.' });
       return;
     }
-    if (multi && group) {
+    if (multi() && group) {
       const defaults = available.filter(task => task.group.isDefault === true);
       if (defaults.length === 1) {
         return launch(defaults[0]);
@@ -351,6 +354,23 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
 
   return {
     choose, runDebugTask,
+    workspaceChanged() {
+      // Keep already-running processes alive. Discard stale pickers and
+      // handles, and never apply a pending approval to another folder.
+      generation++;
+      known.clear();
+      aliases.clear();
+      repeating.clear();
+      for (const group of groups.values()) {
+        if (group.started) continue;
+        if (group.approved) {
+          group.approved = false;
+          release(group);
+        } else {
+          stopGroup(group).catch(report);
+        }
+      }
+    },
     commands: new Map([
       ['workbench.action.tasks.runTask', filter => choose(undefined, filter)],
       ['workbench.action.tasks.build', () => choose('build')],

@@ -6,10 +6,35 @@ use super::*;
 pub(in crate::workbench) struct GitFolders {
     pub selected: usize,
     // Keep separate input entities so undo and redo cannot leak between drafts.
-    drafts: BTreeMap<usize, CommitBox>,
+    drafts: BTreeMap<PathBuf, CommitBox>,
 }
 
 impl Workbench {
+    pub(in crate::workbench) fn remap_git_folders(
+        &mut self,
+        project: &workspace::Project,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.git_task = None;
+        self.git_diff = None;
+        self.git = Default::default();
+        let current = self.git_root().to_owned();
+        if let Some(i) = project.folders.iter().position(|f| f.path == current) {
+            self.git_folders.selected = i;
+        } else {
+            let next = self
+                .git_folders
+                .drafts
+                .remove(&project.folders[0].path)
+                .unwrap_or_else(|| CommitBox::new(w, cx));
+            let old = std::mem::replace(&mut self.git_commit, next);
+            self.git_folders.drafts.insert(current, old);
+            self.git_folders.selected = 0;
+            self.git_collapsed = [false; 2];
+        }
+    }
+
     pub(in crate::workbench) fn git_root(&self) -> &Path {
         &self.workspace.project.folders[self.git_folders.selected].path
     }
@@ -68,12 +93,11 @@ impl Workbench {
             let next = self
                 .git_folders
                 .drafts
-                .remove(&index)
+                .remove(&self.workspace.project.folders[index].path)
                 .unwrap_or_else(|| CommitBox::new(w, cx));
             let previous = std::mem::replace(&mut self.git_commit, next);
-            self.git_folders
-                .drafts
-                .insert(self.git_folders.selected, previous);
+            let root = self.git_root().to_owned();
+            self.git_folders.drafts.insert(root, previous);
             self.git_folders.selected = index;
         }
         self.show_side(Sidebar::Git, w, cx);

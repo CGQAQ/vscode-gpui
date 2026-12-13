@@ -98,16 +98,19 @@ function poll(folder, recursive, onEvent, log) {
 // String globs already subscribe to the workspace in ExtHostFileSystemEventService.
 // Watch outside folders separately and let the upstream dispatcher filter globs.
 export function createWatchers({ folders, ext, log }) {
-  const watches = new Map();
+  const roots = new Map(), watches = new Map();
   function start(folder, recursive, session) {
     const started = Date.now();
     const pending = new Map();
     const created = new Set();
-    let timer;
+    let timer, closed = false;
+    const isOwner = path => session !== undefined || containingFolder(folders, path)?.uri.fsPath === folder;
     function flush() {
       timer = undefined;
+      if (closed) return;
       const events = { session, created: [], changed: [], deleted: [] };
       for (const [path, kind] of pending) {
+        if (!isOwner(path)) continue;
         const info = statSync(path, { throwIfNoEntry: false });
         const uri = URI.file(path);
         if (!info) {
@@ -125,9 +128,9 @@ export function createWatchers({ folders, ext, log }) {
       ext.ExtHostFileSystemEventService.$onFileEvent(events).catch(log);
     }
     const onEvent = (kind, name) => {
-      if (!name || /(^|\/)\.git(\/|$)/.test(name)) return;
+      if (closed || !name || /(^|\/)\.git(\/|$)/.test(name)) return;
       const path = join(folder, name);
-      if (session === undefined && folders.length > 1 && containingFolder(folders, path)?.uri.fsPath !== folder) return;
+      if (!isOwner(path)) return;
       if (pending.get(path) !== 'rename') pending.set(path, kind);
       timer ??= setTimeout(() => {
         try { flush(); } catch (error) { log(error); }
@@ -135,6 +138,7 @@ export function createWatchers({ folders, ext, log }) {
     };
     let stop;
     const fallback = error => {
+      if (closed) return;
       log('Directory watch unavailable (' + error.code + ') for ' + folder + ', using bounded polling');
       stop = poll(folder, recursive, onEvent, log);
     };
@@ -145,20 +149,48 @@ export function createWatchers({ folders, ext, log }) {
     } catch (error) {
       fallback(error);
     }
-    return () => { clearTimeout(timer); stop(); };
+    return () => { closed = true; clearTimeout(timer); stop(); };
   }
-  for (const folder of folders) start(folder.uri.fsPath, true);
-  return {
+  function bindSession(session, entry) {
+    if (containingFolder(folders, entry.path)) {
+      entry.dispose?.();
+      entry.dispose = undefined;
+    } else {
+      entry.dispose ??= start(entry.path, entry.recursive, session);
+    }
+  }
+  function rebind() {
+    const paths = new Set(folders.map(folder => folder.uri.fsPath));
+    for (const [path, dispose] of roots) {
+      if (paths.has(path)) continue;
+      dispose();
+      roots.delete(path);
+    }
+    for (const path of paths) if (!roots.has(path)) roots.set(path, start(path, true));
+    for (const [session, entry] of watches) bindSession(session, entry);
+  }
+  rebind();
+  const service = {
     $watch(_id, session, resource, options) {
       const uri = URI.revive(resource);
       if (uri.scheme !== 'file') return;
-      if (containingFolder(folders, uri.fsPath)) return;
-      const dispose = start(uri.fsPath, !!options.recursive, session);
-      if (dispose) watches.set(session, dispose);
+      const entry = { path: uri.fsPath, recursive: !!options.recursive };
+      watches.get(session)?.dispose?.();
+      watches.set(session, entry);
+      bindSession(session, entry);
     },
     $unwatch(session) {
-      watches.get(session)?.();
+      watches.get(session)?.dispose?.();
       watches.delete(session);
+    },
+  };
+  return {
+    service, rebind,
+    shutdown() {
+      for (const dispose of roots.values()) dispose();
+      for (const entry of watches.values()) entry.dispose?.();
+      roots.clear();
+      watches.clear();
     },
   };
 }

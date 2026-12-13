@@ -1,0 +1,19 @@
+{
+  "publisher": "fixture",
+  "name": "live-roots",
+  "displayName": "Live Roots",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["workspaceTrust", "workspaceFolderLocations"],
+  "main": "extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "fixture.roots.setup", "title": "Live Roots Setup" },
+      { "command": "fixture.roots.add", "title": "Live Roots Add" },
+      { "command": "fixture.roots.rename", "title": "Live Roots Rename" },
+      { "command": "fixture.roots.remove", "title": "Live Roots Remove" },
+      { "command": "fixture.roots.reverse", "title": "Live Roots Reverse" }
+    ],
+    "configuration": { "properties": { "roots.value": { "type": "number", "scope": "resource" } } }
+  }
+}

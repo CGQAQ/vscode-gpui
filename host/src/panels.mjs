@@ -224,7 +224,7 @@ export function createPanels({ ext, send, workspace, extensions = [] }) {
     const id = randomUUID();
     create(id, {
       viewId, title, defaultTitle: title, secondary,
-      options: { localResourceRoots: [URI.file(workspace), provider.location] },
+      options: { localResourceRoots: [...workspace.folders.map(folder => folder.uri), provider.location] },
     });
     try {
       await ext.ExtHostWebviewViews.$resolveWebviewView(id, viewId, title, undefined, CancellationToken.None);

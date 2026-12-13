@@ -66,7 +66,9 @@ Select an ID to look it up on Open VSX. Opening the list sends no IDs and instal
 
 Use **File → Open Workspace from File…** to open a local `.code-workspace` file. To group folders without a file, select several in **Open Folder…** or pass them together on the command line. For example, run `code-gpui ./api ./web`.
 
-Use **File → Add Folder to Workspace…** or right-click a root in Explorer and choose **Remove Folder from Workspace…**. Removing a root leaves its files intact. The new set opens in a separate window. For a saved workspace, choose a new filename for the copy. **File → Save Workspace As…** also turns an untitled workspace into a saved one. The original window keeps its unsaved edits and trust decision.
+Use **File → Add Folder to Workspace…** or right-click a workspace root in Explorer to move it up, move it down or remove it. Review the proposed paths before applying. Open editors and running terminals stay in this window. Removing a root leaves its files intact. Keep at least one folder. If you opened a `.code-workspace` file, the change updates its folder list in place. Use **Save Workspace As…** to make a separate copy.
+
+In a trusted window, approval covers the new folder set for this session. In Restricted Mode, folder changes keep the window restricted. Loaded extensions continue running with their existing workspace storage until reload. The new workspace profile controls installed packages and enablement on the next host launch. If the destination already has a live or unsaved recovery session, open it separately to resolve that session first.
 
 [Tasks](docs/tasks.md) and launch configurations can come from any folder or from a saved workspace. Press **F5** to choose a launch target. To start another program while the first is paused or running, click **+** in the Run and Debug toolbar or choose **Run → Select and Start Debugging…**. Each launch gets its own group. A compound such as **Compare counters** in the [Counter example](examples/counter-debug#run-two-sessions) starts several sessions in one group.
 
@@ -76,7 +78,7 @@ The debug toolbar floats above the editor. Drag the grip to move it or double-cl
 
 Use the session dropdown or **Debug: Select Debug Session…** to switch stacks, variables and console input. **F5** continues the selected paused program. **Shift+F5** stops the selected session and follows its compound’s `stopAll` setting. **Debug: Stop Launch Group** ends all members of that launch. **Debug: Stop All Sessions** ends every launch in the window.
 
-A folder launch starts in its own folder by default. A workspace launch starts next to the workspace file and uses explicit names such as `${workspaceFolder:Web}`. Explorer shows folder names in workspace order. Search, Replace and Quick Open include each nested folder once. Relative paths and local file URIs are supported. Reopen the workspace to apply edits to its folder list. Trust, installed extensions and recovery are separate from each individual folder.
+A folder launch starts in its own folder by default. A workspace launch starts next to the workspace file and uses explicit names such as `${workspaceFolder:Web}`. Explorer shows folder names in workspace order. Search, Replace and Quick Open include each nested folder once. Relative paths and local file URIs are supported. Reopen the workspace to pick up external edits to its folder list. Trust, installed extensions and recovery are separate from each individual folder.
 
 ## Workspace trust
 

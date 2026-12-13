@@ -61,6 +61,10 @@ impl Operation {
 }
 
 impl Explorer {
+    pub(super) fn busy(&self) -> bool {
+        self.pending.is_some() || self.trashing.is_some() || self.edit.is_some()
+    }
+
     #[cfg(feature = "smoke")]
     pub(super) fn is_pending(&self) -> bool {
         self.pending.is_some()

@@ -697,6 +697,20 @@ pub(crate) fn run(cx: &mut App) {
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/quick-input-fixture"));
     }
+    if std::env::var_os("CODE_GPUI_LIVE_ROOTS_PROBE").is_some() {
+        let extra = root.join("extra");
+        fs::create_dir_all(extra.join(".vscode")).unwrap();
+        fs::write(
+            extra.join(".vscode/settings.json"),
+            r#"{"editor.tabSize":7}"#,
+        )
+        .unwrap();
+        let saved = root.with_file_name("Live.code-workspace");
+        fs::write(&saved, "{\n  // preserved\n  \"folders\": [{\"path\":\"hello-world\",\"name\":\"Original\"}],\n  \"settings\":{\"editor.tabSize\":3}\n}").unwrap();
+        launch.project = workspace::Project::open(vec![saved]).unwrap();
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/live-roots-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_MODAL_PROBE").is_some() {
         let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test");
         launch.extensions = vec![
@@ -7127,6 +7141,111 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_LIVE_ROOTS_PROBE").is_some() {
+        let events = |app: &Workbench| {
+            app.channels
+                .items
+                .values()
+                .find(|c| c.label == "Live Roots")
+                .map(|c| {
+                    c.text()
+                        .lines()
+                        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        };
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let (sender, editor, config) = view.read_with(cx, |app, _| {
+            app.execute("fixture.roots.setup");
+            (
+                app.host.as_ref().unwrap().sender.clone(),
+                app.tabs[0].doc().unwrap().editor.clone(),
+                app.workspace.project.file.clone().unwrap(),
+            )
+        });
+        wait_for!(|app: &Workbench, _: &App| !events(app).is_empty());
+        let initial = fs::read(&config).unwrap();
+        handle
+            .update(cx, |_, w, cx| w.focus(&editor.focus_handle(cx), cx))
+            .unwrap();
+        key(cx, "x");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[0].dirty());
+        let draft = view.read_with(cx, |a, _| a.tabs[0].doc().unwrap().text.clone());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.git_commit
+                    .input
+                    .update(cx, |input, cx| input.set_value("First draft", w, cx));
+                app.folder_changes.decisions.push_back(false);
+                app.execute("fixture.roots.add");
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.folder_changes.decisions.is_empty());
+        assert_eq!(fs::read(&config).unwrap(), initial);
+        view.update(cx, |app, _| {
+            assert_eq!(events(app).len(), 1);
+            app.folder_changes.decisions.push_back(true);
+            app.execute("fixture.roots.add");
+        });
+        let extra = root.join("extra");
+        wait_for!(|app: &Workbench, _: &App| events(app).len() == 2);
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert_eq!(events(app)[1]["added"], json!([extra]));
+                assert_eq!(
+                    app.settings
+                        .tab_size(Some(&extra.join("child.txt")), "plaintext")
+                        .tab_size,
+                    7
+                );
+                assert_eq!(app.workspace.project.folders[1].name, "Extra");
+                app.folder_changes.decisions.push_back(true);
+                app.move_folder(&extra, true, w, cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| events(app).len() == 3);
+        view.update(cx, |app, cx| {
+            assert_eq!(app.workspace.root, extra);
+            assert_eq!(app.git_folders.selected, 1);
+            assert_eq!(
+                app.git_commit.input.read(cx).value().as_ref(),
+                "First draft"
+            );
+            assert_eq!(events(app)[2]["folders"][0]["name"], "Extra");
+            assert_eq!(events(app)[2]["added"], json!([]));
+            assert_eq!(events(app)[2]["removed"], json!([]));
+            app.folder_changes.decisions.push_back(true);
+            app.execute("fixture.roots.remove");
+        });
+        wait_for!(|app: &Workbench, _: &App| events(app).len() == 4);
+        view.update(cx, |app, cx| {
+            assert_eq!(events(app)[3]["removed"], json!([root]));
+            assert!(app.require_trust(cx));
+            assert!(app.host.as_ref().unwrap().sender.same_channel(&sender));
+            let doc = app.tabs[0].doc().unwrap();
+            assert_eq!(doc.editor, editor);
+            assert!(doc.dirty());
+            assert_eq!(doc.text, draft);
+            assert_eq!(app.git_folders.selected, 0);
+            assert!(app.git_commit.input.read(cx).value().is_empty());
+            assert_eq!(
+                workspace::Project::open(vec![config.clone()]).unwrap(),
+                app.workspace.project
+            );
+            assert!(
+                fs::read_to_string(&config)
+                    .unwrap()
+                    .contains("// preserved")
+            );
+            assert_eq!(app.folder_changes.revision, 3);
+        });
+        draw(cx, "live-roots");
+        println!(
+            "Verified live folder approval, rejection, add, move, removal, workspace persistence, dirty editor and Git draft identity."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {
         wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
         view.read_with(cx, |app, _| {
@@ -7172,7 +7291,7 @@ async fn exercise(
         view.downgrade()
             .update_in(cx, |app, w, cx| {
                 app.command(&Cmd("terminalNew"), w, cx);
-                assert!(matches!(app.picker, Some(Picker::TerminalFolder)));
+                assert!(matches!(app.picker, Some(Picker::TerminalFolder(None))));
                 assert_eq!(app.choices[0].index, 1);
                 app.dismiss(w, cx);
             })

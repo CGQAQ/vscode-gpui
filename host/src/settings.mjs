@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, watchFile, writeFileSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, unwatchFile, watchFile, writeFileSync,
 } from 'node:fs';
 import { URI } from 'vs/base/common/uri.js';
 import { parse, parseTree, createScanner, SyntaxKind, findNodeAtLocation } from 'vs/base/common/json.js';
@@ -49,14 +49,20 @@ function removal(text, path) {
 
 export function createSettings(workspace, dataDir, defaults, resourceKeys, report) {
   const file = workspace.configuration?.fsPath;
-  const folders = file || workspace.folders.length > 1 ? workspace.folders : [];
+  let folders;
   const folderSettings = folder => join(folder.uri.fsPath, '.vscode', 'settings.json');
   // A plain folder supplies workspace settings. A saved workspace supplies
   // its own settings plus one resource-specific layer per folder.
-  const paths = new Map([['userLocal', join(dataDir, 'settings.json')]]);
-  if (file) paths.set('workspace', file);
-  else if (!folders.length) paths.set('workspace', folderSettings(workspace.folders[0]));
-  for (const folder of folders) paths.set(folder.index, folderSettings(folder));
+  const paths = new Map();
+  function bindPaths() {
+    folders = file || workspace.folders.length > 1 ? workspace.folders : [];
+    paths.clear();
+    paths.set('userLocal', join(dataDir, 'settings.json'));
+    if (file) paths.set('workspace', file);
+    else if (!folders.length) paths.set('workspace', folderSettings(workspace.folders[0]));
+    for (const folder of folders) paths.set(folder.index, folderSettings(folder));
+  }
+  bindPaths();
   const empty = model({});
   const configuration = {
     defaults: model(defaults), policy: empty, application: empty, userRemote: empty,
@@ -65,29 +71,81 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
   const previous = {};
   let api, onChange;
 
-  async function refresh(scope) {
+  function load(scope) {
     const path = paths.get(scope);
     const data = read(path).raw;
     const raw = scope === 'workspace' && file ? data.settings ?? {} : data;
     if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid settings object in ' + path);
-    const old = previous[scope] ?? {};
-    const keys = [...new Set([...Object.keys(old), ...Object.keys(raw)])]
-      .filter(key => !isDeepStrictEqual(raw[key], old[key]));
     previous[scope] = raw;
     if (typeof scope === 'number') configuration.folders[scope][1] = model(raw);
     else configuration[scope] = model(raw);
-    if (api && keys.length) {
-      const overrides = [];
-      for (const key of keys) {
+  }
+
+  async function publish(changes, force = false) {
+    const keys = new Set(), overrides = new Map();
+    for (const [old = {}, raw = {}] of changes) {
+      for (const key of new Set([...Object.keys(old), ...Object.keys(raw)])) {
+        if (isDeepStrictEqual(raw[key], old[key])) continue;
+        keys.add(key);
         for (const [, language] of key.matchAll(/\[([^\]]+)\]/g)) {
-          overrides.push([language, [...new Set([...Object.keys(raw[key] ?? {}), ...Object.keys(old[key] ?? {})])]]);
+          overrides.set(language, [...new Set([...(overrides.get(language) ?? []),
+            ...Object.keys(raw[key] ?? {}), ...Object.keys(old[key] ?? {})])]);
         }
       }
+    }
+    if (api && (keys.size || force)) {
       onChange?.();
-      await api.$acceptConfigurationChanged(configuration, { keys, overrides });
+      await api.$acceptConfigurationChanged(configuration, { keys: [...keys], overrides: [...overrides] });
     }
   }
-  for (const scope of paths.keys()) refresh(scope).catch(report);
+
+  async function refresh(scope) {
+    const old = previous[scope];
+    load(scope);
+    await publish([[old, previous[scope]]]);
+  }
+
+  function loadAll() {
+    for (const scope of paths.keys()) {
+      try { load(scope); } catch (error) { report(error); }
+    }
+  }
+  loadAll();
+
+  const listeners = new Map();
+  function stop() {
+    for (const [path, listener] of listeners) unwatchFile(path, listener);
+    listeners.clear();
+  }
+  function watch() {
+    for (const [scope, path] of paths) {
+      const listener = () => {
+        if (listeners.get(path) === listener) refresh(scope).catch(report);
+      };
+      listeners.set(path, listener);
+      watchFile(path, { persistent: false, interval: 350 }, listener);
+    }
+  }
+  function snapshot() {
+    return new Map([...paths].map(([scope, path]) => [
+      typeof scope === 'number' ? path : scope, previous[scope],
+    ]));
+  }
+  async function rebind() {
+    // Scope numbers shift on insertion or reorder. Compare layers by path
+    // and publish one coherent snapshot, including removed settings.
+    const before = snapshot();
+    stop();
+    for (const scope of paths.keys()) delete previous[scope];
+    bindPaths();
+    configuration.workspace = configuration.userLocal = empty;
+    configuration.folders = folders.map(folder => [folder.uri, empty]);
+    loadAll();
+    watch();
+    const after = snapshot();
+    const scopes = new Set([...before.keys(), ...after.keys()]);
+    await publish([...scopes].map(scope => [before.get(scope), after.get(scope)]), true);
+  }
 
   async function update(target, key, value, overrides, scopeToLanguage) {
     const resource = URI.revive(overrides?.resource);
@@ -134,13 +192,11 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
     await refresh(scope);
   }
   return {
-    configuration,
+    configuration, rebind, stop,
     start(proxy, changed) {
       api = proxy;
       onChange = changed;
-      for (const [scope, path] of paths) {
-        watchFile(path, { persistent: false, interval: 350 }, () => refresh(scope).catch(report));
-      }
+      watch();
     },
     service: {
       $updateConfigurationOption: update,

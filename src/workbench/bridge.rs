@@ -264,6 +264,7 @@ impl Workbench {
     }
 
     pub(super) fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.folder_changes.host_revision = 0;
         if self.session.is_some() {
             self.pending_webviews = self.webview_drafts();
         }
@@ -461,6 +462,7 @@ impl Workbench {
             } => self.clipboard_request(request_id, &operation, text, window, cx),
             Event::FileDialog(dialog) => self.file_dialog(dialog, window, cx),
             Event::ModalMessage(message) => self.modal_message(message, window, cx),
+            Event::WorkspaceFolders(edit) => self.edit_folders(edit, window, cx),
             Event::Progress(progress) => {
                 if progress.done {
                     self.progress.remove(&progress.id);

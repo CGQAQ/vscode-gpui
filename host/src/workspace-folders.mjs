@@ -1,0 +1,80 @@
+import { isAbsolute } from 'node:path';
+import { URI } from 'vs/base/common/uri.js';
+import { basenameOrAuthority } from 'vs/base/common/resources.js';
+import { workspaceFolders } from './workspace.mjs';
+
+function addition({ uri, name }) {
+  const value = URI.revive(uri);
+  if (value?.scheme !== 'file' || value.authority || value.query || value.fragment ||
+      !isAbsolute(value.fsPath) || /^[/\\]{2}/.test(value.fsPath) ||
+      value.path.split('/').includes('..') || /[\x00-\x1f\x7f]/.test(value.fsPath) ||
+      (name !== undefined && (typeof name !== 'string' || !name.trim() || /[\x00-\x1f\x7f]/.test(name)))) {
+    throw new Error('Expected a local workspace folder');
+  }
+  return { path: value.fsPath, name };
+}
+
+// Only a native snapshot commits a change. Native approval, persistence and
+// trust checks must complete before any newly added root becomes accessible.
+export function createWorkspaceFolders({ workspace, ready, request, ext, trust, refresh }) {
+  const api = ext.ExtHostWorkspace;
+  let revision = 0, pending, changing = false, locationsRequested = false;
+  async function locations(folders) {
+    // Location names follow the URI even for custom .code-workspace labels.
+    await Promise.all(folders.map(({ uri }) => api.$acceptWorkspaceFolderLocations([{
+      folder: uri, locations: [{ uri, name: basenameOrAuthority(uri) }],
+    }])));
+  }
+
+  return {
+    service: {
+      async $getWorkspaceFolderLocations() {
+        if (locationsRequested) return;
+        locationsRequested = true;
+        // Early subscriptions precede $initializeWorkspace.
+        await ready;
+        await locations(workspace.folders);
+      },
+      async $updateWorkspaceFolders(extensionName, index, deleteCount, foldersToAdd) {
+        if (pending || changing) throw new Error('Another workspace change is in progress');
+        if (![index, deleteCount].every(value => Number.isSafeInteger(value) && value >= 0) ||
+            index + deleteCount > workspace.folders.length || !Array.isArray(foldersToAdd) ||
+            workspace.folders.length - deleteCount + foldersToAdd.length < 1) {
+          throw new Error('Invalid workspace folder edit');
+        }
+        const additions = foldersToAdd.map(addition);
+        const ticket = pending = { accepted: false };
+        try {
+          const result = await request({ type: 'workspaceFolders', extensionName, index, deleteCount, additions, revision });
+          if (!result.ok || !ticket.accepted) throw new Error('Workspace folder change declined or superseded');
+        } finally {
+          if (pending === ticket) pending = undefined;
+        }
+      },
+    },
+    async accept(event) {
+      if (!Number.isSafeInteger(event.revision) || event.revision <= revision) return;
+      const folders = workspaceFolders(event.folders);
+      changing = true;
+      try {
+        const trustChanged = await trust.rebind(folders);
+        // The workspace ID, configuration URI and array identity are shared
+        // with storage, settings, editor services, trees and watchers.
+        workspace.folders.splice(0, workspace.folders.length, ...folders);
+        if (!workspace.configuration) workspace.name = folders[0].name;
+        revision = event.revision;
+        await refresh();
+        // A change listener may synchronously initiate the next edit, even
+        // before the workbench sends the result of the previous request.
+        if (pending) pending.accepted = true;
+        pending = undefined;
+        changing = false;
+        await api.$acceptWorkspaceData(workspace, 1);
+        if (locationsRequested) await locations(folders);
+        if (trustChanged) await api.$onDidChangeWorkspaceTrustedFolders();
+      } finally {
+        changing = false;
+      }
+    },
+  };
+}

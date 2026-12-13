@@ -43,6 +43,25 @@ pub(super) struct State {
 }
 
 impl Workbench {
+    pub(super) fn check_folder_change(&self) -> Result<()> {
+        ensure!(
+            !self.trust.prompting,
+            "Finish the current trust decision first"
+        );
+        let marker = self.workspace.project.profile()?.with_extension("trust");
+        ensure!(
+            self.trust.marker.as_ref() == Some(&marker),
+            "The workspace identity changed. Reopen it to review trust."
+        );
+        Ok(())
+    }
+
+    pub(super) fn move_trust(&mut self, profile: &Path) {
+        // A trusted window requires a new affirmative decision in the folder
+        // dialog. It applies only to this session. Restricted windows stay so.
+        self.trust.marker = Some(profile.with_extension("trust"));
+    }
+
     // Only the dedicated smoke executable invocation creates disposable test
     // projects. Building with the feature alone grants no privileges.
     pub(super) fn init_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -103,7 +122,7 @@ impl Workbench {
     }
 
     pub(super) fn manage_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.trust.prompting {
+        if self.trust.prompting || self.folder_changes.pending {
             return;
         }
         let trusted = self.trust.trusted;

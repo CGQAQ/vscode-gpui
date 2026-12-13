@@ -54,7 +54,24 @@ impl Workbench {
         self.apply_settings(cx);
     }
 
+    pub(super) fn changing_files(&self) -> bool {
+        !self.saves.pending.is_empty() || !self.saves.review.is_empty() || self.saves.applying
+    }
+
     pub(super) fn watch_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.watch_project_settings(cx);
+        cx.observe_window_activation(window, |this, w, cx| {
+            if !w.is_window_active() {
+                for ix in 0..this.tabs.len() {
+                    this.auto_save(ix, Reason::Window, w, cx);
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn watch_project_settings(&mut self, cx: &mut Context<Self>) {
+        let revision = self.folder_changes.revision;
         let project = self.workspace.project.clone();
         let Ok(user) = settings::profile() else {
             return;
@@ -80,7 +97,9 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
-                let Ok(trusted) = this.read_with(cx, |app, _| app.trust.trusted) else {
+                let Ok(Some(trusted)) = this.read_with(cx, |app, _| {
+                    (revision == app.folder_changes.revision).then_some(app.trust.trusted)
+                }) else {
                     break;
                 };
                 let paths = files.clone();
@@ -95,6 +114,7 @@ impl Workbench {
                 stamps = next;
                 if this
                     .update(cx, |app, cx| match updated {
+                        _ if revision != app.folder_changes.revision => {}
                         Some(Ok(settings)) if app.trust.trusted == trusted => {
                             app.settings = settings;
                             app.apply_settings(cx);
@@ -107,14 +127,6 @@ impl Workbench {
                     .is_err()
                 {
                     break;
-                }
-            }
-        })
-        .detach();
-        cx.observe_window_activation(window, |this, w, cx| {
-            if !w.is_window_active() {
-                for ix in 0..this.tabs.len() {
-                    this.auto_save(ix, Reason::Window, w, cx);
                 }
             }
         })

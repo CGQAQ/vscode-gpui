@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.258.0
+
+Change workspace roots without reopening the window. Confirm new folders, preserve dirty editors, transfer recovery state, update saved workspace files and notify extensions. Rebind settings, watchers, search and tasks to the new roots.
+
 ## 0.257.0
 
 Apply extension-contributed resource labels to virtual editor tabs, descriptions and tooltips. Refresh open tabs on registration and disposal while preserving selections, explicit titles and unsaved text.

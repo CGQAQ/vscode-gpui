@@ -7,24 +7,27 @@ export function workspaceLayout(root) {
   const file = process.env.CODE_GPUI_WORKSPACE_FILE;
   const source = process.env.CODE_GPUI_WORKSPACE_FOLDERS;
   const entries = source ? JSON.parse(source) : [{ path: root, name: basename(root) || root }];
-  if ((file && !isAbsolute(file)) || !Array.isArray(entries) || !entries.length) {
-    throw new Error('Invalid workspace layout');
-  }
-  const paths = new Set();
-  const folders = entries.map(({ name, path }, index) => {
-    const absolute = typeof path === 'string' && isAbsolute(path) && resolve(path);
-    if (!absolute || typeof name !== 'string' || !name.trim()
-      || (index === 0 && absolute !== root) || paths.has(absolute)) {
-      throw new Error('Invalid workspace folder at index ' + index);
-    }
-    paths.add(absolute);
-    return { uri: URI.file(absolute), name, index };
-  });
+  const folders = workspaceFolders(entries);
+  if ((file && !isAbsolute(file)) || folders[0].uri.fsPath !== root) throw new Error('Invalid workspace layout');
   return {
     name: file ? basename(file, '.code-workspace') : folders[0].name,
     configuration: file ? URI.file(file) : null,
     folders,
   };
+}
+
+export function workspaceFolders(entries) {
+  if (!Array.isArray(entries) || !entries.length) throw new Error('Invalid workspace layout');
+  const paths = new Set();
+  return entries.map(({ name, path }, index) => {
+    const absolute = typeof path === 'string' && isAbsolute(path) && resolve(path);
+    if (!absolute || typeof name !== 'string' || !name.trim()
+      || paths.has(absolute)) {
+      throw new Error('Invalid workspace folder at index ' + index);
+    }
+    paths.add(absolute);
+    return { uri: URI.file(absolute), name, index };
+  });
 }
 
 export function isWithin(base, path) {

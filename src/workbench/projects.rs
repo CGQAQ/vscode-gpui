@@ -1,7 +1,8 @@
-//! Changes to the folder set open in a fresh window. The existing window
-//! retains its buffers, running extensions and original trust boundary.
+//! Project files and window-level folder changes.
+mod changes;
 use super::*;
 use anyhow::{Context as _, Result, ensure};
+pub(super) use changes::FolderChanges;
 use workspace::Project;
 
 fn workspace_text(project: &Project, destination: &Path) -> Result<String> {
@@ -88,43 +89,6 @@ impl Workbench {
             });
         })
         .detach();
-    }
-
-    pub(super) fn change_folders(
-        &mut self,
-        remove: Option<&Path>,
-        add: Vec<PathBuf>,
-        cx: &mut Context<Self>,
-    ) {
-        let mut project = self.workspace.project.clone();
-        if let Some(path) = remove {
-            project.folders.retain(|folder| folder.path != path);
-            if project.folders.is_empty() {
-                return;
-            }
-        } else {
-            let additions = match Project::open(add) {
-                Ok(p) => p,
-                Err(e) => return self.message("error", format!("{e:#}"), cx),
-            };
-            for folder in additions.folders {
-                if !project.is_root(&folder.path) {
-                    project.folders.push(folder);
-                }
-            }
-            if project.folders.len() == self.workspace.project.folders.len() {
-                return self.message(
-                    "info",
-                    "The selected folders are already in this workspace.",
-                    cx,
-                );
-            }
-        }
-        if project.file.is_some() {
-            self.save_project_as(project, cx);
-        } else {
-            self.open_project(Ok(project), cx);
-        }
     }
 }
 

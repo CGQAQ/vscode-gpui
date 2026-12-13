@@ -15,7 +15,8 @@ function workingDirectory(workspace, config, activeFile) {
   // contains characters that look like a workspace variable.
   if (cwd && typeof cwd === 'object') return filePath(cwd);
   const active = activeFile && containingFolder(workspace.folders, activeFile);
-  const chosen = Number.isSafeInteger(location?.gpuiFolder) && workspace.folders[location.gpuiFolder];
+  const chosen = location?.gpuiFolder && workspace.folders.find(folder => folder.uri.fsPath === location.gpuiFolder);
+  if (location?.gpuiFolder && !chosen) throw new Error('The selected workspace folder was removed');
   const base = (chosen || active || workspace.folders[0]).uri.fsPath;
   if (!cwd) return base;
   const expanded = cwd.replace(/\$\{(workspaceFolder|workspaceFolderBasename|workspaceRoot)(?::([^}]+))?}/g,
@@ -277,12 +278,14 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       if (!profile) return;
       const location = { gpuiProfile: true };
       if (workspace.folders.length > 1) {
+        const choices = workspace.folders.slice();
         const folder = await request({
           type: 'pick', title: 'Create New Terminal', placeholder: 'Select the working directory for the new terminal',
-          items: workspace.folders.map(({ name, index, uri }) => ({ handle: index, label: name, description: uri.fsPath })),
+          items: choices.map(({ name, index, uri }) => ({ handle: index, label: name, description: uri.fsPath })),
         });
-        if (!folder.ok || !Number.isSafeInteger(folder.value) || !workspace.folders[folder.value]) return;
-        location.gpuiFolder = folder.value;
+        if (!folder.ok || !Number.isSafeInteger(folder.value) || !choices[folder.value]) return;
+        location.gpuiFolder = choices[folder.value].uri.fsPath;
+        if (!workspace.folders.some(f => f.uri.fsPath === location.gpuiFolder)) return;
       }
       await activate('onTerminalProfile:' + profile.id);
       if (profileProviders.get(profile.id)?.toLowerCase() !== profile.owner.toLowerCase()) {

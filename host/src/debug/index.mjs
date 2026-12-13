@@ -596,6 +596,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   return {
     action, commands,
     hover: (...args) => active?.hover(...args),
+    cancelReviews: reviews.cancel,
     shutdown() { reviews.shutdown(); return stop(); },
     service: {
       ...visualizers.service,

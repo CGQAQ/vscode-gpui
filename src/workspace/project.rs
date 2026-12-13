@@ -1,5 +1,8 @@
 //! An ordered snapshot of the local folders approved for one window.
-//! Changes to a workspace file's folder list take effect on reopening.
+//! Live edits are planned against one snapshot and checked again before writing.
+mod change;
+pub use change::FolderChange;
+
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -8,13 +11,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Folder {
     pub path: PathBuf,
     pub name: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Project {
     pub folders: Vec<Folder>,
     pub file: Option<PathBuf>,

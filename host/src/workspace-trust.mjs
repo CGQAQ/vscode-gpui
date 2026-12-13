@@ -39,28 +39,41 @@ async function identify(resource) {
 }
 
 export async function workspaceTrust({ workspace, ext, modalMessage }) {
-  const roots = workspace.folders.map(folder => folder.uri);
   const grants = new Map();
-  for (const uri of [...roots, workspace.configuration].filter(Boolean)) {
-    const item = await identify(uri);
-    if (item?.identity) grants.set(item.path, item);
+  let roots = new Map(), file;
+  async function rebind(folders) {
+    const next = new Map();
+    for (const { uri } of folders) {
+      // Never silently trust a replacement at an unchanged root path.
+      next.set(uri.fsPath, roots.has(uri.fsPath) ? roots.get(uri.fsPath) : await identify(uri));
+    }
+    // Saving the workspace atomically can replace the workspace file itself.
+    file = workspace.configuration && await identify(workspace.configuration);
+    const changed = next.size !== roots.size || [...next.keys()].some(path => !roots.has(path));
+    roots = next;
+    return changed;
   }
+  await rebind(workspace.folders);
   async function trusted(item) {
     if (!item) return false;
-    for (const grant of grants.values()) {
+    const snapshot = roots;
+    for (const grant of [...snapshot.values(), file, ...grants.values()]) {
+      if (!grant?.identity) continue;
       if (grant.path !== item.path && !(grant.directory && isWithin(grant.path, item.path))) continue;
       const current = await identify(URI.file(grant.path));
+      if (snapshot !== roots) return false;
       if (current?.path === grant.path && current.identity === grant.identity) return true;
     }
     return false;
   }
 
-  return {
+  const service = {
     async $requestWorkspaceTrust() {
       // The workbench already prompted before launch. Never extend its
       // original approval to a workspace folder replaced during this session.
-      for (const uri of roots) if (!await trusted(await identify(uri))) return false;
-      return true;
+      const snapshot = roots;
+      for (const path of snapshot.keys()) if (!await trusted(await identify(URI.file(path)))) return false;
+      return snapshot === roots;
     },
     async $isResourceTrusted(resource) {
       return trusted(await identify(resource));
@@ -82,4 +95,5 @@ export async function workspaceTrust({ workspace, ext, modalMessage }) {
       return true;
     },
   };
+  return { service, rebind };
 }

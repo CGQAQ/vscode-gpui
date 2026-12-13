@@ -9,6 +9,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+mod migration;
+pub(super) use migration::SessionMove;
+
 const LIMIT: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
@@ -134,10 +137,16 @@ fn remap_recent(order: &[usize], slots: &mut [Option<usize>]) -> Vec<usize> {
 
 pub(super) struct Store {
     path: PathBuf,
-    _lock: crate::profile_lock::ProfileLock,
+    // One checkpoint task and quit listener follow this window across moves.
+    monitor: Arc<()>,
+    writer: Mutex<Writer>,
+}
+
+struct Writer {
+    lock: Option<crate::profile_lock::ProfileLock>,
     // A background checkpoint may be waiting when the user discards changes.
     // Never allow an earlier checkpoint to overwrite the final decision.
-    finished: Mutex<bool>,
+    finished: bool,
 }
 
 impl Store {
@@ -158,8 +167,11 @@ impl Store {
         Ok((
             Self {
                 path,
-                _lock: lock,
-                finished: Mutex::new(false),
+                monitor: Arc::new(()),
+                writer: Mutex::new(Writer {
+                    lock: Some(lock),
+                    finished: false,
+                }),
             },
             previous,
         ))
@@ -170,10 +182,19 @@ impl Store {
     }
 
     fn write_final(&self, snapshot: &Snapshot, last: bool, discard: &[&Path]) -> Result<()> {
-        let mut finished = self.finished.lock().expect("session write lock");
-        if *finished {
+        let mut writer = self.writer.lock().expect("session write lock");
+        if writer.finished {
             return Ok(());
         }
+        self.stage(snapshot)?.persist(&self.path)?;
+        if !discard.is_empty() {
+            self.write_custom(discard, None)?;
+        }
+        writer.finished = last;
+        Ok(())
+    }
+
+    fn stage(&self, snapshot: &Snapshot) -> Result<tempfile::NamedTempFile> {
         let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
         {
             let mut out = BufWriter::new(file.as_file_mut());
@@ -185,12 +206,7 @@ impl Store {
             "Session exceeds 256 MiB"
         );
         file.as_file().sync_all()?;
-        file.persist(&self.path)?;
-        if !discard.is_empty() {
-            self.write_custom(discard, None)?;
-        }
-        *finished = last;
-        Ok(())
+        Ok(file)
     }
 }
 
@@ -230,16 +246,16 @@ impl Store {
         remove: &[&Path],
         draft: Option<host::CustomDraft>,
     ) -> Result<()> {
-        let finished = self.finished.lock().expect("session write lock");
-        ensure!(!*finished, "Session already closed");
+        let writer = self.writer.lock().expect("session write lock");
+        ensure!(!writer.finished, "Session already closed");
         self.write_custom(remove, draft)
     }
 
     // Never clear an opaque provider ID or a newer checkpoint in response
     // to a missing-file report from a previous restore.
     pub(super) fn remove_missing_custom(&self, draft: &host::CustomDraft) -> Result<bool> {
-        let finished = self.finished.lock().expect("session write lock");
-        ensure!(!*finished, "Session already closed");
+        let writer = self.writer.lock().expect("session write lock");
+        ensure!(!writer.finished, "Session already closed");
         let mut drafts = self.custom_drafts()?;
         let Some(index) = drafts
             .iter()
@@ -664,11 +680,27 @@ impl Workbench {
                 self.set_zen(true, w, cx);
             }
         }
-        let store = Arc::new(store);
-        self.session = Some(store.clone());
-        let store = Arc::downgrade(&store);
-        cx.on_app_quit(|this, _| {
-            if let Err(e) = this.finish_session(false) {
+        self.attach_session(store, cx);
+    }
+
+    fn attach_session(&mut self, mut store: Store, cx: &mut Context<Self>) {
+        if let Some(current) = &self.session {
+            store.monitor = current.monitor.clone();
+            self.session = Some(Arc::new(store));
+            return;
+        }
+        let monitor = store.monitor.clone();
+        self.session = Some(Arc::new(store));
+        let attached = move |app: &Self| {
+            app.session
+                .as_ref()
+                .is_some_and(|s| Arc::ptr_eq(&s.monitor, &monitor))
+        };
+        let quitting = attached.clone();
+        cx.on_app_quit(move |this, _| {
+            if quitting(this)
+                && let Err(e) = this.finish_session(false)
+            {
                 eprintln!("Could not save session: {e:#}");
             }
             async {}
@@ -676,18 +708,29 @@ impl Workbench {
         .detach();
         cx.spawn(async move |this, cx| {
             let mut previous = None;
+            let mut last = std::sync::Weak::new();
             let mut reported = false;
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(750))
                     .await;
-                let Ok(snapshot) = this.read_with(cx, |app, _| app.snapshot_session(false)) else {
+                let Ok(Some((target, snapshot))) = this.read_with(cx, |app, _| {
+                    if !attached(app) {
+                        return None;
+                    }
+                    Some((app.session.clone()?, app.snapshot_session(false)))
+                }) else {
                     break;
                 };
+                let current = Arc::downgrade(&target);
+                if !last.ptr_eq(&current) {
+                    last = current;
+                    previous = None;
+                    reported = false;
+                }
                 if previous.as_ref() == Some(&snapshot) {
                     continue;
                 }
-                let Some(target) = store.upgrade() else { break };
                 let (snapshot, result) = cx
                     .background_spawn(async move {
                         let result = target.write(&snapshot, false);
@@ -701,7 +744,17 @@ impl Workbench {
                     }
                     Err(e) if !reported => {
                         let _ = this.update(cx, |app, cx| {
-                            app.message("error", format!("Cannot back up unsaved changes. {e}"), cx)
+                            if app
+                                .session
+                                .as_ref()
+                                .is_some_and(|s| last.ptr_eq(&Arc::downgrade(s)))
+                            {
+                                app.message(
+                                    "error",
+                                    format!("Cannot back up unsaved changes. {e}"),
+                                    cx,
+                                );
+                            }
                         });
                         reported = true;
                     }
@@ -1292,13 +1345,8 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn recovery_is_atomic_and_discard_wins_over_late_writes() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, previous) = Store::open(dir.path()).unwrap();
-        assert!(previous.is_none());
-        assert!(Store::open(dir.path()).is_err());
-        let dirty = Snapshot {
+    pub(super) fn dirty_snapshot() -> Snapshot {
+        Snapshot {
             webviews: vec![WebviewDraft {
                 id: "panel".into(),
                 view_type: "test.view".into(),
@@ -1329,7 +1377,16 @@ mod tests {
             secondary_width: 390.,
             panel_height: 100.,
             wrap: true,
-        };
+        }
+    }
+
+    #[test]
+    fn recovery_is_atomic_and_discard_wins_over_late_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, previous) = Store::open(dir.path()).unwrap();
+        assert!(previous.is_none());
+        assert!(Store::open(dir.path()).is_err());
+        let dirty = dirty_snapshot();
         store.write(&dirty, false).unwrap();
         drop(store);
         let (store, previous) = Store::open(dir.path()).unwrap();

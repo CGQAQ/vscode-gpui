@@ -34,6 +34,7 @@ pub(super) enum ExplorerAction {
     Trash(PathBuf),
     Toggle(PathBuf),
     RemoveFolder(PathBuf),
+    MoveFolder(PathBuf, bool),
     Copy(PathBuf),
 }
 
@@ -693,8 +694,24 @@ impl Workbench {
                 Box::new(ExplorerAction::Copy(relative.to_owned())),
             );
         }
-        if self.workspace.project.is_root(&path) && self.workspace.project.folders.len() > 1 {
-            menu = menu.separator().menu(
+        let folders = &self.workspace.project.folders;
+        if folders.len() > 1
+            && let Some(index) = folders.iter().position(|f| f.path == path)
+        {
+            menu = menu.separator();
+            if index > 0 {
+                menu = menu.menu(
+                    "Move Folder Up…",
+                    Box::new(ExplorerAction::MoveFolder(path.clone(), true)),
+                );
+            }
+            if index + 1 < folders.len() {
+                menu = menu.menu(
+                    "Move Folder Down…",
+                    Box::new(ExplorerAction::MoveFolder(path.clone(), false)),
+                );
+            }
+            menu = menu.menu(
                 "Remove Folder from Workspace…",
                 Box::new(ExplorerAction::RemoveFolder(path.clone())),
             );
@@ -737,7 +754,10 @@ impl Workbench {
                 self.timeline_command("files.openTimeline", Some(path.clone()), window, cx)
             }
             ExplorerAction::OpenToSide(path) => self.open_to_side(path, window, cx),
-            ExplorerAction::RemoveFolder(path) => self.change_folders(Some(path), vec![], cx),
+            ExplorerAction::RemoveFolder(path) => {
+                self.change_folders(Some(path), vec![], window, cx)
+            }
+            ExplorerAction::MoveFolder(path, up) => self.move_folder(path, *up, window, cx),
             ExplorerAction::Toggle(path) => {
                 if !self.workspace.project.multi() && path == &self.workspace.root {
                     self.expanded = !self.expanded;

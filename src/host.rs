@@ -748,12 +748,30 @@ pub enum SaveTarget {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct FolderAddition {
+    pub path: PathBuf,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderEdit {
+    pub request_id: u64,
+    pub extension_name: String,
+    pub revision: u64,
+    pub index: usize,
+    pub delete_count: usize,
+    pub additions: Vec<FolderAddition>,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    WorkspaceFolders(FolderEdit),
     ReviewComments(Box<review_comments::Snapshot>),
     FocusComments,
     ReviewSubmitted {

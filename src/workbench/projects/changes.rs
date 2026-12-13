@@ -1,0 +1,312 @@
+//! All folder mutations, including extension requests, pass through one
+//! native review. No operation in between validation and publication yields.
+use super::*;
+use crate::installed;
+use workspace::FolderChange;
+
+#[derive(Default)]
+pub(in crate::workbench) struct FolderChanges {
+    pub revision: u64,
+    pub host_revision: u64,
+    pub pending: bool,
+    #[cfg(feature = "smoke")]
+    pub decisions: VecDeque<bool>,
+}
+
+#[derive(PartialEq)]
+struct Target {
+    profile: PathBuf,
+    installed: Vec<PathBuf>,
+    disabled: installed::enablement::Disabled,
+}
+
+impl Target {
+    fn read(project: &Project, disabled: bool) -> Result<Self> {
+        let profile = project.profile()?;
+        Ok(Self {
+            installed: if disabled {
+                vec![]
+            } else {
+                installed::list(&profile)?
+            },
+            disabled: if disabled {
+                Default::default()
+            } else {
+                installed::enablement::read(&profile)?
+            },
+            profile,
+        })
+    }
+}
+
+fn overview(project: &Project) -> String {
+    project
+        .folders
+        .iter()
+        .map(|f| format!("{}   {}", f.name, f.path.display()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn change_folders(
+        &mut self,
+        remove: Option<&Path>,
+        add: Vec<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = &self.workspace.project;
+        let operation = if let Some(path) = remove {
+            let Some(index) = current.folders.iter().position(|f| f.path == path) else {
+                return;
+            };
+            FolderChange::plan(current, index, 1, vec![])
+        } else {
+            let additions = add.into_iter().map(|p| (p, None)).collect();
+            FolderChange::plan(current, current.folders.len(), 0, additions)
+        };
+        self.review_folders(operation, None, w, cx);
+    }
+
+    pub(in crate::workbench) fn move_folder(
+        &mut self,
+        path: &Path,
+        up: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = &self.workspace.project;
+        let Some(i) = current.folders.iter().position(|f| f.path == path) else {
+            return;
+        };
+        let Some(first) = i.checked_sub(usize::from(up)) else {
+            return;
+        };
+        let Some(pair) = current.folders.get(first..first + 2) else {
+            return;
+        };
+        let folders = pair.iter().rev().map(|f| (f.path.clone(), None)).collect();
+        self.review_folders(FolderChange::plan(current, first, 2, folders), None, w, cx);
+    }
+
+    pub(in crate::workbench) fn edit_folders(
+        &mut self,
+        edit: host::FolderEdit,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.host.is_none()
+            || edit.revision != self.folder_changes.host_revision
+            || !self.require_trust(cx)
+        {
+            self.reply(edit.request_id, false, Value::Null);
+            return;
+        }
+        let additions = edit
+            .additions
+            .into_iter()
+            .map(|f| (f.path, f.name))
+            .collect();
+        let plan = FolderChange::plan(
+            &self.workspace.project,
+            edit.index,
+            edit.delete_count,
+            additions,
+        );
+        self.review_folders(plan, Some((edit.request_id, edit.extension_name)), w, cx);
+    }
+
+    fn check_folder_edit(&self, cx: &gpui::App) -> Result<()> {
+        self.check_folder_change()?;
+        ensure!(
+            !self.explorer.busy() && !self.search.applying && !self.changing_files(),
+            "Finish file edits and saves before changing workspace folders."
+        );
+        ensure!(
+            self.git_update.is_none()
+                && !self.git_commit.running
+                && !self.git_commit.input.read(cx).is_composing()
+                && self.gallery.installing.is_none()
+                && self.gallery.pending_install.is_none(),
+            "Finish Git and extension operations before changing workspace folders."
+        );
+        ensure!(
+            !self
+                .tabs
+                .iter()
+                .any(|t| t.binary().is_some_and(|b| b.dirty)),
+            "Save pending binary editor changes before moving the recovery session."
+        );
+        if let Some(path) = &self.workspace.project.file {
+            ensure!(
+                !self.index(path).is_some_and(|i| self.tabs[i].dirty()),
+                "Save the workspace file before changing its folders."
+            );
+        }
+        Ok(())
+    }
+
+    fn review_folders(
+        &mut self,
+        plan: Result<FolderChange>,
+        origin: Option<(u64, String)>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let request = origin.as_ref().map(|(id, _)| *id);
+        let prepared = plan.and_then(|plan| {
+            ensure!(
+                !self.folder_changes.pending,
+                "Another folder change is awaiting approval."
+            );
+            self.check_folder_edit(cx)?;
+            let target = Target::read(&plan.project, self.disable_extensions)?;
+            Ok((plan, target))
+        });
+        let (plan, target) = match prepared {
+            Ok(data) => data,
+            Err(e) => {
+                if let Some(id) = request {
+                    self.reply(id, false, Value::Null);
+                }
+                return self.message("warn", format!("Workspace unchanged. {e:#}"), cx);
+            }
+        };
+        let trusted = self.trust.trusted;
+        let action = if trusted {
+            "Trust for This Session and Apply"
+        } else {
+            "Apply in Restricted Mode"
+        };
+        let mut detail = format!(
+            "Current folders\n{}\n\nProposed folders\n{}",
+            overview(&self.workspace.project),
+            overview(&plan.project)
+        );
+        if let Some(file) = &plan.project.file {
+            detail.push_str(&format!("\n\nThis updates {}", file.display()));
+        }
+        if trusted {
+            detail.push_str("\n\nTrust allows settings, Git, tasks and extensions to run code from these folders. Loaded extensions stay active until reload.");
+            if self.installed != target.installed || self.gallery.disabled != target.disabled {
+                detail.push_str(" Installed extensions and enablement differ in the new workspace. Reload extensions to use that set.");
+            }
+        }
+        if let Some((_, extension)) = origin {
+            let name: String = extension
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(120)
+                .collect();
+            detail.push_str(&format!("\n\nRequested by extension “{name}”"));
+        }
+        self.folder_changes.pending = true;
+        let sender = self.host.as_ref().map(|h| h.sender.clone());
+        let revision = self.folder_changes.revision;
+        let finish = move |app: &mut Self, accept: bool, w: &mut Window, cx: &mut Context<Self>| {
+            app.folder_changes.pending = false;
+            let same_host = match (app.host.as_ref(), sender) {
+                (Some(host), Some(sender)) => host.sender.same_channel(&sender),
+                (None, None) => true,
+                _ => false,
+            };
+            if !same_host && request.is_some() {
+                return;
+            }
+            let mut ok = false;
+            if accept
+                && same_host
+                && revision == app.folder_changes.revision
+                && trusted == app.trust.trusted
+            {
+                match app.apply_folder_change(plan, target, w, cx) {
+                    Ok(()) => ok = true,
+                    Err(e) => app.message("error", format!("Workspace unchanged. {e:#}"), cx),
+                }
+            }
+            if let Some(id) = request {
+                app.reply(id, ok, Value::Null);
+            }
+            cx.notify();
+        };
+        #[cfg(feature = "smoke")]
+        if services::smoke_test() {
+            let answer = self.folder_changes.decisions.pop_front().unwrap_or(false);
+            finish(self, answer, w, cx);
+            return;
+        }
+        let prompt = w.prompt(
+            PromptLevel::Warning,
+            "Change workspace folders?",
+            Some(&detail),
+            &["Cancel", action],
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            let accept = matches!(prompt.await, Ok(1));
+            let _ = this.update_in(cx, |app, w, cx| finish(app, accept, w, cx));
+        })
+        .detach();
+    }
+
+    fn apply_folder_change(
+        &mut self,
+        plan: FolderChange,
+        target: Target,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        self.check_folder_edit(cx)?;
+        plan.validate(&self.workspace.project)?;
+        ensure!(
+            target == Target::read(&plan.project, self.disable_extensions)?,
+            "The workspace or its extension selection changed during review."
+        );
+        let next: session::SessionMove = self.prepare_session_move(&plan.project)?;
+        plan.persist(&self.workspace.project)?;
+
+        self.folder_changes.revision += 1;
+        self.move_trust(&target.profile);
+        self.installed = target.installed;
+        self.gallery.disabled = target.disabled;
+        self.remap_git_folders(&plan.project, w, cx);
+        self.workspace.replace_project(plan.project);
+        self.apply_session_move(next, cx);
+
+        // Send the committed snapshot before any result, menu or tab events.
+        if self.host.is_some() {
+            self.folder_changes.host_revision += 1;
+            self.send(
+                json!({"type":"workspaceChanged","revision":self.folder_changes.host_revision,
+                "folders":self.workspace.project.folders}),
+            );
+        }
+        if matches!(
+            self.picker,
+            Some(
+                Picker::Files
+                    | Picker::TerminalFolder(_)
+                    | Picker::Repositories(_)
+                    | Picker::Branches { .. }
+            )
+        ) {
+            self.dismiss(w, cx);
+        }
+        self.quick_files.clear();
+        self.explorer.selected = None;
+        self.expanded = true;
+        self.tree_scroll = Default::default();
+        self.watch_project_settings(cx);
+        self.refresh_recommendations(cx);
+        self.run_search(cx);
+        self.refresh_git(cx);
+        self.refresh_git_gutters(cx);
+        self.sync_blame(true, cx);
+        self.refresh_timeline(false, cx);
+        self.record_recent(recent::Entry::project(&self.workspace.project), cx);
+        self.title(w);
+        cx.notify();
+        Ok(())
+    }
+}

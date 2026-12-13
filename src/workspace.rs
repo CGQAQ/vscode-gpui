@@ -4,7 +4,7 @@
 pub mod operations;
 mod project;
 pub mod resource;
-pub use project::Project;
+pub use project::{FolderChange, Project};
 pub mod search;
 
 use ignore::WalkBuilder;
@@ -73,6 +73,21 @@ impl Workspace {
         };
         workspace.refresh();
         workspace
+    }
+
+    pub fn replace_project(&mut self, project: Project) {
+        let was_multi = self.project.multi();
+        self.expanded.retain(|path| project.folder(path).is_some());
+        if project.multi() {
+            for folder in &project.folders {
+                if !was_multi || !self.project.is_root(&folder.path) {
+                    self.expanded.insert(folder.path.clone());
+                }
+            }
+        }
+        self.root = project.folders[0].path.clone();
+        self.project = project;
+        self.refresh();
     }
 
     pub fn rows(&self) -> &[Entry] {

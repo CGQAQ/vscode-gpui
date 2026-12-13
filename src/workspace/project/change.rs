@@ -1,0 +1,575 @@
+//! A folder edit may span a trust prompt. Guard both the roots being removed
+//! and the incoming paths, including the link spellings supplied by the caller.
+use super::{Folder, Project, basename};
+use crate::workspace::canonicalize;
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::{Read, Write},
+    ops::Range,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+const LIMIT: u64 = 2 * 1024 * 1024;
+
+#[derive(Debug)]
+pub struct FolderChange {
+    pub project: Project,
+    original: Project,
+    proposed: Project,
+    roots: Vec<Root>,
+    config: Option<Config>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Identity {
+    #[cfg(any(unix, windows))]
+    id: (u64, u64),
+    created: Option<SystemTime>,
+}
+
+impl Identity {
+    fn read(_path: &Path, metadata: &fs::Metadata) -> Result<Self> {
+        #[cfg(unix)]
+        let id = {
+            use std::os::unix::fs::MetadataExt;
+            (metadata.dev(), metadata.ino())
+        };
+        #[cfg(windows)]
+        let id = {
+            let info = winapi_util::file::information(winapi_util::Handle::from_path_any(_path)?)?;
+            (u64::from(info.volume_serial_number()), info.file_index())
+        };
+        Ok(Self {
+            #[cfg(any(unix, windows))]
+            id,
+            created: metadata.created().ok(),
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Root {
+    requested: PathBuf,
+    canonical: PathBuf,
+    identity: Identity,
+}
+
+impl Root {
+    fn read(path: &Path) -> Result<Self> {
+        ensure!(path.is_absolute(), "Expected an absolute folder path");
+        let canonical =
+            canonicalize(path).with_context(|| format!("Cannot open folder {}", path.display()))?;
+        let metadata = fs::symlink_metadata(&canonical)?;
+        ensure!(metadata.is_dir(), "Expected a folder at {}", path.display());
+        ensure!(
+            canonical.to_str().is_some(),
+            "Workspace paths must be Unicode"
+        );
+        Ok(Self {
+            requested: path.to_owned(),
+            identity: Identity::read(&canonical, &metadata)?,
+            canonical,
+        })
+    }
+}
+
+impl FolderChange {
+    pub fn plan(
+        current: &Project,
+        index: usize,
+        delete_count: usize,
+        additions: Vec<(PathBuf, Option<String>)>,
+    ) -> Result<Self> {
+        let len = current.folders.len();
+        ensure!(
+            index <= len && delete_count <= len - index,
+            "Invalid workspace folder range"
+        );
+        let mut project = current.clone();
+        let mut roots = Vec::new();
+        for folder in &current.folders {
+            let root = Root::read(&folder.path)?;
+            ensure!(
+                root.canonical == folder.path,
+                "The original workspace path changed"
+            );
+            roots.push(root);
+        }
+        let mut inserted = Vec::new();
+        for (path, name) in additions {
+            let root = Root::read(&path)?;
+            let name = match name {
+                Some(name) => {
+                    let trimmed = name.trim();
+                    ensure!(
+                        !trimmed.is_empty()
+                            && !name.chars().any(char::is_control)
+                            && !matches!(trimmed, "." | "..")
+                            && !trimmed.contains(['/', '\\']),
+                        "Invalid workspace folder name"
+                    );
+                    trimmed.to_owned()
+                }
+                None => current
+                    .folders
+                    .iter()
+                    .find(|f| f.path == root.canonical)
+                    .map_or_else(|| basename(&root.canonical), |f| f.name.clone()),
+            };
+            ensure!(
+                !name.trim().is_empty() && !name.chars().any(char::is_control),
+                "Invalid workspace folder name"
+            );
+            inserted.push(Folder {
+                path: root.canonical.clone(),
+                name,
+            });
+            roots.push(root);
+        }
+        project
+            .folders
+            .splice(index..index + delete_count, inserted);
+        ensure!(
+            !project.folders.is_empty(),
+            "Keep at least one workspace folder"
+        );
+        ensure!(
+            project != *current,
+            "The workspace folder list is unchanged"
+        );
+        let mut unique = HashSet::new();
+        for folder in &project.folders {
+            ensure!(
+                unique.insert(&folder.path),
+                "Duplicate workspace folder: {}",
+                folder.path.display()
+            );
+        }
+        let config = current
+            .file
+            .as_deref()
+            .map(|path| Config::plan(path, current, &project))
+            .transpose()?;
+        let plan = Self {
+            original: current.clone(),
+            proposed: project.clone(),
+            project,
+            roots,
+            config,
+        };
+        plan.validate(current)?;
+        Ok(plan)
+    }
+
+    pub fn validate(&self, current: &Project) -> Result<()> {
+        ensure!(
+            current == &self.original && self.project == self.proposed,
+            "The workspace folder list changed"
+        );
+        for root in &self.roots {
+            ensure!(
+                Root::read(&root.requested)? == *root,
+                "Workspace folder changed: {}",
+                root.requested.display()
+            );
+        }
+        if let Some(config) = &self.config {
+            let file = current.file.as_ref().context("Missing workspace file")?;
+            // A relative folder or file URI may now resolve through a different
+            // symlink even though the workspace file's bytes haven't changed.
+            ensure!(
+                Project::open(vec![file.clone()])? == *current,
+                "The configured workspace folders changed"
+            );
+            let (identity, text) = read_config(file)?;
+            ensure!(
+                identity == config.identity && text == config.original,
+                "The workspace file changed on disk"
+            );
+        }
+        Ok(())
+    }
+
+    pub fn persist(&self, current: &Project) -> Result<()> {
+        self.validate(current)?;
+        let Some(config) = &self.config else {
+            return Ok(());
+        };
+        let file = current.file.as_ref().context("Missing workspace file")?;
+        let mut temp =
+            tempfile::NamedTempFile::new_in(file.parent().context("Missing workspace directory")?)?;
+        temp.write_all(config.updated.as_bytes())?;
+        temp.as_file()
+            .set_permissions(fs::metadata(file)?.permissions())?;
+        temp.as_file().sync_all()?;
+        self.validate(current)?;
+        temp.persist(file)?;
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct Config {
+    original: String,
+    identity: Identity,
+    updated: String,
+}
+
+fn read_config(path: &Path) -> Result<(Identity, String)> {
+    let meta = fs::symlink_metadata(path)?;
+    ensure!(
+        meta.is_file() && canonicalize(path)? == path,
+        "Expected a local workspace file"
+    );
+    ensure!(
+        !meta.permissions().readonly(),
+        "The workspace file is read-only"
+    );
+    ensure!(meta.len() <= LIMIT, "Workspace file exceeds 2 MiB");
+    let mut text = String::new();
+    fs::File::open(path)?
+        .take(LIMIT + 1)
+        .read_to_string(&mut text)?;
+    ensure!(text.len() as u64 <= LIMIT, "Workspace file exceeds 2 MiB");
+    Ok((Identity::read(path, &meta)?, text))
+}
+
+// Decode only keys. serde_json walks values, so quotes, escapes, nested
+// structures and property names in strings do not confuse byte offsets.
+fn skip(plain: &[u8], mut at: usize) -> usize {
+    while plain.get(at).is_some_and(u8::is_ascii_whitespace) {
+        at += 1;
+    }
+    at
+}
+
+fn end(plain: &[u8], at: usize) -> Result<usize> {
+    let mut values =
+        serde_json::Deserializer::from_slice(&plain[at..]).into_iter::<serde::de::IgnoredAny>();
+    values.next().context("Expected a workspace value")??;
+    Ok(at + values.byte_offset())
+}
+
+fn member(plain: &[u8], key: &str) -> Result<Option<Range<usize>>> {
+    let mut at = skip(plain, 0);
+    ensure!(plain.get(at) == Some(&b'{'), "Expected a workspace object");
+    let mut found = None;
+    loop {
+        at = skip(plain, at + 1);
+        if plain.get(at) == Some(&b'}') {
+            break;
+        }
+        let key_end = end(plain, at)?;
+        let name = serde_json::from_slice::<String>(&plain[at..key_end])?;
+        let start = skip(plain, skip(plain, key_end) + 1);
+        let stop = end(plain, start)?;
+        if name == key {
+            ensure!(found.is_none(), "Ambiguous duplicate workspace key: {key}");
+            found = Some(start..stop);
+        }
+        at = skip(plain, stop);
+        if plain.get(at) != Some(&b',') {
+            break;
+        }
+    }
+    Ok(found)
+}
+
+impl Config {
+    fn plan(path: &Path, current: &Project, proposed: &Project) -> Result<Self> {
+        let (identity, original) = read_config(path)?;
+        let raw = original.trim_start_matches('\u{feff}');
+        let plain = crate::jsonc::stripped(raw)?;
+        let mut expected: Value = serde_json::from_slice(&plain)?;
+        let old = expected["folders"]
+            .as_array()
+            .context("Expected a folders array")?;
+        ensure!(
+            old.len() == current.folders.len(),
+            "Unexpected or duplicate workspace folders"
+        );
+        let range = member(&plain, "folders")?.context("Missing workspace folders")?;
+        // Save the raw object and its leading comments with each root, even
+        // when moving it. Keep the final trailing comma and array footer.
+        let mut entries = HashMap::new();
+        let mut at = range.start + 1;
+        let mut separator = "";
+        for (index, folder) in current.folders.iter().enumerate() {
+            let start = skip(&plain, at);
+            let stop = end(&plain, start)?;
+            let before = &raw[at..start];
+            if index == 0 {
+                // Copy indentation only, never comments from the first entry.
+                let trailing = &before[before.trim_end().len()..];
+                separator = trailing.rfind('\n').map_or(trailing, |i| {
+                    if trailing[..i].ends_with('\r') {
+                        &trailing[i - 1..]
+                    } else {
+                        &trailing[i..]
+                    }
+                });
+            }
+            let comma = skip(&plain, stop);
+            let after = if plain.get(comma) == Some(&b',') {
+                at = comma + 1;
+                &raw[stop..comma]
+            } else {
+                at = stop;
+                ""
+            };
+            entries.insert(&folder.path, (index, before, start..stop, after));
+        }
+        let mut updated = original[..original.len() - raw.len() + range.start + 1].to_string();
+        let mut values = Vec::new();
+        for folder in &proposed.folders {
+            if !values.is_empty() {
+                updated.push(',');
+            }
+            if let Some((index, before, span, after)) = entries.remove(&folder.path) {
+                let mut value = old[index].clone();
+                let mut text = raw[span.clone()].to_string();
+                if current.folders[index].name != folder.name {
+                    value["name"] = json!(folder.name);
+                    let name = serde_json::to_string(&folder.name)?;
+                    if let Some(range) = member(&plain[span], "name")? {
+                        text.replace_range(range, &name);
+                    } else {
+                        text.insert_str(1, &format!("\"name\":{name},"));
+                    }
+                }
+                updated.push_str(before);
+                updated.push_str(&text);
+                updated.push_str(after);
+                values.push(value);
+            } else {
+                let dir = path.parent().context("Missing workspace directory")?;
+                let relative = folder.path.strip_prefix(dir).unwrap_or(&folder.path);
+                let relative = if relative.as_os_str().is_empty() {
+                    Path::new(".")
+                } else {
+                    relative
+                };
+                let mut value = json!({"path":relative});
+                if folder.name != basename(&folder.path) {
+                    value["name"] = json!(folder.name);
+                }
+                updated.push_str(separator);
+                updated.push_str(&value.to_string());
+                values.push(value);
+            }
+            ensure!(
+                updated.len() as u64 <= LIMIT,
+                "Workspace file exceeds 2 MiB"
+            );
+        }
+        updated.push_str(&raw[at..]);
+        expected["folders"] = Value::Array(values);
+        ensure!(
+            updated.len() as u64 <= LIMIT,
+            "Workspace file exceeds 2 MiB"
+        );
+        ensure!(
+            crate::jsonc::jsonc(&updated)? == expected,
+            "Could not safely update workspace folders"
+        );
+        Ok(Self {
+            original,
+            identity,
+            updated,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn roots() -> Result<(tempfile::TempDir, PathBuf)> {
+        let tmp = tempfile::tempdir()?;
+        let base = canonicalize(tmp.path())?;
+        for name in ["api", "web", "docs"] {
+            fs::create_dir(base.join(name))?;
+        }
+        Ok((tmp, base))
+    }
+
+    #[test]
+    fn saves_add_move_rename_remove_without_rewriting_workspace_settings() -> Result<()> {
+        let (_dir, base) = roots()?;
+        let file = base.join("demo.code-workspace");
+        let web = url::Url::from_directory_path(base.join("web")).unwrap();
+        let entry = format!(r#"{{ "uri": "{web}", "name":"Web", "extra":[1, "x,]"] }}"#);
+        let raw = format!(
+            r#"﻿{{ // workspace
+  "settings": {{ "folders": ["unchanged"], "note": "// not a comment" }},
+  "folders": [
+    // API
+    {{"path":"./api", "name": "A", /* owner */ "meta": true,}},
+    {entry},
+  ],
+  "launch": {{"configurations":[]}},
+}}
+"#
+        )
+        .replace('\n', "\r\n");
+        fs::write(&file, &raw)?;
+        let original = Project::open(vec![file.clone()])?;
+        let add = FolderChange::plan(&original, 1, 0, vec![(base.join("docs"), None)])?;
+        assert_eq!(fs::read_to_string(&file)?, raw);
+        add.persist(&original)?;
+        assert_eq!(Project::open(vec![file.clone()])?, add.project);
+        let saved = fs::read_to_string(&file)?;
+        assert_eq!(
+            saved,
+            raw.replace(&entry, &format!("{{\"path\":\"docs\"}},\r\n    {entry}"))
+        );
+        let reorder = FolderChange::plan(
+            &add.project,
+            0,
+            3,
+            vec![
+                (base.join("web"), None),
+                (base.join("api"), Some("Service \"A\"".into())),
+                (base.join("docs"), Some("Docs".into())),
+            ],
+        )?;
+        reorder.persist(&add.project)?;
+        assert_eq!(Project::open(vec![file.clone()])?, reorder.project);
+        assert_eq!(reorder.project.folders[0].name, "Web");
+        let remove = FolderChange::plan(&reorder.project, 2, 1, vec![])?;
+        remove.persist(&reorder.project)?;
+        assert_eq!(Project::open(vec![file.clone()])?, remove.project);
+        let saved = fs::read_to_string(file)?;
+        assert!(saved.starts_with(raw.split("\"folders\": [\r\n").next().unwrap()));
+        assert!(saved.contains(&entry));
+        assert!(saved.contains("// API\r\n"));
+        assert!(
+            saved.contains(r#""path":"./api", "name": "Service \"A\"", /* owner */ "meta": true,"#)
+        );
+        assert!(saved.ends_with("  \"launch\": {\"configurations\":[]},\r\n}\r\n"));
+        assert!(!saved.replace("\r\n", "").contains('\n'));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_empty_unchanged_out_of_bounds_ambiguous_or_invalid_splices() -> Result<()> {
+        let (_dir, base) = roots()?;
+        let current = Project::open(vec![base.join("api")])?;
+        let file = base.join("not-a-directory");
+        fs::write(&file, "")?;
+        for (index, count) in [(0, 1), (0, 0), (1, 1), (usize::MAX, 1), (0, usize::MAX)] {
+            assert!(FolderChange::plan(&current, index, count, vec![]).is_err());
+        }
+        for path in [
+            file,
+            PathBuf::from("relative"),
+            base.join("missing"),
+            base.join("web/../api"),
+        ] {
+            assert!(FolderChange::plan(&current, 1, 0, vec![(path, None)]).is_err());
+        }
+        for name in ["", "  ", "name\n", "../dir", "..", "a\\b", "\0"] {
+            assert!(
+                FolderChange::plan(&current, 0, 0, vec![(base.join("web"), Some(name.into()))])
+                    .is_err()
+            );
+        }
+        assert!(
+            FolderChange::plan(
+                &current,
+                0,
+                0,
+                vec![(base.join("web"), None), (base.join("web"), None)]
+            )
+            .is_err()
+        );
+        let plan = FolderChange::plan(&current, 1, 0, vec![(base.join("web"), None)])?;
+        plan.persist(&current)?;
+        assert!(plan.project.file.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_changed_aliases_and_replaced_incoming_or_outgoing_directories() -> Result<()> {
+        let (_dir, base) = roots()?;
+        let current = Project::open(vec![base.join("api")])?;
+        let make = || FolderChange::plan(&current, 0, 1, vec![(base.join("web"), None)]);
+        let mut plan = make()?;
+        let mut changed = current.clone();
+        changed.folders[0].name = "Changed".into();
+        assert!(plan.validate(&changed).is_err());
+        plan.project.folders[0].name = "Changed".into();
+        assert!(plan.persist(&current).is_err());
+        for name in ["web", "api"] {
+            let plan = make()?;
+            fs::rename(base.join(name), base.join(format!("old-{name}")))?;
+            fs::create_dir(base.join(name))?;
+            assert!(plan.validate(&current).is_err());
+            assert!(plan.persist(&current).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stale_config_replacement_and_ambiguous_raw_folders_never_get_overwritten() -> Result<()> {
+        let (_dir, base) = roots()?;
+        let file = base.join("demo.code-workspace");
+        let raw = r#"{"folders":[{"path":"api"}]}"#;
+        fs::write(&file, raw)?;
+        let current = Project::open(vec![file.clone()])?;
+        let make = || FolderChange::plan(&current, 1, 0, vec![(base.join("web"), None)]);
+        let initial = make()?;
+        fs::rename(&file, base.join("old"))?;
+        fs::write(&file, raw)?;
+        assert!(initial.persist(&current).is_err());
+        let next = make()?;
+        let edited = r#"{"folders":[{"path":"api"}],"settings":{"x":true}}"#;
+        fs::write(&file, edited)?;
+        assert!(next.persist(&current).is_err());
+        assert_eq!(fs::read_to_string(&file)?, edited);
+        for bad in [
+            r#"{"folders":[{"path":"api","name":"Renamed"}]}"#,
+            r#"{"folders":[{"path":"api"},{"path":"./api"}]}"#,
+            r#"{"folders":[],"folders":[{"path":"api"}]}"#,
+        ] {
+            fs::write(&file, bad)?;
+            assert!(make().is_err());
+            assert_eq!(fs::read_to_string(&file)?, bad);
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_aliases_cannot_duplicate_or_redirect_roots_during_approval() -> Result<()> {
+        use std::os::unix::fs::symlink;
+        let (_dir, base) = roots()?;
+        let link = base.join("link");
+        let file = base.join("demo.code-workspace");
+        symlink("api", &link)?;
+        fs::write(&file, r#"{"folders":[{"path":"link"}]}"#)?;
+        let current = Project::open(vec![file.clone()])?;
+        let add = |path| FolderChange::plan(&current, 1, 0, vec![(path, None)]);
+        assert!(add(link.clone()).is_err());
+        let next = base.join("next");
+        symlink("web", &next)?;
+        let plan = add(next.clone())?;
+        assert_eq!(plan.project.folders[1].path, base.join("web"));
+        fs::remove_file(&next)?;
+        symlink("docs", &next)?;
+        assert!(plan.validate(&current).is_err());
+        let plan = add(next)?;
+        fs::remove_file(&link)?;
+        symlink("web", &link)?;
+        assert!(plan.persist(&current).is_err());
+        assert_eq!(
+            fs::read_to_string(file)?,
+            r#"{"folders":[{"path":"link"}]}"#
+        );
+        Ok(())
+    }
+}

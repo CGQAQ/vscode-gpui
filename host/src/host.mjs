@@ -7,7 +7,7 @@ import { ExtensionHostMain } from 'vs/workbench/api/common/extensionHostMain.js'
 import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol.js';
 import { MainContext, ExtHostContext } from 'vs/workbench/api/common/extHost.protocol.js';
 import { Emitter } from 'vs/base/common/event.js';
-import { basenameOrAuthority } from 'vs/base/common/resources.js';
+import { createWorkspaceFolders } from './workspace-folders.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { existsSync, promises as fs } from 'node:fs';
 import { resolve } from 'node:path';
@@ -87,7 +87,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['saveAsRequest', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs'];
+    const interactive = ['saveAsRequest', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders'];
     const timer = interactive.includes(message.type) ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });
@@ -122,7 +122,7 @@ const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEd
   saveAsPrompt: target => ui.saveAsPrompt(target),
   openLink: (uri, beside, token) => openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
-const ui = createUI({ ext, request, send, flushOutput, log, workspace, execute, dispatch, extensions: init.extensions.allExtensions });
+const ui = createUI({ ext, request, send, flushOutput, log, workspace: init.workspace, execute, dispatch, extensions: init.extensions.allExtensions });
 const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report, ui });
 const languageModelTools = createLanguageModelTools({ ext, activate, extensions: init.extensions.allExtensions, ui, report });
 const fileDecorations = createFileDecorations({ ext, send, report });
@@ -459,7 +459,18 @@ async function execute(id, args = [], current) {
 
 const search = createSearch({ workspace: init.workspace, configuration, docs, ext });
 const workspaceReady = Promise.withResolvers();
-let folderLocationsRequested = false;
+const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage });
+const watchers = createWatchers({ folders: init.workspace.folders, ext, log });
+const folderChanges = createWorkspaceFolders({
+  workspace: init.workspace, ready: workspaceReady.promise, request, ext, trust,
+  refresh() {
+    search.cancelLocal();
+    debug.cancelReviews();
+    tasks.workspaceChanged();
+    watchers.rebind();
+    return settings.rebind();
+  },
+});
 const services = {
   ...docs.services, ...ui.services,
   MainThreadShare: share.service,
@@ -475,7 +486,7 @@ const services = {
   MainThreadTreeViews: trees.service,
   MainThreadConfiguration: settings.service,
   MainThreadLocalization: createLocalization(init.extensions.allExtensions, init.environment.appLanguage),
-  MainThreadFileSystemEventService: createWatchers({ folders: init.workspace.folders, ext, log }),
+  MainThreadFileSystemEventService: watchers.service,
   MainThreadCustomEditors: custom.service,
   ...notebooks.services,
   MainThreadStorage: storage,
@@ -503,22 +514,10 @@ const services = {
   },
   MainThreadWorkspace: {
     ...search.methods,
-    async $getWorkspaceFolderLocations() {
-      // Subscription can precede $initializeWorkspace. The upstream receiver
-      // attaches locations to existing folder objects and drops unknown URIs.
-      if (folderLocationsRequested) return;
-      folderLocationsRequested = true;
-      await workspaceReady.promise;
-      // Each window has a fixed set of local roots and no alternate provider.
-      // Location names follow the URI even for custom .code-workspace labels.
-      await Promise.all(init.workspace.folders.map(({ uri }) =>
-        ext.ExtHostWorkspace.$acceptWorkspaceFolderLocations([{
-          folder: uri, locations: [{ uri, name: basenameOrAuthority(uri) }],
-        }])));
-    },
+    ...folderChanges.service,
     ...workspaceEncodings({ init, docs, configuration }),
     ...workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report }),
-    ...await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage }),
+    ...trust.service,
     $resolveProxy: () => undefined,
     $loadCertificates: () => [],
   },
@@ -606,6 +605,7 @@ function menuCommand(resolve) {
 }
 
 const events = {
+  workspaceChanged: folderChanges.accept,
   ...docs.events, ...ui.events, ...dataChannels.events,
   languageStatusAction: languageStatus.click,
   timeline: timeline.handle,
@@ -722,6 +722,8 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
+watchers.shutdown();
+settings.stop();
 custom.shutdown();
 share.shutdown();
 openers.shutdown();

@@ -17,7 +17,7 @@ pub(super) enum Picker {
     Encoding(encoding::Menu),
     Eol(eol::Menu),
     Indent(indentation::Menu),
-    TerminalFolder,
+    TerminalFolder(Option<terminals::Id>),
     DebugConsoles(Vec<(String, String, String)>),
     TaskRuns(tasks::Menu),
     OutputChannels(Vec<Option<String>>),
@@ -94,7 +94,7 @@ impl Picker {
             Self::Eol(_) => "Select End of Line Sequence",
             Self::Indent(menu) => menu.prompt(),
             Self::Modes(_) => "Select Language Mode",
-            Self::TerminalFolder => "Select the working directory for the new terminal",
+            Self::TerminalFolder(_) => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
             Self::TaskRuns(menu) => menu.prompt(),
             Self::DebugConsoles(_) => "Select Debug Console",
@@ -163,10 +163,14 @@ impl Workbench {
     pub(super) fn quick_open(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.pick_with_query(Picker::Files, query, window, cx);
         let root = self.workspace.project.clone();
+        let revision = self.folder_changes.revision;
         let index = cx.background_spawn(async move { workspace::list_files(&root) });
         cx.spawn(async move |this, cx| {
             let files = index.await;
             let _ = this.update(cx, |this, cx| {
+                if this.folder_changes.revision != revision {
+                    return;
+                }
                 this.quick_files = files;
                 if matches!(this.picker, Some(Picker::Files)) {
                     this.filter(cx)
@@ -395,7 +399,7 @@ impl Workbench {
                     list.sort_by_key(|c| c.score);
                 }
             }
-            Picker::TerminalFolder => {
+            Picker::TerminalFolder(_) => {
                 let project = &self.workspace.project;
                 for i in terminals::shell_folders(project, self.active_path()) {
                     let folder = &project.folders[i];
@@ -689,9 +693,9 @@ impl Workbench {
                     self.set_selection(self.active, symbol.start, symbol.end, cx);
                 }
             }
-            Picker::TerminalFolder => {
+            Picker::TerminalFolder(parent) => {
                 if let Some(index) = item {
-                    self.open_shell(index, window, cx);
+                    self.create_shell(index, parent, window, cx);
                 }
             }
             Picker::Encoding(menu) => menu.submit(item, self, window, cx),

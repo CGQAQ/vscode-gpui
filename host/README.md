@@ -155,6 +155,8 @@ Use `workspace.openNotebookDocument(type, data?)` to create an untitled notebook
 
 The `workspaceTrust` proposal checks [local resource trust](src/workspace-trust.mjs) against approved workspace roots and the workspace file. Requests for other existing files and directories use a native confirmation. Approval lasts for the current host session. These responses communicate trust to extensions. They do not sandbox extension code or grant workspace trust in Restricted Mode.
 
+`workspace.updateWorkspaceFolders` uses the same [native review](../src/workbench/projects/changes.rs) as Explorer. The original workspace stays active until approval. Successful changes preserve folder identity for retained URIs and notify `onDidChangeWorkspaceFolders`. The running host keeps its storage identifier until restart. A workspace must retain at least one local folder.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

@@ -85,6 +85,27 @@ await build({
         }
         return { loader: 'ts', contents: source.replace(chat, '').replace(interactive, '') };
       });
+      // WorkspaceFolder objects are shared with optimistic edits. On denial
+      // restore retained references as well as clearing the speculative list.
+      // A newer native change can have already superseded the original edit.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostWorkspace\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const clone = 'const newWorkspaceFolders = currentWorkspaceFolders.slice(0);';
+        const accept = 'this.trySetWorkspaceFolders(newWorkspaceFolders);';
+        const reject = 'this._unconfirmedWorkspace = undefined;';
+        const find = 'ExtHostWorkspaceImpl.findFolder(previousUnconfirmedWorkspace || previousConfirmedWorkspace, folderUri, extHostFileSystemInfo)';
+        const body = source.slice(source.indexOf(clone), source.indexOf(accept) + accept.length);
+        if (![clone, accept, find].every(text => source.split(text).length === 2) || body.split(reject).length !== 2) {
+          throw new Error('Review Code - OSS workspace folder edit acknowledgement');
+        }
+        return { loader: 'ts', contents: source
+          .replace(find, find + ' ?? ExtHostWorkspaceImpl.findFolder(previousConfirmedWorkspace, folderUri, extHostFileSystemInfo)')
+          .replace(body, body
+            .replace(clone, 'const original = currentWorkspaceFolders.map(folder => ({ folder, name: folder.name, index: folder.index }));\n' + clone)
+            .replace(reject, 'if (this._unconfirmedWorkspace !== optimistic) return;\n' +
+              'for (const { folder, name, index } of original) { folder.name = name; folder.index = index; }\n' + reject)
+            .replace(accept, accept + '\nconst optimistic = this._unconfirmedWorkspace;')) };
+      });
       // The tool registration RPC only identifies a tool by name. Keep a
       // duplicate from replacing its callback, and bind consent to the exact
       // registration that prepared a request, even across dispose/register.
