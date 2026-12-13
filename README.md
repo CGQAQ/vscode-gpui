@@ -1078,6 +1078,20 @@ Extensions can create, move and delete files alongside text edits. File operatio
 
 The [roadmap](ROADMAP.md) tracks progress and priorities. The [milestone log](CHANGELOG.md) records each release. Use `node scripts/version.mjs --check` to check package and roadmap versions or `node scripts/version.mjs 0.x.0` with a numeric version to update them together. The app prints its version with `--version`.
 
+## Run desktop checks
+
+Build the host with `npm run build --prefix host` after installing its dependencies. In a macOS or Windows desktop session, run the following from this checkout.
+
+```sh
+cargo build --locked --features smoke
+node scripts/desktop-checks.mjs --list
+node scripts/desktop-checks.mjs --report target/desktop.json
+```
+
+**List** prints the plan without opening windows. The next command runs each selected workflow in a separate temporary profile and writes JSON to a new file. Use a fresh output name for each run. Limit the checks with `--area editor,git` or `--probe MOVE_VIEWS,DETACH`. The default timeout is three minutes per workflow. Use `--verbose` for native logs.
+
+Use `--binary` to test a specific smoke-enabled build from this checkout, including a packaged debug binary. The verifier checks the release, executable hash, exit status and expected completion message. It reports skipped and unrun checks. Windows skips Unix shell integration and window routing, and terminal checks have narrower process assertions there. A passing run covers the selected workflows on that machine.
+
 ## Verification
 
 The [coverage report](host/protocol/coverage.md) tracks extension protocol methods. The [native workbench checklist](ROADMAP.md#native-workbench-checklist) tracks workflows that require desktop testing. Run `npm run test:protocol --prefix host` to compare the host with the checked-in inventory. For a release, `npm run record:protocol --prefix host` updates the inventory and records the test results in the roadmap.

@@ -1,0 +1,253 @@
+// Run from a source checkout with a built host and a smoke-enabled binary.
+// The binary loads fixture files from the source tree where it was compiled.
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { machine, release, tmpdir } from 'node:os';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
+import { probes, selection } from './desktop-probes.mjs';
+
+const root = resolve(import.meta.dirname, '..');
+const windows = process.platform === 'win32';
+const usage = [
+  'node scripts/desktop-checks.mjs [--binary FILE] [--area LIST | --probe LIST]',
+  '    [--timeout-ms 180000] [--report NEW.json] [--verbose] [--list]',
+  'Build with cargo build --features smoke and build host/dist first.',
+  'Use --binary to select a smoke build, including a staged bin/code-gpui.exe.',
+  'Areas: ' + [...new Set(probes.map(p => p.area))].join(', '),
+  'Use --list for a headless plan with all probe IDs. It never runs or credits a desktop check.',
+  'Select comma-separated areas or exact IDs, for example --area git,editor or --probe GIT_MERGE.',
+  'JSON goes to stdout. Progress goes to stderr. --verbose also streams native output to stderr.',
+].join('\n');
+
+export function parse(argv) {
+  const result = {
+    binary: resolve(root, process.env.CARGO_TARGET_DIR || 'target', 'debug', windows ? 'code-gpui.exe' : 'code-gpui'),
+    timeoutMs: 180000, areas: [], ids: [], list: false, verbose: false
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    if (flag === '--list') { result.list = true; continue; }
+    if (flag === '--verbose') { result.verbose = true; continue; }
+    const arg = argv[++i];
+    if (!arg || arg.startsWith('--')) throw new Error('Missing value or unsupported option ' + flag);
+    switch (flag) {
+      case '--binary': result.binary = resolve(arg); break;
+      case '--report': result.report = resolve(arg); break;
+      case '--area': result.areas.push(...arg.split(',')); break;
+      case '--probe': result.ids.push(...arg.split(',')); break;
+      case '--timeout-ms':
+        if (!/^\d+$/.test(arg) || +arg < 1000 || +arg > 600000) throw new Error('Timeout must be 1000–600000 ms');
+        result.timeoutMs = +arg;
+        break;
+      default: throw new Error('Unknown option ' + flag);
+    }
+  }
+  return result;
+}
+
+// No inherited probe flags, credentials, Git overrides or Node startup hooks.
+// Keep only platform launch requirements and use a private root even for
+// the app's own temporary workspaces, browser caches and target/smoke images.
+async function environment(dir, flag) {
+  const env = {};
+  for (const key of ['SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT', 'ProgramData', 'ProgramFiles',
+    'ProgramFiles(x86)', 'SystemDrive', 'PROCESSOR_ARCHITECTURE', 'LANG', 'LC_ALL', 'TZ']) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  const [home, temp, profile, config, cache, data] = await Promise.all(
+    ['home', 'tmp', 'profile', 'config', 'cache', 'data'].map(async name => {
+      const path = join(dir, name);
+      await mkdir(path);
+      return path;
+    }));
+  Object.assign(env, {
+    PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter),
+    HOME: home, USERPROFILE: home, TMPDIR: temp, TMP: temp, TEMP: temp,
+    XDG_CONFIG_HOME: config, XDG_CACHE_HOME: cache, XDG_DATA_HOME: data,
+    CODE_GPUI_DATA_DIR: profile, CODE_GPUI_NODE: process.execPath,
+  });
+  if (windows) Object.assign(env, { APPDATA: config, LOCALAPPDATA: data });
+  else Object.assign(env, { SHELL: '/bin/bash', ZDOTDIR: home });
+  if (flag) env[flag] = '1';
+  return env;
+}
+
+function terminate(child) {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  if (windows) {
+    const kill = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+    const result = spawnSync(kill, ['/PID', String(child.pid), '/T', '/F'],
+      { stdio: 'ignore', windowsHide: true, timeout: 5000 });
+    if (result.status === 0) return;
+  } else {
+    try { process.kill(-child.pid, 'SIGKILL'); return; } catch { /* exited or no group */ }
+  }
+  child.kill('SIGKILL');
+}
+
+export async function isolated(binary, args, { timeoutMs, signal, verbose, flag }) {
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'gpui-'));
+  try {
+    const env = await environment(dir, flag);
+    signal?.throwIfAborted();
+    return await new Promise((resolveRun, reject) => {
+      const child = spawn(binary, args, { env, cwd: dir, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });
+      const data = { stdout: '', stderr: '' };
+      let reason, deadline;
+      const stop = message => {
+        if (reason) return;
+        reason = message;
+        deadline = setTimeout(() => {
+          child.unref();
+          reject(new Error('Native process did not acknowledge termination.'));
+        }, 5000);
+        terminate(child);
+        // A descendant can hold a pipe open after the editor has exited.
+        child.stdout.destroy();
+        child.stderr.destroy();
+      };
+      const cancel = () => stop('interrupted');
+      signal?.addEventListener('abort', cancel, { once: true });
+      const timer = setTimeout(() => stop('timeout'), timeoutMs);
+      for (const stream of ['stdout', 'stderr']) {
+        child[stream].setEncoding('utf8').on('data', chunk => {
+          if (verbose) process.stderr.write(chunk);
+          if (data[stream].length + chunk.length > 1024 * 1024) stop('output limit exceeded');
+          else data[stream] += chunk;
+        });
+      }
+      child.on('error', reject);
+      child.once('close', (code, signalName) => {
+        clearTimeout(timer);
+        clearTimeout(deadline);
+        signal?.removeEventListener('abort', cancel);
+        resolveRun({ ...data, code, signal: signalName, reason });
+      });
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}
+
+const markers = new Set(probes.map(p => p.marker));
+export function evaluate(row, result) {
+  if (result.reason) return result.reason;
+  if (result.signal || result.code !== 0) return 'native process failed';
+  const lines = stream => result[stream].split(/\r?\n/);
+  if (lines('stderr').some(line => /panicked at|Workbench smoke test failed/.test(line))) return 'native assertion failed';
+  const matches = ['stdout', 'stderr'].flatMap(stream =>
+    lines(stream).filter(line => markers.has(line)).map(line => ({ stream, line })));
+  if (matches.length !== 1 || matches[0].line !== row.marker || matches[0].stream !== row.stream) {
+    return 'missing, duplicate or unexpected completion line';
+  }
+}
+
+// A package name, a script or a --version response alone is not native evidence.
+async function identify(binary) {
+  let format;
+  const hash = createHash('sha256');
+  for await (const block of createReadStream(binary)) {
+    format ??= block.subarray(0, 4).toString('hex');
+    hash.update(block);
+  }
+  if (windows ? !format?.startsWith('4d5a') : !['cffaedfe', 'cafebabe', 'cafebabf'].includes(format)) {
+    throw new Error('Expected a native Code GPUI executable.');
+  }
+  return { name: basename(binary), sha256: hash.digest('hex') };
+}
+
+export function totals(mode, checks) {
+  const count = status => checks.filter(c => c.status === status).length;
+  const desktop = mode === 'desktop';
+  const passed = desktop ? checks.filter(c => c.status === 'passed' && c.launched).length : 0;
+  const failed = desktop ? checks.filter(c => c.status === 'failed' && c.launched).length : 0;
+  const skipped = count('skipped');
+  const unrun = checks.length - passed - failed - skipped;
+  return {
+    selected: checks.length, passed, failed, skipped, unrun,
+    desktopRuns: desktop ? checks.filter(c => c.launched).length : 0,
+    verified: desktop && passed > 0 && !failed && !unrun
+  };
+}
+
+export async function execute(checks, invoke, completed = () => {}) {
+  for (const row of checks) {
+    if (row.skip) continue;
+    const start = performance.now();
+    const result = await invoke(row);
+    row.durationMs = Math.round(performance.now() - start);
+    row.launched = true;
+    row.exitCode = result.code;
+    row.signal = result.signal;
+    row.error = evaluate(row, result);
+    row.status = row.error ? 'failed' : 'passed';
+    completed(row);
+  }
+}
+
+async function run(options, signal) {
+  const checks = selection(process.platform, options.areas, options.ids);
+  const cargo = await readFile(join(root, 'Cargo.toml'), 'utf8');
+  const version = cargo.match(/^version = "([^"]+)"/m)?.[1];
+  if (!version) throw new Error('Cannot determine the workspace release.');
+  const summary = {
+    schema: 1, mode: options.list ? 'plan' : 'desktop', platform: process.platform,
+    machine: machine(), osRelease: release(), node: process.version, workspaceRelease: version,
+    startedAt: new Date().toISOString(), timeoutMs: options.timeoutMs, checks
+  };
+  const started = performance.now();
+  if (!options.list) {
+    try {
+      if (!['darwin', 'win32'].includes(process.platform)) throw new Error('Desktop checks require macOS or Windows.');
+      if (!checks.some(row => !row.skip)) throw new Error('No runnable probes selected.');
+      const binary = await realpath(options.binary);
+      summary.binary = await identify(binary);
+      const config = { timeoutMs: options.timeoutMs, signal, verbose: options.verbose };
+      const preflight = await isolated(binary, ['--version'], config);
+      if (preflight.code || preflight.reason || preflight.signal) throw new Error('Native version check failed.');
+      summary.binary.release = preflight.stdout.trim().match(/^Code GPUI (\d+\.\d+\.\d+)$/)?.[1] ?? null;
+      if (summary.binary.release !== version) throw new Error('Native release does not match Cargo.toml.');
+      await execute(checks, async row => {
+        signal.throwIfAborted();
+        console.error('Checking ' + row.id);
+        return isolated(binary, ['--smoke-test'], { ...config, flag: row.flag });
+      }, row => console.error(row.id + ' ' + row.status + (row.error ? ' (' + row.error + ')' : '')));
+      signal.throwIfAborted();
+      if ((await identify(binary)).sha256 !== summary.binary.sha256) throw new Error('Native executable changed during verification.');
+      signal.throwIfAborted();
+    } catch (error) {
+      summary.error = signal.aborted ? 'interrupted' : (error.code || error.message);
+    }
+    for (const row of checks) if (row.status === 'pending') row.status = 'unrun';
+  }
+  summary.durationMs = Math.round(performance.now() - started);
+  Object.assign(summary, totals(summary.mode, checks));
+  if (summary.error) summary.verified = false;
+  return summary;
+}
+
+if (import.meta.main) {
+  if (process.argv[2] === '--help') console.log(usage);
+  else {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    process.on('SIGINT', cancel);
+    process.on('SIGTERM', cancel);
+    try {
+      const options = parse(process.argv.slice(2));
+      const report = await run(options, controller.signal);
+      const json = JSON.stringify(report, null, 2) + '\n';
+      process.stdout.write(json);
+      if (options.report) await writeFile(options.report, json, { flag: 'wx' });
+      if (!options.list && !report.verified) process.exitCode = 1;
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    } finally {
+      process.off('SIGINT', cancel);
+      process.off('SIGTERM', cancel);
+    }
+  }
+}

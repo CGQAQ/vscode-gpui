@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.327.0
+
+Add a repeatable native desktop verifier for ten workbench areas with isolated profiles, strict completion checks and a JSON report for each platform.
+
 ## 0.326.0
 
 Group related rename conflicts using Git’s merge base and index. Confirm removal of a destination separately and stop if either file or the merge changes.

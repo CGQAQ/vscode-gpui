@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.326.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.327.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Run named workflows with isolated profiles and a platform-specific results report.
+**Next up** · Edit simple lists, typed object properties and common exclusion maps. Preserve unsupported fields.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.326.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.327.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
@@ -42,12 +42,13 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Desktop checks** — Run named workflows with isolated profiles and a platform-specific results report.
-2. **Structured settings** — Edit simple lists, typed object properties and common exclusion maps. Preserve unsupported fields.
-3. **Editor navigation** — Follow a diagnostic in wrapped and folded code, apply a fix and verify sticky headers and minimap markers.
+1. **Structured settings** — Edit simple lists, typed object properties and common exclusion maps. Preserve unsupported fields.
+2. **Editor navigation** — Follow a diagnostic in wrapped and folded code, apply a fix and verify sticky headers and minimap markers.
+3. **Desktop compatibility** — Check packaged startup, webviews, input, restoration and task termination on Windows.
 
 ## Recent milestones
 
+- [x] **0.327** · [Run native desktop checks](README.md#run-desktop-checks) across ten workbench areas with clean profiles, a per-run binary hash and a report of completed, failed, skipped and unrun workflows.
 - [x] **0.326** · [Review related rename conflicts](README.md#resolve-a-rename-conflict) together. Keep both destinations or approve removal of one after checking the index and working files.
 - [x] **0.325** · [Use extension syntax rules in built-in languages](README.md#use-a-language-grammar). Highlight injected patterns while keeping native colors elsewhere and giving semantic providers priority.
 - [x] **0.324** · [Move built-in views](README.md#move-a-built-in-view) to either side bar. Keep the current search text, keyboard focus, view state and saved layout alongside extension views.
@@ -176,9 +177,11 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Extensions and webviews](src/webview.rs) | Broaden browser-worker compatibility. Verify profile switches, grouped updates and offline restores on Windows. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
 | [Launch and recovery](src/main.rs) | Implement Windows window reuse. Track history across external renames and bulk edits. Verify CLI merge and Explorer history on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
-For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. The [Windows package checks](scripts/package-windows.test.mjs) use fixtures. Native Windows verification remains open.
+Use the [desktop verifier](README.md#run-desktop-checks) to repeat selected workflows in each area. Check keyboard-only operation and accessible labels as well. Test the packaged app on both supported desktop platforms. The [Windows package checks](scripts/package-windows.test.mjs) use fixtures. Native Windows verification remains open.
 
 ### Latest verification
+
+**0.327.0 on macOS arm64** passed all 34 [desktop workflows](scripts/desktop-probes.mjs) across the ten areas above. The verifier launched the smoke build with a fresh profile for each workflow and recorded its exit status and completion message. All nine verifier tests, 693 offline Rust tests and 1,332 host tests passed. Two Windows tests were skipped.
 
 **0.321.0 packaging** passed five [portable folder tests](scripts/package-windows.test.mjs) on macOS. The host and grammar worker ran with an empty PATH in both layouts using macOS Node. The ad hoc signed macOS app also passed signature verification and 15 command-line checks. Native Windows binaries, startup and UI still need a Windows machine.
 
