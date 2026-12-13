@@ -7,6 +7,7 @@ import { ExtensionHostMain } from 'vs/workbench/api/common/extensionHostMain.js'
 import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol.js';
 import { MainContext, ExtHostContext } from 'vs/workbench/api/common/extHost.protocol.js';
 import { Emitter } from 'vs/base/common/event.js';
+import { basenameOrAuthority } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { existsSync, promises as fs } from 'node:fs';
 import { resolve } from 'node:path';
@@ -454,6 +455,8 @@ async function execute(id, args = [], current) {
 }
 
 const search = createSearch({ workspace: init.workspace, configuration, docs, ext });
+const workspaceReady = Promise.withResolvers();
+let folderLocationsRequested = false;
 const services = {
   ...docs.services, ...ui.services,
   MainThreadShare: share.service,
@@ -497,6 +500,19 @@ const services = {
   },
   MainThreadWorkspace: {
     ...search.methods,
+    async $getWorkspaceFolderLocations() {
+      // Subscription can precede $initializeWorkspace. The upstream receiver
+      // attaches locations to existing folder objects and drops unknown URIs.
+      if (folderLocationsRequested) return;
+      folderLocationsRequested = true;
+      await workspaceReady.promise;
+      // Each window has a fixed set of local roots and no alternate provider.
+      // Location names follow the URI even for custom .code-workspace labels.
+      await Promise.all(init.workspace.folders.map(({ uri }) =>
+        ext.ExtHostWorkspace.$acceptWorkspaceFolderLocations([{
+          folder: uri, locations: [{ uri, name: basenameOrAuthority(uri) }],
+        }])));
+    },
     ...workspaceEncodings({ init, docs, configuration }),
     ...workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report }),
     $isResourceTrusted: () => true,
@@ -564,6 +580,7 @@ const profile = { profileName: 'Default', path: shell, isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace(init.workspace, 1, true);
+workspaceReady.resolve();
 send({ type: 'ready', extensions: info, inactive, builtinCommands, icons, languages: [...languages],
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets') });
 menus.refresh();

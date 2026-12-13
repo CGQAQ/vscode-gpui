@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.253.0
+
+Publish primary workspace folder locations on demand for single-folder and named multi-root projects, preserving folder identity and root labels.
+
 ## 0.252.0
 
 Add extension-provided Share actions and HTTP(S) link handlers. Match the editor selection to providers, cancel stale choices and preserve explicit clipboard and browser prompts.
