@@ -36,6 +36,25 @@ impl Workbench {
             return view.px(px(14.)).child("Extensions are disabled. Reopen without --disable-extensions to load or install extensions.");
         }
 
+        if self.gallery.review_profile || self.gallery.profile.name().is_some() {
+            let label = if self.gallery.review_profile {
+                "Review Extension Profile…".to_owned()
+            } else {
+                format!("Profile · {}", self.gallery.profile.name().unwrap())
+            };
+            view = view.child(
+                div()
+                    .id("current-extension-profile")
+                    .mx(px(12.))
+                    .mb(px(5.))
+                    .truncate()
+                    .cursor_pointer()
+                    .text_color(rgb(colors.link))
+                    .child(label)
+                    .on_click(cx.listener(|app, _, w, cx| app.choose_extension_profile(w, cx))),
+            );
+        }
+
         let term = self.gallery.term(cx);
         view = view.child(
             div().mx(px(12.)).mb(px(5.)).flex_shrink_0().child(
@@ -476,7 +495,11 @@ impl Workbench {
         let mut list = col().pt(px(4.));
         if !self.installed.is_empty() {
             list = list.child(section(
-                "INSTALLED FOR WORKSPACE",
+                if self.gallery.profile.name().is_some() {
+                    "INSTALLED IN PROFILE"
+                } else {
+                    "INSTALLED FOR WORKSPACE"
+                },
                 self.installed.len(),
                 colors,
             ));
@@ -526,9 +549,22 @@ impl Workbench {
             .border_t_1()
             .border_color(rgb(colors.border));
         for (id, title, glyph) in [
-            ("install", "Install VSIX for Workspace…", DOWNLOAD),
+            (
+                "install",
+                if self.gallery.profile.name().is_some() {
+                    "Install VSIX for Profile…"
+                } else {
+                    "Install VSIX for Workspace…"
+                },
+                DOWNLOAD,
+            ),
             ("vsix", "Load from VSIX…", icons::FILE),
             ("load", "Load Extension Directory…", icons::FOLDER_OPENED),
+            (
+                installs::PROFILES,
+                "Switch Extension Profile…",
+                icons::EXTENSIONS,
+            ),
         ] {
             local = local.child(
                 row()

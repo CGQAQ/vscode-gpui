@@ -4,7 +4,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 pub type Disabled = BTreeSet<String>;
-const FILE: &str = "disabled.json";
+pub(super) const FILE: &str = "disabled.json";
 const MAX_BYTES: u64 = 64 * 1024;
 
 pub fn read(dir: &Path) -> Result<Disabled> {

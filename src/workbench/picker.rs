@@ -7,6 +7,8 @@ pub(super) enum Picker {
     Recent,
     LocalHistory(Vec<local_history::Entry>),
     Versions(Box<installs::VersionMenu>),
+    ExtensionProfiles(Vec<String>),
+    NewExtensionProfile(bool),
     Transfer(Box<explorer::Review>),
     Repositories(Vec<usize>),
     GitStashes(Box<source_control::GitPlan>),
@@ -129,6 +131,8 @@ impl Picker {
             Self::Transfer(review) => review.prompt(),
             Self::LocalHistory(_) => "Search local history by file or date to compare and restore",
             Self::Versions(menu) => &menu.prompt,
+            Self::ExtensionProfiles(_) => "Select an extension profile for this workspace",
+            Self::NewExtensionProfile(_) => "Enter a new extension profile name",
             Self::Recent => "Search recently opened files, folders and workspaces",
             Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
             Self::DocumentSymbols { .. } => "Go to Symbol in Editor",
@@ -349,6 +353,35 @@ impl Workbench {
             Picker::Editors(editors) => editors.choices(self, add),
             Picker::Transfer(review) => review.choices(&self.workspace, add),
             Picker::Versions(menu) => menu.choices(add),
+            Picker::ExtensionProfiles(names) => {
+                let active = self.gallery.profile.name();
+                add(
+                    0,
+                    crate::installed::profiles::DEFAULT,
+                    if active.is_none() {
+                        "Current"
+                    } else {
+                        "Original installations"
+                    },
+                );
+                add(
+                    1,
+                    "Create from Current Extensions…",
+                    "Copy packages and enablement",
+                );
+                add(2, "Create Empty Extension Profile…", "");
+                for (i, name) in names.iter().enumerate() {
+                    add(
+                        i + 3,
+                        name,
+                        if active == Some(name.as_str()) {
+                            "Current · Review packages"
+                        } else {
+                            "Named profile"
+                        },
+                    );
+                }
+            }
             Picker::LocalHistory(entries) => {
                 for (index, entry) in entries.iter().enumerate() {
                     let path = self.workspace.project.relative(&entry.path);
@@ -782,6 +815,31 @@ impl Workbench {
                 if let Some(index) = item {
                     menu.choose(self, index, query.to_string(), window, cx);
                 }
+            }
+            Picker::ExtensionProfiles(names) => {
+                use crate::installed::profiles::Source;
+                match item {
+                    Some(0) => self.review_profile(Source::Workspace, window, cx),
+                    Some(choice @ (1 | 2)) => {
+                        self.pick(Picker::NewExtensionProfile(choice == 1), window, cx)
+                    }
+                    Some(i) => {
+                        if let Some(name) = names.get(i - 3) {
+                            self.review_profile(Source::Named(name.clone()), window, cx)
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Picker::NewExtensionProfile(copy) => {
+                self.review_profile(
+                    crate::installed::profiles::Source::Create {
+                        name: query.trim().to_owned(),
+                        copy,
+                    },
+                    window,
+                    cx,
+                );
             }
             Picker::LocalHistory(entries) => {
                 if let Some(entry) = item.and_then(|index| entries.get(index)) {

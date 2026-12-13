@@ -4,6 +4,7 @@ pub mod changelog;
 pub mod details;
 pub mod enablement;
 pub mod plan;
+pub mod profiles;
 
 use crate::vsix;
 use anyhow::{Context, Result, ensure};

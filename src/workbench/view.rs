@@ -3109,6 +3109,7 @@ impl Workbench {
             picker,
             Picker::Line
                 | Picker::NewBranch(_)
+                | Picker::NewExtensionProfile(_)
                 | Picker::Breakpoint(_)
                 | Picker::Debug(_)
                 | Picker::Extension { items: None, .. }

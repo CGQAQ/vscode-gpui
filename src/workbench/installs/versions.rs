@@ -114,6 +114,7 @@ impl Workbench {
     ) {
         let id = listing.id.clone();
         let project = self.workspace.project.clone();
+        let profile = self.gallery.profile.clone();
         let installed = self.installed_package(&id).cloned();
         let current = self.local_info(&id).map(|e| e.version.clone());
         let prefix = format!("Install Another Version of {id}");
@@ -126,7 +127,11 @@ impl Workbench {
                 Some(versions) => versions,
                 None => Versions {
                     catalog: Catalog::new(),
-                    target: VersionTarget::capture(&project.profile()?, &id, installed.as_deref())?,
+                    target: VersionTarget::capture(
+                        &profile.checked_dir(&project.profile()?)?,
+                        &id,
+                        installed.as_deref(),
+                    )?,
                 },
             };
             ensure!(

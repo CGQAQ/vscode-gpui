@@ -16,6 +16,7 @@ pub(in crate::workbench) struct FolderChanges {
 #[derive(PartialEq)]
 struct Target {
     profile: PathBuf,
+    extensions: installed::profiles::Selection,
     installed: Vec<PathBuf>,
     disabled: installed::enablement::Disabled,
 }
@@ -23,17 +24,20 @@ struct Target {
 impl Target {
     fn read(project: &Project, disabled: bool) -> Result<Self> {
         let profile = project.profile()?;
+        let extensions = if disabled {
+            Default::default()
+        } else {
+            installed::profiles::Selection::read(&profile)?
+        };
+        let (installed, disabled) = if disabled {
+            (vec![], Default::default())
+        } else {
+            extensions.inventory(&profile)?
+        };
         Ok(Self {
-            installed: if disabled {
-                vec![]
-            } else {
-                installed::list(&profile)?
-            },
-            disabled: if disabled {
-                Default::default()
-            } else {
-                installed::enablement::read(&profile)?
-            },
+            installed,
+            disabled,
+            extensions,
             profile,
         })
     }
@@ -269,6 +273,8 @@ impl Workbench {
         self.folder_changes.revision += 1;
         self.move_trust(&target.profile);
         self.installed = target.installed;
+        self.gallery.profile = target.extensions;
+        self.gallery.review_profile = false;
         self.gallery.disabled = target.disabled;
         self.remap_git_folders(&plan.project, w, cx);
         self.workspace.replace_project(plan.project);
@@ -292,6 +298,8 @@ impl Workbench {
                     | Picker::Repositories(_)
                     | Picker::GitStashes(_)
                     | Picker::Versions(_)
+                    | Picker::ExtensionProfiles(_)
+                    | Picker::NewExtensionProfile(_)
                     | Picker::Branches { .. }
             )
         ) {

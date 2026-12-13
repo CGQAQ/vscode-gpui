@@ -55,9 +55,9 @@ Each invocation starts a new workbench. Closing one split of a requested file ke
 3. Click **Install** in the list or the preview. Check the publisher, version, source and workspace, then choose **Install for Workspace** if you trust the extension.
 4. Press **Esc** in the search box to see installed extensions. Click **Uninstall** to remove one. For an installed package, choose **Check for Updates** and then **Update** on a newer listing. You can also install a newer local VSIX directly.
 
-Type **@** for local filters. Use `@installed` for workspace packages, `@enabled` for loaded extensions including session extensions, `@disabled` for disabled or blocked extensions and `@recommended` for workspace suggestions. Add words to narrow the list by name and identifier. For example, `@installed clangd` searches locally. Press **Enter** to preview the first local match or look up the first recommendation on Open VSX. Plain searches and `@id:publisher.name` use Open VSX.
+Type **@** for local filters. Use `@installed` for packages in the active extension profile, `@enabled` for loaded extensions including session extensions, `@disabled` for disabled or blocked extensions and `@recommended` for workspace suggestions. Add words to narrow the list by name and identifier. For example, `@installed clangd` searches locally. Press **Enter** to preview the first local match or look up the first recommendation on Open VSX. Plain searches and `@id:publisher.name` use Open VSX.
 
-Choose **Disable** on an installed extension or its details page to stop loading it for this workspace. Confirm the extension host restart. The package and settings stay in place, including through updates. Extensions that require it are also suspended. Choose **Enable** to restore it. Other windows pick up the change when their extension hosts restart.
+Choose **Disable** on an installed extension or its details page to stop loading it in the selected extension profile. Confirm the extension host restart. The package and settings stay in place, including through updates. Extensions that require it are also suspended. Choose **Enable** to restore it. Other windows using a named profile must review its changed set on restart.
 
 Required extension dependencies are resolved in batches. Approve the IDs before downloading from Open VSX, then review the full package set. The installer waits for the host to report the expected versions before replacing your old copy. This checks registration. Some features can still fail when activated.
 
@@ -76,6 +76,14 @@ Opening a preview does not install or activate the extension. For search results
 Installed extensions live in the Code GPUI profile and load automatically when this folder reopens. Start with `--disable-extensions` to skip them. Moving a workspace or replacing its directory may require reinstalling.
 
 Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save binary editors or wait for their backups, and stop tasks or debugging before changing extensions. With no user extensions, a task or a saved JavaScript or TypeScript file starts the host on demand.
+
+### Share an extension profile
+
+In a trusted workspace, run **Extensions: Switch Extension Profile…**. Choose **Create Empty Extension Profile…** or **Create from Current Extensions…** and give the profile a name. Review the packages and disabled extensions, then choose **Approve and Switch**. In another trusted workspace, select the same name to use that set. Select **Workspace Only** to return to the workspace’s original installation.
+
+Installing, updating, disabling or uninstalling in a named profile changes its shared package set. Other running hosts keep their current versions. Each workspace must approve the changed set before loading it again. Code GPUI checks IDs, versions, SHA-256 hashes and disabled IDs, including changes to an archive whose version stayed the same.
+
+A profile shares installed VSIX packages and enablement. Session extensions, trust, history and settings stay where they are. Existing global extension storage and credential access are unchanged. Switching restarts the extension host. A newly created profile can remain available for another attempt if startup fails.
 
 ### Install another extension version
 

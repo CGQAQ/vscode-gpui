@@ -135,6 +135,45 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                 assert_eq!(buttons[1], PromptButton::new(action));
                 n % 2
             }
+            (None, n) if std::env::var_os("CODE_GPUI_EXTENSION_PROFILES_PROBE").is_some() => {
+                assert!(buttons[0].is_cancel());
+                let expected = match n {
+                    0 | 1 | 4 | 6 => {
+                        assert_eq!(text, "Use extension profile “Review”?");
+                        let message = detail.unwrap();
+                        assert!(
+                            message.contains("local.profile-test 1.0.0")
+                                && message.contains("SHA-256 ")
+                                && message.contains("run code as your user")
+                        );
+                        if n == 4 {
+                            assert!(message.contains("· Disabled"));
+                        }
+                        "Approve and Switch"
+                    }
+                    2 => {
+                        assert_eq!(
+                            text,
+                            "Disable local.profile-test for extension profile “Review”?"
+                        );
+                        "Disable"
+                    }
+                    3 | 7 => {
+                        assert_eq!(text, "Use extension profile “Workspace Only”?");
+                        "Approve and Switch"
+                    }
+                    5 => {
+                        assert_eq!(
+                            text,
+                            "Enable local.profile-test for extension profile “Review”?"
+                        );
+                        "Enable"
+                    }
+                    _ => panic!("Unexpected profile prompt {text}"),
+                };
+                assert_eq!(buttons[1], PromptButton::new(expected));
+                usize::from(n > 0)
+            }
             (None, n) if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() => {
                 let info = detail.unwrap();
                 let action = match n {

@@ -47,6 +47,7 @@ struct Package {
     staged: Staged,
     source: String,
     stamp: Stamp,
+    hash: String,
 }
 
 /// Only a choice in Install Another Version can replace a newer package.
@@ -304,16 +305,42 @@ impl Plan {
         self.required.insert(id.clone(), package.version.clone());
         self.graph.insert(id, package.dependencies.clone());
         let stamp = stamp(package.file.path())?;
+        let hash = profiles::digest(package.file.path(), io::sink())?;
         self.packages.push(Package {
             staged: package,
             source,
             stamp,
+            hash,
         });
         Ok(())
     }
 
     pub fn root(&self) -> &Staged {
         &self.packages[0].staged
+    }
+
+    pub fn candidate(
+        &self,
+        workspace: &Path,
+        active: &profiles::Selection,
+    ) -> Result<profiles::Selection> {
+        ensure!(
+            active.checked_dir(workspace)? == self.dir,
+            "The selected profile changed during installation."
+        );
+        let mut next = active.clone();
+        if let Some(snapshot) = next.approved_mut() {
+            for package in &self.packages {
+                snapshot.packages.insert(
+                    package.staged.id.clone(),
+                    profiles::Package {
+                        version: package.staged.version.clone(),
+                        hash: package.hash.clone(),
+                    },
+                );
+            }
+        }
+        Ok(next)
     }
 
     // Read manifests from verified archives, including installed requirements.

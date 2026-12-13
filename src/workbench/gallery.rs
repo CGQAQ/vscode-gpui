@@ -6,6 +6,8 @@ use crate::registry::{self, Listing};
 pub(super) use filter::ExtensionFilter;
 
 pub(super) struct Gallery {
+    pub profile: crate::installed::profiles::Selection,
+    pub review_profile: bool,
     pub disabled: crate::installed::enablement::Disabled,
     pub inactive: Vec<host::Extension>,
     pub query: Entity<InputState>,
@@ -35,6 +37,8 @@ impl Gallery {
         )
         .detach();
         Self {
+            profile: Default::default(),
+            review_profile: false,
             disabled: Default::default(),
             inactive: vec![],
             query,
@@ -161,7 +165,10 @@ impl Workbench {
 
     pub(super) fn disabled_reason(&self, id: &str) -> Option<String> {
         if self.explicitly_disabled(id) {
-            return Some("Disabled for workspace".into());
+            return Some(self.gallery.profile.name().map_or_else(
+                || "Disabled for workspace".into(),
+                |name| format!("Disabled in {name}"),
+            ));
         }
         let dependency = self
             .gallery

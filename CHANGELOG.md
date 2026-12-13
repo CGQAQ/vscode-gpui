@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.317.0
+
+Choose a named extension profile or restore workspace-only packages. Verify approved contents before each launch and require new approval for changes made in another workspace.
+
 ## 0.316.0
 
 Review compatible Open VSX updates as a group. Preserve disabled extensions and restore installed packages when a replacement fails. Exercise the packaged TextMate worker with an injected grammar.

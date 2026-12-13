@@ -83,7 +83,7 @@ fn archived(zip: &mut ZipArchive<File>, name: &str, limit: u64) -> Result<String
 }
 
 pub(super) fn manifest(path: &Path) -> Result<super::Manifest> {
-    let mut zip = ZipArchive::new(File::open(path)?)?;
+    let mut zip = package_archive(path)?.context("Expected an installed VSIX")?;
     let raw = archived(&mut zip, "extension/package.json", MANIFEST_LIMIT)?;
     Ok(serde_json::from_str(raw.trim_start_matches('\u{feff}'))?)
 }

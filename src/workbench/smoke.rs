@@ -434,6 +434,11 @@ pub(crate) fn run(cx: &mut App) {
         modal::install(cx);
         bulk_probe::registry(&root);
     }
+    if std::env::var_os("CODE_GPUI_EXTENSION_PROFILES_PROBE").is_some() {
+        launch.extensions.clear();
+        modal::install(cx);
+        extension_profiles::setup(&root);
+    }
     if std::env::var_os("CODE_GPUI_EDITOR_ACTIONS_PROBE").is_some() {
         launch.extensions = vec![
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-actions-fixture"),
@@ -1136,6 +1141,8 @@ mod edit_sequence_probe;
 mod excludes_probe;
 #[path = "smoke/explorer_selection.rs"]
 mod explorer_selection;
+#[path = "smoke/extension_profiles.rs"]
+mod extension_profiles;
 #[path = "smoke/git_actions.rs"]
 mod git_actions_probe;
 #[path = "smoke/git_merge.rs"]
@@ -1508,6 +1515,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() {
         bulk_probe::exercise(&view, cx, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_PROFILES_PROBE").is_some() {
+        extension_profiles::exercise(&view, &root, cx, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_SETTINGS_PROBE").is_some() {

@@ -35,6 +35,12 @@ impl Plan {
     ) -> Result<Vec<PathBuf>> {
         let _lock = lock(&self.dir)?;
         self.check()?;
+        for package in &self.packages {
+            ensure!(
+                profiles::digest(package.staged.file.path(), io::sink())? == package.hash,
+                "The staged VSIX changed after review"
+            );
+        }
         ensure!(self.missing()?.is_empty(), "Unresolved dependencies");
         for (id, version) in &self.required {
             ensure!(

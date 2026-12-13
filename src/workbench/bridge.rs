@@ -166,34 +166,47 @@ impl Workbench {
     }
 
     pub(super) fn start_host(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.start_verified_host(None, window, cx)
+    }
+
+    pub(super) fn start_verified_host(
+        &mut self,
+        trial: Option<&crate::installed::profiles::Snapshot>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if !self.can_restart_host(cx) {
             return false;
         }
-        let paths = self
-            .extension_paths
-            .iter()
-            .chain(&self.installed)
-            .filter(|_| !self.disable_extensions)
-            .cloned()
-            .collect::<Vec<_>>();
-        // Another window may have changed enablement since the last launch.
-        // Never fall back to loading everything on a malformed profile.
-        let disabled = match self
-            .workspace
-            .project
-            .profile()
-            .and_then(|dir| crate::installed::enablement::read(&dir))
-        {
-            Ok(ids) => ids,
-            Err(e) => {
-                self.message(
-                    "error",
-                    format!("Cannot read extension preferences. {e:#}"),
-                    cx,
-                );
-                return false;
+        let mut paths = Vec::new();
+        let (disabled, copies) = if self.disable_extensions {
+            (Default::default(), None)
+        } else {
+            paths.extend(self.extension_paths.iter().cloned());
+            match self.workspace.project.profile().and_then(|workspace| {
+                self.gallery
+                    .profile
+                    .launch(&workspace, &self.installed, trial)
+            }) {
+                Ok(launch) => launch,
+                Err(e) => {
+                    if self.gallery.profile.name().is_some() {
+                        self.gallery.review_profile = true;
+                    }
+                    self.message(
+                        "error",
+                        format!("Cannot load the extension profile. {e:#}"),
+                        cx,
+                    );
+                    return false;
+                }
             }
         };
+        if let Some(files) = &copies {
+            paths.extend(files.iter().map(|file| file.path().to_owned()));
+        } else if !self.disable_extensions {
+            paths.extend(self.installed.iter().cloned());
+        }
         let (host, events) = match Host::start(
             &self.workspace,
             &paths,

@@ -5,13 +5,16 @@ use crate::{
 };
 use anyhow::{Context as _, Result, ensure};
 use std::collections::BTreeSet;
+mod profiles;
 mod versions;
+pub(super) use profiles::PROFILES;
 pub(super) use versions::VersionMenu;
 
 pub(super) const UPDATE_ALL: &str = "workbench.extensions.action.updateAllExtensions";
 
 pub(super) struct PendingInstall {
     plan: Plan,
+    next: installed::profiles::Selection,
     _timeout: Task<()>,
 }
 
@@ -120,7 +123,10 @@ impl Workbench {
         if self.installed.is_empty() {
             self.message(
                 "info",
-                "No extensions are installed for this workspace.",
+                format!(
+                    "No extensions are installed for {}.",
+                    self.gallery.profile.scope()
+                ),
                 cx,
             );
             return;
@@ -152,7 +158,7 @@ impl Workbench {
             return;
         }
         self.prepare_install(
-            "workspace extensions".into(),
+            format!("extensions for {}", self.gallery.profile.scope()),
             Some(ids),
             move |dir, paths, session| Plan::updates(dir, paths, session, &disabled),
             window,
@@ -192,6 +198,9 @@ impl Workbench {
         self.gallery.installing = Some(label);
         cx.notify();
         let project = self.workspace.project.clone();
+        let profile = self.gallery.profile.clone();
+        let named = profile.name().is_some();
+        let scope = profile.scope();
         let workspace = project.description();
         let paths = self.installed.clone();
         let session = self
@@ -204,7 +213,7 @@ impl Workbench {
         let session_paths = self.extension_paths.clone();
         let prompt = update_ids.map(|ids| {
             let detail = format!(
-                "Code GPUI will send these workspace extension IDs to Open VSX and download \
+                "Code GPUI will send these extension IDs from {scope} to Open VSX and download \
                  newer compatible stable versions for review. Disabled extensions stay disabled. \
                  Nothing is installed until you approve the complete list.\n\n{ids}"
             );
@@ -222,7 +231,7 @@ impl Workbench {
                     return Ok(None);
                 }
                 let scan = cx.background_spawn(async move {
-                    let dir = project.profile()?;
+                    let dir = profile.checked_dir(&project.profile()?)?;
                     let Some(mut plan) = prepare(&dir, &paths, session)? else {
                         return Ok::<_, anyhow::Error>(None);
                     };
@@ -280,26 +289,28 @@ impl Workbench {
                         .await?;
                 }
                 let root = plan.root();
-                let (title, action) = if plan.update_count() > 1 {
-                    (
-                        format!("Update {} workspace extensions?", plan.update_count()),
-                        "Update All for Workspace",
-                    )
-                } else if let Some(version) = plan.previous() {
-                    let (verb, button) = if installed::plan::newer(version, &root.version) {
-                        ("Downgrade", "Downgrade for Workspace")
+                let (title, verb) = if plan.update_count() > 1 {
+                    let count = plan.update_count();
+                    let title = if named {
+                        format!("Update {count} extensions in {scope}?")
                     } else {
-                        ("Update", "Update for Workspace")
+                        format!("Update {count} workspace extensions?")
                     };
-                    (format!("{verb} {} from {} to {}?", root.id, version, root.version), button)
+                    (title, "Update All")
+                } else if let Some(version) = plan.previous() {
+                    let verb = if installed::plan::newer(version, &root.version) {
+                        "Downgrade"
+                    } else {
+                        "Update"
+                    };
+                    (format!("{verb} {} from {} to {}?", root.id, version, root.version), verb)
                 } else {
-                    (
-                        format!("Trust and install {} {}?", root.id, root.version),
-                        "Install for Workspace",
-                    )
+                    (format!("Trust and install {} {}?", root.id, root.version), "Install")
                 };
+                let destination = if named { "Profile" } else { "Workspace" };
+                let action = format!("{verb} for {destination}");
                 let details = format!(
-                    "{}\n\nEnabled packages can run as your user whenever you reopen {workspace}. \
+                    "Changes apply to {scope}.\n\n{}\n\nEnabled packages can run as your user whenever you reopen {workspace}. \
                      Continue only if you trust all publishers and this folder. \
                      The extension host will restart and close its panels and terminals.",
                     plan.summary()
@@ -309,7 +320,7 @@ impl Workbench {
                         PromptLevel::Warning,
                         &title,
                         Some(&details),
-                        &["Cancel", action],
+                        &["Cancel", &action],
                         cx,
                     )
                 })?;
@@ -345,8 +356,9 @@ impl Workbench {
         // Host::start extracts each staged file into a private temporary directory.
         // Keep the installed list unchanged until the host reports the expected set.
         let paths = plan.testing_paths()?;
+        let next = plan.candidate(&self.workspace.project.profile()?, &self.gallery.profile)?;
         let old = std::mem::replace(&mut self.installed, paths);
-        let started = self.start_host(w, cx);
+        let started = self.start_verified_host(next.approved(), w, cx);
         self.installed = old;
         if !started {
             return Ok(());
@@ -360,12 +372,13 @@ impl Workbench {
             });
         });
         self.gallery.installing = Some(if plan.update_count() > 1 {
-            "workspace extensions".into()
+            format!("extensions for {}", self.gallery.profile.scope())
         } else {
             plan.root().id.clone()
         });
         self.gallery.pending_install = Some(PendingInstall {
             plan,
+            next,
             _timeout: timeout,
         });
         cx.notify();
@@ -395,19 +408,32 @@ impl Workbench {
         let result = ready
             .context("The extension host did not finish loading.")
             .and_then(|(loaded, inactive)| {
+                let workspace = self.workspace.project.profile()?;
+                let prior = &self.gallery.profile;
+                let _binding = prior.lock(&workspace)?;
+                ensure!(
+                    pending.plan.candidate(&workspace, prior)? == pending.next,
+                    "The target profile changed."
+                );
+                prior.replace(&workspace, &pending.next)?;
                 // A disabled update still goes through manifest and engine
                 // validation. An explicit session root cannot vouch for it.
-                pending.plan.commit(|id, version| {
+                let result = pending.plan.commit(|id, version| {
                     loaded.iter().chain(inactive).any(|ext| {
                         ext.root >= self.extension_paths.len()
                             && ext.id.eq_ignore_ascii_case(id)
                             && ext.version == version
                     })
-                })
+                });
+                if result.is_err() {
+                    pending.next.replace(&workspace, prior)?;
+                }
+                result
             });
         match result {
             Ok(paths) => {
                 self.installed = paths;
+                self.gallery.profile = pending.next;
                 if let Some((id, local)) = refresh {
                     if local {
                         self.reload_preview(w, cx);
@@ -418,7 +444,10 @@ impl Workbench {
                 if updates > 1 {
                     self.message(
                         "info",
-                        format!("Updated {updates} workspace extensions."),
+                        format!(
+                            "Updated {updates} extensions in {}.",
+                            self.gallery.profile.scope()
+                        ),
                         cx,
                     );
                 }
@@ -427,8 +456,12 @@ impl Workbench {
             }
             Err(error) => {
                 let restarted = self.start_host(w, cx);
+                if !restarted {
+                    self.host_task = None;
+                    self.clear_host(w, cx);
+                }
                 self.message("error", format!("Install failed. {error:#}"), cx);
-                restarted
+                true
             }
         }
     }
@@ -456,9 +489,11 @@ impl Workbench {
             "The package and settings will stay installed. Extensions that require it will also stop loading. The extension host will restart and close its panels and terminals."
         };
         let before = document::Stamp::read(&path);
+        let revision = self.folder_changes.revision;
+        let profile = self.gallery.profile.clone();
         let prompt = window.prompt(
             PromptLevel::Warning,
-            &format!("{action} {id} for this workspace?"),
+            &format!("{action} {id} for {}?", profile.scope()),
             Some(detail),
             &["Cancel", action],
             cx,
@@ -468,6 +503,9 @@ impl Workbench {
                 return;
             }
             let _ = this.update_in(cx, |app, w, cx| {
+                if app.folder_changes.revision != revision || app.gallery.profile != profile {
+                    return;
+                }
                 if let Err(e) = app.set_extension_enabled(&path, before, enabled, w, cx) {
                     app.message(
                         "error",
@@ -494,8 +532,10 @@ impl Workbench {
         {
             return Ok(());
         }
-        let dir = self.workspace.project.profile()?;
-        let _lock = installed::plan::lock(&dir)?;
+        let workspace = self.workspace.project.profile()?;
+        let active = self.gallery.profile.clone();
+        let _binding = active.lock(&workspace)?;
+        let (dir, _lock) = active.lock_dir(&workspace)?;
         let id = path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -511,9 +551,17 @@ impl Workbench {
             "Installed extensions changed. Reopen this workspace."
         );
         let next = installed::enablement::change(&dir, &self.gallery.disabled, id, enabled)?;
+        let approval = active.with_disabled(&next);
+        if let Err(error) = active.replace(&workspace, &approval) {
+            installed::enablement::change(&dir, &next, id, !enabled)?;
+            return Err(error);
+        }
+        self.gallery.profile = approval;
         if !self.start_host(w, cx) {
             // Synchronous launch failure leaves the old host running.
             installed::enablement::change(&dir, &next, id, !enabled)?;
+            self.gallery.profile.replace(&workspace, &active)?;
+            self.gallery.profile = active;
         }
         cx.notify();
         Ok(())
@@ -532,7 +580,9 @@ impl Workbench {
             return;
         }
         let before = document::Stamp::read(&path);
-        let prompt = window.prompt(PromptLevel::Warning,&format!("Uninstall {} from this workspace?",name(&path)),
+        let revision = self.folder_changes.revision;
+        let profile = self.gallery.profile.clone();
+        let prompt = window.prompt(PromptLevel::Warning,&format!("Uninstall {} from {}?",name(&path),profile.scope()),
             Some("Removes the installed copy, restarts the host and closes extension panels and terminals. The original VSIX and extension settings are retained."), &["Cancel","Uninstall"],cx);
         cx.spawn_in(window, async move |this, cx| {
             if !matches!(prompt.await, Ok(1)) {
@@ -540,6 +590,8 @@ impl Workbench {
             }
             let _ = this.update_in(cx, |app, w, cx| {
                 if app.gallery.installing.is_some()
+                    || app.folder_changes.revision != revision
+                    || app.gallery.profile != profile
                     || !app.can_restart_host(cx)
                     || !app.installed.contains(&path)
                 {
@@ -548,13 +600,17 @@ impl Workbench {
                 let Some(dir) = path.parent() else {
                     return;
                 };
-                let Ok(_guard) = installed::plan::lock(dir) else {
-                    app.message(
-                        "error",
-                        "Could not lock the extension directory. Please retry.",
-                        cx,
-                    );
-                    return;
+                let binding = app.workspace.project.profile().and_then(|workspace| {
+                    let guard = app.gallery.profile.lock(&workspace)?;
+                    let (active, lock) = app.gallery.profile.lock_dir(&workspace)?;
+                    ensure!(active == dir, "Profile changed");
+                    Ok((workspace, guard, lock))
+                });
+                let (workspace, _binding, _guard) = match binding {
+                    Ok(value) => value,
+                    Err(error) => {
+                        return app.message("error", format!("Uninstall failed. {error:#}"), cx);
+                    }
                 };
                 if before.is_none() || before != document::Stamp::read(&path) {
                     app.message(
@@ -591,6 +647,19 @@ impl Workbench {
                     }
                 }
                 app.installed.retain(|p| p != &path);
+                if let Some(id) = path.file_stem().and_then(|s| s.to_str()) {
+                    let next = app.gallery.profile.without(id, &app.gallery.disabled);
+                    if let Err(error) = app.gallery.profile.replace(&workspace, &next) {
+                        app.gallery.review_profile = true;
+                        app.message(
+                            "error",
+                            format!("Uninstalled {id}. Review the changed profile. {error:#}"),
+                            cx,
+                        );
+                        return;
+                    }
+                    app.gallery.profile = next;
+                }
                 app.start_host(w, cx);
                 cx.notify();
             });

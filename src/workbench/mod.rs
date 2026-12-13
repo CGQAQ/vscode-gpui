@@ -1304,7 +1304,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "ctrl-shift-tab",
     ),
     ("load", "Extensions: Load Extension Directory…", ""),
-    ("install", "Extensions: Install VSIX for Workspace…", ""),
+    ("install", "Extensions: Install from VSIX…", ""),
+    (
+        installs::PROFILES,
+        "Extensions: Switch Extension Profile…",
+        "",
+    ),
     (
         installs::UPDATE_ALL,
         "Extensions: Update All Extensions",
@@ -1983,16 +1988,22 @@ impl Workbench {
         this.watch_git(cx);
         this.refresh_git(cx);
         if !this.disable_extensions {
-            match this.workspace.project.profile().and_then(|dir| {
-                this.gallery.disabled = crate::installed::enablement::read(&dir)?;
-                crate::installed::list(&dir)
+            match this.workspace.project.profile().and_then(|workspace| {
+                this.gallery.profile = crate::installed::profiles::Selection::read(&workspace)?;
+                this.gallery.profile.inventory(&workspace)
             }) {
-                Ok(paths) => this.installed = paths,
-                Err(err) => this.message(
-                    "error",
-                    format!("Cannot read installed extensions. {err}"),
-                    cx,
-                ),
+                Ok((paths, disabled)) => {
+                    this.installed = paths;
+                    this.gallery.disabled = disabled;
+                }
+                Err(err) => {
+                    this.gallery.review_profile = true;
+                    this.message(
+                        "error",
+                        format!("Cannot load the extension profile. {err:#}"),
+                        cx,
+                    );
+                }
             }
         }
         Self::observe_zen(window, cx);
@@ -2249,6 +2260,7 @@ impl Workbench {
             "open" | "openEncoding" | "folder" | "addFolder" | "openWorkspace" | "load"
             | "vsix" | "install" => self.prompt(cmd.0, window, cx),
             installs::UPDATE_ALL => self.update_all_extensions(window, cx),
+            installs::PROFILES => self.choose_extension_profile(window, cx),
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),

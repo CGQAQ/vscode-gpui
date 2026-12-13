@@ -98,6 +98,7 @@ impl Workbench {
             let mut actions = row().gap(px(8.)).flex_wrap();
             if self.gallery.installing.is_none() {
                 let id = listing.id.clone();
+                let scope = self.gallery.profile.scope();
                 let label = if self.explicitly_disabled(&id) {
                     "Enable"
                 } else {
@@ -106,7 +107,7 @@ impl Workbench {
                 actions = actions.child(
                     action(label, colors)
                         .tooltip(move |w, cx| {
-                            Tooltip::new(format!("{label} for this workspace")).build(w, cx)
+                            Tooltip::new(format!("{label} for {scope}")).build(w, cx)
                         })
                         .on_click(
                             cx.listener(move |app, _, w, cx| app.request_enablement(&id, w, cx)),
@@ -265,10 +266,12 @@ impl Workbench {
                     .truncate()
                     .text_size(px(12.))
                     .text_color(rgb(colors.dim))
-                    .child(
-                        self.disabled_reason(&item.id)
-                            .unwrap_or_else(|| "Installed for workspace".into()),
-                    ),
+                    .child(self.disabled_reason(&item.id).unwrap_or_else(|| {
+                        self.gallery.profile.name().map_or_else(
+                            || "Installed for workspace".into(),
+                            |name| format!("Installed in {name}"),
+                        )
+                    })),
             );
         }
         let header = row()
