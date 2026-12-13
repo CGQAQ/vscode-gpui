@@ -5,6 +5,7 @@ pub(super) enum Picker {
     Commands,
     Editors(editor_switch::Editors),
     Recent,
+    LocalHistory(Vec<local_history::Entry>),
     Repositories(Vec<usize>),
     Branches {
         list: Option<source_control::Branches>,
@@ -111,6 +112,7 @@ impl Picker {
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
             Self::Editors(editors) => editors.prompt(),
+            Self::LocalHistory(_) => "Search local history by file or date to compare and restore",
             Self::Recent => "Search recently opened files, folders and workspaces",
             Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
             Self::DocumentSymbols { .. } => "Go to Symbol in Editor",
@@ -310,6 +312,12 @@ impl Workbench {
             Picker::Eol(menu) => menu.choices(add),
             Picker::Indent(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
+            Picker::LocalHistory(entries) => {
+                for (index, entry) in entries.iter().enumerate() {
+                    let path = self.workspace.project.relative(&entry.path);
+                    add(index, &path.to_string_lossy(), &entry.description());
+                }
+            }
             Picker::Recent => {
                 for (index, entry) in cx.global::<recent::List>().0.iter().enumerate() {
                     add(index, &entry.label(), &entry.detail());
@@ -662,6 +670,11 @@ impl Workbench {
             Picker::Editors(editors) => {
                 if let Some(ix) = item.and_then(|row| editors.resolve(row, self)) {
                     self.activate(ix, true, window, cx);
+                }
+            }
+            Picker::LocalHistory(entries) => {
+                if let Some(entry) = item.and_then(|index| entries.get(index)) {
+                    self.preview_history(entry.clone(), window, cx);
                 }
             }
             Picker::Recent => {

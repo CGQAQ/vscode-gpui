@@ -216,6 +216,15 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() {
+        let launch = Launch::from_args([
+            "--disable-extensions".into(),
+            root.clone().into_os_string(),
+            file.clone().into_os_string(),
+        ])
+        .unwrap();
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PROBLEMS_PROBE").is_some() {
         let launch = problems_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1022,6 +1031,8 @@ mod custom_navigation_probe;
 mod edit_sequence_probe;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
+#[path = "smoke/history.rs"]
+mod history_probe;
 #[path = "smoke/insets.rs"]
 mod inset_probe;
 #[path = "smoke/layout.rs"]
@@ -1348,6 +1359,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() {
+        history_probe::exercise(&view, &file, cx, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_PROBLEMS_PROBE").is_some() {
         problems_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;

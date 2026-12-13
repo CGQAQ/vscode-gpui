@@ -45,6 +45,7 @@ mod layers;
 mod lenses;
 pub(crate) mod line_commands;
 mod linked;
+mod local_history;
 mod menus;
 mod multi_cursor;
 #[cfg(target_os = "macos")]
@@ -405,6 +406,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("open", "File: Open File…", "cmd-o"),
     ("openEncoding", "File: Open File with Encoding…", ""),
     (encoding::COMMAND, "Change File Encoding", ""),
+    (
+        local_history::FIND,
+        "Local History: Find Entry to Restore...",
+        "",
+    ),
+    (
+        local_history::RESTORE,
+        "Local History: Restore Entry...",
+        "",
+    ),
+    (local_history::CLEAR, "Local History: Delete All...", ""),
     ("recent", "File: Open Recent…", "ctrl-r"),
     ("clearRecent", "File: Clear Recently Opened", ""),
     ("addFolder", "File: Add Folder to Workspace…", ""),
@@ -1933,6 +1945,9 @@ impl Workbench {
                 self.pick_icon_theme(file_icons::Kind::Product, window, cx)
             }
             "quick" => self.quick_open("", window, cx),
+            local_history::FIND => self.find_history(window, cx),
+            local_history::RESTORE => self.ask_restore(None, window, cx),
+            local_history::CLEAR => self.clear_history(window, cx),
             "recent" => self.choose_recent(window, cx),
             "clearRecent" => self.clear_recent(window, cx),
             "expandSelection" | "shrinkSelection" => {

@@ -213,6 +213,7 @@ impl Workbench {
             self.git_task = None;
             self.git_diff = None;
             self.git = Default::default();
+            self.close_history(w, cx);
             self.host_task = None;
             self.clear_host(w, cx);
         }

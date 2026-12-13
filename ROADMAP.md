@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.287.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.288.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Compare and restore local versions of saved text files, including an untracked file deleted through Explorer.
+**Next up** · Group Problems by file, check keyboard navigation and run the desktop and packaged application suites.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.287.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.288.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Local file history** — Compare a saved version with the current file and recover an untracked file after deletion.
+1. **Grouped Problems** — Collapse diagnostics by file, keep keyboard focus through filtering, and apply a fix to the selected diagnostic only.
 2. **Desktop verification** — Rerun workbench, extension, launch and packaged runtime checks and record any outstanding platform gaps.
-3. **Problems groups** — Collapse diagnostics by file, keep keyboard focus through filtering, and apply a fix to the selected diagnostic only.
+3. **Editor navigation** — Keep enclosing headings visible when scrolling and check wrapped and folded lines.
 
 ## Recent milestones
 
+- [x] **0.288** · [Restore local file history](README.md#restore-local-file-history) from a read-only comparison, recover a deleted file and clear the workspace history after confirmation.
 - [x] **0.287** · [Approve Kerberos proxy access](README.md#use-a-kerberos-proxy-on-macos) for one eligible macOS request. All 469 in-scope workbench methods now have handlers. Native and cross-platform verification continues.
 - [x] **0.286** · [Review enterprise MCP access](README.md#use-enterprise-device-sign-in) with separate identity and resource clients, explicit scopes and one-time consent.
 - [x] **0.285** · [Verify a browser connection](README.md#verify-a-browser-connection) through a live local HTTP forward. Review the port, check the status code and release the temporary proxy.
@@ -130,7 +131,7 @@ These are open workflow checks. The protocol percentage above measures registrat
 | [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Task configuration, approved folder-open tasks, terminal profiles and editor terminals. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
-| [Launch and recovery](src/main.rs) | CLI wait and merge, window routing and local file history. | Check exit timing and restore an untracked file after deletion. |
+| [Launch and recovery](src/main.rs) | CLI wait and merge, window routing and broader history across renames and bulk edits. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
 For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. Windows verification remains open.
 

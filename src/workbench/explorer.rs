@@ -553,6 +553,7 @@ impl Workbench {
                 );
                 let stamp = *stamp;
                 let root = root.clone();
+                let snapshot = self.deleted_snapshot(path, stamp);
                 self.explorer.trashing = Some(path.clone());
                 let target = path.clone();
                 cx.spawn_in(w, async move |this, cx| {
@@ -570,6 +571,7 @@ impl Workbench {
                         if let Err(err) = result {
                             return app.message("error", err.to_string(), cx);
                         }
+                        app.history_deleted(&op.path, snapshot);
                         app.remap_entry(&op.path, None, w, cx);
                         // The system Trash operation was asynchronous. Never
                         // overwrite typing that landed while it was running.

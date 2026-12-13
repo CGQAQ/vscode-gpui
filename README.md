@@ -293,6 +293,14 @@ Use `cursorMove` to navigate by logical lines, wrapped rows, visible lines acros
 
 User shortcuts can override native and extension bindings. Use a leading minus on the command ID to remove a matching binding. Common focus, language, selection, dirty state, resource and OS conditions work in `when`. Scan codes and the full set of VS Code context expressions are unavailable.
 
+## Restore local file history
+
+Run **Local History: Find Entry to Restore...** and choose a file and time. Review the read-only comparison, then choose **Restore** or run **Local History: Restore Entry...** and confirm. Save or close dirty editors first. If the file changed since the comparison, review it again. You can recreate a deleted file if its original directory still exists.
+
+The window that owns a trusted workspace records eligible UTF-8 text on save and before individual Explorer deletions. History is enabled by default. Up to 16 versions per file and 128 per workspace are stored as plain text under the app’s local data directory. The limit for each file is 256 KiB. Hidden files, common sensitive filenames, linked files and binary data are skipped. These filters cannot recognize every secret. Renames, directory deletions and external edits are not tracked.
+
+Set `"workbench.localHistory.exclude": {"**/private/**": true}` to skip selected paths or lower `workbench.localHistory.maxFileSize` in KiB. Set `"workbench.localHistory.enabled": false` in user settings to stop recording. Existing entries remain until removed. **Local History: Delete All...** asks before deleting this workspace’s stored versions and still works when recording is off. Your working files and Git commits stay intact.
+
 ## Save automatically
 
 **File → Toggle Auto Save** switches delayed saves on or off for this window. For a persistent choice, set `files.autoSave` to `afterDelay`, `onFocusChange`, `onWindowChange` or `off` in user or workspace settings. `files.autoSaveDelay` defaults to 1,000 ms. Automatic saves apply to existing text files and respect conflict checks.
@@ -860,7 +868,7 @@ CODE_GPUI_DATA_DIR="$PWD/target/smoke/icon-data" CODE_GPUI_PANEL_ICON_PROBE=1 ca
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/review-data" CODE_GPUI_REVIEW_COMMENTS_PROBE=1 cargo run --locked --features smoke -- --smoke-test
 
 # Connection checks, offline sign-in fixtures, Search Editors and Problems
-for probe in MANAGED PORTS PROXY_AUTH MCP DEVICE ENTERPRISE_AUTH SEARCH_EDITOR SAVED_SEARCH PROBLEMS; do
+for probe in MANAGED PORTS PROXY_AUTH MCP DEVICE ENTERPRISE_AUTH SEARCH_EDITOR SAVED_SEARCH HISTORY PROBLEMS; do
   env CODE_GPUI_DATA_DIR="$PWD/target/smoke/$probe" "CODE_GPUI_${probe}_PROBE=1" \
     cargo run --locked --features smoke -- --smoke-test || break
 done

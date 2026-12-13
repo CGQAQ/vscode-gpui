@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.288.0
+
+Compare saved text versions, recover a deleted file and clear local history for the current workspace after confirmation. Restrict capture to eligible local text files. Recheck the destination, trusted workspace and editor state before restoring.
+
 ## 0.287.0
 
 Add one-use Kerberos approval for supported macOS extension fetch requests through a configured HTTPS proxy. Verify the challenge in the native workbench and revoke active connections on cancellation or settings changes. Reach 469 of 469 registered workbench handlers. Keep behavioral, platform and native workflow checks separate.

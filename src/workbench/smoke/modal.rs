@@ -227,6 +227,29 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     .position(|b| *b == PromptButton::new("Allow Once"))
                     .unwrap()
             }
+            (None, 0 | 1)
+                if text == "Restore this local history entry?"
+                    && std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() =>
+            {
+                assert!(detail.is_some_and(|d| {
+                    d.lines()
+                        .next()
+                        .is_some_and(|p| Path::new(p).ends_with("hello-world/notes.txt"))
+                }));
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new("Restore"))
+                    .unwrap()
+            }
+            (None, 2)
+                if text == "Delete all local history for this workspace?"
+                    && std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() =>
+            {
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new("Delete All"))
+                    .unwrap()
+            }
             (_, 0) => 0, // synthetic OK
             (_, 1) => 1, // second of two identically named actions
             (_, 3) if text == "Allow gpui.native-ui-test to use this language model?" => 1,

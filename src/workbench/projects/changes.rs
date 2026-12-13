@@ -293,6 +293,7 @@ impl Workbench {
         ) {
             self.dismiss(w, cx);
         }
+        self.close_history(w, cx);
         self.quick_files.clear();
         self.explorer.selected = None;
         self.expanded = true;

@@ -644,6 +644,9 @@ impl Workbench {
                     && self.search_file_index(&path).is_none()),
             "The destination is open in another tab"
         );
+        // Atomic replacement breaks hard links. Check the original before
+        // saving and exclude both versions when it had other links.
+        let record = renamed || local_history::single_file(&path);
         let saved = document::save_with_format(
             &path,
             &doc.text,
@@ -652,8 +655,16 @@ impl Workbench {
             doc.crlf,
             doc.format(),
         )?;
+        let history = if record {
+            self.history_saved(&path, (!renamed).then_some(&doc.saved), &saved)
+        } else {
+            Ok(())
+        };
         if let Some(old) = doc.path.clone() {
             self.cancel_save(&old);
+        }
+        if let Err(err) = history {
+            self.log(format!("Could not add local history entry. {err}"));
         }
         if renamed {
             self.record_recent(recent::Entry::File(path.clone()), cx);

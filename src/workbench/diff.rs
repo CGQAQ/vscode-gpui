@@ -36,6 +36,7 @@ pub(super) struct DiffEditor {
     pub version: u64,
     pub git: Option<(std::path::PathBuf, bool)>,
     pub timeline_path: Option<std::path::PathBuf>,
+    pub history: Option<Rc<super::local_history::Review>>,
     state: Rc<State>,
 }
 
@@ -98,6 +99,7 @@ impl DiffEditor {
             version: 0,
             git: None,
             timeline_path: None,
+            history: None,
             state: Rc::new(State {
                 viewport: Cell::new(None),
                 model,
@@ -221,7 +223,13 @@ impl DiffEditor {
                         .min_w_0()
                         .pl(px(12.))
                         .gap(px(6.))
-                        .child(if self.original.starts_with("code-gpui-ours:") {
+                        .child(if let Some(history) = &self.history {
+                            if history.exists() {
+                                "On disk"
+                            } else {
+                                "Deleted"
+                            }
+                        } else if self.original.starts_with("code-gpui-ours:") {
                             "Ours"
                         } else if let Some((_, staged)) = &self.git {
                             if *staged { "HEAD" } else { "Index" }
@@ -237,6 +245,7 @@ impl DiffEditor {
                         .child(match &self.git {
                             Some((_, true)) => "Index",
                             Some((_, false)) => "Working Tree",
+                            None if self.history.is_some() => "Local History",
                             None => "Modified",
                         });
             } else {
@@ -284,8 +293,54 @@ impl DiffEditor {
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
-            .bg(rgb(colors.editor))
-            .child(header);
+            .bg(rgb(colors.editor));
+        if let Some(history) = &self.history {
+            let version = self.version;
+            area = area.child(
+                row()
+                    .h(px(32.))
+                    .flex_shrink_0()
+                    .px(px(12.))
+                    .gap(px(8.))
+                    .text_size(px(12.))
+                    .border_b_1()
+                    .border_color(rgb(colors.border))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .text_color(rgb(colors.dim))
+                            .child(format!(
+                                "{} · {}",
+                                history.entry.description(),
+                                history.format
+                            )),
+                    )
+                    .when_else(
+                        history.unchanged,
+                        |row| row.child("Current version"),
+                        |header| {
+                            header.child(
+                                row()
+                                    .id(("restore-history", key))
+                                    .h(px(22.))
+                                    .px(px(8.))
+                                    .flex_shrink_0()
+                                    .cursor_pointer()
+                                    .rounded(px(3.))
+                                    .text_color(rgb(colors.link))
+                                    .hover(move |s| s.bg(rgb(colors.hover)))
+                                    .child("Restore…")
+                                    .on_click(cx.listener(move |app, _, w, cx| {
+                                        app.ask_restore(Some(version), w, cx)
+                                    })),
+                            )
+                        },
+                    ),
+            );
+        }
+        area = area.child(header);
         if model.limited || model.simplified {
             area = area.child(
                 div()
