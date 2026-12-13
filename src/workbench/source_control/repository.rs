@@ -3,7 +3,7 @@ mod blame;
 mod branches;
 mod commit;
 mod timeline;
-use crate::document::{self, Encoding};
+use crate::document::{self, Encoding, TextEncoding};
 use anyhow::{Context, Result, bail, ensure};
 pub(in crate::workbench) use blame::Blame;
 pub(in crate::workbench) use branches::Branches;
@@ -403,18 +403,27 @@ impl Repository {
     }
 }
 
-fn text(raw: Vec<u8>, fallback: Encoding) -> Result<String> {
+fn text(raw: Vec<u8>, fallback: Encoding) -> Result<(String, TextEncoding)> {
     ensure!(raw.len() <= LIMIT, "File exceeds the 16 MiB editor limit");
     let (mut raw, codec) = document::decode_as(raw, None, fallback)?;
-    if codec.unicode() && raw.starts_with('\u{feff}') {
+    let bom = codec.unicode() && raw.starts_with('\u{feff}');
+    if bom {
         raw.remove(0);
     }
-    Ok(raw)
+    Ok((raw, TextEncoding::new(codec, bom)))
 }
 
 fn read_blob(repo: &Path, blob: Option<&Blob>, fallback: Encoding) -> Result<String> {
+    Ok(read_encoded_blob(repo, blob, fallback)?.0)
+}
+
+fn read_encoded_blob(
+    repo: &Path,
+    blob: Option<&Blob>,
+    fallback: Encoding,
+) -> Result<(String, TextEncoding)> {
     let Some(blob) = blob else {
-        return Ok(String::new());
+        return Ok(Default::default());
     };
     ensure!(
         matches!(blob.mode.as_str(), "100644" | "100755"),
@@ -467,30 +476,35 @@ impl Change {
 
     #[cfg(test)]
     fn compare(&self, dirty: Option<String>) -> Result<(String, String)> {
-        self.compare_as(dirty, Encoding::Utf8)
+        let (before, after, _) = self.compare_as(
+            dirty.map(|text| (text, TextEncoding::default())),
+            Encoding::Utf8,
+        )?;
+        Ok((before, after))
     }
 
     pub fn compare_as(
         &self,
-        buffer: Option<String>,
+        buffer: Option<(String, TextEncoding)>,
         fallback: Encoding,
-    ) -> Result<(String, String)> {
+    ) -> Result<(String, String, TextEncoding)> {
         self.relative()?;
-        let indexed = read_blob(&self.repo, self.index.as_ref(), fallback)?;
+        let (indexed, encoding) = read_encoded_blob(&self.repo, self.index.as_ref(), fallback)?;
         if self.staged {
             return Ok((
                 read_blob(&self.repo, self.head.as_ref(), fallback)?,
                 indexed,
+                encoding,
             ));
         }
-        let after = if let Some(text) = buffer {
+        let (after, encoding) = if let Some((text, encoding)) = buffer {
             ensure!(
                 text.len() <= LIMIT && !text.contains('\0'),
                 "Unsupported editor content"
             );
-            text
+            (text, encoding)
         } else if self.status == "D" || (self.conflict && !self.path.try_exists()?) {
-            String::new()
+            (String::new(), encoding)
         } else {
             let mut file = File::open(self.open_path()?)?;
             let meta = file.metadata()?;
@@ -512,7 +526,7 @@ impl Change {
             file.by_ref().take(LIMIT as u64 + 1).read_to_end(&mut raw)?;
             text(raw, fallback)?
         };
-        Ok((indexed, after))
+        Ok((indexed, after, encoding))
     }
 
     pub fn stage(&self, stage: bool) -> Result<()> {
@@ -623,10 +637,16 @@ mod tests {
         let codec = Encoding::Windows1252;
         assert_eq!(
             change.compare_as(None, codec)?,
-            ("€ staged\n".into(), "€ working\n".into())
+            (
+                "€ staged\n".into(),
+                "€ working\n".into(),
+                TextEncoding::new(codec, false)
+            )
         );
         assert_eq!(
-            change.compare_as(Some("👋 editor".into()), codec)?.1,
+            change
+                .compare_as(Some(("👋 editor".into(), TextEncoding::default())), codec)?
+                .1,
             "👋 editor"
         );
         assert_eq!(
@@ -636,7 +656,11 @@ mod tests {
         let staged = status.changes.iter().find(|c| c.staged).unwrap();
         assert_eq!(
             staged.compare_as(None, codec)?,
-            (String::new(), "€ staged\n".into())
+            (
+                String::new(),
+                "€ staged\n".into(),
+                TextEncoding::new(codec, false)
+            )
         );
         assert_eq!(fs::read(path)?, b"\x80 working\n");
         Ok(())

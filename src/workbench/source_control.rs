@@ -147,17 +147,19 @@ impl Workbench {
             .index(&change.path)
             .and_then(|ix| self.tabs[ix].doc())
             .filter(|_| !change.staged)
-            .map(|doc| doc.text.clone());
+            .map(|doc| (doc.text.clone(), doc.format()));
         let source = change.clone();
         let model = cx.background_spawn(async move {
-            let (before, after) =
-                source.compare_as(buffer.map(|text| text.to_string()), fallback)?;
-            anyhow::Ok(diff::Prepared::new(before, after))
+            let (before, after, encoding) = source.compare_as(
+                buffer.map(|(text, format)| (text.to_string(), format)),
+                fallback,
+            )?;
+            anyhow::Ok((diff::Prepared::new(before, after), encoding))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
             let _ = this.update_in(cx, |app, w, cx| {
-                let prepared = match result {
+                let (prepared, encoding) = match result {
                     Ok(ready) => ready,
                     Err(err) => {
                         app.message("error", format!("{} • {err:#}", name(&change.path)), cx);
@@ -185,6 +187,7 @@ impl Workbench {
                 };
                 let title = format!("{} ({label})", name(&change.path));
                 let mut editor = diff::DiffEditor::new(title, origin, target, prepared);
+                editor.encoding = encoding;
                 editor.git = Some((change.path, change.staged));
                 app.show_diff(editor, Default::default(), w, cx);
             });

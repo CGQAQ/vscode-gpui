@@ -9,18 +9,24 @@ const limit = 16 * 1024 * 1024;
 const tooLarge = () => new Error('Diff sources are limited to 16 MiB and 100,000 lines per side');
 const binary = () => new Error('Diff requires UTF-8, BOM-marked Unicode or text matching files.encoding on both sides');
 
-function text(data, fallback) {
+function text(data, fallback, encoding) {
   if (typeof data !== 'string' && !(data instanceof Uint8Array)) throw new Error('No content for diff source');
   if (Buffer.byteLength(data) > limit) throw tooLarge();
   let value;
   try {
-    value = typeof data === 'string' ? data : decodeText(data, fallback).text;
+    if (typeof data === 'string') {
+      value = data;
+    } else {
+      const decoded = decodeText(data, fallback);
+      value = decoded.text;
+      encoding = decoded.encoding ?? (decoded.original.startsWith('\uFEFF') ? 'utf8bom' : 'utf8');
+    }
   } catch { throw binary(); }
   if (Buffer.byteLength(value) > limit) throw tooLarge();
   if (value.includes('\0') || !value.isWellFormed()) throw binary();
   let lines = 1;
   for (const _ of value.matchAll(/\r\n|\r|\n/g)) if (++lines > 100_000) throw tooLarge();
-  return value;
+  return { text: value, encoding };
 }
 
 async function local(path) {
@@ -38,25 +44,29 @@ export function createDiff({ docs, request }) {
   const pending = new Set();
   let active;
 
-  async function source(uri) {
+  async function readSource(uri) {
     if (uri.scheme !== 'file') {
       const doc = docs.virtual.get(uri.toString());
       return text(doc?.dirty ? doc.text : await docs.virtual.read(uri, true));
     }
     if (uri.authority || !isAbsolute(uri.fsPath)) throw new Error('Diff requires a local file URI');
     const path = docs.has(uri.fsPath) ? uri.fsPath : await realpath(uri.fsPath);
-    const open = docs.text(path);
-    return open === undefined ? text(await local(path), docs.encodingAt(path)) : text(open);
+    const doc = docs.editorDocument(path);
+    return doc ? text(doc.text, undefined, doc.encoding) : text(await local(path), docs.encodingAt(path));
+  }
+
+  async function source(uri) {
+    return (await readSource(uri)).text;
   }
 
   async function show([left, right, title, options], valid = () => true) {
     const original = URI.revive(left);
     const modified = URI.revive(right);
     if (!original?.scheme || !modified?.scheme) throw new Error('Diff requires two URIs');
-    const [before, after] = await Promise.all([source(original), source(modified)]);
+    const [before, { text: after, encoding: modifiedEncoding }] = await Promise.all([source(original), readSource(modified)]);
     if (!valid()) return;
     const message = {
-      type: 'diff', original: original.toString(), modified: modified.toString(), before, after,
+      type: 'diff', original: original.toString(), modified: modified.toString(), before, after, modifiedEncoding,
       title: title || [original, modified].map(uri => basename(uri.path) || uri.scheme).join(' ↔ '),
       column: targetColumn(Array.isArray(options) ? options[0] : options?.position),
       preserveFocus: !!(Array.isArray(options) ? options[1] : options)?.preserveFocus,

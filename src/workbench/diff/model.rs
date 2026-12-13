@@ -13,7 +13,7 @@ pub(super) enum Layout {
 }
 
 pub(super) struct Source {
-    text: String,
+    pub(super) text: String,
     ends: Vec<usize>,
     long_line_lengths: HashMap<usize, usize>,
     pub columns: usize,
@@ -25,7 +25,14 @@ impl Source {
         let mut long_line_lengths = HashMap::new();
         let mut columns = 0;
         let mut end = 0;
-        for line in text.split_inclusive('\n').take(LINE_LIMIT) {
+        // Keep the wire snapshot intact. The extension host treats CR, LF
+        // and CRLF as one line ending each, including in mixed files.
+        while end < text.len() && ends.len() <= LINE_LIMIT {
+            let rest = &text[end..];
+            let len = rest.find(['\r', '\n']).map_or(rest.len(), |i| {
+                i + 1 + usize::from(rest[i..].starts_with("\r\n"))
+            });
+            let line = &rest[..len];
             // Never scan a multi-megabyte line on every viewport update.
             if line.len() > DISPLAY_BYTES {
                 long_line_lengths
@@ -49,7 +56,7 @@ impl Source {
         self.ends.len() - 1
     }
 
-    // Compare line content and the presence of a terminator, ignoring LF vs CRLF.
+    // Compare line content and the presence of a terminator, ignoring its spelling.
     fn line(&self, i: usize) -> (&str, bool) {
         Self::content(&self.text[self.ends[i]..self.ends[i + 1]])
     }
@@ -57,6 +64,8 @@ impl Source {
     fn content(raw: &str) -> (&str, bool) {
         if let Some(s) = raw.strip_suffix('\n') {
             (s.strip_suffix('\r').unwrap_or(s), true)
+        } else if let Some(s) = raw.strip_suffix('\r') {
+            (s, true)
         } else {
             (raw, false)
         }
@@ -507,6 +516,20 @@ mod tests {
         let longer = Model::new("a\n".into(), "b\nc\n".into());
         assert_eq!(longer.translate(1, Split, Unified), 2);
         assert_eq!(longer.translate(1, Unified, Split), 0);
+    }
+
+    #[test]
+    fn mixed_comparison_endings_keep_document_positions_and_original_text() {
+        let text = "a\rb😀\r\nc\nd\r";
+        let model = Model::new("a\nb😀\nc\nd\n".into(), text.into());
+        assert!(model.changes.is_empty());
+        assert_eq!(model.new.text, text);
+        assert_eq!(model.new.len(), 4);
+        assert_eq!(model.new.display(1, false), "b😀");
+        for layout in [Layout::Split, Layout::Unified] {
+            assert_eq!(model.modified_range(0..2, layout), Some(at(0, 0)..at(1, 3)));
+            assert_eq!(model.modified_range(2..4, layout), Some(at(2, 0)..at(3, 1)));
+        }
     }
 
     #[test]

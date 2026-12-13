@@ -622,7 +622,8 @@ pub(crate) fn run(cx: &mut App) {
         rows[1..5].fill("  nested");
         fs::write(&file, rows.join("\n")).unwrap();
     }
-    if std::env::var_os("CODE_GPUI_DIFF_VIEWPORT_PROBE").is_some()
+    if std::env::var_os("CODE_GPUI_DIFF_DOCUMENT_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DIFF_VIEWPORT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_COPY_EDITOR_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_VISIBLE_RANGES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_SPLIT_EDITOR_PROBE").is_some()
@@ -1068,6 +1069,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DIFF_VIEWPORT_PROBE").is_some() {
         layout_probe::diff_viewport(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DIFF_DOCUMENT_PROBE").is_some() {
+        layout_probe::diff_document(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_COPY_EDITOR_PROBE").is_some() {

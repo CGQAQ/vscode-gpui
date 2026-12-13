@@ -9,6 +9,7 @@ import { createFormatting } from './formatting.mjs';
 import { createSavePipeline } from './save.mjs';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
+import { createDiffDocuments } from './diff-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { decodeText, fileEncodings, matchesEncoding, openEncoding } from './text-encoding.mjs';
@@ -47,14 +48,31 @@ function editorOptions({ indentation: style, lineNumbers = options.lineNumbers }
 
 const eol = crlf => crlf ? '\r\n' : '\n';
 
+function addDocument(doc, isReadonly = false) {
+  return {
+    uri: URI.file(doc.path), versionId: doc.version, lines: doc.text.split(/\r\n|\r|\n/), EOL: eol(doc.crlf),
+    languageId: doc.languageId, isDirty: doc.dirty, encoding: doc.encoding, isReadonly,
+  };
+}
+
+// Comparisons keep the original wire text for viewport validation. The Code
+// OSS document mirror joins its lines with one EOL, so compute change offsets
+// against that representation even for mixed or bare-CR comparison sources.
+function mirrorText(doc) {
+  if (doc.uri?.scheme !== 'file') return doc.text;
+  return doc.crlf ? doc.text.replace(/\r(?!\n)|(?<!\r)\n/g, '\r\n') : doc.text.replace(/\r/g, '\n');
+}
+
 // Code OSS reports setEOL as a full model replacement, even when the
 // document contains just one line and the serialized text is identical.
 function modelChange(prev, next) {
-  if (prev.crlf === next.crlf) return change(prev.text, next.text);
-  const positions = new PositionOffsetTransformer(prev.text);
+  const before = mirrorText(prev);
+  const after = mirrorText(next);
+  if (prev.crlf === next.crlf) return change(before, after);
+  const positions = new PositionOffsetTransformer(before);
   return {
-    range: Range.fromPositions(positions.getPosition(0), positions.getPosition(prev.text.length)),
-    rangeOffset: 0, rangeLength: prev.text.length, text: next.text,
+    range: Range.fromPositions(positions.getPosition(0), positions.getPosition(before.length)),
+    rangeOffset: 0, rangeLength: before.length, text: after,
   };
 }
 
@@ -210,6 +228,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
 export function createDocuments({ comments, languageStatus, applyNotebookEdits, workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
   const { folders } = workspace;
   const docs = new Map();
+  const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
   const snippetContext = (positions, path, ...offsets) => {
     const languageId = docs.get(path)?.languageId;
     return { ...positions.snippetContext(path, ...offsets), workspace, languageId, comments: comments.get(languageId) };
@@ -291,9 +310,11 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     if (!id.startsWith('diff:')) return virtualEditor(id) ?? docs.get(fileViews.get(id)?.path ?? id);
     const diff = diffViews.get(id);
     if (!diff) return;
+    if (diff.uri.scheme !== 'file') return virtual.get(diff.modified);
+    if (diff.uri.authority || diff.uri.query || diff.uri.fragment) return;
     // A local comparison can display a file that already has a live model.
     // Reuse its URI without giving the read-only editor a writable file ID.
-    return diff.uri.scheme === 'file' ? docs.get(diff.uri.fsPath) : virtual.get(diff.modified);
+    return docs.get(diff.uri.fsPath) ?? (diff.snapshot && diffDocuments.get(diff.uri.fsPath));
   }
 
   // Native layout and document snapshots can arrive in either order. Keep
@@ -303,6 +324,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     const selected = layout ? layout.selected : editor;
     const next = new Map();
     const moved = Object.create(null);
+    const removedPaths = delta.removedDocuments && new Set(delta.removedDocuments.map(uri => uri.fsPath));
     for (const [id, editorPosition] of positions) {
       const doc = editorDocument(id);
       if (!doc) continue;
@@ -310,8 +332,10 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       const view = fileViews.get(id);
       const diff = diffViews.get(id);
       const tabId = view?.tabId ?? virtualTabs.get(id) ?? diff?.id;
-      // A replacement provider tab can reuse the same URI in one layout delta.
-      const replaced = visible.has(id) && viewports.get(id)?.tabId !== tabId;
+      // A TextEditor is bound to one document instance. When restoring
+      // a comparison after closing its live file, replace both atomically.
+      const rebind = diff?.uri.scheme === 'file' && removedPaths?.has(diff.uri.fsPath);
+      const replaced = visible.has(id) && (rebind || viewports.get(id)?.tabId !== tabId);
       if (replaced) {
         (delta.removedEditors ??= []).push(id);
         if (selected === id) delta.newActiveEditor = id;
@@ -326,9 +350,10 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         pendingViewports.delete(target);
         // Live panes start empty until layout has measured them. Legacy
         // path-only and unversioned diff editors do not publish measurements.
-        const measured = pending && pending.tabId === tabId && measuredRanges(doc, pending, diff);
+        const cached = rebind && viewports.get(id)?.ranges;
+        const measured = pending && pending.tabId === tabId && measuredRanges(diff?.snapshot ?? doc, pending, diff);
         const live = view ? view.targeted || layout?.paths.get(doc.path)?.shared : diff ? diff.diffVersion != null : tabId;
-        const ranges = measured || (live ? [] : [new PositionOffsetTransformer(doc.text).textLength.toRange()]);
+        const ranges = measured || cached || (live ? [] : [new PositionOffsetTransformer(doc.text).textLength.toRange()]);
         viewports.set(id, { tabId, ranges });
         (delta.addedEditors ??= []).push({
           id, documentUri: doc.uri ?? URI.file(doc.path), options: editorOptions(doc), editorPosition,
@@ -354,7 +379,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     if (Object.keys(delta).length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
   }
 
-  function syncEditors({ tabs, groups, active: index }) {
+  async function syncEditors({ tabs, groups, active: index }) {
     const retained = new Set();
     const paths = new Map();
     const comparisons = new Map();
@@ -385,6 +410,8 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       return id;
     });
     diffViews = comparisons;
+    const delta = {};
+    await diffDocuments.sync(comparisons, delta);
     const selected = editors[index] ?? null;
     if (groups) {
       // Keep selections for hidden tabs until the tab itself is closed.
@@ -400,10 +427,13 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       layout = { selected, positions, paths, retained, hasVisibleEditors: groups.some(group => group.active >= 0) };
     } else {
       // Older workbenches drive normal editor visibility via document/blur.
-      if (!layout && tabs[index]?.kind !== 'diff' && !active?.startsWith('diff:') && !virtualEditor(selected) && !virtualEditor(active)) return;
+      if (!layout && tabs[index]?.kind !== 'diff' && !active?.startsWith('diff:') && !virtualEditor(selected) && !virtualEditor(active)) {
+        if (Object.keys(delta).length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
+        return;
+      }
       layout = undefined;
     }
-    return focus(selected);
+    return focus(selected, delta);
   }
 
   async function acceptVisibleRanges(event) {
@@ -437,7 +467,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       return;
     }
     if (!doc || viewport.tabId !== tabId || sameRanges(viewport.ranges, ranges)) return;
-    const next = measuredRanges(doc, event, diff);
+    const next = measuredRanges(diff?.snapshot ?? doc, event, diff);
     if (!next) return;
     viewport.ranges = next;
     await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, {
@@ -490,8 +520,20 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     }
   }
 
+  async function updateDocument(uri, prev, event) {
+    if (prev.encoding !== event.encoding) await ext.ExtHostDocuments.$acceptEncodingChanged(uri, event.encoding);
+    if (prev.languageId !== event.languageId) await ext.ExtHostDocuments.$acceptModelLanguageChanged(uri, event.languageId);
+    if (prev.version !== event.version || prev.text !== event.text || prev.crlf !== event.crlf) {
+      await ext.ExtHostDocuments.$acceptModelChanged(uri, {
+        versionId: event.version, changes: [modelChange(prev, event)], eol: eol(event.crlf),
+      }, event.dirty);
+    } else if (prev.dirty !== event.dirty) {
+      await ext.ExtHostDocuments.$acceptDirtyStateChanged(uri, event.dirty);
+    }
+  }
+
   async function document(event) {
-    const { path, text, version, dirty } = event;
+    const { path, text, version } = event;
     const uri = URI.file(path);
     const prev = docs.get(path);
     if (prev && prev.version > version) return;
@@ -514,29 +556,22 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     }
     // Change listeners can call setDecorations (or edit) before the upstream
     // notification resolves. Their coordinates belong to this new snapshot.
+    const snapshot = diffDocuments.take(path);
     docs.set(path, event);
     if (changedLanguage && path === active) languageStatus.select(event);
     invalidateQueries();
-    if (!prev) {
-      await focus(event.active ? change.id : activeEditor, {
-        addedDocuments: [{
-          uri, versionId: version, lines: text.split(/\r\n|\r|\n/), EOL: eol(event.crlf),
-          languageId, isDirty: dirty, encoding: event.encoding,
-        }],
-      });
+    if (!prev && (!snapshot || snapshot.version >= version)) {
+      const delta = { addedDocuments: [addDocument(event)] };
+      if (snapshot) delta.removedDocuments = [uri];
+      await focus(event.active ? change.id : activeEditor, delta);
     } else {
-      if (prev.encoding !== event.encoding) await ext.ExtHostDocuments.$acceptEncodingChanged(uri, event.encoding);
-      if (changedLanguage) await ext.ExtHostDocuments.$acceptModelLanguageChanged(uri, languageId);
-      if (prev.version !== version || prev.text !== text || prev.crlf !== event.crlf) {
-        await ext.ExtHostDocuments.$acceptModelChanged(uri, {
-          versionId: version, changes: [modelChange(prev, event)], eol: eol(event.crlf),
-        }, dirty);
-      } else if (prev.dirty !== dirty) {
-        await ext.ExtHostDocuments.$acceptDirtyStateChanged(uri, dirty);
-      }
-      await updateEditorOptions(event, prev);
+      // Promote a cached comparison in place using the native open result.
+      // The editor stays read-only until the fresh contents are installed.
+      await updateDocument(uri, prev ?? snapshot, event);
+      if (snapshot) await ext.ExtHostDocuments.$acceptReadonlyStateChanged(uri, false);
+      await updateEditorOptions(event, prev ?? snapshot);
       await notifySelection(change);
-      if (event.active) await focus(change.id);
+      if (event.active || snapshot) await focus(event.active ? change.id : activeEditor);
     }
     if (changedLanguage) {
       if (!languages.has(languageId)) {
@@ -706,7 +741,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   }
 
   async function save(path = active) {
-    if (saves.participant()) return false;
+    if (saves.participant() || diffDocuments.get(path)) return false;
     if (path?.startsWith('virtual:')) return virtual.save(virtualEditor(path));
     return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
@@ -719,6 +754,9 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   // versions and disk snapshots again before changing the first buffer.
   async function applyEdits(edits, versions = versionsOfDocuments(), guard) {
     if (!edits.length) return true;
+    // A comparison is not an unopened disk file. Reject even unversioned
+    // text edits instead of applying stale coordinates to the disk contents.
+    if (edits.some(e => e.textEdit && e.resource?.scheme === 'file' && diffDocuments.get(filePath(e.resource)))) return false;
     if (edits.some(e => e.cellEdit)) return !saves.participant() && applyNotebookEdits(edits);
     if (edits.some(e => e.oldResource || e.newResource || e.metadata?.needsConfirmation)) {
       if (saves.participant()) return false;
@@ -805,7 +843,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     virtual, text: path => docs.get(path)?.text,
     encodingAt,
     openFiles: () => new Map([...docs].map(([path, doc]) => [path, doc.text])),
-    editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id),
+    editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), diffDocument: diffDocuments.get,
     syncEditors, saves,
     async prepareExplorer(event) {
       const state = resourceContext(versionsOfDocuments());
@@ -829,7 +867,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,
     events: {
-      document, selection: acceptSelection, visibleRanges: acceptVisibleRanges,
+      document, diffDocument: diffDocuments.stage, selection: acceptSelection, visibleRanges: acceptVisibleRanges,
       async editorOptions({ path, version, indentation, lineNumbers }) {
         const doc = docs.get(path);
         if (!doc || doc.version !== version) return;
@@ -849,7 +887,9 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
             view.modelClosed = true;
             pendingViewports.delete(view);
           }
-          await focus(path === active ? null : activeEditor, { removedDocuments: [URI.file(path)] });
+          const delta = { removedDocuments: [URI.file(path)] };
+          diffDocuments.restore(path, delta);
+          await focus(path === active ? null : activeEditor, delta);
         }
       },
       async save({ path }) {

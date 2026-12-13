@@ -1,4 +1,4 @@
-const { commands, window, workspace, Uri, FileType, EventEmitter, TabInputTextDiff, Range } = require('vscode');
+const { commands, window, workspace, Uri, FileType, EventEmitter, TabInputTextDiff, Range, ViewColumn, WorkspaceEdit } = require('vscode');
 
 exports.activate = async context => {
   const files = new EventEmitter();
@@ -42,6 +42,36 @@ exports.activate = async context => {
         active: window.activeTextEditor?.viewColumn, edited, events: events.splice(0),
         views: visible.map(e => [identity(e), pack(e.visibleRanges)]),
       }));
+    }),
+    command('test.localDiff', async op => {
+      const report = value => window.showInformationMessage(JSON.stringify(value));
+      let editor = window.activeTextEditor;
+      if (op === 'metadata') return report([editor.document.languageId, editor.document.encoding]);
+      if (op === 'write') {
+        const doc = editor.document;
+        const span = new Range(0, 0, 0, 1);
+        const batch = new WorkspaceEdit();
+        batch.replace(doc.uri, span, 'changed');
+        return report({
+          cached: await workspace.openTextDocument(doc.uri) === doc,
+          edited: await editor.edit(builder => builder.replace(span, 'changed')),
+          saved: await doc.save(), workspaceSaved: !!(await workspace.save(doc.uri)),
+          savedAs: !!(await workspace.saveAs(doc.uri)),
+          applied: await workspace.applyEdit(batch),
+        });
+      }
+      let reused;
+      if (op === 'show') {
+        const cached = await workspace.openTextDocument(editor.document.uri);
+        editor = await window.showTextDocument(cached, { viewColumn: ViewColumn.Beside, preview: false });
+        reused = editor.document === cached;
+      }
+      const doc = editor.document;
+      return report({
+        uri: doc.uri.toString(), text: doc.getText(), version: doc.version, dirty: doc.isDirty, readonly: doc.isReadonly,
+        column: editor.viewColumn, documents: workspace.textDocuments.length, reused,
+        shared: window.visibleTextEditors.filter(e => e.document === doc).map(e => e.viewColumn).sort(),
+      });
     }),
     command('test.inspectDiff', () => {
       const doc = window.activeTextEditor?.document;

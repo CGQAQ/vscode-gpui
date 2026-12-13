@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.222.0
+
+Expose local files opened directly in comparisons as read-only extension documents. Preserve encoding and line coordinates. Let regular editors load current disk contents, share the live buffer and restore the comparison snapshot when the last editable view closes.
+
 ## 0.221.0
 
 Report measured visible lines on the modified side of read-only comparisons. Map extension reveal requests through deleted lines and split alignment gaps. Keep separate viewport state and original revisions for comparisons sharing a modified document, and discard requests from replaced snapshots.

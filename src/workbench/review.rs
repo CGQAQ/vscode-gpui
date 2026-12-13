@@ -53,6 +53,7 @@ impl Workbench {
             title,
             original,
             modified,
+            modified_encoding,
             before,
             after,
             placement,
@@ -67,12 +68,12 @@ impl Workbench {
                     .as_ref()
                     .is_some_and(|h| h.sender.same_channel(&sender))
                 {
-                    this.show_diff(
-                        DiffEditor::new(title, original, modified, prepared),
-                        placement,
-                        window,
-                        cx,
-                    );
+                    let mut editor = DiffEditor::new(title, original, modified, prepared);
+                    editor.encoding = modified_encoding
+                        .as_deref()
+                        .and_then(document::TextEncoding::parse)
+                        .unwrap_or_default();
+                    this.show_diff(editor, placement, window, cx);
                     this.reply(request_id, true, Value::Null);
                 }
             });
@@ -97,6 +98,7 @@ impl Workbench {
         let title = format!("{} (Saved ↔ Working)", doc.title);
         let original = file.as_str().replacen("file:", "code-gpui-saved:", 1);
         let version = doc.version;
+        let encoding = doc.format();
         let text = doc.text.clone();
         let fallback = doc.saved.format().fallback();
         let model = cx.background_spawn(async move {
@@ -116,7 +118,11 @@ impl Workbench {
                     return;
                 }
                 match prepared {
-                    Ok(prepared) => this.show_diff(DiffEditor::new(title, original, file.into(), prepared), Default::default(), window, cx),
+                    Ok(prepared) => {
+                        let mut editor = DiffEditor::new(title, original, file.into(), prepared);
+                        editor.encoding = encoding;
+                        this.show_diff(editor, Default::default(), window, cx);
+                    }
                     Err(err) => this.message("error", err.to_string(), cx),
                 }
             });

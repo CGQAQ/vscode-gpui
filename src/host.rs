@@ -194,6 +194,7 @@ pub struct Diff {
     pub title: String,
     pub original: String,
     pub modified: String,
+    pub modified_encoding: Option<String>,
     pub before: String,
     pub after: String,
     #[serde(flatten)]

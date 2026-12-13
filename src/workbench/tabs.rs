@@ -57,6 +57,32 @@ impl Tab {
     }
 }
 
+// Publish the exact decoded text from the comparison, including unsaved edits.
+// The workbench allocates unique versions for immutable comparisons. A tab move
+// or focus change should never reserialize a multi-megabyte snapshot.
+fn new_diff_documents<'a>(
+    tabs: &'a [Tab],
+    previous: Option<&Value>,
+) -> impl Iterator<Item = Value> + 'a {
+    let sent = previous
+        .and_then(|snapshot| snapshot["tabs"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|tab| tab["diffVersion"].as_u64())
+        .collect::<std::collections::BTreeSet<_>>();
+    tabs.iter().filter_map(move |tab| {
+        let Tab::Diff(diff, _) = tab else { return None };
+        if sent.contains(&diff.version) {
+            return None;
+        }
+        let text = diff.local_document()?;
+        Some(
+            json!({"type":"diffDocument","tabId":tab.tab_id(),"modified":diff.modified,
+            "version":diff.version,"text":text,"encoding":diff.encoding.id()}),
+        )
+    })
+}
+
 impl Workbench {
     pub(super) fn tab_context(&self, ix: usize, cx: &gpui::App) -> Option<Value> {
         let tab = self.tabs.get(ix)?;
@@ -423,6 +449,10 @@ impl Workbench {
                 .filter_map(|ix| tabs[ix]["id"].as_str())
                 .collect::<std::collections::BTreeSet<_>>();
             self.viewports.retain(|id, _| visible.contains(id.as_str()));
+            // The host pairs these bounded messages with the following layout.
+            for document in new_diff_documents(&self.tabs, self.last_tabs.as_ref()) {
+                host.send(document);
+            }
             host.send(snapshot.clone());
             self.last_tabs = Some(snapshot);
         }
@@ -603,5 +633,56 @@ impl Workbench {
             };
             state.set_scroll_y_f64(-target.max(0.), cx);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::diff::{DiffEditor, Prepared};
+    use super::*;
+
+    #[test]
+    fn local_diff_documents_follow_snapshots_across_moves_refresh_and_host_restart() {
+        let comparison = |id, version, uri: &str| {
+            let mut editor = DiffEditor::new(
+                "Changes".into(),
+                "history:/old".into(),
+                uri.into(),
+                Prepared::new("before".into(), "draft 😀\r\n".into()),
+            );
+            editor.version = version;
+            Tab::Diff(Box::new(editor), id)
+        };
+        let file = "file:///tmp/a%20b.txt";
+        let tabs = [
+            comparison(2, 2, "mem:/a"),
+            comparison(3, 3, file),
+            comparison(4, 4, "file:///tmp/a?ref=HEAD"),
+            comparison(5, 5, "file://server/b"),
+            comparison(6, 6, "file:///tmp/a#view"),
+        ];
+        let previous = json!({"tabs": tabs.iter().map(Tab::tab_snapshot).collect::<Vec<_>>()});
+        let expected = |version| {
+            json!({"type":"diffDocument","tabId":"diff:3","modified":file,
+            "version":version,"encoding":"utf8","text":"draft 😀\r\n"})
+        };
+        assert_eq!(
+            new_diff_documents(&tabs, None).collect::<Vec<_>>(),
+            [expected(3)]
+        );
+        assert!(
+            new_diff_documents(&tabs[1..], Some(&previous))
+                .next()
+                .is_none()
+        );
+        let updated = [comparison(3, 7, file)];
+        assert_eq!(
+            new_diff_documents(&updated, Some(&previous)).collect::<Vec<_>>(),
+            [expected(7)]
+        );
+        assert_eq!(
+            new_diff_documents(&updated, None).collect::<Vec<_>>(),
+            [expected(7)]
+        );
     }
 }

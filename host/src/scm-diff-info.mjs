@@ -41,7 +41,9 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
   docs.virtual.onChange(() => schedule());
 
   function snapshot(uri) {
-    return uri.scheme === 'file' ? docs.editorDocument(uri.fsPath) : docs.virtual.get(uri.toString());
+    return uri.scheme === 'file'
+      ? docs.editorDocument(uri.fsPath) ?? docs.diffDocument(uri.fsPath)
+      : docs.virtual.get(uri.toString());
   }
 
   function createReader(uri, doc, token, baseline) {

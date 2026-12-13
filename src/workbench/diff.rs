@@ -32,6 +32,7 @@ pub(super) struct DiffEditor {
     pub title: String,
     pub original: String,
     pub modified: String,
+    pub encoding: crate::document::TextEncoding,
     pub version: u64,
     pub git: Option<(std::path::PathBuf, bool)>,
     pub timeline_path: Option<std::path::PathBuf>,
@@ -93,6 +94,7 @@ impl DiffEditor {
             title,
             original,
             modified,
+            encoding: Default::default(),
             version: 0,
             git: None,
             timeline_path: None,
@@ -105,6 +107,15 @@ impl DiffEditor {
                 current: Cell::new(0),
             }),
         }
+    }
+
+    pub(super) fn local_document(&self) -> Option<&str> {
+        let uri = url::Url::parse(&self.modified).ok()?;
+        (uri.scheme() == "file"
+            && uri.host().is_none()
+            && uri.query().is_none()
+            && uri.fragment().is_none())
+        .then_some(self.state.model.new.text.as_str())
     }
 
     pub(super) fn viewport(&self) -> Option<Viewport> {

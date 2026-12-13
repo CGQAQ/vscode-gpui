@@ -69,6 +69,40 @@ exports.activate = context => {
         return respond({ error: error.message });
       }
     }),
+    commands.registerCommand('test.layoutDiffDocument', async op => {
+      try {
+        const modified = Uri.joinPath(workspace.workspaceFolders[0].uri, 'local-diff.txt');
+        const matches = doc => doc.uri.toString() === modified.toString();
+        const count = () => workspace.textDocuments.filter(matches).length;
+        if (op === 'closed') {
+          return respond({ focused: window.tabGroups.activeTabGroup.viewColumn, documents: count() });
+        }
+        if (op === 'open') {
+          if (count()) throw new Error('Modified file was already open');
+          await commands.executeCommand('vscode.diff', Uri.parse('layout-viewport:/before.txt'),
+            modified, 'Local comparison');
+        }
+        let editor = window.activeTextEditor;
+        if (!editor || !matches(editor.document)) throw new Error('Expected the modified file');
+        if (op === 'cached' && await workspace.openTextDocument(modified) !== editor.document) {
+          throw new Error('Opening the URI created a second TextDocument');
+        }
+        if (op === 'show') {
+          editor = await window.showTextDocument(editor.document, { preview: false });
+        }
+        const doc = editor.document;
+        if (window.activeTextEditor !== editor || !matches(doc) || doc.isClosed) {
+          throw new Error('Expected an active editor backed by the modified file');
+        }
+        return respond({
+          focused: editor.viewColumn, editor: identity(editor), groups: groups(),
+          documents: count(), dirty: doc.isDirty, encoding: doc.encoding, lines: doc.lineCount, length: doc.getText().length,
+          first: doc.lineAt(0).text, sample: doc.lineAt(Math.min(146, doc.lineCount - 1)).text,
+        });
+      } catch (error) {
+        return respond({ error: error.message });
+      }
+    }),
     commands.registerCommand('test.layoutVisibleRanges', async (column, line, atTop = false) => {
       try {
         if (column === 'provider') {

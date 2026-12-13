@@ -271,6 +271,116 @@ pub(super) async fn diff_viewport(
     );
 }
 
+pub(super) async fn diff_document(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    root: &Path,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+) {
+    const INSPECT: &str = "test.layoutDiffDocument";
+    const FRESH: &str = "fresh disk contents 😀\nsecond line";
+    // Only this disposable smoke workspace is written. Neither side of the
+    // comparison has been opened as an ordinary editor when vscode.diff runs.
+    let file = root.join("local-diff.txt");
+    let snapshot = (0..200)
+        .map(|line| {
+            if line == 146 {
+                "snapshot 146 😀".to_string()
+            } else {
+                format!("row {line:03} 😀")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let encoded = format!("\u{feff}{snapshot}")
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    fs::write(&file, encoded).unwrap();
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let check_snapshot = |state: &Value| {
+        assert_eq!(
+            state["groups"],
+            json!([["notes.txt", "Local comparison"]]),
+            "{state}"
+        );
+        assert_eq!(state["documents"], 1);
+        assert_eq!(state["dirty"], false);
+        assert_eq!(state["encoding"], "utf16le");
+        assert_eq!(state["lines"], 200);
+        assert_eq!(state["length"], snapshot.encode_utf16().count());
+        assert_eq!(state["first"], "row 000 😀");
+        assert_eq!(state["sample"], "snapshot 146 😀");
+    };
+    let opened = run_test(view, cx, INSPECT, json!(["open"])).await;
+    check_snapshot(&opened);
+    let diff_id = view.read_with(cx, |a, _| {
+        assert!(a.diff_uri().is_some() && a.index(&file).is_none());
+        a.tabs[a.active].tab_id()
+    });
+    let top = read_viewports(view, cx, &draw, "").await;
+    assert_eq!(top["views"][0]["editor"], opened["editor"]);
+    assert_eq!(top["views"][0]["ranges"][0][0], 0);
+    run_test(view, cx, VIEWPORTS, json!([1, 130, true])).await;
+    let revealed = read_viewports(view, cx, &draw, "diff-document").await;
+    let editor = &revealed["views"][0];
+    let end = editor["ranges"][0][2].as_u64().unwrap();
+    assert!((147..180).contains(&end), "{revealed}");
+    assert_eq!(editor["ranges"], json!([[130, 0, end, 10]]));
+    assert_eq!(editor["events"]["last"], editor["ranges"]);
+
+    // The cached comparison is immutable. Showing the document explicitly
+    // opens an ordinary editor from the newer disk content.
+    fs::write(&file, FRESH).unwrap();
+    let cached = run_test(view, cx, INSPECT, json!(["cached"])).await;
+    check_snapshot(&cached);
+    view.read_with(cx, |a, _| assert!(a.index(&file).is_none()));
+    let shown = run_test(view, cx, INSPECT, json!(["show"])).await;
+    assert_eq!(
+        shown["groups"],
+        json!([["notes.txt", "Local comparison", "local-diff.txt"]]),
+        "{shown}"
+    );
+    assert_eq!(shown["documents"], 1);
+    assert_eq!(shown["first"], "fresh disk contents 😀");
+    assert_eq!(shown["sample"], "second line");
+    assert_eq!(shown["encoding"], "utf8");
+    assert_eq!(shown["lines"], 2);
+    assert_eq!(shown["length"], FRESH.encode_utf16().count());
+    view.read_with(cx, |a, _| {
+        assert_eq!(a.active_path(), Some(file.as_path()));
+        assert_eq!(a.tabs[a.active].doc().unwrap().text.as_ref(), FRESH);
+    });
+    draw(cx, "diff-document-editable");
+    key(cx, "q");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs[a.active].dirty());
+    let edited = run_test(view, cx, INSPECT, json!([])).await;
+    assert_eq!(edited["dirty"], true, "{edited}");
+    assert_eq!(edited["length"], FRESH.encode_utf16().count() + 1);
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.diff_uri().is_some()
+        && a.tabs[a.active].tab_id() == diff_id
+        && a.index(&file).is_none());
+    let restored = run_test(view, cx, INSPECT, json!(["cached"])).await;
+    check_snapshot(&restored);
+    run_test(view, cx, VIEWPORTS, json!([1, 86, true])).await;
+    let again = read_viewports(view, cx, &draw, "diff-document-restored").await;
+    assert_eq!(again["views"][0]["editor"], restored["editor"]);
+    assert_eq!(again["views"][0]["ranges"], json!([[86, 0, end - 44, 10]]));
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs.len() == 1);
+    let closed = run_test(view, cx, INSPECT, json!(["closed"])).await;
+    assert_eq!(closed["documents"], 0, "{closed}");
+    assert_eq!(fs::read_to_string(file).unwrap(), FRESH);
+    println!(
+        "Verified local comparison snapshots, viewport reveals, fresh editable tabs, undo, snapshot restoration and release."
+    );
+}
+
 pub(super) async fn split_editor(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,

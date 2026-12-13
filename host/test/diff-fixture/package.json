@@ -9,6 +9,7 @@
       { "command": "test.diff", "title": "Review Changes" },
       { "command": "test.inspectDiff", "title": "Inspect Diff" },
       { "command": "test.diffViews", "title": "Inspect Diff Editors" },
+      { "command": "test.localDiff", "title": "Check Local Comparison Document" },
       { "command": "test.acceptDiff", "title": "Accept Changes", "icon": "$(check)" },
       { "command": "test.rejectDiff", "title": "Reject Changes", "icon": "$(discard)" }
     ],
