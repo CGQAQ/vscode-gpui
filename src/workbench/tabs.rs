@@ -24,6 +24,7 @@ impl Tab {
             Self::Linked(view) => format!("text:{}", view.view_id),
             Self::Custom(editor) => format!("custom:{}", editor.pane.id),
             Self::Web(pane) => format!("web:{}", pane.id),
+            Self::Browser(page) => page.id.clone(),
             Self::Notebook(book) => format!("notebook:{}", book.id),
             Self::Settings(_) => "settings".into(),
             Self::Extension(page) => format!("extension:{}", page.listing.id),
@@ -41,6 +42,7 @@ impl Tab {
                 json!({"kind":"virtual","uri":doc.uri,"languageId":doc.language,"writable":doc.writable})
             }
             Self::Web(pane) => json!({"kind":"webview","viewType":pane.view_type}),
+            Self::Browser(page) => json!({"kind":"browser","url":page.url}),
             Self::Custom(editor) => {
                 json!({"kind":"custom","path":editor.path,"viewType":editor.pane.view_type})
             }
@@ -315,6 +317,10 @@ impl Workbench {
                     if let Some(pane) = tab.pane() {
                         return pane.panel.focus_handle(cx).is_focused(w);
                     }
+                    if let Tab::Browser(page) = tab {
+                        return page.browser.focus_handle(cx).is_focused(w)
+                            || page.address.focus_handle(cx).is_focused(w);
+                    }
                     tab.editor()
                         .is_some_and(|editor| editor.focus_handle(cx).is_focused(w))
                 })
@@ -452,6 +458,7 @@ impl Workbench {
         };
         let mut snapshot = json!({"type":"tabs","active":active,"focused":self.groups.focused(),"tabs":tabs,"groups":self.groups.snapshot()});
         if self.last_tabs.as_ref() != Some(&snapshot) {
+            self.sync_browser_tabs();
             // Reopening a hidden view creates a fresh TextEditor even if
             // the viewport, document version and tab ID are unchanged.
             let visible = (0..self.groups.len())

@@ -80,6 +80,7 @@ struct Surface {
     focus: FocusHandle,
     focused: Cell<bool>,
     history: Cell<bool>,
+    navigation: Cell<bool>,
     overlays: RefCell<Option<Vec<Bounds<Pixels>>>>,
     mounted: RefCell<Weak<Mounted>>,
 }
@@ -250,6 +251,7 @@ impl Child {
             focus: cx.focus_handle(),
             focused: Cell::new(false),
             history: Cell::new(false),
+            navigation: Cell::new(false),
             overlays: RefCell::default(),
             mounted: RefCell::default(),
         });
@@ -308,8 +310,15 @@ impl Child {
                             shift: down(VK_SHIFT),
                             ..Default::default()
                         };
+                        let key = VIRTUAL_KEY(key as u16);
                         if let Some(key) =
-                            shortcut(VIRTUAL_KEY(key as u16), modifiers, target.history.get())
+                            shortcut(key, modifiers, target.history.get()).or_else(|| {
+                                target
+                                    .navigation
+                                    .get()
+                                    .then(|| browser_shortcut(key, modifiers))
+                                    .flatten()
+                            })
                             && tx.try_send(Some(key)).is_ok()
                         {
                             args.SetHandled(true)?;
@@ -358,6 +367,10 @@ impl Child {
         self.surface.history.set(true);
     }
 
+    pub fn reserve_browser_navigation(&self) {
+        self.surface.navigation.set(true);
+    }
+
     pub fn exclude_overlay(&self, bounds: Bounds<Pixels>) {
         if let Some(overlays) = self.surface.overlays.borrow_mut().as_mut() {
             overlays.push(bounds);
@@ -386,6 +399,21 @@ impl Child {
 }
 
 // Leave text editing, clipboard shortcuts and page input with the browser.
+fn browser_shortcut(key: VIRTUAL_KEY, modifiers: Modifiers) -> Option<Keystroke> {
+    let key = match (modifiers.control, modifiers.alt, modifiers.shift, key) {
+        (true, false, false, VK_L) => "l",
+        (true, false, false, VK_R) => "r",
+        (false, true, false, VK_LEFT) => "left",
+        (false, true, false, VK_RIGHT) => "right",
+        _ => return None,
+    };
+    Some(Keystroke {
+        key: key.into(),
+        modifiers,
+        key_char: None,
+    })
+}
+
 fn shortcut(key: VIRTUAL_KEY, modifiers: Modifiers, history: bool) -> Option<Keystroke> {
     let key = match (modifiers.control, modifiers.alt, modifiers.shift, key) {
         (false, false, false, VK_F1) => "f1",
@@ -416,6 +444,20 @@ fn shortcut(key: VIRTUAL_KEY, modifiers: Modifiers, history: bool) -> Option<Key
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn address_and_history_shortcuts_are_limited_to_integrated_browsers() {
+        for (key, chord) in [
+            (VK_L, "ctrl-l"),
+            (VK_R, "ctrl-r"),
+            (VK_LEFT, "alt-left"),
+            (VK_RIGHT, "alt-right"),
+        ] {
+            let expected = Keystroke::parse(chord).unwrap();
+            assert!(shortcut(key, expected.modifiers, false).is_none());
+            assert_eq!(browser_shortcut(key, expected.modifiers), Some(expected));
+        }
+    }
 
     #[test]
     fn browser_keeps_input_while_workbench_receives_navigation() {

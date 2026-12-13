@@ -7,6 +7,13 @@ use std::path::PathBuf;
 
 pub const MAX_STATE_BYTES: usize = 1024 * 1024;
 
+// The standalone panel example does not use browser tabs.
+#[allow(dead_code)]
+#[path = "webview/browser.rs"]
+mod browser;
+#[allow(unused_imports)]
+pub use browser::{Browser, BrowserEvent, browser_url};
+
 pub struct WebTheme(pub Value);
 impl gpui::Global for WebTheme {}
 

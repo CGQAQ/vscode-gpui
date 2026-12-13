@@ -23,6 +23,10 @@ impl Workbench {
         }
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Tab::Browser(page)) = self.tabs.get(self.active) {
+            window.focus(&page.browser.focus_handle(cx), cx);
+            return;
+        }
         #[cfg(any(target_os = "macos", windows))]
         if let Some(pane) = self.tabs.get(self.active).and_then(Tab::pane) {
             window.focus(&pane.panel.focus_handle(cx), cx);

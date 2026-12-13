@@ -187,6 +187,8 @@ The `aiRelatedInformation` and `aiSettingsSearch` proposals support independent 
 
 Local `--goto` and `--diff` launches use the native startup path. They work with extensions disabled and in Restricted Mode. The diff uses read-only snapshots and keeps the original files and restored drafts intact.
 
+The `browser` proposal supports [standalone browser tabs](src/browser-tabs.mjs) in the OS webview, including background opens, focus, title and URL updates, and disposal. A user-approved CDP session exposes only its tab through `Target.getTargets`, `Target.getTargetInfo`, `Page.getFrameTree` (top frame), `Page.enable`, `Page.disable`, `Page.reload` and `Page.bringToFront`. It reports main URL changes through `Page.frameNavigated`. Other methods, including evaluation and scripts on reload, return explicit errors.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

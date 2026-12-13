@@ -438,6 +438,12 @@ impl Bindings {
 
 pub(super) fn alias(id: &str) -> Option<&'static str> {
     Some(match id {
+        id if browsers::handles(id) => {
+            return COMMANDS
+                .iter()
+                .find(|entry| entry.0 == id)
+                .map(|entry| entry.0);
+        }
         "workbench.action.showCommands" => "commands",
         "workbench.action.quickOpen" => "quick",
         "workbench.action.openRecent" => "recent",

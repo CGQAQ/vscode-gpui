@@ -94,6 +94,7 @@ impl Editors {
                 Tab::Diff(diff, _) => diff.modified.clone(),
                 Tab::Extension(page) => page.listing.id.clone(),
                 Tab::Web(view) => view.view_type.clone().unwrap_or_default(),
+                Tab::Browser(page) => page.url.clone(),
                 _ => {
                     let path = match tab {
                         Tab::Notebook(book) => book.path.as_deref(),

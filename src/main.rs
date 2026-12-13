@@ -65,7 +65,9 @@ fn main() -> Result<()> {
                     } else {
                         key.replace("cmd-", "ctrl-")
                     };
-                    let context = if workbench::line_commands::is_command(id) {
+                    let context = if id.starts_with("workbench.action.browser.") {
+                        Some("IntegratedBrowser")
+                    } else if workbench::line_commands::is_command(id) {
                         // Match at the same depth as the editor's Enter binding.
                         Some("CodeTextEditor > Input")
                     } else if matches!(

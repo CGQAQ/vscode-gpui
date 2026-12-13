@@ -163,6 +163,37 @@ pub struct Placement {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BrowserRequest {
+    pub request_id: u64,
+    #[serde(flatten)]
+    pub action: BrowserAction,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum BrowserAction {
+    Open {
+        url: String,
+        view_column: Option<i32>,
+        preserve_focus: bool,
+        inactive: bool,
+    },
+    Close {
+        id: String,
+    },
+    Attach {
+        id: String,
+    },
+    Reload {
+        id: String,
+    },
+    Focus {
+        id: String,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VirtualChange {
     pub crlf: Option<bool>,
     pub uri: String,
@@ -773,6 +804,7 @@ pub struct FolderEdit {
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    BrowserTab(BrowserRequest),
     Power(power::Request),
     WorkspaceFolders(FolderEdit),
     ReviewComments(Box<review_comments::Snapshot>),

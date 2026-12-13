@@ -584,6 +584,10 @@ pub(crate) fn run(cx: &mut App) {
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/drop-fixture")];
         fs::write(root.join("target.js"), "😀x").unwrap();
     }
+    if std::env::var_os("CODE_GPUI_BROWSER_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/browser-tabs-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_INSET_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inset-fixture")];
@@ -886,6 +890,7 @@ fn open_probe(
         // Windows needs a visible HWND for its swap chain to acquire the
         // requested size. WebKit also needs a real frame for viewport checks.
         show: cfg!(windows)
+            || std::env::var_os("CODE_GPUI_BROWSER_PROBE").is_some()
             || std::env::var_os("CODE_GPUI_SPLIT_PROBE").is_some()
             || std::env::var_os("CODE_GPUI_INSET_PROBE").is_some(),
         focus: false,
@@ -951,6 +956,8 @@ macro_rules! wait_until {
     }};
 }
 
+#[path = "smoke/browsers.rs"]
+mod browser_probe;
 #[path = "smoke/cli.rs"]
 mod cli_probe;
 #[path = "smoke/custom_navigation.rs"]
@@ -1277,6 +1284,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_BROWSER_PROBE").is_some() {
+        browser_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_INSET_PROBE").is_some() {
         inset_probe::exercise(&view, cx, draw).await;
         return;

@@ -60,6 +60,8 @@ fn webview_cutout(_cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
                         for tab in &app.tabs {
                             if let Tab::Notebook(book) = tab {
                                 book.exclude_overlay(bounds);
+                            } else if let Tab::Browser(page) = tab {
+                                page.browser.exclude_overlay(bounds);
                             }
                         }
                         for pane in app
@@ -1143,6 +1145,12 @@ impl Workbench {
                 colors.added,
             )
             .into_any_element(),
+            Tab::Browser(_) => {
+                static GLOBE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+                    icons::codicon('\u{eb01}').unwrap_or_else(|| icons::PREVIEW.to_vec())
+                });
+                icon(self.product_icons.get("globe", &GLOBE), 16., colors.link).into_any_element()
+            }
             Tab::Web(_) | Tab::Custom(_) => tab
                 .pane()
                 .and_then(|pane| pane.icon.art(&self.product_icons))
@@ -1853,6 +1861,46 @@ impl Workbench {
                     .child(div().flex_1().min_h_0().child(editor.view(cx)))
             }
             Tab::Notebook(book) => area.child(book.render(self, width, cx)),
+            Tab::Browser(page) => {
+                let mut bar = row()
+                    .flex_shrink_0()
+                    .h(px(40.))
+                    .px(px(7.))
+                    .gap(px(3.))
+                    .border_b_1()
+                    .border_color(rgb(colors.border));
+                for (command, glyph, hint) in [
+                    (browsers::BACK, icons::ARROW_LEFT, "Go Back"),
+                    (browsers::FORWARD, icons::ARROW_RIGHT, "Go Forward"),
+                    (browsers::RELOAD, icons::REFRESH, "Reload"),
+                ] {
+                    let id = page.id.clone();
+                    bar = bar.child(
+                        tool_button((command, page.address.entity_id().as_u64()), hint, cx)
+                            .child(icon(glyph, 16., colors.text))
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                app.browser_action(&id, command, w, cx)
+                            })),
+                    );
+                }
+                area.key_context("IntegratedBrowser")
+                    .child(
+                        bar.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .ml(px(5.))
+                                .child(Input::new(&page.address)),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .size_full()
+                            .child(page.browser.element()),
+                    )
+            }
             Tab::Web(view) => area.child(
                 div()
                     .flex_1()

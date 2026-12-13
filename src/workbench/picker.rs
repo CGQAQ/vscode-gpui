@@ -414,6 +414,9 @@ impl Workbench {
             Picker::Commands => {
                 let diff = matches!(self.tabs.get(self.active), Some(Tab::Diff(..)));
                 for (i, (id, title, key)) in COMMANDS.iter().enumerate() {
+                    if browsers::handles(id) && !self.browser_available(id) {
+                        continue;
+                    }
                     if !self.sizing_available(id) {
                         continue;
                     }

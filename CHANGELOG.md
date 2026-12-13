@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.274.0
+
+Open native integrated browser tabs with an address bar, history, reload and editor groups. Keep ordinary pages isolated from the extension webview bridge. Ask before extensions open pages or attach tab-specific debugging sessions and support a limited set of target and navigation commands.
+
 ## 0.273.0
 
 Open multiple files at one-based UTF-16 positions with --goto or compare two local files with --diff. Preserve restored drafts and existing trust and extension settings.

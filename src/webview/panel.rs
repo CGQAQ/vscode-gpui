@@ -53,16 +53,35 @@ fn valid_buffers(buffers: &[String]) -> bool {
 }
 
 pub struct Panel {
-    #[cfg(target_os = "macos")]
-    native: NativeView,
-    #[cfg(windows)]
-    native: windows::Child,
+    native: Surface,
     browser: Rc<WebView>,
     #[cfg(windows)]
     _profile: async_channel::Sender<()>,
     page: Rc<RefCell<Page>>,
     scripts: bool,
     _theme: gpui::Subscription,
+}
+
+#[cfg(target_os = "macos")]
+pub(super) type Surface = NativeView;
+#[cfg(windows)]
+pub(super) type Surface = windows::Child;
+
+// Only placement is shared with ordinary browser tabs. They never inherit
+// the extension builder's script bridge, resource scheme or permissions.
+pub(super) fn mount(browser: &Rc<WebView>, window: &mut Window, cx: &mut App) -> Result<Surface> {
+    #[cfg(target_os = "macos")]
+    {
+        let view = browser.webview();
+        view.removeFromSuperview();
+        // SAFETY: Wry retains this WKWebView. It has just been detached from
+        // the initial parent on the UI thread. GPUI now owns its placement.
+        let native = unsafe { NativeView::new(NonNull::from(&*view).cast(), window, cx)? };
+        native.set_background(rgb(0x1f1f1f), cx);
+        Ok(native)
+    }
+    #[cfg(windows)]
+    windows::Child::new(browser, window, cx)
 }
 
 #[derive(Default)]
@@ -286,18 +305,7 @@ impl Panel {
         ));
         let browser = Rc::new(browser?);
         weak_browser.set(Rc::downgrade(&browser)).unwrap();
-        #[cfg(target_os = "macos")]
-        let native = {
-            let view = browser.webview();
-            view.removeFromSuperview();
-            // SAFETY: Wry retains this WKWebView. It has just been detached from
-            // the initial parent on the UI thread. GPUI now owns its placement.
-            let native = unsafe { NativeView::new(NonNull::from(&*view).cast(), window, cx)? };
-            native.set_background(rgb(0x1f1f1f), cx);
-            native
-        };
-        #[cfg(windows)]
-        let native = windows::Child::new(&browser, window, cx)?;
+        let native = mount(&browser, window, cx)?;
         // Update already open pages without navigation, including their JS
         // state. Reapply the newest colors after a subsequent HTML replacement.
         let theme_subscription = cx.observe_global::<WebTheme>({

@@ -1,5 +1,6 @@
 mod activity;
 mod bridge;
+mod browsers;
 mod centered;
 mod completions;
 mod cursor_motion;
@@ -120,6 +121,30 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("commands", "View: Show All Commands", "cmd-shift-p"),
     ("quick", "Go to File…", "cmd-p"),
     ("settings", "Preferences: Open Settings", "cmd-,"),
+    (browsers::OPEN, "Browser: Open Integrated Browser", ""),
+    (browsers::NEW, "Browser: New Tab", ""),
+    (browsers::ADDRESS, "Browser: Focus URL Input", "cmd-l"),
+    (
+        browsers::BACK,
+        "Browser: Go Back",
+        if cfg!(target_os = "macos") {
+            "cmd-["
+        } else {
+            "alt-left"
+        },
+    ),
+    (
+        browsers::FORWARD,
+        "Browser: Go Forward",
+        if cfg!(target_os = "macos") {
+            "cmd-]"
+        } else {
+            "alt-right"
+        },
+    ),
+    (browsers::RELOAD, "Browser: Reload", "cmd-r"),
+    (browsers::DUPLICATE, "Browser: Duplicate Tab", ""),
+    (browsers::CLOSE_ALL, "Browser: Close All Browser Tabs", ""),
     (PROFILE_IMPORT, "Profiles: Import Profile...", ""),
     (PROFILE_EXPORT, "Profiles: Export Profile...", ""),
     (
@@ -1281,6 +1306,7 @@ struct WebPane {
     html: String,
 }
 enum Tab {
+    Browser(Box<browsers::Page>),
     Doc(Box<Document>),
     Linked(Box<linked::View>),
     Virtual(Box<virtual_editor::ProviderTab>),
@@ -1306,6 +1332,7 @@ impl Tab {
             Self::Diff(..)
             | Self::Linked(_)
             | Self::Virtual(_)
+            | Self::Browser(_)
             | Self::Web(_)
             | Self::Notebook(_)
             | Self::Extension(_)
@@ -1321,6 +1348,7 @@ impl Tab {
             Self::Extension(page) => &page.title,
             Self::Settings(_) => "Settings",
             Self::Web(view) => &view.title,
+            Self::Browser(page) => &page.title,
             Self::Notebook(book) => &book.title,
             Self::Custom(editor) => &editor.pane.title,
         }
@@ -1756,6 +1784,7 @@ impl Workbench {
             self.dismiss(window, cx);
         }
         match cmd.0 {
+            id if browsers::handles(id) => self.browser_command(id, window, cx),
             id if line_commands::is_command(id) => {
                 self.line_command(id, Default::default(), window, cx);
             }

@@ -1,0 +1,10 @@
+{
+  "publisher": "test",
+  "name": "browser-tabs",
+  "version": "1.0.0",
+  "displayName": "Browser Tab Fixture",
+  "engines": { "vscode": "^1.150.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onCommand:test.browser"],
+  "enabledApiProposals": ["browser"]
+}

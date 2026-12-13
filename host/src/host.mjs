@@ -33,6 +33,7 @@ import { hierarchyCommands } from './hierarchies.mjs';
 import { createMenus } from './menus.mjs';
 import { createThemes } from './themes.mjs';
 import { createTabs } from './tabs.mjs';
+import { createBrowserTabs } from './browser-tabs.mjs';
 import { createDataChannels } from './data-channels.mjs';
 import { createDiff } from './diff.mjs';
 import { createDownloads } from './download.mjs';
@@ -99,7 +100,8 @@ function request(message, token) {
       resolve(reply ?? { ok: false });
     };
     const interactive = ['saveAsRequest', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders'];
-    const timer = interactive.includes(message.type) ? undefined : setTimeout(finish, 30000);
+    const browserPrompt = message.type === 'browserTab' && ['open', 'attach'].includes(message.op);
+    const timer = interactive.includes(message.type) || browserPrompt ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });
       if (message.type === 'taskConfirm') send({ type: 'task', event: { op: 'dismissReview', id: requestId } });
@@ -142,6 +144,7 @@ const languageModels = createLanguageModels({ ext, activate, extensions: init.ex
 const languageModelTools = createLanguageModelTools({ ext, activate, extensions: init.extensions.allExtensions, ui, report });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
+const browsers = createBrowserTabs({ ext, request });
 const diff = createDiff({ docs, request });
 
 const custom = createCustomEditors({
@@ -526,6 +529,7 @@ const services = {
   MainThreadWindow: { ...ui.services.MainThreadWindow, $openUri: openers.open },
   MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
   MainThreadEditorTabs: tabs.service,
+  MainThreadBrowsers: browsers.service,
   MainThreadEditorInsets: editorInsets.service,
   MainThreadDownloadService: downloads.service,
   MainThreadDocumentDiff: createDocumentDiff(docs, notebooks),
@@ -662,6 +666,7 @@ function menuCommand(resolve) {
 }
 
 const events = {
+  browserTabs: browsers.sync,
   power: power.changed,
   workspaceChanged: folderChanges.accept,
   editorInset: editorInsets.event,
@@ -813,6 +818,7 @@ timeline.shutdown();
 trees.shutdown();
 notebooks.shutdown();
 for (const finish of requests.values()) finish();
+await browsers.shutdown();
 await terminals.shutdown().catch(report);
 await debug.shutdown()?.catch(report);
 await Promise.race([Promise.allSettled(pending), delay(250, null, { ref: false })]);

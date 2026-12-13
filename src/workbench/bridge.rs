@@ -371,6 +371,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         match event {
+            Event::BrowserTab(request) => self.handle_browser(request,window,cx),
             Event::ReviewComments(data) => self.receive_comments(*data, window, cx),
             Event::EditorInset(request) => self.handle_inset(*request, window, cx)?,
             Event::ReviewSubmitted {token} => self.review_submitted(token, window, cx),

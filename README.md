@@ -101,6 +101,14 @@ Try [the browser worker example](examples/browser-worker) with **Extensions: Loa
 
 Browser-only extensions can use ES modules, bundled CommonJS, workers launched from files or Blob URLs, and local assets. Desktop entries take precedence when available. All extensions can read files and run commands with your privileges. Only install extensions you trust. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
 
+## Open an integrated browser
+
+Run **Browser: Open Integrated Browser** from the command palette. Type an address and press Enter. Press Cmd+L on macOS or Ctrl+L on Windows to select the address, and Cmd+R or Ctrl+R to reload. A bare hostname uses HTTPS. Local addresses such as `localhost:3000` default to HTTP. Use the arrows and reload button above the page, or search for **Browser** in the palette to focus the address bar, duplicate the page or close all browser tabs.
+
+Each tab uses a private OS webview with no extension scripts, file access bridge or editor message channel. It accepts HTTP, HTTPS and `about:blank`, blocks new windows and downloads, and closes with the workbench. Tabs do not restore on restart.
+
+In a trusted workspace, extensions with the browser API can see tab titles and URLs, receive navigation events and close tabs. Avoid putting secrets in URLs. An extension needs approval to open a page and separate approval to start a tab-specific debugging session. An approved session can inspect tab metadata, reload it or bring it forward.
+
 ## Inline extension webviews
 
 Extensions can place an interactive webview below a line in a text editor. The inset belongs to that pane of a split editor, scrolls with the source and closes when the editor is disposed. It uses the operating system’s webview and the extension’s script and local resource permissions. Comparison editors do not yet support insets.
