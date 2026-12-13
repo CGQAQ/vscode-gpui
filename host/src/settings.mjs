@@ -7,6 +7,7 @@ import {
 import { URI } from 'vs/base/common/uri.js';
 import { parse, parseTree, createScanner, SyntaxKind, findNodeAtLocation } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
+import { overrideIdentifiersFromKey } from 'vs/platform/configuration/common/configurationRegistry.js';
 import { ConfigurationModelParser } from 'vs/platform/configuration/common/configurationModels.js';
 import { NullLogService } from 'vs/platform/log/common/log.js';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
@@ -84,10 +85,18 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
   async function publish(changes, force = false) {
     const keys = new Set(), overrides = new Map();
     for (const [old = {}, raw = {}] of changes) {
+      // Ordinary object equality ignores key order. The pinned model merges
+      // overlapping language groups in declaration order, so reordering
+      // existing groups can change the result without changing any value.
+      const common = (a, b) => Object.keys(a).filter(key =>
+        Object.hasOwn(b, key) && overrideIdentifiersFromKey(key).length > 1);
+      const before = common(old, raw);
+      const reordered = !isDeepStrictEqual(before, common(raw, old));
       for (const key of new Set([...Object.keys(old), ...Object.keys(raw)])) {
-        if (isDeepStrictEqual(raw[key], old[key])) continue;
+        const languages = overrideIdentifiersFromKey(key);
+        if (!(reordered && languages.length > 1) && isDeepStrictEqual(raw[key], old[key])) continue;
         keys.add(key);
-        for (const [, language] of key.matchAll(/\[([^\]]+)\]/g)) {
+        for (const language of languages) {
           overrides.set(language, [...new Set([...(overrides.get(language) ?? []),
             ...Object.keys(raw[key] ?? {}), ...Object.keys(old[key] ?? {})])]);
         }

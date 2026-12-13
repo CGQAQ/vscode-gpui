@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.315.0
+
+Edit shared language settings in the native Settings editor. Show values by language and scope, preserve existing group order and notify extensions when overlapping overrides change priority.
+
 ## 0.314.0
 
 Dock the panel on all four edges using the header menu, native commands and keybindings. Preserve terminal focus and panel contents during moves and restore the workspace position and separate axis sizes.

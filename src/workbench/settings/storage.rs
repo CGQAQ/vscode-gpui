@@ -171,7 +171,7 @@ impl Scope {
         if language.is_empty() {
             layer.get(key)
         } else {
-            layer.get(format!("[{language}]"))?.get(key)
+            layer.get(language::tag(language))?.get(key)
         }
     }
 
@@ -186,24 +186,29 @@ impl Scope {
         if matches!(self, Self::Folder(_)) {
             scopes.push(self.clone());
         }
-        let overrides = (!language.is_empty())
-            .then_some(language)
-            .into_iter()
-            .chain([""]);
-        for lang in overrides {
-            for scope in scopes.iter().rev() {
-                if scope.supports(preference, lang)
-                    && let Some(value) = scope.slot(settings, &preference.key, lang)
-                {
-                    let mut label = scope.label(project);
-                    if !lang.is_empty() {
-                        label.push_str(&format!(" [{lang}]"));
-                    }
-                    return (value, label);
-                }
+        let layers = scopes
+            .iter()
+            .map(|scope| {
+                scope
+                    .layer(settings)
+                    .filter(|_| scope.supports(preference, ""))
+            })
+            .collect::<Vec<_>>();
+        let language = if self.supports(preference, language) {
+            language
+        } else {
+            ""
+        };
+        if let Some((i, tag, value)) = language::resolve(&layers, &preference.key, language) {
+            let mut label = scopes[i].label(project);
+            if !tag.is_empty() {
+                label.push(' ');
+                label.push_str(tag);
             }
+            (value, label)
+        } else {
+            (&preference.default, "Default".into())
         }
-        (&preference.default, "Default".into())
     }
 
     fn path(&self, project: &workspace::Project, profile: &Path) -> Result<PathBuf> {
@@ -293,7 +298,16 @@ impl Scope {
         } else {
             jsonc(raw)?
         };
-        let tag = format!("[{language}]");
+        let layer = if workspace_file {
+            existing.get("settings")
+        } else {
+            Some(&existing)
+        };
+        ensure!(
+            language::target(language, layer)? == language,
+            "The language group changed on disk. Review the latest target."
+        );
+        let tag = language::tag(language);
         let mut keys = Vec::new();
         if workspace_file {
             keys.push("settings");

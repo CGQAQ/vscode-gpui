@@ -1,0 +1,289 @@
+//! ConfigurationModel combines identical ordered identifier lists in place,
+//! applies overlapping lists in first-seen order, then applies the single ID.
+use super::*;
+use std::collections::{HashMap, HashSet};
+
+fn identifiers(mut key: &str) -> Option<Vec<&str>> {
+    let mut ids = vec![];
+    let mut seen = HashSet::new();
+    while !key.is_empty() {
+        let (id, rest) = key.strip_prefix('[')?.split_once(']')?;
+        if id.is_empty() {
+            return None;
+        }
+        let id = id.trim();
+        if !id.is_empty() && seen.insert(id) {
+            ids.push(id);
+        }
+        key = rest;
+    }
+    (!ids.is_empty()).then_some(ids)
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 96
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"#+-._".contains(&c))
+}
+
+fn group_key(ids: &[&str]) -> String {
+    format!("[{}]", ids.join("]["))
+}
+
+pub(super) fn filter(id: &str) -> Result<String> {
+    if valid_id(id) {
+        return Ok(id.to_string());
+    }
+    if id.len() <= 1024
+        && let Some(ids) = identifiers(id)
+        && ids.len() <= 16
+        && ids.iter().all(|id| valid_id(id))
+        && group_key(&ids) == id
+    {
+        return Ok(if ids.len() == 1 { ids[0] } else { id }.to_string());
+    }
+    anyhow::bail!("Use @lang:rust or a group such as @lang:[rust][go] with distinct IDs.")
+}
+
+pub(super) fn groups(layer: &Value) -> impl Iterator<Item = String> + '_ {
+    layer
+        .as_object()
+        .into_iter()
+        .flat_map(|obj| obj.keys())
+        .filter_map(|key| {
+            let ids = identifiers(key)?;
+            if ids.len() < 2 {
+                return None;
+            }
+            filter(&group_key(&ids)).ok()
+        })
+}
+
+pub(super) fn members(language: &str) -> Vec<&str> {
+    identifiers(language).unwrap_or_default()
+}
+
+// ConfigurationService.writeConfigurationValue sorts identifiers for new
+// groups but reuses an existing group in its original order for edits.
+pub(super) fn target(language: &str, layer: Option<&Value>) -> Result<String> {
+    if !language.starts_with('[') {
+        return Ok(language.to_owned());
+    }
+    let mut ids = identifiers(language).context("Invalid language group")?;
+    ids.sort_unstable();
+    let mut existing = None;
+    if let Some(object) = layer.and_then(Value::as_object) {
+        for key in object.keys() {
+            if let Some(mut other) = identifiers(key) {
+                other.sort_unstable();
+                if other == ids {
+                    ensure!(
+                        existing.is_none(),
+                        "Multiple groups have these languages. Use Open JSON."
+                    );
+                    ensure!(
+                        key.len() <= 1024 && !key.contains(char::is_control),
+                        "Use Open JSON to edit this language group."
+                    );
+                    existing = Some(key.as_str());
+                }
+            }
+        }
+    }
+    Ok(existing
+        .map(str::to_owned)
+        .unwrap_or_else(|| group_key(&ids)))
+}
+
+pub(super) fn tag(language: &str) -> String {
+    if language.starts_with('[') {
+        language.to_owned()
+    } else {
+        format!("[{language}]")
+    }
+}
+
+/// Layers are listed from least to most specific. Return the contributing
+/// layer, original JSON key (if language-specific), and value for the UI too.
+pub(super) fn resolve<'a>(
+    layers: &[Option<&'a Value>],
+    key: &str,
+    language: &str,
+) -> Option<(usize, &'a str, &'a Value)> {
+    let mut fallback = None;
+    let mut specific = None;
+    let mut combined = None;
+    let mut order = HashMap::new();
+    let group = identifiers(language);
+    for (i, layer) in layers.iter().enumerate() {
+        let Some(object) = layer.and_then(Value::as_object) else {
+            continue;
+        };
+        if let Some(value) = object.get(key) {
+            fallback = Some((i, "", value));
+        }
+        if language.is_empty() {
+            continue;
+        }
+        for (name, block) in object {
+            if !name.starts_with('[') || !block.is_object() {
+                continue;
+            }
+            let Some(ids) = identifiers(name) else {
+                continue;
+            };
+            let value = block.get(key).map(|v| (i, name.as_str(), v));
+            if let Some(wanted) = &group {
+                // The group editor shows just this group, not the value
+                // of one arbitrarily selected member.
+                if &ids == wanted {
+                    specific = value.or(specific);
+                }
+            } else if ids.contains(&language) {
+                if ids.len() == 1 {
+                    specific = value.or(specific);
+                } else {
+                    // Even a block without this setting establishes its rank.
+                    let next = order.len();
+                    let rank = *order.entry(ids).or_insert(next);
+                    if let Some(value) = value
+                        && combined.is_none_or(|(best, _)| rank >= best)
+                    {
+                        combined = Some((rank, value));
+                    }
+                }
+            }
+        }
+    }
+    specific
+        .or_else(|| combined.map(|(_, value)| value))
+        .or(fallback)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlapping_groups_follow_configuration_model_order_and_source() -> Result<()> {
+        let root = PathBuf::from("api");
+        let project = workspace::Project::single(root.clone());
+        let schema = host::Preference {
+            key: "editor.tabSize".into(),
+            scope: "language-overridable".into(),
+            default: json!(4),
+            ..Default::default()
+        };
+        let settings = Settings {
+            user: jsonc(
+                r#"{
+                "[rust][typescript]": {}, // reserves an earlier rank
+                "[go][rust]": {"editor.tabSize": 3},
+                "[go]": {"editor.tabSize": 5},
+                "[ broken ][unused]": {"editor.tabSize": 7},
+                "[go][rust] trailing": {"editor.tabSize": 31}
+            }"#,
+            )?,
+            workspace: json!({
+                "editor.tabSize": 1,
+                "[rust][typescript]": {"editor.tabSize": 6},
+                "[go][rust]": {"editor.insertSpaces": false}
+            }),
+            folders: vec![(
+                root.clone(),
+                json!({
+                    "editor.tabSize": 2, "[go][java]": {"editor.tabSize": 8}
+                }),
+            )],
+        };
+        let folder = Scope::Folder(root.clone());
+        for (id, width, source) in [
+            ("rust", 3, "User [go][rust]"),
+            ("go", 5, "User [go]"),
+            ("java", 8, "Folder · api [go][java]"),
+            ("typescript", 6, "Workspace [rust][typescript]"),
+            ("broken", 7, "User [ broken ][unused]"),
+            ("python", 2, "Folder · api"),
+        ] {
+            assert_eq!(settings.tab_size(Some(&root), id).tab_size, width);
+            let (value, origin) = folder.effective(&settings, &schema, id, &project);
+            assert_eq!(*value, width);
+            assert_eq!(origin, source);
+        }
+        assert!(settings.tab_size(Some(&root), "rust").hard_tabs);
+        assert_eq!(settings.get("editor.tabSize", "java"), 1);
+        // The independent group editor must not pick a member's single-language value.
+        assert_eq!(
+            folder.effective(&settings, &schema, "[go][java]", &project),
+            (&json!(8), "Folder · api [go][java]".into())
+        );
+        assert!(folder.slot(&settings, &schema.key, "java").is_none());
+        assert_eq!(
+            folder.slot(&settings, &schema.key, "[go][java]"),
+            Some(&json!(8))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn distinct_group_order_is_preserved_when_resolving_overrides() {
+        let user = json!({"[rust][go]":{"x":3}});
+        let workspace = json!({"[go][rust]":{"x":4}});
+        let folder = json!({"[rust][go]":{"x":5}});
+        let layers = [Some(&user), Some(&workspace), Some(&folder)];
+        assert_eq!(
+            resolve(&layers, "x", "go"),
+            Some((1, "[go][rust]", &json!(4)))
+        );
+        assert_eq!(
+            resolve(&layers, "x", "[rust][go]"),
+            Some((2, "[rust][go]", &json!(5)))
+        );
+    }
+
+    #[test]
+    fn group_edits_preserve_original_spelling_metadata_single_languages_and_siblings() -> Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("demo.code-workspace");
+        let raw = "\u{feff}{\r\n \"folders\": [], // preserve\r\n \"settings\": {\r\n \"[go]\": {\"x\": 3}, \"[rust][go]\": {\"x\": 4, /* local */ \"y\": true,},\r\n },\r\n}\r\n";
+        fs::write(&path, raw)?;
+        let layer = jsonc(raw)?;
+        let selected = target("[go][rust]", layer.get("settings"))?;
+        assert_eq!(selected, "[rust][go]");
+        let save = |old: &Value, new: Option<&Value>| {
+            Scope::Workspace.save(&path, true, &selected, "x", Some(old), new)
+        };
+        let snapshot = save(&json!(4), Some(&json!(10)))?;
+        assert_eq!(snapshot[&selected]["x"], 10);
+        let after = raw.replace(": 4,", ": 10,");
+        assert_eq!(fs::read_to_string(&path)?, after);
+        assert!(save(&json!(4), None).is_err());
+        assert_eq!(fs::read_to_string(&path)?, after);
+        save(&json!(10), None)?;
+        assert_eq!(fs::read_to_string(&path)?, raw.replace("\"x\": 4,", ""));
+        Ok(())
+    }
+
+    #[test]
+    fn new_group_sorts_ids_and_rejects_reordered_or_ambiguous_disk_targets() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("settings.json");
+        let tag = target("[rust][go]", None)?;
+        assert_eq!(tag, "[go][rust]");
+        let save = || Scope::User.save(&path, false, &tag, "x", None, Some(&json!(7)));
+        assert_eq!(save()?, json!({"[go][rust]":{"x":7}}));
+        for changed in [
+            r#"{"[rust][go]":{"y":true}}"#,
+            r#"{"[go][rust]":{},"[rust][go]":{}}"#,
+            r#"{"[go][rust]":false}"#,
+        ] {
+            fs::write(&path, changed)?;
+            assert!(save().is_err());
+            assert_eq!(fs::read_to_string(&path)?, changed);
+        }
+        Ok(())
+    }
+}

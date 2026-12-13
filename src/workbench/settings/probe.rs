@@ -21,7 +21,7 @@ pub(in crate::workbench) fn launch(root: &Path, file: &Path) -> Launch {
         &path,
         r#"{
         "folders":[{"path":"hello-world", "name":"API"}, {"path":"other", "name":"Web"}],
-        "settings":{"[rust]":{"fixtureUi.width":6}}
+        "settings":{"[rust][go]":{"fixtureUi.width":6}, "[go]":{"fixtureUi.width":5}}
     }"#,
     )
     .unwrap();
@@ -82,20 +82,10 @@ pub(in crate::workbench) fn edit(
             page.scope
                 .effective(&app.settings, &page.rows[0], "rust", &app.workspace.project);
         assert_eq!(*value, 6);
-        assert_eq!(source, "Workspace [rust]");
+        assert_eq!(source, "Workspace [rust][go]");
     });
     key(cx, "enter");
-    let value = |cx: &mut AsyncApp, number: &'static str| {
-        view.downgrade()
-            .update_in(cx, |app, w, cx| {
-                let Tab::Settings(page) = &app.tabs[app.active] else {
-                    panic!()
-                };
-                page.input.update(cx, |s, cx| s.set_value(number, w, cx));
-            })
-            .unwrap();
-    };
-    value(cx, "14");
+    value(view, cx, "14");
     key(cx, "enter");
     view.read_with(cx, |app, _| {
         let Tab::Settings(page) = &app.tabs[app.active] else {
@@ -103,7 +93,7 @@ pub(in crate::workbench) fn edit(
         };
         assert!(page.notice.contains("Maximum"), "{}", page.notice);
     });
-    value(cx, "9");
+    value(view, cx, "9");
     key(cx, "enter");
     draw(cx, "extension-settings-folder");
     view.read_with(cx, |app, _| {
@@ -117,6 +107,17 @@ pub(in crate::workbench) fn edit(
             page.notice
         );
     });
+}
+
+fn value(view: &Entity<Workbench>, cx: &mut AsyncApp, number: &'static str) {
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let Tab::Settings(page) = &app.tabs[app.active] else {
+                panic!()
+            };
+            page.input.update(cx, |s, cx| s.set_value(number, w, cx));
+        })
+        .unwrap();
 }
 
 pub(in crate::workbench) fn reset(
@@ -138,5 +139,68 @@ pub(in crate::workbench) fn reset(
             jsonc(&raw).unwrap(),
             json!({"fixtureUi.width":8,"[rust]":{"editor.tabSize":2}})
         );
+    });
+}
+
+pub(in crate::workbench) fn edit_group(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+) {
+    key(cx, "left");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let Tab::Settings(page) = &app.tabs[app.active] else {
+                panic!()
+            };
+            assert_eq!(page.scope, Scope::Workspace);
+            assert_eq!(page.groups, ["[rust][go]"]);
+            page.filter.update(cx, |s, cx| {
+                s.set_value("@modified @lang:[go][rust] @id:fixtureUi.width", w, cx)
+            });
+        })
+        .unwrap();
+    draw(cx, "extension-settings-group");
+    view.read_with(cx, |app, _| {
+        let Tab::Settings(page) = &app.tabs[app.active] else {
+            panic!()
+        };
+        assert_eq!(page.language, "[rust][go]");
+        assert_eq!(page.rows.len(), 1);
+    });
+    key(cx, "enter");
+    draw(cx, "extension-settings-group-edit");
+    value(view, cx, "10");
+    key(cx, "enter");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.settings.get("fixtureUi.width", "rust"), 10);
+        assert_eq!(app.settings.get("fixtureUi.width", "go"), 5);
+    });
+}
+
+pub(in crate::workbench) fn reset_group(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    key: impl Fn(&mut AsyncApp, &'static str),
+) {
+    key(cx, "delete");
+    key(cx, "enter");
+    view.read_with(cx, |app, _| {
+        let Tab::Settings(page) = &app.tabs[app.active] else {
+            panic!()
+        };
+        assert!(page.rows.is_empty(), "{}", page.notice);
+        let project = &app.workspace.project;
+        let original = fs::read_to_string(project.file.as_ref().unwrap()).unwrap();
+        let workspace = jsonc(&original).unwrap();
+        assert_eq!(workspace["folders"][0]["name"], "API");
+        assert_eq!(
+            workspace["settings"],
+            json!({"[rust][go]":{}, "[go]":{"fixtureUi.width":5}})
+        );
+        let folder = &project.folders[0].path;
+        assert_eq!(app.settings.at(Some(folder), "fixtureUi.width", "rust"), 8);
+        assert_eq!(app.settings.at(Some(folder), "fixtureUi.width", "go"), 5);
     });
 }

@@ -619,6 +619,11 @@ fn setting_row(
     }
     let mut hint = if item.kind == "json" {
         format!("Source · {source}")
+    } else if page.language.starts_with('[') {
+        format!(
+            "Group · {}    From {source}    Single-language settings take priority",
+            label(effective)
+        )
     } else {
         format!(
             "Effective · {}    From {source}    Default · {}",
@@ -714,10 +719,26 @@ impl Workbench {
                 .child(format!("{}     {}", item.key, item.owner))
                 .child(format!(
                     "{}    {}",
-                    page.scope.label(project),
-                    page.language
+                    draft.scope.label(project),
+                    draft.language
                 ))
                 .child(div().text_color(rgb(p.dim)).child(item.help.clone()));
+            if draft.language.starts_with('[')
+                && draft.language == page.language
+                && draft.scope == page.scope
+            {
+                content = content.child("Current values by language");
+                for id in page.members() {
+                    let (value, source) = draft.scope.effective(&self.settings, item, id, project);
+                    content = content.child(
+                        div()
+                            .text_color(rgb(p.dim))
+                            .child(format!("{id}    {}    From {source}", label(value))),
+                    );
+                }
+                content = content
+                    .child("Only this group will change. Single-language settings take priority.");
+            }
             if draft.reset {
                 content=content.child("Remove this setting from the selected scope? Inherited settings will still apply.");
             } else if item.choices.is_empty() {
@@ -796,43 +817,66 @@ impl Workbench {
         let hint = format!(
             "{count} settings    ·    ↑ ↓ select    ·    ← → change scope    ·    Enter edit    ·    Delete reset"
         );
-        area = area
-            .child(Input::new(&page.filter).cleanable(true))
-            .child(
-                scopes
-                    .child(spacer())
-                    .child(button(
-                        "language",
-                        0,
-                        lang,
-                        Action::Language,
-                        !page.language.is_empty(),
-                        cx,
-                    ))
-                    .child(button(
-                        "modified",
-                        0,
-                        "Modified",
-                        Action::Modified,
-                        modified,
-                        cx,
-                    ))
-                    .child(button(
-                        "settings-json",
-                        0,
-                        "Open JSON",
-                        Action::Json,
-                        false,
-                        cx,
-                    )),
-            )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgb(p.dim))
-                    .truncate()
-                    .child(hint),
-            );
+        area = area.child(Input::new(&page.filter).cleanable(true)).child(
+            scopes
+                .child(spacer())
+                .child(button(
+                    "language",
+                    0,
+                    lang,
+                    Action::Language,
+                    !page.language.is_empty(),
+                    cx,
+                ))
+                .child(button(
+                    "modified",
+                    0,
+                    "Modified",
+                    Action::Modified,
+                    modified,
+                    cx,
+                ))
+                .child(button(
+                    "settings-json",
+                    0,
+                    "Open JSON",
+                    Action::Json,
+                    false,
+                    cx,
+                )),
+        );
+        if !page.groups.is_empty() {
+            let mut groups = row()
+                .id("language-groups")
+                .min_w_0()
+                .gap(px(5.))
+                .overflow_x_scroll()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(12.))
+                        .text_color(rgb(p.dim))
+                        .child("Language groups"),
+                );
+            for (i, group) in page.groups.iter().enumerate() {
+                groups = groups.child(div().flex_shrink_0().child(button(
+                    "language-group",
+                    i,
+                    group.clone(),
+                    Action::Group(group.clone()),
+                    group == &page.language,
+                    cx,
+                )));
+            }
+            area = area.child(groups);
+        }
+        area = area.child(
+            div()
+                .text_size(px(11.))
+                .text_color(rgb(p.dim))
+                .truncate()
+                .child(hint),
+        );
         if count == 0 {
             return area.child("No settings match this search and scope.");
         }

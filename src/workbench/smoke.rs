@@ -1521,8 +1521,18 @@ async fn exercise(
             .filter(|line| line.contains("Fixture width 6"))
             .count()
             >= 2);
+        settings::probe::edit_group(&view, cx, draw, key);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Fixture width 10")));
+        settings::probe::reset_group(&view, cx, key);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Fixture width 8")));
         println!(
-            "Verified contributed settings and live folder/language changes, validation, inheritance and reset."
+            "Verified contributed settings, live single and combined language overrides, validation, inheritance and reset."
         );
         return;
     }

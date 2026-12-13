@@ -359,7 +359,13 @@ Press **⌘,** on macOS or **Ctrl+,** on Windows to search built-in and extensio
 
 Filter by extension with `@ext:publisher.name`, by setting with `@id:editor.tabSize`, by language with `@lang:rust` or by changes in the selected scope with `@modified`. Use **Alt+L** and **Alt+M** to toggle language and modified filters.
 
-With the list focused, move through settings with Up and Down. Left and Right switch scopes. Enter opens an editor and confirms a value. Delete starts a reset for just the selected scope and language. Escape cancels. Use **Open JSON** for complex objects, multiline values, unsupported constraints or combined language overrides.
+With the list focused, move through settings with Up and Down. Left and Right switch scopes. Enter opens an editor and confirms a value. Delete starts a reset for just the selected scope and language. Escape cancels. Use **Open JSON** for complex objects, multiline values or unsupported constraints.
+
+### Share a setting between languages
+
+To change tab size for Rust and Go together, select the target scope and search for `@lang:[rust][go] @id:editor.tabSize`. Press Enter to review the values and sources for each language. Add `@modified` to find overrides already set in that scope. Delete resets only this setting in the selected group.
+
+A single-language override takes precedence over a shared one, even if the shared one is in a more specific scope. The editor keeps an existing group’s order and sorts language IDs in new groups. Use **Language groups** for shortcuts to the first 32 groups in the current scope. Search accepts up to 16 distinct IDs in a group of up to 1,024 bytes. If more than one group has the same languages in different orders, use **Open JSON** to resolve the ambiguity.
 
 ### Record a keyboard shortcut
 

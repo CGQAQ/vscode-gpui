@@ -106,19 +106,12 @@ impl Settings {
         let folder = path
             .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
             .map(|(_, v)| v);
-        let language = format!("[{language}]");
-        let scopes = [folder, Some(&self.workspace), Some(&self.user)];
-        scopes
-            .into_iter()
-            .flatten()
-            .find_map(|scope| scope.get(&language)?.get(key))
-            .or_else(|| {
-                scopes
-                    .into_iter()
-                    .flatten()
-                    .find_map(|scope| scope.get(key))
-            })
-            .unwrap_or(&Value::Null)
+        language::resolve(
+            &[Some(&self.user), Some(&self.workspace), folder],
+            key,
+            language,
+        )
+        .map_or(&Value::Null, |(_, _, value)| value)
     }
 
     pub fn tab_size(&self, path: Option<&Path>, language: &str) -> TabSize {
@@ -134,6 +127,7 @@ impl Settings {
 }
 
 mod editor;
+mod language;
 mod storage;
 pub(super) use editor::{Action, Page, text};
 pub(super) use storage::Scope;

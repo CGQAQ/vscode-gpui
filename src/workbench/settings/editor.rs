@@ -9,6 +9,7 @@ pub(in crate::workbench) enum Action {
     Select(usize),
     Scope(Scope),
     Language,
+    Group(String),
     Modified,
     Json,
     Edit(usize),
@@ -25,8 +26,8 @@ pub(in crate::workbench) struct Draft {
     pub reset: bool,
     expected: Option<Value>,
     project: workspace::Project,
-    scope: Scope,
-    language: String,
+    pub scope: Scope,
+    pub language: String,
 }
 
 pub(in crate::workbench) struct Page {
@@ -35,6 +36,7 @@ pub(in crate::workbench) struct Page {
     pub focus: FocusHandle,
     pub scope: Scope,
     pub language: String,
+    pub groups: Vec<String>,
     pub rows: Vec<Preference>,
     pub selected: usize,
     pub scroll: UniformListScrollHandle,
@@ -103,17 +105,22 @@ fn language(query: &str) -> Result<String> {
         .filter_map(|word| word.strip_prefix("@lang:"))
     {
         ensure!(
-            lang.is_empty()
-                && !id.is_empty()
-                && id.len() <= 96
-                && id
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"#+-._".contains(&c)),
-            "Use one language ID, such as @lang:rust."
+            lang.is_empty(),
+            "Use one language filter. To combine languages, use @lang:[rust][go]."
         );
-        lang = id.to_owned();
+        lang = language::filter(id)?;
     }
     Ok(lang)
+}
+
+fn group_query(query: &str, group: &str) -> String {
+    let mut terms = query
+        .split_whitespace()
+        .filter(|word| !word.starts_with("@lang:"))
+        .collect::<Vec<_>>();
+    let filter = format!("@lang:{group}");
+    terms.push(&filter);
+    terms.join(" ")
 }
 
 fn matches(item: &Preference, query: &str, modified: bool) -> bool {
@@ -139,8 +146,9 @@ fn matches(item: &Preference, query: &str, modified: bool) -> bool {
 impl Page {
     pub(super) fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let filter = cx.new(|cx| {
-            InputState::new(w, cx)
-                .placeholder("Search settings   @ext:publisher.name   @modified   @lang:rust")
+            InputState::new(w, cx).placeholder(
+                "Search settings   @lang:rust   @lang:[rust][go]   @modified   @ext:publisher.name",
+            )
         });
         let input = cx.new(|cx| InputState::new(w, cx));
         // Provider suggestions and filter buttons set the value programmatically.
@@ -167,6 +175,7 @@ impl Page {
             scope: Scope::User,
             focus: cx.focus_handle(),
             language: String::new(),
+            groups: vec![],
             rows: vec![],
             selected: 0,
             scroll: UniformListScrollHandle::new(),
@@ -174,6 +183,10 @@ impl Page {
             notice: String::new(),
             current_language: String::new(),
         }
+    }
+
+    pub fn members(&self) -> Vec<&str> {
+        language::members(&self.language)
     }
 
     pub fn focus_target(&self, cx: &App) -> FocusHandle {
@@ -233,7 +246,13 @@ impl Workbench {
         }
         let filter = page.filter.read(cx).value();
         let query = filter.to_lowercase();
-        let language = match language(&filter) {
+        let layer = page.scope.layer(&self.settings);
+        page.groups = layer
+            .into_iter()
+            .flat_map(language::groups)
+            .take(32)
+            .collect();
+        let language = match language(&filter).and_then(|lang| language::target(&lang, layer)) {
             Ok(language) => language,
             Err(e) => {
                 page.rows.clear();
@@ -367,6 +386,11 @@ impl Workbench {
                 page.select(0);
                 w.focus(&page.focus, cx);
                 self.refresh_preferences(cx);
+            }
+            Action::Group(group) => {
+                let query = group_query(&page.filter.read(cx).value(), &group);
+                page.filter.update(cx, |s, cx| s.set_value(query, w, cx));
+                w.focus(&page.filter.focus_handle(cx), cx);
             }
             Action::Language | Action::Modified => {
                 let prefix = if matches!(action, Action::Language) {
@@ -631,5 +655,31 @@ mod tests {
         assert_eq!(language("@lang:c++ width").unwrap(), "c++");
         assert!(language("@lang:rust][go").is_err());
         assert!(language("@lang:rust @lang:go").is_err());
+    }
+
+    #[test]
+    fn group_filter_keeps_other_terms_and_rejects_invalid_or_duplicate_ids() {
+        let query = group_query("@modified @lang:go @id:fixtureUi.width", "[rust][go]");
+        assert_eq!(query, "@modified @id:fixtureUi.width @lang:[rust][go]");
+        assert_eq!(language(&query).unwrap(), "[rust][go]");
+        assert_eq!(language("@lang:[c++][c#]").unwrap(), "[c++][c#]");
+        assert_eq!(language("@lang:[go]").unwrap(), "go");
+        let settings = json!({"[rust]":{}, "[rust][go]":{}, "a":{}, "[bad][]":{}, "[c++][c#]":{}});
+        assert_eq!(
+            language::groups(&settings).collect::<Vec<_>>(),
+            ["[rust][go]", "[c++][c#]"]
+        );
+        for invalid in [
+            "",
+            "[rust][go",
+            "[rust]go",
+            "[]",
+            "[rust][rust]",
+            "rust,go",
+            "[x][ y]",
+            "[rust][go].x",
+        ] {
+            assert!(language(&format!("@lang:{invalid}")).is_err(), "{invalid}");
+        }
     }
 }
