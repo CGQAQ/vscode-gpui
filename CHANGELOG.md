@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.255.0
+
+Add a roadmap for delivered features, remaining limits and upcoming work. Keep its release and registration counts in sync with the version and protocol checks, and report test reach using only in-scope methods.
+
 ## 0.254.0
 
 Scope resource trust to the opened workspace and explicit session grants. Check canonical file identities before approval, notify extensions about new grants and reject changed targets.

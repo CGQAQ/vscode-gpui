@@ -2,7 +2,7 @@
 
 A native editor for exploring VS Code compatibility on macOS and Windows. Rust and GPUI own the workbench, buffers, keyboard handling and terminal. Node.js runs the Code - OSS 1.150.0 extension host on demand. Extension panels, sidebar views and custom editors use WKWebView on macOS and Microsoft Edge WebView2 on Windows.
 
-**Status** This is a working prototype with partial API coverage. Read the [extension compatibility matrix](host/README.md#compatibility) before depending on a particular extension.
+**Status** This is a working prototype with partial API coverage. See the [roadmap](ROADMAP.md) for shipped features, current gaps and planned work. Check the [extension compatibility matrix](host/README.md#compatibility) for individual APIs.
 
 ![GPUI workbench showing a Rust file in the native editor](docs/editor.png)
 
@@ -642,7 +642,7 @@ Extensions can create, move and delete files alongside text edits. File operatio
 
 ## Releases
 
-See the [milestone log](CHANGELOG.md). Use `node scripts/version.mjs --check` to check package versions or `node scripts/version.mjs 0.x.0` with a numeric version to update them together. The app prints its version with `--version`.
+The [roadmap](ROADMAP.md) tracks progress and priorities. The [milestone log](CHANGELOG.md) records each release. Use `node scripts/version.mjs --check` to check package and roadmap versions or `node scripts/version.mjs 0.x.0` with a numeric version to update them together. The app prints its version with `--version`.
 
 ## Verification
 

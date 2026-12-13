@@ -70,6 +70,30 @@ function summary(entries) {
   return entries.filter(e => e.registered).length + '/' + entries.length;
 }
 
+function syncRoadmap(entries, write) {
+  const file = '../ROADMAP.md';
+  const original = readFileSync(file, 'utf8');
+  const marker = /<!-- protocol:start -->[\s\S]*?<!-- protocol:end -->/g;
+  assert.equal(original.match(marker)?.length, 1, 'Expected one protocol table in ROADMAP.md');
+  const lines = [
+    '<!-- protocol:start -->',
+    '| Code OSS ' + version + ' | Registered in scope | Missing | Flagged for review |',
+    '| --- | ---: | ---: | ---: |',
+  ];
+  for (const [side, label] of [['MainContext', 'Workbench'], ['ExtHostContext', 'Extension host']]) {
+    const rows = entries.filter(e => e.side === side && !e.excluded);
+    const missing = rows.filter(e => !e.registered).length;
+    const review = side === 'MainContext' ? rows.filter(e => e.review).length : 'Upstream';
+    const percent = (100 * (rows.length - missing) / rows.length).toFixed(1);
+    lines.push('| ' + [label, summary(rows) + ' (' + percent + '%)', missing, review].join(' | ') + ' |');
+  }
+  lines.push('<!-- protocol:end -->');
+  const updated = original.replace(marker, lines.join(original.includes('\r\n') ? '\r\n' : '\n'));
+  if (updated === original) return;
+  assert.ok(write, 'Roadmap coverage changed. Run npm run protocol and review the diff.');
+  writeFileSync(file, updated);
+}
+
 function markdown(entries) {
   const lines = [
     '# Extension RPC coverage', '',
@@ -104,15 +128,18 @@ try {
   const receivers = inventory();
   const entries = compare(receivers);
   const report = markdown(entries);
-  if (process.argv.includes('--write')) writeFileSync(snapshot, report);
+  const write = process.argv.includes('--write');
+  if (write) writeFileSync(snapshot, report);
   else assert.ok(readFileSync(snapshot, 'utf8').replaceAll('\r\n', '\n') === report,
     'Protocol coverage changed. Run npm run protocol and review the diff.');
+  syncRoadmap(entries, write);
   const results = runTests ? compare(receivers, tests()) : entries;
   writeFileSync('.cache/protocol-report.json', JSON.stringify({ version, methods: results }, null, 2) + '\n');
   for (const side of ['MainContext', 'ExtHostContext']) {
     const rows = results.filter(e => e.side === side);
-    console.log(side, summary(rows), 'registered,', summary(rows.filter(e => !e.excluded)), 'in scope',
-      ...(runTests ? [rows.filter(e => e.reached).length, 'reached in tests'] : []));
+    const scoped = rows.filter(e => !e.excluded);
+    console.log(side, summary(rows), 'registered,', summary(scoped), 'in scope',
+      ...(runTests ? [scoped.filter(e => e.reached).length, 'in scope reached in tests'] : []));
   }
 } finally {
   rmSync(temp, { recursive: true, force: true });

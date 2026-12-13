@@ -7,6 +7,7 @@ const check = next === '--check';
 assert.ok(check || /^\d+\.\d+\.\d+$/.test(next), 'Usage: node scripts/version.mjs <major.minor.patch | --check>');
 const current = readFileSync('Cargo.toml', 'utf8').match(/^version = "([^"]+)"/m)[1];
 const files = [
+  ['ROADMAP.md', /(^\*\*Current release\*\* \[)([\d.]+)\]/m, 1],
   ['Cargo.toml', /(^version = ")([^"]+)"/m, 1],
   ['Cargo.lock', /(name = "code-gpui"\nversion = ")([^"]+)"/, 1],
   ['host/package.json', /("version": ")([^"]+)"/, 1],

@@ -1,0 +1,93 @@
+# Code GPUI roadmap
+
+**Current release** [0.255.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+
+**Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
+
+**In progress** · Create a notebook without a file and apply extension-defined labels to virtual editor tabs.
+
+## Where we stand
+
+<!-- protocol:start -->
+| Code OSS 1.150.0 | Registered in scope | Missing | Flagged for review |
+| --- | ---: | ---: | ---: |
+| Workbench | 382/473 (80.8%) | 91 | 3 |
+| Extension host | 428/428 (100.0%) | 0 | Upstream |
+<!-- protocol:end -->
+
+Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
+
+At **0.255.0**, integration tests called **343/473 workbench methods** and 281/428 extension-host methods. That leaves 91 missing handlers and 39 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+
+**Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS and Windows. Keep untested behavior open even when registration reaches 100%.
+
+## Recent milestones
+
+- [x] **0.253–0.254** · Report primary workspace folder locations. Ask before trusting an outside file or folder for the current session.
+- [x] **0.252** · Let extensions share a selection or handle a link. Keep clipboard and browser approvals separate.
+- [x] **0.250–0.251** · Browse source control history, compare revisions, open artifacts and show validation messages as the commit cursor moves.
+- [x] **0.249** · Request terminal completions with Ctrl+Space and insert the selected suggestion with Tab at a marked extension prompt.
+- [x] **0.247** · Pick a notebook kernel, interrupt execution and inspect variables.
+- [x] **0.246 and 0.248** · Register debug adapters, cache sessions and inspect paused variables through editable visualization trees.
+
+The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
+
+## What works today
+
+| Area | Available now | Remaining limits |
+| --- | --- | --- |
+| [Native editor](README.md#architecture-and-limits) | GPUI tabs and split groups, search and replace, multi-root folders, settings, shortcuts, Git and a terminal | Menu coverage, layout details and language features vary by extension. |
+| [Extension installation](README.md#load-or-install-an-extension) | Search Open VSX, preview details, install dependencies and packs, or load a VSIX. Marketplace links resolve by ID. | Direct Microsoft Marketplace downloads are outside scope. An installed extension can still fail to activate. |
+| [Extension views](README.md#open-the-secondary-side-bar) | A Node extension host, OS webviews, left and right side bars, tree views, custom editors and webview messaging | Claude Code startup reached sign-in. Authenticated conversations and full browser-worker compatibility remain unverified. |
+| [Editing tools](host/README.md#compatibility) | Completions, diagnostics, navigation, rename, formatting, code actions, snippets and semantic highlighting | Provider combinations and cancellation during rapid editing need broader testing. |
+| [Run and debug](examples/counter-debug) | Launch configurations, breakpoints, stepping, watches, variable visualizers, test discovery and [tasks](docs/tasks.md) | Generated-source breakpoints and advanced test profile controls remain incomplete. |
+| [Notebooks](docs/notebooks.md) | Open, edit, execute and save existing notebooks with extension serializers and controllers | Creating an untitled notebook through the extension API is still missing. |
+
+## Next milestones
+
+The order below reflects current priorities. Each item includes a result we can test.
+
+1. **Untitled notebooks** — Implement `$tryCreateNotebook`. Open empty and populated drafts, cancel Save As without losing edits, then save and reopen through the original serializer.
+2. **Resource labels** — Apply extension formatters to virtual editor titles and paths. Restore the original labels when the formatter is disposed.
+3. **Workspace changes** — Handle adding, removing and reordering roots. Preserve dirty buffers, recheck trust and deliver the correct folder change events.
+4. **Profiles and storage** — Support extension profile readers and writers, track the keys extensions select for sync, and preview local imports and exports without including secrets.
+5. **Network behavior** — Review proxy resolution, certificate loading and external URI translation. Exercise configured proxies, direct connections, cancellation and failed requests.
+
+## Remaining protocol work
+
+The next milestones above are part of this backlog. The [method list](host/protocol/coverage.md#main-thread) tracks each remaining call.
+
+- [ ] **Documents and UI** — Untitled notebooks, resource labels, editor insets, embedded browser tabs and downloads.
+- [ ] **Workspace and profiles** — Folder changes, canonical URIs, edit-session identity, Git repository change events, profile readers and writers, storage key selection and power events.
+- [ ] **Network and remote development** — Tunnels, port attributes, managed sockets, browser connections, remote hosts and generic network authentication.
+- [ ] **Third-party providers** — Generic authentication prompts, speech, embeddings, search and MCP integrations that can run independently of built-in Chat.
+- [ ] **Behavior checks** — Test currently unreached methods, including debug session renaming, terminal visibility, file watchers, notebook saves, test updates and provider cleanup. Review the handling of proxies, certificates and external URIs.
+
+## Native workbench checklist
+
+These are open workflow checks. The protocol percentage above measures registration only.
+
+| Area | Work remaining | How to verify |
+| --- | --- | --- |
+| [Layout and windows](src/workbench/view.rs) | Move views and panels, detach editors, persist layouts and reset them. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
+| [Editor and navigation](src/workbench) | Sticky scroll, minimap, Search Editor and filtered Problems views. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
+| [Explorer and search](src/workbench/explorer.rs) | Multi-select, move and copy, configurable excludes and per-file replacement previews. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
+| [Git](src/workbench/source_control.rs) | Fetch, pull, push, stash, partial staging and three-way conflict resolution. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
+| [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints, test profile selection and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
+| [Settings](src/workbench/settings.rs) | Extension settings, folder and language overrides, keyboard shortcut recording and conflict review. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
+| [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
+| [Tasks and terminals](docs/tasks.md) | Task configuration, approved folder-open tasks, terminal profiles and editor terminals. | Verify the selected folder, environment and shell. A declined task must never start. |
+| [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
+| [Launch and recovery](src/main.rs) | CLI navigation, wait, diff and merge, window routing and local file history. | Check exit timing and restore an untracked file after deletion. |
+
+For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. The last macOS run at 0.255.0 passed 55 desktop checks. Windows verification remains open.
+
+## Scope
+
+Built-in Chat, Copilot, Microsoft-only integrations, built-in GitHub or Microsoft sign-in, OAuth callbacks and telemetry are excluded. Independently installed extensions can use their own side bars, authentication providers, models and tools.
+
+## Keeping this page current
+
+Each milestone updates the relevant rows and priorities here and adds a [changelog entry](CHANGELOG.md). The version script updates the release link. `npm run protocol --prefix host` regenerates the table and method report. `npm run test:protocol --prefix host` checks both and reports the in-scope methods reached by tests. Record test results against the version that was actually tested.
+
+Every milestone gets a version bump, a separate commit and a push to the private repository.
