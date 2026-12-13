@@ -1,0 +1,4 @@
+{
+  "scopeName": "source.crystal",
+  "patterns": [{ "name": "constant.numeric.crystal", "match": "[0-9]+" }]
+}

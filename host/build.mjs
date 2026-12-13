@@ -56,7 +56,11 @@ await build({
   alias,
   tsconfigRaw: { compilerOptions: { experimentalDecorators: true } },
   banner: { js: `/* Includes Code - OSS ${version}\n${license}\n*/` },
-  define: { CODE_OSS_VERSION: JSON.stringify(version), STRUCTURAL_DIFF_WORKER: JSON.stringify(diffWorker.outputFiles[0].text) },
+  define: {
+    CODE_OSS_VERSION: JSON.stringify(version),
+    STRUCTURAL_DIFF_WORKER: JSON.stringify(diffWorker.outputFiles[0].text),
+    TEXTMATE_WORKER: JSON.stringify(readFileSync('src/textmate-worker.cjs', 'utf8')),
+  },
   logLevel: 'info',
   plugins: [{
     name: 'native-workbench-adapters',

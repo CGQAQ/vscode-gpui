@@ -1288,6 +1288,7 @@ pub enum Event {
         language: String,
         source: String,
         position: Option<Pos>,
+        runs: Option<Vec<(usize, String)>>,
     },
     HighlightProviders {
         enabled: bool,

@@ -1,3 +1,4 @@
+import { combineTokens } from './textmate.mjs';
 import { editorQueries } from './editor-queries.mjs';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
@@ -41,7 +42,7 @@ function nativeTokens({ legend, data }, positions, range) {
   return { legend: names, data: result };
 }
 
-export function createSemanticTokens({ ext, docs, activate, providers, send, configuration }) {
+export function createSemanticTokens({ ext, docs, activate, providers, send, configuration, grammars }) {
   const features = ext.ExtHostLanguageFeatures;
   const full = new Map(), ranged = new Map(), legends = new Map(), events = new Map();
   const queries = editorQueries(docs, send);
@@ -53,7 +54,8 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
       .getValue('editor.semanticHighlighting.enabled') !== false;
   }
 
-  const notify = () => send({ type: 'refreshSemanticTokens', enabled: legends.size > 0 });
+  const notify = () => send({ type: 'refreshSemanticTokens', enabled: grammars.enabled || legends.size > 0 });
+  if (grammars.enabled) notify();
   function refresh() {
     cancel();
     notify();
@@ -119,7 +121,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
   function request({ session, path, version, start, end }) {
     const reply = { type: 'semanticTokens', session, path, version, legend: [], data: [] };
     return queries.request(reply, async (doc, token) => {
-      if (!enabled(doc.languageId) || !start || !end || start.line > end.line ||
+      if (!start || !end || start.line > end.line ||
           (start.line === end.line && start.character >= end.character)) return;
       const positions = new EditPositions(doc.text);
       const range = new Range(start.line + 1, start.character + 1, end.line + 1, end.character + 1);
@@ -127,8 +129,13 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
         positions.offset(range.startLineNumber, range.startColumn);
         positions.offset(range.endLineNumber, range.endColumn);
       } catch { return; }
-      const result = await query(doc, range, token);
-      if (result && !token.isCancellationRequested) return nativeTokens(result, positions, range);
+      const [result, rows] = await Promise.all([
+        enabled(doc.languageId) ? query(doc, range, token) : undefined,
+        grammars.tokenize(doc.languageId, doc.text, token),
+      ]);
+      if (!token.isCancellationRequested && fresh(doc)) {
+        return combineTokens(rows, result && nativeTokens(result, positions, range), range);
+      }
     });
   }
 

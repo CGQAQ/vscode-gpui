@@ -1,0 +1,9 @@
+{
+  "scopeName": "source.quartz",
+  "patterns": [
+    { "name": "keyword.control.quartz", "match": "\\blet\\b" },
+    { "name": "string.quoted.quartz", "begin": "\"", "end": "\"" },
+    { "name": "comment.block.quartz", "begin": "/\\*", "end": "\\*/" },
+    { "name": "meta.embedded.crystal", "begin": "<", "end": ">", "patterns": [{ "include": "source.crystal" }] }
+  ]
+}

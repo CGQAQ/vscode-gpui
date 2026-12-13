@@ -1,0 +1,5 @@
+{
+  "scopeName": "injection.mark",
+  "injectionSelector": "L:source.quartz",
+  "patterns": [{ "name": "entity.name.function.quartz", "match": "TODO" }]
+}

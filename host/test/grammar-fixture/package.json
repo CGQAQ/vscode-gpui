@@ -1,0 +1,14 @@
+{
+  "name": "grammar-probe",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "contributes": {
+    "languages": [{ "id": "quartz", "extensions": [".quartz"], "aliases": ["Quartz"] }],
+    "grammars": [
+      { "language": "quartz", "scopeName": "source.quartz", "path": "./quartz.json" },
+      { "scopeName": "source.crystal", "path": "./crystal.json" },
+      { "scopeName": "injection.mark", "path": "./mark.json", "injectTo": ["source.quartz"] }
+    ]
+  }
+}

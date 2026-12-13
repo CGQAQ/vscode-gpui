@@ -55,14 +55,42 @@ function fullResult(source, result) {
   if (offset === source.length) return { tokens, colorMap };
 }
 
-export function createSyntaxTokens({ request, languages, extensions = [], model }) {
+function syntaxRuns(rows, source) {
+  const runs = [];
+  let offset = 0;
+  function add(length, role) {
+    if (!length) return;
+    if (runs.at(-1)?.[1] === role) runs.at(-1)[0] += length;
+    else runs.push([length, role]);
+    offset += length;
+  }
+  for (const row of rows) {
+    for (const [start, end, role] of row) add(end - start, role);
+    if (source[offset] === '\r') add(1, '');
+    if (source[offset] === '\n') add(1, '');
+  }
+  if (offset === source.length && runs.length <= 50_000) return runs;
+}
+
+export function createSyntaxTokens({ request, languages, extensions = [], model, grammars }) {
   const resolve = languageResolver(languages, extensions);
 
   async function compute(source, name, position) {
     if (typeof name !== 'string' || !name || name.length > 256) return;
     const language = resolve(name);
     if (!language || language.length > 256 || !language.isWellFormed() || /[\0\r\n]/.test(language)) return;
-    const reply = await request({ type: 'syntaxTokens', source, language, position });
+    const rows = await grammars.tokenize(language, source);
+    if (rows && position) {
+      const row = rows[position.line];
+      const span = row?.find(([, end]) => end > position.character) ?? row?.at(-1);
+      if (!span) return;
+      const line = position.line + 1;
+      return { type: span[3], range: { startLineNumber: line, startColumn: span[0] + 1,
+        endLineNumber: line, endColumn: span[1] + 1 } };
+    }
+    // Let the native renderer apply the active palette and font styles.
+    const runs = rows && syntaxRuns(rows, source);
+    const reply = await request({ type: 'syntaxTokens', source, language, position, runs });
     if (reply.ok) return reply.value;
   }
 

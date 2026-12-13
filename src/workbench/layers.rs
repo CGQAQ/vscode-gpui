@@ -17,7 +17,7 @@ struct Request<T> {
 pub(super) struct Queries<T> {
     request: &'static str,
     dismiss: &'static str,
-    enabled: bool,
+    pub(super) enabled: bool,
     sequence: u64,
     pending: HashMap<PathBuf, Request<T>>,
 }
@@ -73,6 +73,7 @@ impl<T> Queries<T> {
 struct Provider {
     owner: WeakEntity<Workbench>,
     editor: EntityId,
+    syntax: gpui_kit::component::input::TextDecorationCollection,
 }
 
 // The renderer consumes Unicode scalar offsets, unlike VS Code's UTF-16
@@ -236,6 +237,9 @@ impl Workbench {
         let provider = Rc::new(Provider {
             owner: cx.weak_entity(),
             editor: editor.entity_id(),
+            syntax: editor.update(cx, |state, cx| {
+                state.create_decorations_collection(Vec::new(), cx)
+            }),
         });
         editor.update(cx, |state, _| {
             state.lsp_mut().semantic_tokens_provider = Some(provider.clone());

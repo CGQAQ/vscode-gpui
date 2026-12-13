@@ -821,6 +821,12 @@ node scripts/smoke-package.mjs
 
 See [packaging notes](scripts/README.md) for runtime lookup and signing. The generated app is signed ad hoc for local use.
 
+## Use a language grammar
+
+Install a language extension in a trusted workspace. Open a matching file or choose **Change Language Mode**. Grammar-only extensions can color local files, include another contributed grammar and inject patterns into a contributed scope. Semantic highlighting takes priority over syntax colors where both apply.
+
+The editor maps common TextMate scopes to the active theme’s syntax colors. Complex theme selectors and injections targeting only a bundled Tree-sitter language remain unsupported. [Worker limits and syntax APIs](host/README.md#compatibility) describe how oversized or invalid grammars fall back.
+
 ## Color themes
 
 Use **Preferences: Color Theme** with **⌘K** then **⌘T** to select Dark Modern, Light Modern or a theme provided by a loaded extension. Try the included [Paper theme](examples/paper-theme) on a Rust file.
@@ -949,7 +955,7 @@ Extensions can create, move and delete files alongside text edits. File operatio
 
 ## Architecture and limits
 
-- [Syntax queries](src/workbench/syntax_tokens.rs) let extensions inspect strings, comments, regular expressions and themed source colors using the editor’s bundled Tree-sitter grammars.
+- [Syntax queries](src/workbench/syntax_tokens.rs) let extensions inspect strings, comments, regular expressions and themed source colors using contributed TextMate or bundled Tree-sitter grammars.
 - [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. The Source Control sidebar supports per-file staging and unstaging. A local shell and extension-created terminals share the panel.
 - [Documents](src/document.rs) support 37 [file encoding choices](docs/file-encoding.md) up to 16 MiB on disk and after decoding. Use the status bar to change indentation, encoding or [line endings](docs/editor-eol.md). For files that fail to open, run **File: Open File with Encoding…**. The save path checks the original bytes before replacement, preserves byte order, a leading BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. Clean text tabs reload when a file changes on disk. Dirty tabs keep their edits and warn about conflicts. Use **Save As** to keep both versions or **File: Revert File** to reload from disk. Workspace search skips files over 16 MiB.
 - [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host mirrors both editor groups and all selections of each visible text editor. Untitled tabs appear in the group while their text stays local until saved.

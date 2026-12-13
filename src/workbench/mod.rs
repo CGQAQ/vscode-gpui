@@ -1807,6 +1807,9 @@ impl Workbench {
         });
         cx.observe_global::<theme::Active>(|this, cx| {
             this.refresh_decorations(cx);
+            if this.layers.tokens.enabled {
+                this.refresh_layer(|l| &mut l.tokens, true, cx);
+            }
             this.repaint_gutters(cx);
             this.refresh_highlights(true, cx);
             this.send_color_theme(cx);

@@ -52,6 +52,28 @@ fn styled_tokens(
     json!({"tokens":result,"colorMap":colors})
 }
 
+// The host returns TextMate roles in UTF-16 units. Only accept a complete
+// partition, so a broken run never shifts the style of the rest of the file.
+fn valid_runs(source: &str, runs: &[(usize, String)]) -> bool {
+    if source.len() > 2 * 1024 * 1024 || runs.len() > 50_000 {
+        return false;
+    }
+    let mut chars = source.chars();
+    for (len, name) in runs {
+        if *len == 0 || name.len() > 128 {
+            return false;
+        }
+        let mut left = *len;
+        while left > 0 {
+            let Some(next) = chars.next().and_then(|ch| left.checked_sub(ch.len_utf16())) else {
+                return false;
+            };
+            left = next;
+        }
+    }
+    chars.next().is_none()
+}
+
 impl Workbench {
     pub(super) fn send_color_theme(&self, cx: &App) {
         let active = cx.global::<theme::Active>();
@@ -67,6 +89,7 @@ impl Workbench {
         language: String,
         source: String,
         position: Option<Pos>,
+        runs: Option<Vec<(usize, String)>>,
         cx: &mut Context<Self>,
     ) {
         let Some(host) = &self.host else { return };
@@ -76,7 +99,8 @@ impl Workbench {
             let value = if let Some(pos) = position {
                 syntax_tokens::at_position(&language, &source, pos)
             } else {
-                syntax_tokens::full(&language, &source)
+                runs.filter(|runs| valid_runs(&source, runs))
+                    .or_else(|| syntax_tokens::full(&language, &source))
                     .map(|runs| styled_tokens(runs, |name| theme.style.syntax.style(name)))
             };
             // Only the host that initiated the request can consume its id.
@@ -90,6 +114,14 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn textmate_runs_preserve_utf16_boundaries_and_complete_coverage() {
+        let run = |n| (n, String::from("string"));
+        assert!(valid_runs("a😀\r\n", &[run(1), run(2), run(2)]));
+        for lengths in [[2, 3], [1, 3], [1, 5], [0, 5], [5, usize::MAX]] {
+            assert!(!valid_runs("a😀\r\n", &lengths.map(run)));
+        }
+    }
     #[test]
     fn shared_palette_different_styles_and_plain_newline() {
         let result = styled_tokens(

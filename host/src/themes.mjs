@@ -5,7 +5,7 @@ import { parse as parsePlist } from 'vs/workbench/services/themes/common/plistPa
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
 
 const kinds = new Map([['vs', 'light'], ['vs-dark', 'dark'], ['hc-light', 'hcLight'], ['hc-black', 'hcDark']]);
-const roles = new Map([
+export const roles = new Map([
   ['keyword', 'keyword'], ['storage', 'keyword'], ['string', 'string'], ['comment', 'comment'],
   ['constant.numeric', 'number'], ['constant', 'constant'], ['support.function', 'function'],
   ['entity.name.function', 'function'], ['entity.name.type', 'type'], ['entity.name.class', 'type'],

@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::component::input::DocumentRangeSemanticTokensProvider;
+use gpui_kit::component::{ActiveTheme, highlighter::LanguageRegistry, input::TextDecoration};
 use lsp_types::{SemanticToken, SemanticTokenType, SemanticTokens, SemanticTokensLegend};
 
 // GPUI takes its legend before it starts the asynchronous query. Map each
@@ -91,12 +92,62 @@ impl DocumentRangeSemanticTokensProvider for Provider {
     ) -> Task<anyhow::Result<SemanticTokens>> {
         let range = Some((Pos::at(text, range.start), Pos::at(text, range.end)));
         let Some(rx) = self.query(|l| &mut l.tokens, range, cx) else {
+            self.syntax.clear(cx);
             return Task::ready(Ok(SemanticTokens::default()));
         };
+        // GPUI 0.13 skips its semantic pass when the editor has no parser.
+        // Use a separate decoration collection for those languages only.
+        let native_parser = self.owner.upgrade().is_some_and(|owner| {
+            owner
+                .read(cx)
+                .tabs
+                .iter()
+                .filter_map(Tab::doc)
+                .find(|doc| doc.editor.entity_id() == self.editor)
+                .and_then(|doc| {
+                    LanguageRegistry::singleton().language(document::grammar(doc.language()))
+                })
+                .is_some_and(|grammar| grammar.language.is_some())
+        });
         let text = text.clone();
-        cx.background_executor().spawn(async move {
+        if native_parser {
+            self.syntax.clear(cx);
+            return cx.background_executor().spawn(async move {
+                let (legend, data) = rx.recv().await.unwrap_or_default();
+                Ok(translate(&text, &legend, &data))
+            });
+        }
+        let syntax = self.syntax.clone();
+        let theme = cx.theme().highlight_theme.clone();
+        let worker = cx.background_executor().spawn(async move {
             let (legend, data) = rx.recv().await.unwrap_or_default();
-            Ok(translate(&text, &legend, &data))
+            let tokens = translate(&text, &legend, &data);
+            let styles = ROLES
+                .iter()
+                .map(|name| theme.style.syntax.style(name))
+                .collect::<Vec<_>>();
+            let mut pos = Position::default();
+            tokens
+                .data
+                .into_iter()
+                .filter_map(|token| {
+                    pos.line += token.delta_line;
+                    if token.delta_line != 0 {
+                        pos.character = 0;
+                    }
+                    pos.character += token.delta_start;
+                    let style = (*styles.get(token.token_type as usize)?)?;
+                    let start = text.position_to_offset(&pos);
+                    let end = text
+                        .position_to_offset(&Position::new(pos.line, pos.character + token.length));
+                    Some(TextDecoration::new(start..end, style))
+                })
+                .collect()
+        });
+        cx.spawn(async move |cx| {
+            let marks = worker.await;
+            cx.update(|cx| syntax.set(marks, cx));
+            Ok(SemanticTokens::default())
         })
     }
 }

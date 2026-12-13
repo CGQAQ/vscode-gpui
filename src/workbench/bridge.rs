@@ -996,7 +996,7 @@ impl Workbench {
                 let ok = self.apply_inline(edit, remaining, window, cx);
                 self.reply(id, ok, Value::Null);
             }
-            Event::SyntaxTokens{request_id,language,source,position}=>self.syntax_tokens(request_id,language,source,position,cx),
+            Event::SyntaxTokens{request_id,language,source,position,runs}=>self.syntax_tokens(request_id,language,source,position,runs,cx),
             Event::HighlightProviders { enabled } => {
                 self.highlights.enabled = enabled;
                 self.refresh_highlights(true, cx);

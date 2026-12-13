@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.311.0
+
+Load contributed TextMate grammars, embedded scopes and injections through an isolated worker using vscode-textmate and Oniguruma. Merge syntax roles with semantic highlights, preserve UTF-16 ranges in extension queries and apply native theme styles.
+
 ## 0.310.0
 
 Move extension trees and webviews between side bars, persist workspace placement and selection, and restore or reset the layout. Keep live webviews and independent tree visibility through moves.

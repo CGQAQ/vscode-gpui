@@ -296,6 +296,11 @@ pub(crate) fn run(cx: &mut App) {
         let launch = saved_search_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TEXTMATE_PROBE").is_some() {
+        let file = root.join("test.quartz");
+        let launch = textmate_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TEST_COVERAGE_PROBE").is_some() {
         let file = root.join("test.js");
         let launch = coverage_probe::launch(&root, &file);
@@ -1147,6 +1152,8 @@ mod saved_search_probe;
 mod search_editor_probe;
 #[path = "smoke/sticky.rs"]
 mod sticky_probe;
+#[path = "smoke/textmate.rs"]
+mod textmate_probe;
 #[path = "smoke/typography.rs"]
 mod typography_probe;
 #[path = "smoke/zen.rs"]
@@ -1552,6 +1559,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SAVED_SEARCH_PROBE").is_some() {
         saved_search_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TEXTMATE_PROBE").is_some() {
+        textmate_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TEST_COVERAGE_PROBE").is_some() {

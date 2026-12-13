@@ -17,6 +17,7 @@ import { decodeText, fileEncodings, matchesEncoding, openEncoding } from './text
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
+import { createGrammars } from './textmate.mjs';
 import { createSemanticTokens } from './semantic-tokens.mjs';
 import { createSyntaxTokens } from './syntax-tokens.mjs';
 import { createFolding } from './folding.mjs';
@@ -269,7 +270,8 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   const documentSymbols = createDocumentSymbols(context);
   const selectionRanges = createSelectionRanges(context);
   const documentColors = createDocumentColors({ ...context, configuration });
-  const semanticTokens = createSemanticTokens({ ...context, configuration });
+  const grammars = createGrammars(extensions);
+  const semanticTokens = createSemanticTokens({ ...context, configuration, grammars });
   const folding = createFolding(context);
   const codeLenses = createCodeLenses({ ...context, configuration, execute });
   const inlayHints = createInlayHints({ ...context, configuration });
@@ -982,7 +984,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         },
         ...languageStatus.service,
         ...createSyntaxTokens({
-          request, languages, extensions,
+          request, languages, extensions, grammars,
           model(uri) {
             if (uri.scheme !== 'file') return virtual.get(uri.toString()) ?? cellDocument?.(uri);
             if (uri.query || uri.fragment || URI.file(uri.fsPath).toString() !== uri.toString()) return;

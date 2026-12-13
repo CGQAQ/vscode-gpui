@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.310.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.311.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Load contributed TextMate grammars and injections. Verify removal and theme changes.
+**Next up** · Keep or delete a conflicted file and choose an executable mode separately from its contents.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.310.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.311.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Language grammars** — Load contributed TextMate grammars and injections. Verify removal and theme changes.
-2. **Merge decisions** — Keep or delete a conflicted file and choose an executable mode separately from its contents.
-3. **Extension versions** — Choose another release, review downgrades and retain the working installation if an update fails.
+1. **Merge decisions** — Keep or delete a conflicted file and choose an executable mode separately from its contents.
+2. **Extension versions** — Choose another release, review downgrades and retain the working installation if an update fails.
+3. **Panel position** — Move the bottom panel, resize it and restore the position on restart.
 
 ## Recent milestones
 
+- [x] **0.311** · [Highlight extension languages](README.md#use-a-language-grammar) with TextMate rules, embedded scopes and injections. Apply semantic tokens over the syntax colors and use the active editor palette.
 - [x] **0.310** · [Move extension trees and webviews](README.md#move-an-extension-view) between side bars, retain the live view and restore the workspace layout on reopen.
 - [x] **0.309** · [Filter coverage by test](README.md#filter-coverage-by-test) for a run or the active file. Show the selected test’s statement hits and restore aggregate coverage with **All Tests**.
 - [x] **0.308** · [Merge three local files](README.md#merge-files-from-the-shell) into a reviewed result. Return success to `--wait` only after writing the result and leave the Git index alone.
@@ -150,7 +151,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Git](src/workbench/source_control.rs) | Broaden merge support to delete, rename and file-mode conflicts. Verify SSH and HTTPS transfers. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Verify debugger launches, session cleanup and individual coverage filters on Windows. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
 | [Settings](src/workbench/settings.rs) | Combined language overrides and complex schemas still use JSON. Check settings and shortcut review on Windows. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
-| [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
+| [Languages](src/workbench/syntax_tokens.rs) | Broaden theme selector support and handle injections targeting built-in languages without a contributed grammar. Verify on Windows. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
 | [Launch and recovery](src/main.rs) | Window routing and broader history across renames and bulk edits. Verify CLI merge on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
