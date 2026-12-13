@@ -57,6 +57,7 @@ pub(super) struct Search {
     pub truncated: bool,
     pub searching: bool,
     pub applying: bool,
+    pub review: Option<Box<replacement::Review>>,
     pub error: Option<String>,
     pub generation: u64,
     task: Option<Task<()>>,
@@ -128,6 +129,7 @@ impl Search {
             truncated: false,
             searching: false,
             applying: false,
+            review: None,
             error: None,
             generation: 0,
             task: None,
@@ -146,6 +148,8 @@ impl Search {
 
     pub fn cancel(&mut self) {
         self.task = None;
+        self.review = None;
+        self.applying = false;
         self.generation += 1;
         self.searching = false;
     }
@@ -219,7 +223,6 @@ impl Workbench {
         state.files = 0;
         state.error = None;
         state.truncated = false;
-        state.applying = false;
         state.searching = !query.term.is_empty();
         let generation = state.generation;
         cx.notify();
@@ -285,69 +288,40 @@ impl Workbench {
         }
     }
 
-    pub(super) fn replace_matches(
-        &mut self,
-        index: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let state = &self.search;
-        if state.matches.is_empty()
-            || !state.replacing
-            || state.applying
-            || (index.is_none() && state.truncated)
-        {
-            return;
-        }
-        let count = if index.is_some() {
-            1
-        } else {
-            state.matches.len()
-        };
-        let files = if index.is_some() { 1 } else { state.files };
-        let matches = if count == 1 { "match" } else { "matches" };
-        let documents = if files == 1 { "file" } else { "files" };
-        let prompt = window.prompt(
-            PromptLevel::Warning,
-            &format!("Replace {count} {matches} in {files} {documents}?"),
-            Some("Review the unsaved edits in text tabs. You can undo them per file."),
-            &["Replace", "Cancel"],
-            cx,
-        );
-        let generation = state.generation;
-        self.search.applying = true;
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            let accepted = matches!(prompt.await, Ok(0));
-            let _ = this.update_in(cx, |this, window, cx| {
-                if generation != this.search.generation {
-                    return;
-                }
-                if accepted {
-                    this.apply_matches(index, window, cx);
-                } else {
-                    this.search.applying = false;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
+    #[cfg(feature = "smoke")]
     pub(super) fn apply_matches(
         &mut self,
         index: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let state = &self.search;
         let hits = match index {
-            Some(ix) => vec![state.matches[ix].clone()],
-            None => state.matches.clone(),
+            Some(ix) => vec![self.search.matches[ix].clone()],
+            None => self.search.matches.clone(),
         };
-        let generation = state.generation;
-        let buffers = self.search_buffers(false);
-        let pending = cx.background_spawn(async move { search::changes(&hits, &buffers) });
+        self.apply_replacements(hits, window, cx);
+    }
+
+    pub(super) fn apply_replacements(
+        &mut self,
+        hits: Vec<Match>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.search.applying || hits.is_empty() {
+            return;
+        }
+        if self.explorer.busy() {
+            return self.message("warn", "Wait for the Explorer operation to finish.", cx);
+        }
+        self.search.applying = true;
+        cx.notify();
+        let generation = self.search.generation;
+        let sources = replacement::Sources::capture(self, &hits);
+        let pending = cx.background_spawn(async move {
+            let stamps = sources.verify()?;
+            anyhow::Ok((search::changes(&hits, &sources.buffers)?, stamps))
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = pending.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -355,11 +329,18 @@ impl Workbench {
                     return;
                 }
                 this.search.applying = false;
+                if this.search.review.take().is_some() {
+                    window.focus(&this.search.replacement.focus_handle(cx), cx);
+                }
                 match result {
                     Err(error) => this.message("error", error.to_string(), cx),
-                    Ok(changes) => {
+                    Ok((changes, stamps)) => {
                         let count = changes.len();
-                        if this.replace_edit(changes, window, cx) {
+                        if stamps
+                            .iter()
+                            .all(|(path, stamp)| document::Stamp::read(path) == *stamp)
+                            && this.replace_edit(changes, window, cx)
+                        {
                             if count > 0 {
                                 this.refresh_search_editors(cx);
                             }

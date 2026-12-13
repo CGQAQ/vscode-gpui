@@ -408,7 +408,11 @@ Turn off **Use Exclude Settings and Ignore Files** for a broader search. Explici
 
 Use **⇧⌘F** to find or **⇧⌘H** to replace. Toggle case sensitivity, whole words or regular expressions. The **…** menu shows include and exclude fields for comma-separated globs such as `**/*.{ts,tsx}, *.js`. Searches use open buffers, including unsaved changes. In regex mode, use `\n` for a line break and `$1` or `${name}` for captures.
 
-Review the replacements, then confirm a single match or all matches. Changes open in text tabs for review and can be undone per file. Use **Save All** to write the batch. Auto Save resumes after further edits. When results exceed 5,000 hits, narrow your search to enable Replace All. Each replacement batch supports 100 files and 64 MiB of edits.
+### Review replacements by file
+
+Choose a match, file or **Replace All…** to open the preview. **Search: Review Replacements…** opens the same review. Check the proposed diff for each file. Use Up and Down to move through the checklist, Left and Right to change files, Space to toggle a row and **⌘A** or **Ctrl+A** to toggle all. Press **Alt+F5** to jump to the next change in the preview. Truncated search results start unchecked. Narrow the query to include matches beyond the displayed results.
+
+Press **⌘Enter** or **Ctrl+Enter** to apply the checked edits. Escape cancels. If a reviewed file changed, rerun the search and review the new results. Changes open in unsaved text tabs and can be undone per file. Use **Save All** to write the batch. Auto Save resumes after further edits. Each batch supports 100 files and 64 MiB of edits.
 
 ## Filter Problems
 

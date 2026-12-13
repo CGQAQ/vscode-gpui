@@ -151,7 +151,8 @@ impl Contributions {
                     }
                     return;
                 }
-                if wb.comment_key(&event.keystroke, window, cx)
+                if wb.replacement_key(&event.keystroke,window,cx)
+                    || wb.comment_key(&event.keystroke, window, cx)
                     || wb.console_key(&event.keystroke, window, cx)
                     // Tab accepts a visible suggestion or advances a snippet
                     // before an extension binding (e.g. Emmet) can claim it.

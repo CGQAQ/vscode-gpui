@@ -12,6 +12,7 @@ pub(super) mod language_status;
 mod preferences;
 mod problem_list;
 mod repl;
+mod replace_review;
 mod search;
 mod search_results_editor;
 mod secondary;
@@ -3329,6 +3330,9 @@ impl Render for Workbench {
                     f32::from(size.height),
                     cx,
                 ))
+            })
+            .when_some(self.search.review.as_deref(), |s, review| {
+                s.child(self.replacement_review(review, cx))
             })
             .when_some(self.toast.as_ref(), |s, (level, text)| {
                 s.child(

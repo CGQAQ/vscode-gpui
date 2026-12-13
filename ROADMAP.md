@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.296.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.297.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Review individual replacements by file, skip unwanted matches and apply only the selected edits.
+**Next up** · Compare current, incoming and base revisions, edit the merge result and stage one resolved file at a time.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.296.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.297.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Replacement previews** — Select individual matches or files in a preview. Check cancellation and changes made during review.
-2. **Git conflicts** — Compare base, current and incoming versions, edit the result and resolve one file without touching other changes.
-3. **Settings scopes** — Find contributed settings, inspect their sources and reset folder or language overrides.
+1. **Git conflicts** — Compare base, current and incoming versions, edit the result and resolve one file without touching other changes.
+2. **Settings scopes** — Find contributed settings, inspect their sources and reset folder or language overrides.
+3. **CLI wait** — Keep the caller waiting for the requested file or comparison while unrelated windows stay open.
 
 ## Recent milestones
 
+- [x] **0.297** · [Review replacements by file](README.md#review-replacements-by-file) and check exactly which matches to apply. Keep edits unsaved and cancel stale reviews.
 - [x] **0.296** · [Stage, unstage or revert one hunk or line](README.md#stage-part-of-a-file) from a Git comparison. Check the reviewed file and index again before applying.
 - [x] **0.295** · [Record keyboard shortcuts](README.md#record-a-keyboard-shortcut), review exact and prefix conflicts, then save, remove or reset a profile binding.
 - [x] **0.294** · [Filter files by workspace folder](README.md#exclude-files-from-explorer-and-search) in Explorer, Quick Open, Search and Search Editors. Override patterns or bypass configured excludes for a search.
@@ -132,7 +133,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | --- | --- | --- |
 | [Layout and windows](src/workbench/view.rs) | Move views and panels, detach editors, persist layouts and reset them. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
 | [Editor and navigation](src/workbench) | Check Sticky Scroll and the minimap with diagnostics and edits on both desktops. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
-| [Explorer and search](src/workbench/explorer.rs) | Per-file replacement previews. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
+| [Explorer and search](src/workbench/explorer.rs) | Verify transfers, excludes and replacement previews on Windows. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Three-way conflict resolution. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
 | [Settings](src/workbench/settings.rs) | Extension settings, folder and language overrides. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |

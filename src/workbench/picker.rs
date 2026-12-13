@@ -210,6 +210,10 @@ impl Workbench {
         if self.picker.is_some() {
             self.dismiss(window, cx)
         }
+        // A host prompt can interrupt review. Never leave a hidden approval live.
+        if self.search.review.is_some() {
+            self.search.cancel();
+        }
         self.cancel_inline(false, cx);
         self.cancel_completion(cx);
         self.dismiss_signature(cx);
@@ -449,6 +453,12 @@ impl Workbench {
                 for (i, (id, title, key)) in COMMANDS.iter().enumerate() {
                     if search_editor::in_editor(id)
                         && !matches!(self.tabs.get(self.active), Some(Tab::Search(_)))
+                    {
+                        continue;
+                    }
+                    if (*id == replacement::REVIEW
+                        && (!self.search.replacing || self.search.matches.is_empty()))
+                        || (*id == replacement::CANCEL && !self.search.searching)
                     {
                         continue;
                     }

@@ -62,6 +62,7 @@ mod recent;
 mod reload;
 pub(crate) mod reopen;
 mod repl;
+mod replacement;
 mod review;
 mod saving;
 mod scm_gutter;
@@ -459,6 +460,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
     ("search", "Search: Find in Files", "cmd-shift-f"),
     ("search.replace", "Search: Replace in Files", "cmd-shift-h"),
+    (replacement::REVIEW, "Search: Review Replacements…", ""),
+    (replacement::CANCEL, "Search: Cancel Search", ""),
     (
         "search.toggleExcludes",
         "Search: Toggle Exclude Settings and Ignore Files",
@@ -1950,6 +1953,12 @@ impl Workbench {
     }
 
     fn command(&mut self, cmd: &Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.review.is_some() {
+            if cmd.0 == "close" {
+                self.replacement_action(replacement::Action::Cancel, window, cx);
+            }
+            return;
+        }
         // A bound Ctrl+Space dispatches the action before key capture.
         if cmd.0 == "complete"
             && let Some(session) = self.rename_session()
@@ -2138,6 +2147,10 @@ impl Workbench {
                     self.show_side(Sidebar::Search, window, cx);
                 }
             }
+            replacement::REVIEW => {
+                self.review_replacements(replacement::Scope::Results, window, cx)
+            }
+            replacement::CANCEL => self.cancel_sidebar_search(cx),
             "search.replace" => {
                 self.search.replacing = true;
                 self.run_search(cx);

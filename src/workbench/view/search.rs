@@ -115,7 +115,7 @@ impl Workbench {
                     .mr(px(10.))
                     .child(Input::new(&state.replacement).cleanable(true)),
             );
-            if count > 0 && !state.truncated && !state.applying {
+            if count > 0 && !state.applying {
                 tools = tools.child(
                     row()
                         .id("search-all")
@@ -126,14 +126,26 @@ impl Workbench {
                         .bg(rgb(colors.button))
                         .text_color(rgb(colors.button_text))
                         .hover(|s| s.bg(rgb(colors.button_hover)))
-                        .child("Replace All")
+                        .child(if state.truncated {
+                            "Review…"
+                        } else {
+                            "Replace All…"
+                        })
                         .on_click(cx.listener(move |app, _, w, cx| {
                             if app.search.generation == generation {
-                                app.replace_matches(None, w, cx);
+                                app.review_replacements(replacement::Scope::Results, w, cx);
                             }
                         })),
                 );
             }
+        }
+        if state.searching {
+            tools = tools.child(tool(
+                replacement::CANCEL,
+                icons::CLOSE,
+                "Cancel Search (Esc)",
+                cx,
+            ));
         }
         controls = controls.child(tools);
         if state.filters {
@@ -225,17 +237,51 @@ impl Workbench {
                                         ),
                                     );
                                 if hit.replacement.is_some() && !app.search.applying {
+                                    if (ix == 0 || app.search.matches[ix - 1].path != path)
+                                        && app
+                                            .search
+                                            .matches
+                                            .get(ix + 1)
+                                            .is_some_and(|next| next.path == path)
+                                    {
+                                        head = head.child(
+                                            div()
+                                                .id(("replace-file", ix))
+                                                .text_size(px(11.))
+                                                .text_color(rgb(colors.link))
+                                                .hover(|s| s.underline())
+                                                .child("File…")
+                                                .tooltip(|w, cx| {
+                                                    Tooltip::new("Review replacements in this file")
+                                                        .build(w, cx)
+                                                })
+                                                .on_click(cx.listener(move |app, _, w, cx| {
+                                                    cx.stop_propagation();
+                                                    if app.search.generation == generation {
+                                                        app.review_replacements(
+                                                            replacement::Scope::File(ix),
+                                                            w,
+                                                            cx,
+                                                        );
+                                                    }
+                                                })),
+                                        );
+                                    }
                                     head = head.child(
                                         div()
                                             .id(("replace-one", ix))
                                             .text_size(px(11.))
                                             .text_color(rgb(colors.link))
                                             .hover(|s| s.underline())
-                                            .child("Replace")
+                                            .child("Replace…")
                                             .on_click(cx.listener(move |app, _, w, cx| {
                                                 cx.stop_propagation();
                                                 if app.search.generation == generation {
-                                                    app.replace_matches(Some(ix), w, cx);
+                                                    app.review_replacements(
+                                                        replacement::Scope::One(ix),
+                                                        w,
+                                                        cx,
+                                                    );
                                                 }
                                             })),
                                     );

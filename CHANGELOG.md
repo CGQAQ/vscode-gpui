@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.297.0
+
+Add a per-file replacement preview with match selection and keyboard navigation. Validate selected results again before applying edits. Preserve unsaved work, support cancellation and keep truncated results unchecked.
+
 ## 0.296.0
 
 Stage, unstage or revert individual hunks and changed rows from a Git diff. Revalidate the file, branch and index before applying changes and require confirmation before reverting working content.

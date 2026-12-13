@@ -58,7 +58,8 @@ pub struct Match {
     pub end: Pos,
     pub text: String,
     pub highlight: Range<usize>,
-    pub replacement: Option<String>,
+    pub replacement: Option<SharedString>,
+    pub replacement_lines: usize,
     bytes: Range<usize>,
     digest: [u8; 32],
     version: Option<u64>,
@@ -417,7 +418,8 @@ pub fn find_all(
                     end: pos,
                     text: snippet,
                     highlight,
-                    replacement,
+                    replacement_lines: replacement.as_ref().map_or(0, |s| s.matches('\n').count()),
+                    replacement: replacement.map(Into::into),
                     bytes,
                     digest,
                     version,
@@ -442,54 +444,99 @@ pub fn find_all(
     Ok(result)
 }
 
+/// The diff and the final batch use the same ordered subset of byte ranges.
+/// Re-read independently for each. Displaying a diff never authorizes a write.
+pub struct Preview {
+    pub before: SharedString,
+    pub after: String,
+    version: Option<u64>,
+    disk: Option<document::FileContents>,
+}
+
+pub fn preview(group: &[Match], buffers: &Buffers) -> Result<Preview> {
+    let first = group.first().context("Select at least one match.")?;
+    let path = &first.path;
+    let disk = if let Some((codec, digest)) = first.disk {
+        ensure!(
+            super::canonicalize(path)? == *path,
+            "File path changed. Refresh Search."
+        );
+
+        let file = document::read_as(path, None, codec)?;
+        ensure!(
+            file.encoding == codec
+                && <[u8; 32]>::from(Sha256::digest(file.original.as_bytes())) == digest,
+            "{} changed on disk. Refresh Search before replacing.",
+            path.display()
+        );
+        Some(file)
+    } else {
+        None
+    };
+    let (version, source, disk) = if let Some((version, text)) = buffers.get(path) {
+        (Some(*version), text.clone(), None)
+    } else {
+        let file = disk.context("Editor closed. Refresh Search.")?;
+        (None, file.text.clone(), Some(file))
+    };
+    ensure!(
+        first.version.is_none_or(|v| version == Some(v)) && first.matches_text(&source),
+        "{} changed. Refresh Search before replacing.",
+        path.display()
+    );
+    let mut text = String::new();
+    let mut previous = 0;
+    for hit in group {
+        ensure!(
+            hit.path == *path
+                && hit.version == first.version
+                && hit.digest == first.digest
+                && hit.disk == first.disk
+                && previous <= hit.bytes.start
+                && source.get(hit.bytes.clone()).is_some(),
+            "Inconsistent replacement selection. Refresh Search."
+        );
+        text.push_str(&source[previous..hit.bytes.start]);
+        text.push_str(
+            hit.replacement
+                .as_ref()
+                .context("Missing replacement preview")?,
+        );
+        previous = hit.bytes.end;
+    }
+    text.push_str(&source[previous..]);
+    let text = if text.contains("\r\n") {
+        text.replace("\r\n", "\n")
+    } else {
+        text
+    };
+    ensure!(
+        text.len() <= MAX_BYTES as usize && !text.contains('\0'),
+        "Replacement exceeds the editor size limit or contains a null character."
+    );
+    Ok(Preview {
+        before: source,
+        after: text,
+        version,
+        disk,
+    })
+}
+
 pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
     let mut changes = vec![];
     let mut total = 0;
     for group in hits.chunk_by(|a, b| a.path == b.path) {
-        let first = &group[0];
-        let path = &first.path;
-        let (version, source, disk) = if let Some((version, text)) = buffers.get(path) {
-            (Some(*version), text.clone(), None)
-        } else {
-            ensure!(
-                super::canonicalize(path)? == *path,
-                "File path changed. Refresh Search."
-            );
-            let (codec, digest) = first.disk.context("Editor closed. Refresh Search.")?;
-            let file = document::read_as(path, None, codec)?;
-            ensure!(
-                file.encoding == codec
-                    && <[u8; 32]>::from(Sha256::digest(file.original.as_bytes())) == digest,
-                "{} changed on disk. Refresh Search before replacing.",
-                path.display()
-            );
-            (None, file.text.clone(), Some(file))
-        };
-        ensure!(
-            first.version.is_none_or(|v| version == Some(v)) && first.matches_text(&source),
-            "{} changed. Refresh Search before replacing.",
-            path.display()
-        );
-        let mut text = String::new();
-        let mut previous = 0;
-        for hit in group {
-            text.push_str(&source[previous..hit.bytes.start]);
-            text.push_str(
-                hit.replacement
-                    .as_ref()
-                    .context("Missing replacement preview")?,
-            );
-            previous = hit.bytes.end;
-        }
-        text.push_str(&source[previous..]);
+        let path = &group[0].path;
+        let Preview {
+            before: source,
+            after: text,
+            version,
+            disk,
+        } = preview(group, buffers)?;
         if text == source.as_ref() {
             continue;
         }
         total += source.len() + text.len();
-        ensure!(
-            text.len() <= MAX_BYTES as usize,
-            "Replacement exceeds the editor size limit."
-        );
         ensure!(
             total <= MAX_EDIT_BYTES && changes.len() < 100,
             "Narrow the search to replace up to 100 files and 64 MiB at a time."

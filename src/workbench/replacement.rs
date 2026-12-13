@@ -1,0 +1,395 @@
+//! One transient review for the current sidebar query. A new query drops both
+//! the selection and the in-flight diff. No previews enter the editor history.
+use super::*;
+use crate::workspace::search::{self, Buffers, Match};
+use anyhow::{Result, ensure};
+use std::ops::Range;
+
+pub(super) const REVIEW: &str = "search.reviewReplacements";
+pub(super) const CANCEL: &str = "search.cancel";
+
+#[derive(Clone, Copy)]
+pub(super) enum Scope {
+    Results,
+    File(usize),
+    One(usize),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Action {
+    Focus(usize),
+    Toggle(usize),
+    All,
+    Apply,
+    Cancel,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Row {
+    pub file: usize,
+    pub hit: Option<usize>,
+}
+
+pub(super) struct Review {
+    pub rows: Vec<Row>,
+    pub files: Vec<Range<usize>>,
+    pub checked: Vec<bool>,
+    pub cursor: usize,
+    pub scroll: UniformListScrollHandle,
+    pub diff: Option<diff::DiffEditor>,
+    pub error: Option<String>,
+    task: Option<Task<()>>,
+    revision: u64,
+}
+
+impl Review {
+    fn new(hits: &[Match], scope: Scope, truncated: bool) -> Option<Self> {
+        let current = match scope {
+            Scope::Results => 0,
+            Scope::File(i) | Scope::One(i) => i,
+        };
+        hits.get(current)?;
+        let mut rows = Vec::new();
+        let mut files = Vec::new();
+        let mut checked = vec![false; hits.len()];
+        let mut cursor = 0;
+        let mut first = 0;
+        for group in hits.chunk_by(|a, b| a.path == b.path) {
+            let file = files.len();
+            let indices = first..first + group.len();
+            if indices.contains(&current) {
+                cursor = rows.len();
+                match scope {
+                    // Never silently turn a truncated search into Replace All.
+                    Scope::Results => checked.fill(!truncated),
+                    Scope::File(_) => checked[indices.clone()].fill(true),
+                    Scope::One(index) => {
+                        checked[index] = true;
+                        cursor += 1 + index - first;
+                    }
+                }
+            }
+            rows.push(Row { file, hit: None });
+            rows.extend(indices.clone().map(|i| Row { file, hit: Some(i) }));
+            first = indices.end;
+            files.push(indices);
+        }
+        let scroll = UniformListScrollHandle::new();
+        scroll.scroll_to_item(cursor, ScrollStrategy::Nearest);
+        Some(Self {
+            rows,
+            files,
+            checked,
+            cursor,
+            scroll,
+            diff: None,
+            error: None,
+            task: None,
+            revision: 0,
+        })
+    }
+
+    pub fn current(&self) -> usize {
+        self.rows[self.cursor].file
+    }
+
+    pub fn range(&self, row: Row) -> Range<usize> {
+        row.hit
+            .map_or_else(|| self.files[row.file].clone(), |i| i..i + 1)
+    }
+
+    pub fn counts(&self) -> (usize, usize) {
+        let hits = self.checked.iter().filter(|&&v| v).count();
+        let files = self
+            .files
+            .iter()
+            .filter(|r| self.checked[(*r).clone()].contains(&true))
+            .count();
+        (hits, files)
+    }
+
+    pub fn can_apply(&self) -> bool {
+        self.task.is_none() && self.error.is_none() && self.checked.contains(&true)
+    }
+
+    fn selected(&self, hits: &[Match], range: Range<usize>) -> Vec<Match> {
+        range
+            .filter(|&i| self.checked[i])
+            .map(|i| hits[i].clone())
+            .collect()
+    }
+
+    fn toggle(&mut self, range: Range<usize>) {
+        let selected = &mut self.checked[range];
+        selected.fill(selected.contains(&false));
+    }
+
+    fn navigate(&self, key: &str) -> Option<usize> {
+        let file = self.current();
+        Some(match key {
+            "up" => self.cursor.saturating_sub(1),
+            "down" => (self.cursor + 1).min(self.rows.len() - 1),
+            "home" => 0,
+            "end" => self.rows.len() - 1,
+            "left" | "right" => {
+                let file = if key == "left" {
+                    file.saturating_sub(1)
+                } else {
+                    (file + 1).min(self.files.len() - 1)
+                };
+                self.files[file].start + file
+            }
+            _ => return None,
+        })
+    }
+
+    // Use the line in the proposed document, accounting for earlier checked
+    // multiline replacements in the same file. Unchecked matches scroll too.
+    fn reveal(&self, hits: &[Match]) {
+        let (Some(diff), Some(index)) = (&self.diff, self.rows[self.cursor].hit) else {
+            return;
+        };
+        let mut line = hits[index].start.line;
+        for i in self.files[self.current()].start..index {
+            if self.checked[i] {
+                line -= hits[i].end.line - hits[i].start.line;
+                line += hits[i].replacement_lines;
+            }
+        }
+        let pos = Pos { line, character: 0 };
+        diff.reveal(pos, pos, 1);
+    }
+}
+
+// Search hits from open buffers contain a version and normalized text hash.
+// Also check their backing files, which can change independently of a dirty
+// model. Closed files are checked again by stage_changes at commit time.
+pub(super) struct Sources {
+    pub buffers: Buffers,
+    saved: BTreeMap<PathBuf, document::FileContents>,
+}
+
+impl Sources {
+    pub fn capture(app: &Workbench, hits: &[Match]) -> Self {
+        let mut buffers = Buffers::new();
+        let mut saved = BTreeMap::new();
+        for group in hits.chunk_by(|a, b| a.path == b.path) {
+            let path = &group[0].path;
+            if let Some(doc) = app.index(path).and_then(|ix| app.tabs[ix].doc()) {
+                buffers.insert(path.clone(), (doc.version, doc.text.clone()));
+                saved.insert(path.clone(), doc.saved.clone());
+            }
+        }
+        Self { buffers, saved }
+    }
+
+    pub fn verify(&self) -> Result<Vec<(PathBuf, Option<document::Stamp>)>> {
+        self.saved
+            .iter()
+            .map(|(path, saved)| {
+                ensure!(
+                    workspace::canonicalize(path)? == *path,
+                    "File path changed. Refresh Search."
+                );
+                let current = document::read_as(path, Some(saved.encoding), saved.encoding)?;
+                ensure!(
+                    current.same_bytes(saved),
+                    "{} changed on disk. Refresh Search before replacing.",
+                    path.display()
+                );
+                Ok((path.clone(), current.stamp))
+            })
+            .collect()
+    }
+}
+
+impl Workbench {
+    pub(super) fn review_replacements(
+        &mut self,
+        scope: Scope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = &self.search;
+        if !state.replacing || state.applying || state.searching || state.review.is_some() {
+            return;
+        }
+        let Some(review) = Review::new(&state.matches, scope, state.truncated) else {
+            return;
+        };
+        self.cancel_inline(false, cx);
+        self.cancel_completion(cx);
+        self.dismiss_signature(cx);
+        self.language_status.dismiss();
+        self.show_side(Sidebar::Search, window, cx);
+        window.focus(&self.focus, cx);
+        self.search.review = Some(Box::new(review));
+        self.refresh_replacement(cx);
+    }
+
+    fn refresh_replacement(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        let state = &self.search;
+        let generation = state.generation;
+        let Some(review) = &state.review else {
+            return;
+        };
+        let hits = review.selected(&state.matches, review.files[review.current()].clone());
+        let sources = Sources::capture(self, &hits);
+        let review = self.search.review.as_mut().unwrap();
+        review.error = None;
+        review.diff = None;
+        review.task = None;
+        review.revision += 1;
+        let revision = review.revision;
+        if hits.is_empty() {
+            return;
+        }
+        review.task = Some(cx.spawn(async move |this, cx| {
+            // Debounce rapid arrow-key navigation before decoding and diffing.
+            cx.background_executor()
+                .timer(Duration::from_millis(45))
+                .await;
+            let result = cx
+                .background_spawn(async move {
+                    sources.verify()?;
+                    let file = search::preview(&hits, &sources.buffers)?;
+                    anyhow::Ok(diff::Prepared::new(file.before.to_string(), file.after))
+                })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                let state = &mut app.search;
+                if state.generation != generation {
+                    return;
+                }
+                let Some(review) = state.review.as_mut().filter(|r| r.revision == revision) else {
+                    return;
+                };
+                review.task = None;
+                match result {
+                    Ok(prepared) => {
+                        review.diff = Some(diff::DiffEditor::new(
+                            "Replace Preview".into(),
+                            String::new(),
+                            String::new(),
+                            prepared,
+                        ));
+                        review.reveal(&state.matches);
+                    }
+                    Err(err) => review.error = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(super) fn replacement_action(
+        &mut self,
+        action: Action,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = &mut self.search;
+        let Some(review) = state.review.as_mut() else {
+            return;
+        };
+        let old = review.current();
+        match action {
+            Action::Cancel => {
+                state.cancel();
+                window.focus(&state.replacement.focus_handle(cx), cx);
+                cx.notify();
+                return;
+            }
+            _ if state.applying => return,
+            Action::Apply => {
+                if review.can_apply() {
+                    let hits = review.selected(&state.matches, 0..state.matches.len());
+                    self.apply_replacements(hits, window, cx);
+                }
+                return;
+            }
+            Action::All => review.toggle(0..review.checked.len()),
+            Action::Toggle(i) | Action::Focus(i) => {
+                let Some(&row) = review.rows.get(i) else {
+                    return;
+                };
+                review.cursor = i;
+                review.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+                if matches!(action, Action::Toggle(_)) {
+                    review.toggle(review.range(row));
+                } else if old == row.file {
+                    review.reveal(&state.matches);
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        self.refresh_replacement(cx);
+    }
+
+    pub(super) fn cancel_sidebar_search(&mut self, cx: &mut Context<Self>) {
+        if self.search.searching {
+            self.search.cancel();
+            self.search.error = Some("Search cancelled.".into());
+            cx.notify();
+        }
+    }
+
+    pub(super) fn replacement_key(
+        &mut self,
+        key: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.picker.is_some() {
+            return false;
+        }
+        let plain = key.modifiers == Default::default();
+        let Some(review) = &self.search.review else {
+            if key.key == "escape"
+                && plain
+                && self.search.searching
+                && self.search.focused(window, cx)
+                && ![
+                    &self.search.query,
+                    &self.search.replacement,
+                    &self.search.include,
+                    &self.search.exclude,
+                ]
+                .iter()
+                .any(|i| i.read(cx).is_composing())
+            {
+                self.cancel_sidebar_search(cx);
+                return true;
+            }
+            return false;
+        };
+        let primary = gpui::Modifiers::secondary_key(cx);
+        let action = match key.key.as_str() {
+            "escape" if plain => Action::Cancel,
+            "enter" if key.modifiers == primary => Action::Apply,
+            "space" if plain => Action::Toggle(review.cursor),
+            "a" if key.modifiers == primary => Action::All,
+            "f5" if key.modifiers.alt => {
+                if let Some(diff) = &review.diff {
+                    diff.navigate(!key.modifiers.shift);
+                    cx.notify();
+                }
+                return true;
+            }
+            k if plain => {
+                let Some(i) = review.navigate(k) else {
+                    return true;
+                };
+                Action::Focus(i)
+            }
+            _ => return true,
+        };
+        self.replacement_action(action, window, cx);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

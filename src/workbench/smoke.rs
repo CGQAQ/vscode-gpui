@@ -256,6 +256,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = problems_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {
+        let launch = replacement_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXCLUDES_PROBE").is_some() {
         let launch = excludes_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1086,6 +1090,8 @@ mod panel_icon_probe;
 mod ports_probe;
 #[path = "smoke/problems.rs"]
 mod problems_probe;
+#[path = "smoke/replacement.rs"]
+mod replacement_probe;
 #[path = "smoke/review_comments.rs"]
 mod review_comments_probe;
 #[path = "smoke/saved_search.rs"]
@@ -1432,6 +1438,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PROBLEMS_PROBE").is_some() {
         problems_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {
+        replacement_probe::exercise(&view, &root, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXCLUDES_PROBE").is_some() {
