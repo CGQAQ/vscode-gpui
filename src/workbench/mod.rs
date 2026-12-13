@@ -1245,6 +1245,7 @@ struct WebPane {
     title: String,
     description: Option<String>,
     badge: Option<host::ViewBadge>,
+    icon: file_icons::PanelIcon,
     panel: Panel,
     scripts: bool,
     roots: Vec<PathBuf>,

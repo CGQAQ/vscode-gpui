@@ -52,6 +52,10 @@ fn sample_archive_version(path: &Path, version: Option<&str>) {
     if columns {
         manifest["main"] = json!("./columns.cjs");
     }
+    let panel_icon = std::env::var_os("CODE_GPUI_PANEL_ICON_PROBE").is_some();
+    if panel_icon {
+        manifest["main"] = json!("./panel-icon.cjs");
+    }
     let status = std::env::var_os("CODE_GPUI_STATUS_PROBE").is_some();
     if status {
         manifest["main"] = json!("./status.cjs");
@@ -95,6 +99,12 @@ The code span `<sub>` stays literal.
     };
     put("package.json", &serde_json::to_vec(&manifest).unwrap());
     put("art/icon.png", crate::registry::details::TEST_PNG);
+    if panel_icon {
+        put("panel-icon.cjs", panel_icon_probe::MAIN);
+        for (file, color) in [("art/day.svg", "#005fb8"), ("art/night.svg", "#ffc94d")] {
+            put(file, panel_icon_probe::star(color).as_bytes());
+        }
+    }
     if columns {
         put("columns.cjs",br#"exports.activate=context=>{
             const {commands,window,workspace,Uri,ViewColumn}=require('vscode');
@@ -707,6 +717,11 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/secondary-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_PANEL_ICON_PROBE").is_some() {
+        // Keep another root in the session to check ownership of packaged art.
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme")];
+    }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -781,6 +796,8 @@ macro_rules! wait_until {
 mod guides_probe;
 #[path = "smoke/layout.rs"]
 mod layout_probe;
+#[path = "smoke/panel_icon.rs"]
+mod panel_icon_probe;
 #[path = "smoke/review_comments.rs"]
 mod review_comments_probe;
 #[path = "smoke/typography.rs"]
@@ -1031,6 +1048,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_PANEL_ICON_PROBE").is_some() {
+        panel_icon_probe::run(&view, cx, draw).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_REVIEW_COMMENTS_PROBE").is_some() {
         review_comments_probe::run(&view, cx, draw, key, click).await;
         return;

@@ -255,6 +255,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       const title = basename(path);
       panels.create(id, {
         title, viewType, placement: target, options: {}, custom: { path, binary: provider.binary, restored: !!restored, auto: !!auto, reopen },
+        iconOwner: provider.owner.toLowerCase(),
         dirty: entry.model?.dirty,
         dispose() {
           source.dispose(true);
@@ -337,7 +338,9 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
         ? (editable, revision) => saveAs(editor, event, editable, revision) : undefined);
     },
     service: {
-      $registerTextEditorProvider(_extension, viewType, options) { providers.set(viewType, { binary: false, options }); },
+      $registerTextEditorProvider(extension, viewType, options) {
+        providers.set(viewType, { binary: false, options, owner: extension.id.value });
+      },
       $registerCustomEditorProvider(extension, viewType, options) {
         providers.set(viewType, { binary: true, options, owner: extension.id.value });
       },

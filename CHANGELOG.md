@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.233.0
+
+Support WebviewPanel.iconPath with live product icons, extension-local SVG and PNG images, and light and dark variants. Update ordinary, restored and custom editor tabs without reloading the page or stealing focus.
+
 ## 0.232.0
 
 Support all nine MainThreadComments methods. Review extension threads in the Comments panel and editor gutter, create drafts on permitted ranges, reply, edit, react and resolve with extension commands. Preserve draft text on failures and share inline space with CodeLens.

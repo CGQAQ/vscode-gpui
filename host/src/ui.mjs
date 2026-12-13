@@ -109,11 +109,11 @@ function diagnostics(send) {
   };
 }
 
-export function createUI({ ext, request, send, log, workspace, execute, dispatch }) {
+export function createUI({ ext, request, send, log, workspace, extensions, execute, dispatch }) {
   const quick = createQuickInput({ ext, request, send });
   const output = createOutput({ ext, send, log });
   const native = createNativeUI({ ext, request, send });
-  const panels = createPanels({ ext, send, workspace });
+  const panels = createPanels({ ext, send, workspace, extensions });
   const status = statusBar({ send, execute, dispatch });
   const handlers = new Map();
   const state = {

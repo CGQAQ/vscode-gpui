@@ -1,11 +1,16 @@
 import { targetColumn } from './tabs.mjs';
 import { randomUUID } from 'node:crypto';
+import { realpath, stat } from 'node:fs/promises';
+import { isAbsolute, relative, sep } from 'node:path';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
+import { ThemeIcon } from 'vs/base/common/themables.js';
 import { URI } from 'vs/base/common/uri.js';
 import { SerializableObjectWithBuffers } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
 import { filePath } from './documents.mjs';
+import { codicon } from './extensions.mjs';
 import { isLocalResource } from './webview-uri.mjs';
+import { isWithin } from './workspace.mjs';
 
 // Code - OSS replaces typed arrays with references to a shared buffer list.
 // Keep the references intact and encode only the binary sections for JSON.
@@ -20,13 +25,56 @@ export function placement({ viewColumn, preserveFocus } = {}) {
   if (column !== undefined || preserveFocus) return { column, preserveFocus: !!preserveFocus };
 }
 
-export function createPanels({ ext, send, workspace }) {
+// Webview resource roots may include the workspace. Tab artwork, like command
+// artwork, is restricted to the extension itself and decoded by the workbench.
+async function iconFile(root, uri) {
+  if (!uri || !isLocalResource(uri) || uri.query || uri.fragment || typeof uri.path !== 'string'
+    || uri.path.startsWith('//') || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(uri.path)) return;
+  const path = URI.from(uri).fsPath;
+  if (!isAbsolute(path) || !isWithin(root, path)) return;
+  const local = relative(root, path).split(sep).join('/');
+  if (local.length > 512 || /[:\\]/.test(local) || !/\.(svg|png)$/i.test(local)) return;
+  const resolved = await realpath(path);
+  if (!isWithin(root, resolved)) return;
+  const info = await stat(resolved);
+  if (info.isFile() && info.size <= 64 * 1024) return local;
+}
+
+export function createPanels({ ext, send, workspace, extensions = [] }) {
   const panels = new Map();
+  // Match the compact active extension indices used by collectIcons().
+  const roots = new Map(extensions.filter(e => !e.isBuiltin).map((e, root) =>
+    [e.identifier.value.toLowerCase(), { root, path: e.extensionLocation.fsPath }]));
   const providers = new Map();
   const serializers = new Map();
   const waiting = new Map();
   const requested = new Set();
   let focused;
+
+  async function setIcon(id, value) {
+    const panel = panels.get(id);
+    if (!panel || panel.viewId) return;
+    // A newer icon, reset or disposal wins over pending file checks.
+    const request = {};
+    panel.iconRequest = request;
+    panel.pendingIcon = undefined;
+    let fields;
+    if (ThemeIcon.isThemeIcon(value)) {
+      fields = codicon('$(' + value.id + ')');
+    } else if (value) {
+      const owner = roots.get(panel.iconOwner ?? panel.owner);
+      if (owner) {
+        try {
+          const [light, dark] = await Promise.all([iconFile(owner.path, value.light), iconFile(owner.path, value.dark)]);
+          if (light && dark) fields = { root: owner.root, light, dark };
+        } catch { /* Invalid or missing artwork restores the default icon. */ }
+      }
+    }
+    if (panels.get(id) !== panel || panel.iconRequest !== request) return;
+    const event = { type: 'panelIcon', id, ...fields };
+    if (panel.published) send(event);
+    else panel.pendingIcon = event;
+  }
 
   // A provider may set all three header fields before supplying its HTML.
   // Publish the initial snapshot after the native view exists. Later changes
@@ -59,6 +107,10 @@ export function createPanels({ ext, send, workspace }) {
     panel.placement = undefined;
     panel.published = true;
     if (panel.pendingMetadata) metadata(id, {});
+    if (panel.pendingIcon) {
+      send(panel.pendingIcon);
+      panel.pendingIcon = undefined;
+    }
   }
 
   function create(id, panel) {
@@ -209,6 +261,7 @@ export function createPanels({ ext, send, workspace }) {
           else return dispose(id, true);
         },
         $setTitle: (id, title) => update(id, { title }),
+        $setIconPath: setIcon,
         $reveal: reveal,
         $registerSerializer(viewType, { owner }) { register(viewType, owner); },
         $unregisterSerializer(viewType) { register(viewType); },

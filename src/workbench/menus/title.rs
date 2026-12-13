@@ -46,12 +46,7 @@ pub(super) fn enabled(item: &MenuEntry, mask: u32) -> bool {
 }
 
 pub(super) fn art(item: &MenuEntry, theme: &file_icons::ProductIcons) -> Option<TitleArt> {
-    let svg = item
-        .icon_id
-        .as_deref()
-        .and_then(|id| theme.lookup(id))
-        .map(<[u8]>::to_vec)
-        .or_else(|| item.icon.and_then(icons::codicon));
+    let svg = theme.glyph(item.icon_id.as_deref(), item.icon);
     svg.map(TitleArt::Glyph).or_else(|| {
         item.id
             .as_deref()

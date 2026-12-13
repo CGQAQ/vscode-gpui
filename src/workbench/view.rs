@@ -147,19 +147,26 @@ pub(super) fn default_file_icon(path: &Path) -> gpui::Svg {
     };
     icon(symbol, 16., color)
 }
+pub(super) fn toolbar_image(
+    [light, dark]: [std::sync::Arc<gpui::Image>; 2],
+    cx: &gpui::App,
+) -> std::sync::Arc<gpui::Image> {
+    if matches!(
+        cx.global::<theme::Active>().kind.as_str(),
+        "light" | "hcLight"
+    ) {
+        light
+    } else {
+        dark
+    }
+}
 fn toolbar_icon(art: menus::TitleArt, cx: &gpui::App) -> gpui::AnyElement {
     match art {
         menus::TitleArt::Glyph(svg) => icon(&svg, 16., theme::palette(cx).text).into_any_element(),
-        menus::TitleArt::Images([light, dark]) => {
-            let light_theme = matches!(
-                cx.global::<theme::Active>().kind.as_str(),
-                "light" | "hcLight"
-            );
-            gpui::img(if light_theme { light } else { dark })
-                .size(px(16.))
-                .flex_shrink_0()
-                .into_any_element()
-        }
+        menus::TitleArt::Images(images) => gpui::img(toolbar_image(images, cx))
+            .size(px(16.))
+            .flex_shrink_0()
+            .into_any_element(),
     }
 }
 
@@ -1135,12 +1142,18 @@ impl Workbench {
                 colors.added,
             )
             .into_any_element(),
-            Tab::Web(_) | Tab::Custom(_) => icon(
-                self.product_icons.get("preview", icons::PREVIEW),
-                16.,
-                colors.link,
-            )
-            .into_any_element(),
+            Tab::Web(_) | Tab::Custom(_) => tab
+                .pane()
+                .and_then(|pane| pane.icon.art(&self.product_icons))
+                .map(|art| toolbar_icon(art, cx))
+                .unwrap_or_else(|| {
+                    icon(
+                        self.product_icons.get("preview", icons::PREVIEW),
+                        16.,
+                        colors.link,
+                    )
+                    .into_any_element()
+                }),
             Tab::Linked(view) => self.file_icons.file(
                 view.path.as_deref().unwrap_or(Path::new("")),
                 &view.language,

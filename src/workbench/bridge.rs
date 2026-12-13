@@ -1186,6 +1186,14 @@ impl Workbench {
             Event::SecondaryBar { visible } => {
                 self.set_secondary(visible.unwrap_or(!self.secondary.visible), window, cx)
             }
+            Event::PanelIcon { id, icon_id, icon, root, light, dark } => {
+                if let Some(ix) = self.panel_index(&id) && let Some(pane) = self.tabs[ix].pane_mut() {
+                    let images=root.and_then(|i|self.host.as_ref()?.extension_roots.get(i))
+                        .zip(light.zip(dark));
+                    pane.icon=file_icons::PanelIcon::new(id,icon_id,icon,images,cx);
+                    cx.notify();
+                }
+            }
             Event::ViewMetadata {
                 id,
                 title,
@@ -1314,6 +1322,8 @@ impl Workbench {
                         // The view survives a change of resource roots or permissions.
                         description: side.and_then(|ix| self.views[ix].description.take()),
                         badge: side.and_then(|ix| self.views[ix].badge.take()),
+                        icon: tab.and_then(|ix| self.tabs[ix].pane_mut())
+                            .map(|p|std::mem::take(&mut p.icon)).unwrap_or_default(),
                         panel,
                         scripts: enable_scripts,
                         roots,

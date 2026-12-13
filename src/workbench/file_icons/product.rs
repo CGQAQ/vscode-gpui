@@ -14,6 +14,16 @@ pub(in crate::workbench) struct ProductIcons {
 }
 
 impl ProductIcons {
+    pub(in crate::workbench) fn glyph(
+        &self,
+        id: Option<&str>,
+        fallback: Option<char>,
+    ) -> Option<Vec<u8>> {
+        id.and_then(|name| self.lookup(name))
+            .map(<[u8]>::to_vec)
+            .or_else(|| fallback.and_then(icons::codicon))
+    }
+
     pub(in crate::workbench) fn command(&self, id: &str) -> Option<&[Arc<Image>; 2]> {
         self.contributions.commands.get(id)
     }

@@ -1017,6 +1017,14 @@ pub enum Event {
     SecondaryBar {
         visible: Option<bool>,
     },
+    PanelIcon {
+        id: String,
+        icon_id: Option<String>,
+        icon: Option<char>,
+        root: Option<usize>,
+        light: Option<String>,
+        dark: Option<String>,
+    },
     ViewMetadata {
         id: String,
         title: String,

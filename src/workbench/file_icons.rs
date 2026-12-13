@@ -6,6 +6,8 @@ use resvg::{tiny_skia, usvg};
 use std::{fs, io::Read, sync::Arc};
 
 mod font;
+mod panel;
+pub(super) use panel::PanelIcon;
 mod product;
 mod woff;
 pub(super) use product::ProductIcons;
