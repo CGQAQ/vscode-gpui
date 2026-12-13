@@ -107,6 +107,7 @@ impl Workbench {
         let host::VirtualDocument {
             crlf,
             draft,
+            draft_history,
             debug_session,
             debug_context,
             request_id,
@@ -187,6 +188,7 @@ impl Workbench {
             if request_id.is_none() {
                 return;
             }
+            let mut history = document::EolHistory::default();
             let editor = cx.new(|cx| {
                 let mut state = EditorState::new(window, cx)
                     .language(document::grammar(&language_id))
@@ -194,6 +196,12 @@ impl Workbench {
                     .soft_wrap(self.wrap)
                     .tab_size(self.settings.tab_size(None, &language_id))
                     .default_value(text.clone());
+                if draft.is_some()
+                    && let Some(seed) = draft_history
+                {
+                    history =
+                        edit_sequence::restore_draft(seed, &mut state, &text, crlf, window, cx);
+                }
                 state.set_readonly(!writable, cx);
                 state
             });
@@ -239,7 +247,7 @@ impl Workbench {
                 saved: text.clone(),
                 crlf,
                 saved_crlf: crlf,
-                eol_history: Default::default(),
+                eol_history: history,
                 text,
                 pending: None,
                 delay: None,
@@ -350,7 +358,7 @@ impl Workbench {
         self.virtual_changed_with_eol(ix, reload, None, w, cx);
     }
 
-    fn virtual_changed_with_eol(
+    pub(super) fn virtual_changed_with_eol(
         &mut self,
         ix: usize,
         reload: Option<u64>,

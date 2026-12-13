@@ -184,7 +184,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
   function snapshot(doc) {
     const { uri, text, version, languageId } = doc;
     return {
-      type: 'virtualDocument', uri: uri.toString(), debugSession: doc.debug?.session, draft: doc.draft,
+      type: 'virtualDocument', uri: uri.toString(), debugSession: doc.debug?.session, draft: doc.draft, draftHistory: doc.draftHistory,
       title: doc.debug?.title || posix.basename(uri.path) || uri.authority || uri.scheme,
       languageId, version, text, crlf: doc.crlf, model: doc.model, writable: doc.writable,
     };
@@ -319,9 +319,29 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     for (const doc of drafts) doc.applying = promise;
     try {
       if (!await commit()) return false;
-      await Promise.all(changes.map((item, i) => changed({
-        ...item, version: item.version + 1, dirty: drafts[i].draft.associated || !!item.text,
-      })));
+      await Promise.all(changes.map(async (item, i) => {
+        const doc = drafts[i];
+        const steps = item.steps ?? [{ text: item.text, crlf: item.crlf ?? doc.crlf, undoStopBefore: true, undoStopAfter: true }];
+        if (item.steps || doc.draftHistory) {
+          // A background model has no editor undo stack yet. Supply the
+          // grouped replacements once, on its first native presentation.
+          const seed = doc.draftHistory ??= { text: doc.text, crlf: doc.crlf, steps: [] };
+          for (const step of steps) {
+            seed.steps.push(step);
+            doc.historyBytes = (doc.historyBytes ?? 0) + Buffer.byteLength(step.text);
+            while (doc.historyBytes > 64 * 1024 * 1024 || seed.steps.length > 1000) {
+              const previous = seed.steps.shift();
+              doc.historyBytes -= Buffer.byteLength(previous.text);
+              seed.text = previous.text;
+              seed.crlf = previous.crlf;
+            }
+          }
+        }
+        for (const { text, crlf } of steps) {
+          await changed({ uri: item.uri, model: item.model, version: doc.version + 1, text, crlf,
+            dirty: doc.draft.associated || !!text });
+        }
+      }));
       return true;
     } finally {
       for (const doc of drafts) delete doc.applying;
@@ -417,6 +437,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     async syncTabs(retained, editors) {
       for (const [key, doc] of documents) {
         doc.displayed = editors.has(key);
+        if (doc.displayed) doc.draftHistory = undefined;
         doc.managed ||= doc.displayed;
         doc.retained = doc.displayed || retained.has(key);
         if (doc.managed && !doc.pending && !doc.retained) await release(key, doc);

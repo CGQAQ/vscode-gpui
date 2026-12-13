@@ -175,6 +175,39 @@ pub struct VirtualChange {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SequenceTarget {
+    File {
+        path: PathBuf,
+        version: Option<u64>,
+        original: Option<String>,
+        #[serde(default)]
+        encoding: crate::document::Encoding,
+    },
+    Virtual {
+        uri: String,
+        model: u64,
+        version: u64,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditStep {
+    pub text: String,
+    pub crlf: bool,
+    pub undo_stop_before: bool,
+    pub undo_stop_after: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DraftHistory {
+    pub text: String,
+    pub crlf: bool,
+    pub steps: Vec<EditStep>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Untitled {
     pub encoding: String,
     pub associated: bool,
@@ -184,6 +217,7 @@ pub struct Untitled {
 #[serde(rename_all = "camelCase")]
 pub struct VirtualDocument {
     pub draft: Option<Untitled>,
+    pub draft_history: Option<DraftHistory>,
     pub crlf: Option<bool>,
     pub debug_session: Option<String>,
     pub debug_context: Option<String>,
@@ -891,6 +925,11 @@ pub enum Event {
         snapshots: Vec<crate::workspace::resource::Snapshot>,
         operations: Vec<crate::workspace::resource::Operation>,
         changes: Vec<Change>,
+    },
+    WorkspaceEditSequence {
+        request_id: u64,
+        target: SequenceTarget,
+        steps: Vec<EditStep>,
     },
     WorkspaceEdit {
         request_id: u64,

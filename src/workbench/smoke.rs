@@ -561,6 +561,14 @@ pub(crate) fn run(cx: &mut App) {
         fs::write(&file, "ab 😀\r\ncd").unwrap();
         fs::write(root.join("sample.demo-comments"), "    hello").unwrap();
     }
+    if std::env::var_os("CODE_GPUI_EDIT_SEQUENCE_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/edit-sequence-fixture")];
+        launch.files = vec![root.join("sequence.txt")];
+        fs::write(&launch.files[0], "").unwrap();
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(root.join(".vscode/settings.json"), r#"{"files.eol":"\n"}"#).unwrap();
+    }
     if std::env::var_os("CODE_GPUI_UNTITLED_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/untitled-fixture")];
@@ -833,6 +841,8 @@ macro_rules! wait_until {
 
 #[path = "smoke/custom_navigation.rs"]
 mod custom_navigation_probe;
+#[path = "smoke/edit_sequence.rs"]
+mod edit_sequence_probe;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
 #[path = "smoke/layout.rs"]
@@ -1091,6 +1101,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_EDIT_SEQUENCE_PROBE").is_some() {
+        edit_sequence_probe::exercise(&view, key, cx).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_UNTITLED_PROBE").is_some() {
         wait_until!(view, cx, |app: &Workbench, _: &App| app
             .is_loaded("gpui.untitled-test"));

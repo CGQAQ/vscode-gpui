@@ -1,11 +1,17 @@
 //! GPUI owns the actual text undo stack. It exposes change events but no
-//! slots for metadata edits. Keep a small parallel list only after an EOL
-//! conversion. A text entry records the destination fingerprint, never a
-//! second copy of the buffer. One GPUI undo can reverse a whole typing run.
+//! slots for metadata edits or programmatic groups. Keep a parallel list
+//! only after an EOL conversion or a grouped workspace edit. Text entries
+//! record destination fingerprints instead of storing a second buffer.
 use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-enum Step {
+struct Step {
+    edit: Edit,
+    // Only nonzero ids may span more than one native undo transaction.
+    group: u64,
+}
+
+enum Edit {
     Toggle,
     Text { destination: u64, toggle: bool },
 }
@@ -15,6 +21,9 @@ pub struct EolHistory {
     undo: VecDeque<Step>,
     redo: VecDeque<Step>,
     replaying: Option<bool>,
+    next_group: u64,
+    open: bool,
+    prepared: Option<(bool, bool)>,
 }
 
 fn fingerprint(text: &str) -> u64 {
@@ -24,17 +33,56 @@ fn fingerprint(text: &str) -> u64 {
 }
 
 fn push(stack: &mut VecDeque<Step>, step: Step) {
-    if stack.len() >= 512 {
+    if stack.len() >= 1000 {
         stack.pop_front();
     }
     stack.push_back(step);
 }
 
 impl EolHistory {
+    // The next concrete change records these stops. Undo, redo and
+    // unmarked changes (e.g. typing) all close the last workspace group.
+    pub fn workspace_step(&mut self, before: bool, after: bool) {
+        self.prepared = Some((before, after));
+    }
+
+    fn record(&mut self, edit: Edit) {
+        self.redo.clear();
+        let group = if let Some((before, after)) = self.prepared.take() {
+            if before || !self.open {
+                self.next_group += 1;
+            }
+            self.open = !after;
+            self.next_group
+        } else {
+            self.open = false;
+            0
+        };
+        push(&mut self.undo, Step { edit, group });
+    }
+
     pub fn push(&mut self) {
         self.replaying = None;
-        self.redo.clear();
-        push(&mut self.undo, Step::Toggle);
+        self.record(Edit::Toggle);
+    }
+
+    // Return the destination of a grouped text step if replay must continue
+    // automatically. A mismatched destination must never undo another edit.
+    pub fn continuation(&self, undo: bool) -> Option<Option<u64>> {
+        let stack = if undo { &self.undo } else { &self.redo };
+        let mut steps = stack.iter().rev();
+        let current = steps.next()?;
+        if current.group == 0 || current.group != steps.next()?.group {
+            return None;
+        }
+        Some(match current.edit {
+            Edit::Toggle => None,
+            Edit::Text { destination, .. } => Some(destination),
+        })
+    }
+
+    pub fn reached(text: &str, target: u64) -> bool {
+        fingerprint(text) == target
     }
 
     fn stacks(&mut self, undo: bool) -> (&mut VecDeque<Step>, &mut VecDeque<Step>) {
@@ -49,10 +97,17 @@ impl EolHistory {
     // perform its own undo first and reconcile the emitted text below.
     pub fn replay(&mut self, undo: bool) -> bool {
         self.replaying = None;
+        self.open = false;
+        self.prepared = None;
         let (from, to) = self.stacks(undo);
-        if matches!(from.back(), Some(Step::Toggle)) {
-            from.pop_back();
-            push(to, Step::Toggle);
+        if matches!(
+            from.back(),
+            Some(Step {
+                edit: Edit::Toggle,
+                ..
+            })
+        ) {
+            push(to, from.pop_back().unwrap());
             return true;
         }
         if !(from.is_empty() && to.is_empty()) {
@@ -75,11 +130,12 @@ impl EolHistory {
             let (from, to) = self.stacks(undo);
             let target = fingerprint(after);
             let mut toggle = false;
+            let mut group = 0;
             while let Some(step) = from.pop_back() {
-                let Step::Text {
+                let Edit::Text {
                     destination,
                     toggle: changed,
-                } = step
+                } = step.edit
                 else {
                     // Never guess at the order across a missing text boundary.
                     *self = Self::default();
@@ -87,9 +143,10 @@ impl EolHistory {
                 };
                 toggle ^= changed;
                 if destination == target {
+                    group = step.group;
                     break;
                 }
-                if changed {
+                if changed || step.group != 0 {
                     // A combined edit is always an atomic native transaction.
                     // A different destination means the native history diverged.
                     *self = Self::default();
@@ -98,31 +155,30 @@ impl EolHistory {
             }
             push(
                 to,
-                Step::Text {
-                    destination: fingerprint(before),
-                    toggle,
+                Step {
+                    edit: Edit::Text {
+                        destination: fingerprint(before),
+                        toggle,
+                    },
+                    group,
                 },
             );
             toggle
         } else {
             self.redo.clear();
             if !conversion
-                && self.undo.len() == 512
-                && !self
-                    .undo
-                    .iter()
-                    .any(|step| matches!(step, Step::Toggle | Step::Text { toggle: true, .. }))
+                && self.undo.len() == 1000
+                && self.undo.iter().all(|step| {
+                    step.group == 0 && matches!(step.edit, Edit::Text { toggle: false, .. })
+                })
             {
                 self.undo.clear();
             }
-            if conversion || !self.undo.is_empty() {
-                push(
-                    &mut self.undo,
-                    Step::Text {
-                        destination: fingerprint(before),
-                        toggle: conversion,
-                    },
-                );
+            if conversion || !self.undo.is_empty() || self.prepared.is_some() {
+                self.record(Edit::Text {
+                    destination: fingerprint(before),
+                    toggle: conversion,
+                });
             }
             conversion
         }
@@ -132,6 +188,56 @@ impl EolHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_stops_group_text_and_eol_across_calls_in_both_directions() {
+        let mut history = EolHistory::default();
+        history.workspace_step(true, false);
+        history.text_changed("", "hell", false);
+        history.workspace_step(false, false);
+        history.text_changed("hell", "hello", false);
+        history.workspace_step(false, true);
+        history.push();
+        history.workspace_step(false, true);
+        history.text_changed("hello", "hello!", false);
+        assert_eq!(history.continuation(true), None);
+        assert!(!history.replay(true));
+        assert!(!history.text_changed("hello!", "hello", false));
+        assert_eq!(history.continuation(true), Some(None));
+        assert!(history.replay(true));
+        assert_eq!(history.continuation(true), Some(Some(fingerprint("hell"))));
+        assert!(!history.replay(true));
+        history.text_changed("hello", "hell", false);
+        assert_eq!(history.continuation(true), None);
+        assert!(!history.replay(true));
+        history.text_changed("hell", "", false);
+        assert_eq!(history.continuation(false), Some(Some(fingerprint("hell"))));
+        assert!(!history.replay(false));
+        history.text_changed("", "hell", false);
+        assert_eq!(
+            history.continuation(false),
+            Some(Some(fingerprint("hello")))
+        );
+        assert!(!history.replay(false));
+        history.text_changed("hell", "hello", false);
+        assert_eq!(history.continuation(false), None);
+        assert!(history.replay(false));
+        assert_eq!(history.continuation(false), None);
+    }
+
+    #[test]
+    fn typing_and_explicit_stops_end_workspace_groups() {
+        let mut history = EolHistory::default();
+        history.workspace_step(true, false);
+        history.text_changed("", "a", false);
+        history.text_changed("a", "ab", false);
+        history.workspace_step(false, false);
+        history.text_changed("ab", "abc", false);
+        assert_eq!(history.continuation(true), None);
+        history.workspace_step(true, false);
+        history.text_changed("abc", "abcd", false);
+        assert_eq!(history.continuation(true), None);
+    }
 
     #[test]
     fn tracks_pure_changes_and_coalesced_typing_in_undo_order() {

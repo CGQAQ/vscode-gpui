@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.242.0
+
+Apply ordered workspace edit sequences as one validated transaction. Honor undo boundaries across calls, line-ending conversions and drafts edited before their first display.
+
 ## 0.241.0
 
 Honor execution capabilities and task system registration, complete custom tasks by execution ID, and send problem matcher start and end events with the associated execution. Keep local task approvals tied to the resolved plan.

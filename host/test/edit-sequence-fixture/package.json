@@ -1,0 +1,9 @@
+{
+  "publisher": "gpui",
+  "name": "edit-sequence",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["workspaceEditUndoStops"],
+  "activationEvents": ["onCommand:test.sequence"]
+}

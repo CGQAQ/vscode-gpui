@@ -804,6 +804,10 @@ impl Workbench {
                     self.message("warn", format!("Workspace edit failed. {error:#}"), cx);
                 }
             }
+            Event::WorkspaceEditSequence { request_id, target, steps } => {
+                let ok = self.workspace_edit_sequence(target, steps, window, cx);
+                self.reply(request_id, ok, Value::Null);
+            }
             Event::WorkspaceEdit {
                 request_id,
                 changes, virtual_changes,

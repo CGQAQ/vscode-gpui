@@ -12,6 +12,7 @@ import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDiffDocuments } from './diff-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { editSequences, singleTextResource } from './edit-sequence.mjs';
 import { decodeText, fileEncodings, matchesEncoding, openEncoding } from './text-encoding.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
@@ -768,6 +769,16 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   const encodingAt = path => fileEncodings(configuration, containingFolder(folders, path))(path);
   const resourceContext = versions => ({ docs, versions, active, folders, request, send, ext, filePath, editTransaction, encodingAt });
 
+  async function fromDisk(path) {
+    const meta = await stat(path);
+    if (!meta.isFile() || meta.size > 16 * 1024 * 1024) throw new Error('Not an editable text file');
+    return decodeText(await readFile(path), encodingAt(path));
+  }
+
+  const applySequence = editSequences({
+    docs, virtual, diffDocuments, fromDisk, editTransaction, request, participant: () => saves.participant(),
+  });
+
   // Keep all changes in editors. The native transaction validates these
   // versions and disk snapshots again before changing the first buffer.
   async function applyEdits(edits, versions = versionsOfDocuments(), guard) {
@@ -822,9 +833,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       let disk;
       if (!doc) {
         try {
-          const meta = await stat(path);
-          if (!meta.isFile() || meta.size > 16 * 1024 * 1024) return false;
-          disk = decodeText(await readFile(path), encodingAt(path));
+          disk = await fromDisk(path);
         } catch { return false; }
       }
       const source = doc?.text ?? disk.text;
@@ -1008,7 +1017,13 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         },
       },
       MainThreadBulkEdits: {
-        $tryApplyWorkspaceEdit: ({ value: { edits } }) => applyEdits(edits),
+        $tryApplyWorkspaceEdit({ value: { edits } }, group, refactoring, undoStopBefore, undoStopAfter) {
+          if ((undoStopBefore === false || undoStopAfter === false) && singleTextResource(edits)) {
+            return applySequence([{ edit: { edits }, undoStopBefore, undoStopAfter }]);
+          }
+          return applyEdits(edits);
+        },
+        $tryApplyWorkspaceEditSequence: ({ value }) => applySequence(value),
       },
       MainThreadLanguageFeatures: {
         ...services,

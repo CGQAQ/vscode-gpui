@@ -75,9 +75,13 @@ impl Menu {
 }
 
 impl Tab {
-    fn eol_state(&mut self) -> Option<(&mut bool, &mut document::EolHistory)> {
+    pub(super) fn eol_state(&mut self) -> Option<(&mut bool, &mut document::EolHistory)> {
         match self {
             Self::Doc(d) => Some((&mut d.crlf, &mut d.eol_history)),
+            Self::Custom(editor) => editor
+                .document
+                .as_deref_mut()
+                .map(|d| (&mut d.crlf, &mut d.eol_history)),
             Self::Virtual(d) if d.writable => Some((&mut d.crlf, &mut d.eol_history)),
             _ => None,
         }
@@ -136,14 +140,28 @@ impl Workbench {
         let Some((current, history)) = tab.eol_state() else {
             return;
         };
+        // Each GPUI replace_all is atomic. Continue through the linked
+        // entries only after GPUI reaches the expected intermediate model.
+        let more = history.continuation(undo);
+        let resume = move |w: &mut Window, cx: &mut Context<Self>| {
+            use gpui_kit::component::input::{Redo, Undo};
+            if undo {
+                w.dispatch_action(Box::new(Undo), cx);
+            } else {
+                w.dispatch_action(Box::new(Redo), cx);
+            }
+        };
         if history.replay(undo) {
             cx.stop_propagation();
             *current = !*current;
             self.publish_eol(ix, w, cx);
+            if more.is_some() {
+                resume(w, cx);
+            }
         } else if history.pending() {
             // When the native undo stack is exhausted there won't be a
             // Change event. Avoid treating the next normal edit as replay.
-            cx.defer_in(w, move |app, _, cx| {
+            cx.defer_in(w, move |app, w, cx| {
                 if let Some(tab) = app.tabs.get_mut(ix)
                     && tab.editor() == Some(&editor)
                 {
@@ -152,10 +170,20 @@ impl Workbench {
                         Tab::Virtual(doc) => &doc.text,
                         _ => return,
                     };
-                    if *text == editor.read(cx).value()
+                    let value = editor.read(cx).value();
+                    if *text == value
                         && let Some((_, history)) = tab.eol_state()
+                        && history.pending()
                     {
                         history.cancel();
+                        return;
+                    }
+                    if let Some(Some(destination)) = more
+                        && app.active == ix
+                        && editor.focus_handle(cx).is_focused(w)
+                        && document::EolHistory::reached(&value, destination)
+                    {
+                        resume(w, cx);
                     }
                 }
             });

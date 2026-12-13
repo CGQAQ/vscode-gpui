@@ -17,6 +17,7 @@ mod details;
 mod diagnostics;
 mod diff;
 mod document_links;
+mod edit_sequence;
 mod editor_layout;
 mod editor_switch;
 mod encoding;
