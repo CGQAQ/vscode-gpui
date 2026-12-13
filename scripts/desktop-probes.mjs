@@ -7,7 +7,7 @@ export const probes = [
   ['layout', 'MOVE_VIEWS', 'view_locations/probe.rs',
     'Verified keyboard view placement, webview state, simultaneous trees, built-in Explorer and Search, restart, reset and disposal.'],
   ['layout', 'DETACH', 'detached/probe.rs',
-    'Detached editor focus, IME, save, recovery, return and stale update checks passed', 'stderr'],
+    'Detached editor focus, IME, save, recovery, split edits, return and stale update checks passed', 'stderr'],
   // editor
   ['editor', 'EDITOR_NAVIGATION', 'smoke/editor_navigation.rs',
     'Verified folded Search Editor navigation, wrapped Unicode diagnostics, Sticky Scroll, minimap markers, keyboard Quick Fix and stale-state rejection after editing.'],

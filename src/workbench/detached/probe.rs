@@ -9,6 +9,13 @@ async fn open(
     view.downgrade()
         .update_in(cx, |app, w, cx| app.command(&Cmd(MOVE), w, cx))
         .unwrap();
+    attached(view, cx).await
+}
+
+async fn attached(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+) -> (u64, AnyWindowHandle, Entity<EditorState>) {
     for _ in 0..200 {
         if let Some((id, handle, input)) = view.read_with(cx, |app, _| {
             app.detached
@@ -197,5 +204,176 @@ pub(in crate::workbench) async fn exercise(
         assert_eq!(recovered.text.as_ref(), "formatted!中");
     });
     assert_eq!(std::fs::read_to_string(file).unwrap(), "draft 😀文");
-    eprintln!("Detached editor focus, IME, save, recovery, return and stale update checks passed");
+    exercise_splits(view, file, cx, draw, press).await;
+    eprintln!(
+        "Detached editor focus, IME, save, recovery, split edits, return and stale update checks passed"
+    );
+}
+
+async fn exercise_splits(
+    view: &Entity<Workbench>,
+    file: &Path,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    press: impl Fn(AnyWindowHandle, &'static str, &mut AsyncApp),
+) {
+    let owner = view.downgrade();
+    let (left, right) = owner
+        .update_in(cx, |app, w, cx| {
+            // The previous conflict left an untitled recovery editor active.
+            let index = app.index(file).unwrap();
+            app.activate(index, false, w, cx);
+            let left = app.tabs[index].tab_id();
+            app.tabs[index]
+                .editor()
+                .unwrap()
+                .update(cx, |s, cx| s.set_selected_range(1..3, cx));
+            app.split_editor("workbench.action.splitEditorRight", w, cx);
+            let right = app.tabs[app.active].tab_id();
+            app.tabs[app.active]
+                .editor()
+                .unwrap()
+                .update(cx, |s, cx| s.set_selected_range(0..0, cx));
+            app.focus_group_at(0, w, cx);
+            let ix = app.groups.selected(1).unwrap();
+            assert!(matches!(app.tabs[ix], Tab::Linked(_)));
+            assert!(app.detachable_file(ix));
+            // A context menu can move an inactive, read-only projection.
+            app.tab_action(&tabs::TabAction::Window(right.clone(), false), w, cx);
+            (left, right)
+        })
+        .unwrap();
+    let (_, child, input) = attached(view, cx).await;
+    draw(cx, "");
+    owner
+        .update_in(cx, |app, w, cx| {
+            assert!(app.detached_tab(app.active));
+            app.focus_group_at(0, w, cx);
+            assert_eq!(app.tabs[app.active].tab_id(), left);
+            assert!(!app.detached_tab(app.active));
+            assert!(app.detached_tab(app.groups.selected(1).unwrap()));
+            assert_eq!(input.read(cx).selected_range(), 0..0);
+            assert_eq!(
+                app.tabs[app.active]
+                    .editor()
+                    .unwrap()
+                    .read(cx)
+                    .selected_range(),
+                1..3
+            );
+        })
+        .unwrap();
+    child
+        .update(cx, |_, w, cx| {
+            input.update(cx, |s, cx| s.replace_text_in_range(None, "🦀", w, cx));
+        })
+        .unwrap();
+    owner
+        .update_in(cx, |app, w, cx| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert_eq!(doc.text.as_ref(), "🦀external edit");
+            assert_eq!(doc.editor.read(cx).selected_range(), 5..7);
+            assert_eq!(input.read(cx).selected_range(), 4..4);
+            app.assert_recovery_draft(file, Some("🦀external edit"));
+            // An incoming sibling edit must move the detached caret and leave
+            // the sibling at the end of its own insertion.
+            doc.editor.update(cx, |s, cx| {
+                s.set_selected_range(0..0, cx);
+                s.replace_text_in_range(None, "prefix ", w, cx);
+            });
+            app.changed(app.active, w, cx);
+        })
+        .unwrap();
+    child
+        .update(cx, |_, w, cx| {
+            assert_eq!(input.read(cx).value().as_ref(), "prefix 🦀external edit");
+            assert_eq!(input.read(cx).selected_range(), 11..11);
+            input.update(cx, |s, cx| {
+                s.replace_and_mark_text_in_range(None, "文", Some(1..1), w, cx)
+            });
+        })
+        .unwrap();
+    owner
+        .update_in(cx, |app, w, cx| {
+            assert!(app.detached_unsynced(app.active, cx));
+            assert!(app.detached_unsynced(app.groups.selected(1).unwrap(), cx));
+            assert!(app.save(app.active, None, w, cx).is_err());
+            assert!(!app.close_tabs(std::slice::from_ref(&left), false, w, cx));
+            app.assert_recovery_draft(file, Some("prefix 🦀external edit"));
+        })
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "draft 😀文");
+    child
+        .update(cx, |_, w, cx| {
+            input.update(cx, |s, cx| s.unmark_text(w, cx));
+        })
+        .unwrap();
+    press(child, "cmd-s", cx);
+    assert_eq!(
+        std::fs::read_to_string(file).unwrap(),
+        "prefix 🦀文external edit"
+    );
+    view.read_with(cx, |app, cx| {
+        app.assert_recovery_draft(file, None);
+        assert_eq!(app.tabs[app.active].tab_id(), left);
+        assert_eq!(
+            app.tabs[app.active]
+                .editor()
+                .unwrap()
+                .read(cx)
+                .selected_range(),
+            7..7
+        );
+        assert!(!app.tabs[app.active].dirty());
+        assert!(!app.tabs[app.groups.selected(1).unwrap()].dirty());
+    });
+    press(child, "cmd-w", cx);
+    draw(cx, "");
+    view.read_with(cx, |app, cx| {
+        assert!(!app.detached.busy());
+        assert_eq!(app.groups.focused(), 1);
+        assert_eq!(app.tabs[app.active].tab_id(), right);
+        assert_eq!(
+            app.tabs[app.active]
+                .editor()
+                .unwrap()
+                .read(cx)
+                .selected_range(),
+            14..14
+        );
+        let sibling = &app.tabs[app.groups.selected(0).unwrap()];
+        assert_eq!(sibling.tab_id(), left);
+        assert_eq!(sibling.editor().unwrap().read(cx).selected_range(), 7..7);
+    });
+
+    // Merging the groups must not discard the placeholder or destroy
+    // the peer while it still owns input. On return there is one tab.
+    let (_, child, input) = open(view, cx).await;
+    owner
+        .update_in(cx, |app, w, cx| {
+            app.focus_group_at(0, w, cx);
+            app.editor_layout_command("workbench.action.editorLayoutSingle", &Value::Null, w, cx)
+                .unwrap();
+            assert_eq!(app.groups.len(), 1);
+            let slot = app.detached.live.as_ref().unwrap().slot(app).unwrap();
+            assert_eq!(app.tabs[slot].tab_id(), right);
+            assert_eq!(app.tabs[app.active].tab_id(), left);
+        })
+        .unwrap();
+    child
+        .update(cx, |_, w, cx| {
+            input.update(cx, |s, cx| s.replace_text_in_range(None, "!", w, cx));
+        })
+        .unwrap();
+    press(child, "cmd-w", cx);
+    draw(cx, "");
+    view.read_with(cx, |app, _| {
+        assert!(!app.detached.busy());
+        assert_eq!(app.tabs[app.active].tab_id(), right);
+        assert_eq!(
+            app.tabs.iter().filter(|t| t.path() == Some(file)).count(),
+            1
+        );
+        app.assert_recovery_draft(file, Some("prefix 🦀文!external edit"));
+    });
 }

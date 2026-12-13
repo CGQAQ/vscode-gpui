@@ -380,7 +380,18 @@ impl Workbench {
             .flatten()
             .filter(|e| e.path.as_deref() == Some(path))
             .collect::<Vec<_>>();
-        assert_eq!(entries.len(), 1);
+        let views = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.path() == Some(path))
+            .count();
+        assert_eq!(entries.len(), views);
+        assert!(entries[0].linked.is_none());
+        assert!(
+            entries[1..]
+                .iter()
+                .all(|e| e.linked.is_some() && e.draft.is_none())
+        );
         assert_eq!(entries[0].draft.as_ref().map(|d| d.text.as_ref()), draft);
     }
 

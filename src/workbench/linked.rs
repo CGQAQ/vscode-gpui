@@ -37,6 +37,12 @@ impl Position {
         }
     }
 
+    pub(super) fn rebase(&mut self, old: &Range<usize>, new: &Range<usize>) {
+        for (range, _) in &mut self.ranges {
+            *range = rebase(range.start, old, new)..rebase(range.end, old, new);
+        }
+    }
+
     pub(super) fn restore(self, state: &mut EditorState, cx: &mut Context<EditorState>) {
         state.set_selections(self.ranges, cx);
         state.set_scroll_offset(self.offset, cx);
@@ -248,9 +254,7 @@ impl Workbench {
             let (old, new) = splice(&view.text, &doc.text);
             view.editor.update(cx, |state, cx| {
                 let mut pos = Position::capture(state);
-                for (range, _) in &mut pos.ranges {
-                    *range = rebase(range.start, &old, &new)..rebase(range.end, &old, &new);
-                }
+                pos.rebase(&old, &new);
                 // Apply just the changed span so GPUI can track decorations.
                 state.set_selected_range(old, cx);
                 state.replace(doc.text[new].to_owned(), w, cx);
@@ -300,6 +304,12 @@ impl Workbench {
             let mut kept = BTreeMap::new();
             let selected = self.groups.selected(group);
             for &ix in self.groups.indices(group) {
+                // A placeholder represents a view in another window. Keep its
+                // slot when groups join, even during an IME composition. The
+                // ordinary deduplication runs on return to the main window.
+                if self.detached_tab(ix) {
+                    continue;
+                }
                 let Some(model) = self.model_index(ix) else {
                     continue;
                 };
@@ -316,7 +326,10 @@ impl Workbench {
                 discard.push(dropped);
             }
             for (&model, &keep) in &kept {
-                if keep != model && self.groups.group_of(model) == Some(group) {
+                if keep != model
+                    && !self.detached_tab(model)
+                    && self.groups.group_of(model) == Some(group)
+                {
                     self.promote_linked(keep, w, cx);
                 }
             }
@@ -337,6 +350,24 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sibling_positions_keep_direction_scroll_and_secondary_ranges_across_unicode_edits() {
+        let mut pos = Position {
+            ranges: vec![(4..8, true), (9..12, false), (0..3, false)],
+            offset: gpui::point(gpui::px(-2.), gpui::px(-17.)),
+            y: -17.5,
+        };
+        let offset = pos.offset;
+        let (old, new) = splice("red 🐱 foo", "red 🐶🐱 foo");
+        pos.rebase(&old, &new);
+        assert_eq!(pos.ranges, [(8..12, true), (13..16, false), (0..3, false)]);
+        let (old, new) = splice("red 🐶🐱 foo", "red 🐶 foo");
+        pos.rebase(&old, &new);
+        assert_eq!(pos.ranges, [(8..8, true), (9..12, false), (0..3, false)]);
+        assert_eq!(pos.offset, offset);
+        assert_eq!(pos.y, -17.5);
+    }
 
     #[test]
     fn positions_track_insertions_replacements_and_unicode_boundaries() {

@@ -27,6 +27,9 @@ pub(super) struct State {
 struct Link {
     id: u64,
     revision: u64,
+    // promote_linked swaps editor entities between panes. The writable
+    // model remains the same, but only the moved view owns the placeholder.
+    view_id: u64,
     source: Entity<EditorState>,
     input: Entity<EditorState>,
     window: AnyWindowHandle,
@@ -36,6 +39,21 @@ struct Link {
     shared: SharedString,
     _changes: Subscription,
     _composition: Subscription,
+    _source_composition: Subscription,
+}
+
+impl Link {
+    fn matches(&self, tab: &Tab) -> bool {
+        match tab {
+            Tab::Doc(doc) => doc.view_id == self.view_id && doc.editor == self.source,
+            Tab::Linked(view) => view.view_id == self.view_id && view.owner == self.source,
+            _ => false,
+        }
+    }
+
+    fn slot(&self, app: &Workbench) -> Option<usize> {
+        app.tabs.iter().position(|tab| self.matches(tab))
+    }
 }
 
 impl State {
@@ -87,8 +105,10 @@ fn reconcile(shared: &str, owner: &str, input: &str, composing: bool) -> Sync {
 
 impl Workbench {
     pub(super) fn detachable_file(&self, ix: usize) -> bool {
-        matches!(self.tabs.get(ix), Some(Tab::Doc(d)) if d.path.is_some() && !d.preloaded
-            && self.merge_for(d).is_none() && self.sibling_view(ix).is_none())
+        self.model_index(ix).is_some_and(|model| {
+            matches!(&self.tabs[model], Tab::Doc(d) if d.path.is_some() && !d.preloaded
+                && self.merge_for(d).is_none())
+        })
     }
 
     pub(super) fn detaching_tab(&self, ix: usize) -> bool {
@@ -99,17 +119,21 @@ impl Workbench {
         self.detached
             .live
             .as_ref()
-            .is_some_and(|link| self.tabs.get(ix).and_then(Tab::editor) == Some(&link.source))
+            .is_some_and(|link| self.tabs.get(ix).is_some_and(|tab| link.matches(tab)))
     }
 
     // Gate even low-level and already-prepared saves. GPUI may have mutated
     // a text rope before its Change subscriber gets the chance to run.
     pub(super) fn detached_unsynced(&self, ix: usize, cx: &App) -> bool {
-        let Some(link) = self
-            .detached
-            .live
-            .as_ref()
-            .filter(|_| self.detached_tab(ix))
+        let Some(link) = self.detached.live.as_ref() else {
+            return false;
+        };
+        // Any sibling can initiate a save, even after focus moved the
+        // writable entity out of the detached pane.
+        let Some(doc) = self
+            .model_index(ix)
+            .and_then(|i| self.tabs[i].doc())
+            .filter(|doc| doc.editor == link.source)
         else {
             return false;
         };
@@ -118,7 +142,7 @@ impl Workbench {
         link.revision != self.folder_changes.revision
             || source.is_composing()
             || input.is_composing()
-            || self.tabs[ix].doc().is_none_or(|d| d.text != link.shared)
+            || doc.text != link.shared
             || source.text() != link.shared.as_ref()
             || input.text() != link.shared.as_ref()
     }
@@ -137,7 +161,7 @@ impl Workbench {
         if id == MOVE && self.detached.live.is_some() && !self.detached_tab(ix) {
             self.message(
                 "info",
-                "Return the current detached editor before moving another file.",
+                "Return the current detached editor before moving another view.",
                 cx,
             );
             return;
@@ -156,7 +180,7 @@ impl Workbench {
         if !self.detachable_file(ix) {
             self.message(
                 "info",
-                "Select an unsplit local text file to move into a new window.",
+                "Select a local text file to move into a new window.",
                 cx,
             );
             return;
@@ -175,7 +199,9 @@ impl Workbench {
             return;
         }
 
-        let source = self.tabs[ix].doc().unwrap().editor.clone();
+        let doc = self.tabs[ix].doc().unwrap();
+        let source = doc.editor.clone();
+        let view_id = doc.view_id;
         self.detached.next += 1;
         let id = self.detached.next;
         self.detached.opening = Some(id);
@@ -208,6 +234,7 @@ impl Workbench {
                 let Some(ix) = app.editor_index(&source).filter(|&ix| {
                     revision == app.folder_changes.revision
                         && app.active == ix
+                        && app.tabs[ix].doc().is_some_and(|doc| doc.view_id == view_id)
                         && app.can_detach(ix, cx)
                 }) else {
                     return false;
@@ -234,15 +261,30 @@ impl Workbench {
                 // Unmarking or cancelling an IME can finish without an
                 // additional text change. No string allocation on cursor blink.
                 let mut composing = false;
+                let mut selections = input.read(cx).selections();
                 let composition = cx.observe_in(&input, w, move |app, input, w, cx| {
                     let current = input.read(cx).is_composing();
                     if std::mem::replace(&mut composing, current) && !current {
+                        app.pull_input(id, w, cx);
+                    }
+                    if !current && selections != input.read(cx).selections() {
+                        selections = input.read(cx).selections();
+                        app.sync_detached_selection(id, cx);
+                    }
+                });
+                // The owner can now be composing in a regular split while
+                // the detached input changes. Resume on either IME ending.
+                let mut source_composing = false;
+                let source_composition = cx.observe_in(&source, w, move |app, editor, w, cx| {
+                    let current = editor.read(cx).is_composing();
+                    if std::mem::replace(&mut source_composing, current) && !current {
                         app.pull_input(id, w, cx);
                     }
                 });
                 app.detached.live = Some(Link {
                     id,
                     revision,
+                    view_id,
                     window: *handle,
                     source,
                     input,
@@ -250,6 +292,7 @@ impl Workbench {
                     active,
                     _changes: changes,
                     _composition: composition,
+                    _source_composition: source_composition,
                 });
                 app.send(json!({"type":"windowState","focused":w.is_window_active() || active}));
                 app.keep_preview(ix, cx);
@@ -295,6 +338,18 @@ impl Workbench {
         }
     }
 
+    fn sync_detached_selection(&self, id: u64, cx: &mut Context<Self>) {
+        let Some(link) = self.detached.get(id) else {
+            return;
+        };
+        let Some(slot) = link.slot(self) else { return };
+        let editor = self.tabs[slot].editor().unwrap();
+        let selections = link.input.read(cx).selections();
+        if editor.read(cx).selections() != selections && !self.detached_unsynced(slot, cx) {
+            editor.update(cx, |s, cx| s.set_selections(selections, cx));
+        }
+    }
+
     fn pull_input(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) -> Option<usize> {
         let link = self.detached.get(id)?;
         if link.input.read(cx).is_composing() || link.source.read(cx).is_composing() {
@@ -304,9 +359,14 @@ impl Workbench {
         let input = link.input.clone();
         let shared = link.shared.clone();
         let text = input.read(cx).value();
-        let Some(ix) = self.editor_index(&source).filter(|&ix| {
-            link.revision == self.folder_changes.revision && matches!(self.tabs[ix], Tab::Doc(_))
-        }) else {
+        let Some((ix, slot)) =
+            self.editor_index(&source)
+                .zip(link.slot(self))
+                .filter(|&(ix, _)| {
+                    link.revision == self.folder_changes.revision
+                        && matches!(self.tabs[ix], Tab::Doc(_))
+                })
+        else {
             self.recover_input(text, shared, w, cx);
             return None;
         };
@@ -328,8 +388,17 @@ impl Workbench {
                 return None;
             }
             Sync::ToOwner => {
-                let position = Position::capture(input.read(cx));
                 let (old, new) = linked::splice(&current, &text);
+                // Always edit the sole writable model and undo history. When
+                // another pane owns it, move that pane's cursors through the
+                // splice instead of replacing them with the child's cursors.
+                let position = if ix == slot {
+                    Position::capture(input.read(cx))
+                } else {
+                    let mut pos = Position::capture(source.read(cx));
+                    pos.rebase(&old, &new);
+                    pos
+                };
                 source.update(cx, |editor, cx| {
                     editor.set_selected_range(old, cx);
                     editor.replace(text[new].to_owned(), w, cx);
@@ -347,6 +416,9 @@ impl Workbench {
             self.changed(ix, w, cx);
         }
         self.detached.live.as_mut()?.shared = self.tabs[ix].doc()?.text.clone();
+        if ix != slot {
+            self.sync_detached_selection(id, cx);
+        }
         self.note_activity(cx);
         Some(ix)
     }
@@ -403,10 +475,17 @@ impl Workbench {
             return false;
         };
         let link = self.detached.get(id).unwrap();
-        if self.tabs[ix].doc().unwrap().text == link.shared {
-            let pos = Position::capture(link.input.read(cx));
-            link.source.update(cx, |editor, cx| pos.restore(editor, cx));
+        let slot = link.slot(self).unwrap();
+        let current = &self.tabs[ix].doc().unwrap().text;
+        let mut pos = Position::capture(link.input.read(cx));
+        if *current != link.shared {
+            let (old, new) = linked::splice(&link.shared, current);
+            pos.rebase(&old, &new);
         }
+        self.tabs[slot]
+            .editor()
+            .unwrap()
+            .update(cx, |editor, cx| pos.restore(editor, cx));
         if close_peer {
             self.detached.release(cx);
         } else {
@@ -416,8 +495,8 @@ impl Workbench {
         }
         if focus {
             w.activate_window();
-            self.activate(ix, true, w, cx);
-        } else if self.active == ix {
+            self.activate(slot, true, w, cx);
+        } else if self.active == slot {
             self.focus_editor(w, cx);
         }
         self.send(json!({"type":"windowState","focused":w.is_window_active()}));

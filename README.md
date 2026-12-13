@@ -763,7 +763,7 @@ Right-click a local text file’s tab and choose **Move Editor into New Window**
 
 The main window owns the document, saves and recovery. If both views change before edits can synchronize, the separate editor’s changes are preserved in an untitled draft. Finish composing text with the input method before saving or closing. Session recovery opens the file in the main window.
 
-You can move one unsplit local text file per workbench. The separate window has its own undo history, which starts when you move the file and resets if the main document changes externally. Extension panels stay in the main window. Return the editor before changing workspace folders.
+You can move one local text view per workbench. For a split file, right-click the tab in the group you want to move. Its siblings stay editable in the main window. Each view keeps its own selection. Both windows update the same file and share one recovery draft. The separate window has its own undo history, which starts when you move the file and resets if the main document changes externally. Extension panels stay in the main window. Return the editor before changing workspace folders.
 
 ## Work in editor groups
 

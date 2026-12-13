@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.329.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.330.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Move split editors into a separate window and restore their layout on restart.
+**Next up** · Restore the detached editor, its position and keyboard focus after restarting.
 
 ## Where we stand
 
@@ -21,7 +21,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.329.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.330.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
@@ -44,12 +44,13 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Window layouts** — Move a split editor to a separate window and restore its position and focus after restarting.
+1. **Window layouts** — Restore the detached editor, its position and keyboard focus after restarting.
 2. **Language themes** — Check complex TextMate rules and inherited colors across nested language scopes.
 3. **Window reuse** — Route file opens and wait requests to the correct workspace on Windows.
 
 ## Recent milestones
 
+- [x] **0.330** · [Move a split into a separate window](README.md#move-a-file-into-another-window) and keep editing from both windows. Preserve independent cursors and one recovery draft.
 - [x] **0.329** · [Follow a diagnostic through a Quick Fix](README.md#follow-a-diagnostic-through-a-quick-fix) in wrapped, folded source. Remove stale underlines, popovers and minimap markers as the document changes.
 - [x] **0.328** · [Edit lists and maps](README.md#edit-lists-and-maps) in Settings. Review inherited and local values, preserve unsupported properties and check for competing edits before saving.
 - [x] **0.327** · [Run native desktop checks](README.md#run-desktop-checks) across ten workbench areas with clean profiles, a per-run binary hash and a report of completed, failed, skipped and unrun workflows.
@@ -170,7 +171,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 | Area | macOS checks | Open work or limitation | How to verify |
 | --- | ---: | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | 3/3 | Detach split editors and restore separate window layouts. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
+| [Layout and windows](src/workbench/view.rs) | 3/3 | Restore separate window layouts on restart. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
 | [Editor and navigation](src/workbench) | 4/4 | Windows verification deferred. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | 3/3 | Windows verification deferred. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | 5/5 | Verify SSH and HTTPS transfers. Ambiguous renames and edited rename pairs still require manual review. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |

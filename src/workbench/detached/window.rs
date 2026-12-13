@@ -160,7 +160,7 @@ impl EditorWindow {
             self.language = doc.language().to_owned();
             self.indent = Some(doc.indent);
         }
-        if link.shared == doc.text {
+        if link.shared == doc.text || link.source.read(cx).is_composing() {
             return;
         }
         let state = link.input.read(cx);
@@ -174,9 +174,14 @@ impl EditorWindow {
         ) {
             Sync::Equal => {}
             Sync::ToWindow => {
+                // The main editor may currently belong to a different split.
+                // Transform this window's cursors through the incoming edit.
+                let mut pos = Position::capture(state);
+                let (old, new) = linked::splice(&link.shared, &doc.text);
+                pos.rebase(&old, &new);
                 link.input.update(cx, |state, cx| {
                     state.set_value(doc.text.clone(), w, cx);
-                    Position::capture(doc.editor.read(cx)).restore(state, cx);
+                    pos.restore(state, cx);
                 });
             }
             _ => return,

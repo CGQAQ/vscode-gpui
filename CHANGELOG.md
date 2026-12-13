@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.330.0
+
+Move one split of a local file into a separate native window. Keep edits, saves and recovery on a single document. Preserve separate selections, guard every split during composition and handle a group join while the detached editor is open.
+
 ## 0.329.0
 
 Expire diagnostic underlines and popovers with their document version, including same-text reloads. Check folded search results, wrapped Unicode columns, Sticky Scroll, minimap markers and a keyboard Quick Fix together, including a late provider update.
