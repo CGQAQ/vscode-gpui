@@ -119,7 +119,8 @@ impl Contributions {
                 return;
             }
             let _ = owner.update(cx, |wb, cx| {
-                if wb.console_key(&event.keystroke, window, cx)
+                if wb.chat_key(&event.keystroke, window, cx)
+                    || wb.console_key(&event.keystroke, window, cx)
                     // Tab accepts a visible suggestion or advances a snippet
                     // before an extension binding (e.g. Emmet) can claim it.
                     || wb.inline_key(&event.keystroke, window, cx)

@@ -348,6 +348,7 @@ fn main() -> Result<()> {
                     MenuItem::separator(),
                     item("Toggle Primary Side Bar", "sidebar"),
                     item("Toggle Secondary Side Bar", "secondary"),
+                    item("Chat", "workbench.action.chat.open"),
                     item("Toggle Panel", "panel"),
                     item("Word Wrap", "wrap"),
                     MenuItem::separator(),

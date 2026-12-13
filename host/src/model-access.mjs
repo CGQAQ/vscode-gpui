@@ -92,4 +92,5 @@ async function request(from, id, justification, token = CancellationToken.None) 
   }
 }
 
-export const modelAccess = { update, information, request, check };
+// History and in-flight chat requests can never outlive the model grant.
+export const modelAccess = { update, information, request, check, identity: id => models.get(id)?.source.token };

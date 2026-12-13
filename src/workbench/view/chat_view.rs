@@ -1,0 +1,453 @@
+//! Native chat lives beside contributed webviews. Replies are selectable
+//! Markdown, with no automatic loads or extension-supplied command links.
+use super::*;
+use crate::{
+    registry::details::https_link,
+    workbench::chat::{Menu, Turn},
+};
+use gpui_kit::component::{input::Textarea, text::TextView};
+use std::sync::LazyLock;
+
+pub(super) fn glyph(code: char) -> &'static [u8] {
+    static GLYPHS: LazyLock<BTreeMap<char, Vec<u8>>> = LazyLock::new(|| {
+        [
+            '\u{eac7}', '\u{ea82}', '\u{ea81}', '\u{ebcc}', '\u{eaa1}', '\u{ead7}',
+        ]
+        .into_iter()
+        .filter_map(|c| icons::codicon(c).map(|svg| (c, svg)))
+        .collect()
+    });
+    GLYPHS
+        .get(&code)
+        .map(Vec::as_slice)
+        .unwrap_or(icons::ELLIPSIS)
+}
+
+impl Workbench {
+    pub(super) fn chat_header(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        row()
+            .gap(px(2.))
+            .flex_shrink_0()
+            .child(tool(
+                "workbench.action.chat.newChat",
+                self.product_icons.get("add", icons::ADD),
+                "New Chat",
+                cx,
+            ))
+            .when(!self.chat.history.is_empty(), |s| {
+                s.child(
+                    tool_button("chat-history", "Show Chats", cx)
+                        .child(icon(
+                            self.product_icons.get("history", glyph('\u{ea82}')),
+                            16.,
+                            colors.text,
+                        ))
+                        .on_click(cx.listener(|app, _, w, cx| app.chat_menu(Menu::History, w, cx))),
+                )
+            })
+            .child(
+                tool_button("chat-refresh", "Refresh Language Models", cx)
+                    .child(icon(
+                        self.product_icons.get("refresh", icons::REFRESH),
+                        15.,
+                        colors.text,
+                    ))
+                    .on_click(cx.listener(|app, _, w, cx| app.open_chat(w, cx))),
+            )
+    }
+
+    fn chat_choices(&self, menu: Menu, cx: &mut Context<Self>) -> Div {
+        let c = theme::palette(cx);
+        let items: Vec<_> = match menu {
+            Menu::Models => self
+                .chat
+                .models
+                .iter()
+                .map(|model| {
+                    let version = model
+                        .version
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .map(|s| format!(" · {s}"))
+                        .unwrap_or_default();
+                    (
+                        model.name.clone(),
+                        format!("{} · {}{version}", model.extension_id, model.id),
+                    )
+                })
+                .collect(),
+            Menu::History => self
+                .chat
+                .history
+                .iter()
+                .map(|chat| {
+                    let first = chat
+                        .turns
+                        .front()
+                        .map(|t| t.prompt.as_str())
+                        .unwrap_or(&chat.draft);
+                    let title = first
+                        .trim()
+                        .lines()
+                        .next()
+                        .unwrap_or("Draft")
+                        .chars()
+                        .take(120)
+                        .collect();
+                    let label = chat
+                        .running()
+                        .map(|_| "Responding…")
+                        .or(chat.model.as_deref())
+                        .unwrap_or("Draft");
+                    (title, label.to_owned())
+                })
+                .collect(),
+        };
+        let list =
+            col()
+                .id("chat-choices")
+                .min_h_0()
+                .max_h(px(208.))
+                .overflow_y_scroll()
+                .track_scroll(&self.chat.menu_scroll)
+                .children(
+                    items
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, (title, detail))| {
+                            let selected = self.chat.cursor == index;
+                            row()
+                                .id(("chat-choice", index))
+                                .flex_shrink_0()
+                                .h(px(43.))
+                                .px(px(7.))
+                                .rounded(px(3.))
+                                .cursor_pointer()
+                                .when(selected, |s| {
+                                    s.bg(rgb(c.active)).text_color(rgb(c.active_text))
+                                })
+                                .when(!selected, |s| s.hover(|s| s.bg(rgb(c.hover))))
+                                .child(
+                                    col()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(div().text_size(px(13.)).truncate().child(title))
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .when(!selected, |s| s.text_color(rgb(c.dim)))
+                                                .truncate()
+                                                .child(detail),
+                                        ),
+                                )
+                                .when(menu == Menu::History, |s| {
+                                    s.child(
+                                        tool_button(("remove-chat", index), "Delete Chat", cx)
+                                            .child(icon(
+                                                glyph('\u{ea81}'),
+                                                14.,
+                                                if selected { c.active_text } else { c.text },
+                                            ))
+                                            .on_click(cx.listener(move |app, _, _, cx| {
+                                                cx.stop_propagation();
+                                                app.remove_chat(index, cx)
+                                            })),
+                                    )
+                                })
+                                .on_click(cx.listener(move |app, _, w, cx| {
+                                    app.choose_chat(menu, index, w, cx)
+                                }))
+                        }),
+                );
+        col()
+            .mx(px(10.))
+            .mb(px(6.))
+            .p(px(4.))
+            .rounded(px(6.))
+            .bg(rgb(c.picker))
+            .border_1()
+            .border_color(rgb(c.input_border))
+            .shadow_md()
+            .min_h_0()
+            .child(
+                label(if menu == Menu::Models {
+                    "Select Language Model"
+                } else {
+                    "Recent Chats"
+                })
+                .mx(px(7.))
+                .my(px(4.)),
+            )
+            .child(list)
+    }
+
+    fn chat_turn(&self, turn: &Turn, cx: &mut Context<Self>) -> Div {
+        let c = theme::palette(cx);
+        let id = turn.id;
+        let response = TextView::new(&turn.markdown)
+            .w_full().scrollable(false).selectable(true)
+            .image_source(|_| gpui::ImageSource::from(|_: &mut Window, _: &mut gpui::App|
+                Some(Err(gpui::ImageCacheError::Asset("Chat images are disabled".into())))))
+            .link(|link,_| https_link(&link.url).map(|url|link.clone().url(url)))
+            .link_tooltip(|url,w,cx|Tooltip::new(url.clone()).build(w,cx))
+            .on_link_click(|url,event,_,cx| {
+                if matches!(event,gpui::ClickEvent::Mouse(click) if click.up.button != MouseButton::Left) {return;}
+                if let Some(url) = https_link(url) { cx.open_url(&url); }
+            });
+        col()
+            .w_full()
+            .flex_shrink_0()
+            .gap(px(7.))
+            .pb(px(20.))
+            .child(
+                div()
+                    .ml(px(18.))
+                    .rounded(px(10.))
+                    .bg(rgb(c.command))
+                    .py(px(8.))
+                    .px(px(12.))
+                    .child(turn.prompt.clone()),
+            )
+            .child(
+                row()
+                    .h(px(23.))
+                    .gap(px(6.))
+                    .child(icon(glyph('\u{eac7}'), 15., c.dim))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(turn.label.clone()),
+                    )
+                    .when(!turn.response.is_empty(), |s| {
+                        s.child(
+                            tool_button(("copy-chat", id as usize), "Copy Response", cx)
+                                .child(icon(glyph('\u{ebcc}'), 14., c.dim))
+                                .on_click(cx.listener(move |app, _, _, cx| {
+                                    if let Some(turn) =
+                                        app.chat.current.turns.iter().find(|t| t.id == id)
+                                    {
+                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                            turn.response.clone(),
+                                        ));
+                                    }
+                                })),
+                        )
+                    }),
+            )
+            .when(!turn.response.is_empty(), |s| s.child(response))
+            .when(turn.running, |s| {
+                s.child(div().text_color(rgb(c.dim)).child(if turn.stopping {
+                    "Stopping…"
+                } else {
+                    "Responding…"
+                }))
+            })
+            .when_some(turn.error.as_ref(), |s, err| {
+                s.child(div().text_color(rgb(c.dim)).child(err.clone()))
+            })
+    }
+
+    fn chat_composer(&self, cx: &mut Context<Self>) -> Div {
+        let c = theme::palette(cx);
+        let chat = &self.chat;
+        let model = chat.model();
+        let running = chat.current.running().is_some();
+        let ready = model.is_some() && !chat.input.read(cx).value().trim().is_empty();
+        let name = model.map(|m| m.name.clone()).unwrap_or_else(|| {
+            if chat.current.model.is_some() {
+                "Model unavailable"
+            } else {
+                "Select model"
+            }
+            .to_string()
+        });
+        let tooltip = model
+            .map(|m| format!("{} · {} · {}", m.vendor, m.id, m.extension_id))
+            .unwrap_or_else(|| "Select Language Model".into());
+        col()
+            .mx(px(10.))
+            .mb(px(10.))
+            .p(px(8.))
+            .gap(px(5.))
+            .flex_shrink_0()
+            .rounded(px(9.))
+            .border_1()
+            .border_color(rgb(c.input_border))
+            .bg(rgb(c.input))
+            .child(
+                Textarea::new(&chat.input)
+                    .appearance(false)
+                    .bordered(false)
+                    .aria_label("Chat input"),
+            )
+            .child(
+                row()
+                    .gap(px(4.))
+                    .child(
+                        row()
+                            .id("chat-model-picker")
+                            .min_w_0()
+                            .h(px(24.))
+                            .px(px(4.))
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .text_size(px(12.))
+                            .text_color(rgb(c.text))
+                            .gap(px(3.))
+                            .hover(|s| s.bg(rgb(c.hover)))
+                            .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                            .child(div().min_w_0().truncate().child(name))
+                            .child(icon(icons::CHEVRON_DOWN, 12., c.dim))
+                            .on_click(
+                                cx.listener(|app, _, w, cx| app.chat_menu(Menu::Models, w, cx)),
+                            ),
+                    )
+                    .child(spacer())
+                    .child(
+                        row()
+                            .id("chat-submit")
+                            .size(px(24.))
+                            .flex_shrink_0()
+                            .justify_center()
+                            .cursor_pointer()
+                            .rounded(px(5.))
+                            .tooltip(move |w, cx| {
+                                Tooltip::new(if running {
+                                    "Stop (Esc)"
+                                } else {
+                                    "Send (Enter)"
+                                })
+                                .build(w, cx)
+                            })
+                            .when(ready || running, |s| {
+                                s.bg(rgb(c.button)).hover(|s| s.bg(rgb(c.button_hover)))
+                            })
+                            .when(!ready && !running, |s| s.cursor_default().bg(rgb(c.hover)))
+                            .child(icon(
+                                glyph(if running { '\u{ead7}' } else { '\u{eaa1}' }),
+                                16.,
+                                if ready || running {
+                                    c.button_text
+                                } else {
+                                    c.dim
+                                },
+                            ))
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                if running {
+                                    app.stop_chat(cx);
+                                } else if ready {
+                                    app.submit_chat(w, cx);
+                                }
+                            })),
+                    ),
+            )
+    }
+
+    pub(super) fn chat_view(&self, cx: &mut Context<Self>) -> Div {
+        let c = theme::palette(cx);
+        let chat = &self.chat;
+        let mut body = col()
+            .size_full()
+            .text_size(px(13.))
+            .text_color(rgb(c.sidebar_text));
+        if chat.current.turns.is_empty() {
+            let (title, hint) = if !self.trust.trusted {
+                (
+                    "Restricted Mode",
+                    "Chat uses extensions. Review workspace trust before enabling them.".into(),
+                )
+            } else if self.disable_extensions {
+                (
+                    "Extensions are disabled",
+                    "Reopen this workspace with extensions enabled to use Chat.".into(),
+                )
+            } else if chat.loading && chat.models.is_empty() {
+                ("Finding language models…", String::new())
+            } else if chat.models.is_empty() {
+                (
+                    "No language models available",
+                    "Install an extension that provides a chat model, then refresh the model list."
+                        .into(),
+                )
+            } else if let Some(model) = chat.model() {
+                (
+                    "Start a conversation",
+                    format!("Messages go to {} via {}.", model.name, model.extension_id),
+                )
+            } else {
+                (
+                    "Choose a model",
+                    "Select the language model you want to use for this chat.".into(),
+                )
+            };
+            body = body.child(
+                col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .px(px(26.))
+                    .justify_center()
+                    .items_center()
+                    .gap(px(9.))
+                    .child(icon(glyph('\u{eac7}'), 32., c.dim))
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_center()
+                            .child(title),
+                    )
+                    .child(div().text_center().text_color(rgb(c.dim)).child(hint))
+                    .when(!self.trust.trusted, |s| {
+                        s.child(button(
+                            "workbench.trust.manage",
+                            "Manage Workspace Trust",
+                            cx,
+                        ))
+                    })
+                    .when(
+                        self.trust.trusted
+                            && !self.disable_extensions
+                            && !chat.loading
+                            && chat.models.is_empty(),
+                        |s| s.child(button("extensions", "Show Extensions", cx)),
+                    ),
+            );
+        } else {
+            body = body.child(
+                col()
+                    .id("chat-transcript")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&chat.current.scroll)
+                    .px(px(14.))
+                    .py(px(16.))
+                    .children(
+                        chat.current
+                            .turns
+                            .iter()
+                            .map(|turn| self.chat_turn(turn, cx)),
+                    ),
+            );
+        }
+        body.when_some(chat.error.as_ref(), |s, err| {
+            s.child(
+                div()
+                    .px(px(14.))
+                    .pb(px(8.))
+                    .text_color(rgb(c.dim))
+                    .child(err.clone()),
+            )
+        })
+        .when_some(chat.menu, |s, menu| s.child(self.chat_choices(menu, cx)))
+        .when(
+            !chat.models.is_empty() || !chat.current.turns.is_empty(),
+            |s| s.child(self.chat_composer(cx)),
+        )
+    }
+}

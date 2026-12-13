@@ -164,14 +164,17 @@ await build({
             Object.assign(bp, { enabled: bpd.enabled, condition: bpd.condition, hitCondition: bpd.hitCondition });
           } else ${edit}`) };
       });
-      // The pinned proposal declares shouldExecute, but its constructor drops
-      // the argument. Default to insertion unless the caller requests a run.
+      // The pinned constructors drop shouldExecute and the audience of
+      // language model text. Keep non-user parts out of the Chat transcript.
       context.onLoad({ filter: /[\\/]common[\\/]extHostTypes\.ts$/ }, ({ path }) => {
         const source = readFileSync(path, 'utf8');
         const ctor = 'constructor(terminalCommand: string) {';
+        const audience = '\n\t\taudience = audience;';
         if (!source.includes(ctor)) throw new Error('Review Code - OSS terminal quick fix constructor');
-        return { loader: 'ts', contents: source.replace(ctor,
-          'constructor(terminalCommand: string, public shouldExecute?: boolean) {') };
+        if (source.split(audience).length !== 2) throw new Error('Review Code - OSS language model text audience');
+        return { loader: 'ts', contents: source
+          .replace(ctor, 'constructor(terminalCommand: string, public shouldExecute?: boolean) {')
+          .replace(audience, '\n\t\tthis.audience = audience;') };
       });
       // Upstream makes a fresh uncancellable token and replaces a single global
       // command store on every result. Keep each provider's opaque command

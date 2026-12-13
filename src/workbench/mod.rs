@@ -1,5 +1,6 @@
 mod activity;
 mod bridge;
+mod chat;
 mod completions;
 mod custom;
 mod debug;
@@ -407,6 +408,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-b",
     ),
     ("secondary", "View: Toggle Secondary Side Bar", "cmd-alt-b"),
+    ("workbench.action.chat.open", "Chat: Open Chat", "cmd-alt-i"),
+    ("workbench.action.chat.newChat", "Chat: New Chat", ""),
+    (
+        "workbench.action.chat.openChatHistory",
+        "Chat: Show Chats",
+        "",
+    ),
+    ("workbench.action.chat.cancel", "Chat: Cancel Request", ""),
     ("explorer.file", "Explorer: New File…", ""),
     ("explorer.folder", "Explorer: New Folder…", ""),
     ("explorer.rename", "Explorer: Rename…", ""),
@@ -976,6 +985,7 @@ pub struct Workbench {
     bottom_visible: bool,
     bottom_height: f32,
     secondary: secondary::Secondary,
+    chat: chat::Chat,
     resizing: Option<Resize>,
     tasks: tasks::Tasks,
     terminals: terminals::Terminals,
@@ -1111,6 +1121,7 @@ impl Workbench {
             bottom_visible: false,
             bottom_height: 245.,
             secondary: Default::default(),
+            chat: chat::Chat::new(window, cx),
             resizing: None,
             tasks: Default::default(),
             terminals: Default::default(),
@@ -1489,6 +1500,16 @@ impl Workbench {
                 }
             }
             "secondary" => self.set_secondary(!self.secondary.visible, window, cx),
+            "workbench.action.chat.open" => self.open_chat(window, cx),
+            "workbench.action.chat.newChat" => {
+                self.open_chat(window, cx);
+                self.new_chat(window, cx);
+            }
+            "workbench.action.chat.openChatHistory" => {
+                self.open_chat(window, cx);
+                self.chat_menu(chat::Menu::History, window, cx);
+            }
+            "workbench.action.chat.cancel" => self.stop_chat(cx),
             "sidebar" => {
                 self.sidebar_visible = !self.sidebar_visible;
                 self.sync_panels();

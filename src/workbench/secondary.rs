@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(super) struct Secondary {
     pub visible: bool,
+    pub chat: bool,
     pub width: f32,
     pub views: Vec<host::SecondaryView>,
     pub icons: HashMap<char, Vec<u8>>,
@@ -15,6 +16,7 @@ impl Default for Secondary {
     fn default() -> Self {
         Self {
             visible: false,
+            chat: false,
             width: 390.,
             views: Vec::new(),
             icons: HashMap::new(),
@@ -65,12 +67,16 @@ impl Workbench {
             self.secondary.selected = None;
             self.sync_panels();
         }
-        if self.secondary.visible && self.secondary.selected.is_none() {
+        if self.secondary.visible && !self.secondary.chat && self.secondary.selected.is_none() {
             self.set_secondary(true, w, cx);
         }
     }
 
     pub(super) fn set_secondary(&mut self, visible: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if visible && (self.secondary.chat || self.secondary.views.is_empty()) {
+            self.open_chat(w, cx);
+            return;
+        }
         self.secondary.visible = visible;
         if visible {
             if let Some(id) = self
@@ -91,6 +97,8 @@ impl Workbench {
 
     pub(super) fn open_secondary(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         self.secondary.visible = true;
+        self.secondary.chat = false;
+        self.chat.menu = None;
         self.secondary.selected = Some(id.to_owned());
         if self.secondary_pane().is_none() {
             self.secondary.pending.insert(id.to_owned());

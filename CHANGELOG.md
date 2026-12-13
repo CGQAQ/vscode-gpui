@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.202.0
+
+Open a native Chat view beside the editor. Select extension models, stream Markdown, stop a response and switch between conversations with independent drafts. Try the offline text counter without a subscription.
+
 ## 0.201.0
 
 Ask before sharing prompts or token counts with a model that requires approval. Show the requester, provider, model and account, scope decisions to this session, and report access changes to extensions.

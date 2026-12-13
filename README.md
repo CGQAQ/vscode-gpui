@@ -92,6 +92,12 @@ Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or sh
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
 
+## Chat with a language model
+
+Choose **View → Chat** or press **⌥⌘I** on macOS or **Ctrl+Alt+I** on Windows. In a trusted workspace, choose a model from a provider extension. The [offline example](examples/offline-chat/provider) counts words and characters locally. Other providers may transmit your text or bill for use. Check the provider and model before sending.
+
+**Enter** sends a message. **Shift+Enter** inserts a line break. **Escape** stops a reply. The copy button copies the original Markdown. **+** starts a new chat. The history button recalls previous conversations and drafts. Changing models starts a separate conversation and keeps your draft. The last 12 chats stay in this window until extensions restart or the window closes.
+
 ## Run tests
 
 Choose the flask in the Activity Bar or **View: Show Testing**. Expand a suite, use its play button or run **Test: Run All Tests**. Click a test with a source location to open it. The results area shows output and failures. Extensions can provide debug and coverage profiles. Coverage is shown as counts per file. Choose **Test: Show Run History** to revisit up to 32 completed runs in this session. Select **Rerun These Tests** or **Back to Live Results**. The palette also offers **Test: Rerun Failed Tests from Last Run**.

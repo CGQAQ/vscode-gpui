@@ -219,7 +219,8 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_MARKDOWN_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_HTML_EMBEDDED_PROBE").is_some();
-    if !builtin {
+    // The inspector example intentionally binds the same shortcut as Chat.
+    if !builtin && std::env::var_os("CODE_GPUI_CHAT_PROBE").is_none() {
         let vsix = project.path().join("inspector.vsix");
         sample_archive(&vsix);
         let installed = crate::installed::for_workspace(&root).unwrap();
@@ -599,6 +600,13 @@ pub(crate) fn run(cx: &mut App) {
         ];
         modal::install(cx);
     }
+    if std::env::var_os("CODE_GPUI_CHAT_PROBE").is_some() {
+        let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
+        launch.extensions = vec![
+            examples.join("offline-chat/provider"),
+            examples.join("language-models/provider"),
+        ];
+    }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -668,6 +676,9 @@ macro_rules! wait_until {
         });
     }};
 }
+
+#[path = "smoke/chat.rs"]
+mod chat_probe;
 
 async fn exercise_renderer(
     handle: gpui::AnyWindowHandle,
@@ -912,6 +923,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_CHAT_PROBE").is_some() {
+        chat_probe::run(&view, cx, draw, click, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_CHANGELOG_PROBE").is_some() {
         use details::{Changelog, PageState, Section};
         wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());

@@ -1,3 +1,4 @@
+mod chat_view;
 mod debug;
 mod extension;
 mod file_drop;
@@ -324,6 +325,13 @@ impl Workbench {
                 row()
                     .gap(px(3.))
                     .mr(px(9.))
+                    .child(tool(
+                        "workbench.action.chat.open",
+                        self.product_icons
+                            .get("comment-discussion", chat_view::glyph('\u{eac7}')),
+                        "Open Chat",
+                        cx,
+                    ))
                     .child(tool(
                         "sidebar",
                         self.product_icons

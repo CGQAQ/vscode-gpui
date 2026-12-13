@@ -1,4 +1,5 @@
 //! The native side of the Code - OSS bridge. Never block GPUI on an extension.
+pub mod chat;
 pub mod debug;
 pub mod notebook;
 mod queue;
@@ -986,6 +987,12 @@ pub enum Event {
         close: bool,
         saved_as: Option<String>,
     },
+    ChatModels {
+        models: Vec<chat::Model>,
+        error: Option<String>,
+    },
+    ChatProgress(chat::Progress),
+    ChatDone(chat::Done),
     SecondaryViews {
         views: Vec<SecondaryView>,
     },

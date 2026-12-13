@@ -323,6 +323,7 @@ impl Workbench {
         let width = self.secondary.width;
         self.secondary = Default::default();
         self.secondary.width = width;
+        self.chat = chat::Chat::new(window, cx);
         self.trees.clear();
         self.status.clear();
         self.language_status.replace(0, vec![]);
@@ -1109,6 +1110,9 @@ impl Workbench {
                     }
                 }
             }
+            Event::ChatModels { models, error } => self.chat.discovered(models, error),
+            Event::ChatProgress(progress) => self.chat.progress(progress, cx),
+            Event::ChatDone(done) => self.chat.done(done),
             Event::SecondaryViews { views } => self.secondary_views(views, window, cx),
             Event::SecondaryBar { visible } => {
                 self.set_secondary(visible.unwrap_or(!self.secondary.visible), window, cx)
