@@ -15,7 +15,7 @@ const slash = path => path.split(sep).join('/');
 const array = value => Array.isArray(value) ? value : [value];
 
 // Snapshot settings for this query, including resource-specific folder layers.
-function settings(configuration, folder, options) {
+export function settings(configuration, folder, options) {
   const layers = [configuration.defaults, configuration.userLocal, configuration.workspace,
     configuration.folders[folder.index]?.[1]].filter(Boolean);
   const read = key => layers.map(layer => layer.getValue(key)).filter(value => value !== undefined);

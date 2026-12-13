@@ -4,7 +4,7 @@ import { QueryType } from 'vs/workbench/services/search/common/search.js';
 // The host only opens local workspaces. Explicit RelativePattern bases can
 // still target a virtual scheme for which an extension registered a provider.
 // Keep file: on the native path, even when a provider claims that scheme.
-export function searchProviders(ext) {
+export function searchProviders(ext, semantic) {
   const files = new Map(), text = new Map(), sessions = new Map();
   let nextSession = 0;
 
@@ -16,7 +16,10 @@ export function searchProviders(ext) {
   const service = {
     $registerFileSearchProvider(handle, scheme) { files.set(scheme, handle); },
     $registerTextSearchProvider(handle, scheme) { text.set(scheme, handle); },
+    $registerAITextSearchProvider: semantic.register,
+    $handleKeywordResult: semantic.keyword,
     $unregisterProvider(handle) {
+      semantic.unregister(handle);
       for (const providers of [files, text]) {
         for (const [scheme, id] of providers) if (id === handle) providers.delete(scheme);
       }
@@ -31,7 +34,7 @@ export function searchProviders(ext) {
     },
     $handleTextMatch(handle, session, batch) {
       const s = sessionFor(handle, session, text);
-      if (!s) return;
+      if (!s) return semantic.matches(handle, session, batch);
       for (const match of batch) {
         if (match.resource?.scheme !== s.scheme) continue;
         s.progress = s.progress.then(() => {

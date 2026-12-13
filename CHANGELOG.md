@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.271.0
+
+Search a trusted folder through an independent extension after approval. Check exclusions and file identity, open exact match ranges and request fresh consent for suggested keywords.
+
 ## 0.270.0
 
 Review and sign out of extension-provided accounts. Invalidate stale session choices, recheck grants and require fresh consent for broader scopes. Keep provider failures out of account notifications.

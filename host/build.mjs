@@ -87,9 +87,12 @@ await build({
         // rejection instead of handing a malformed URL back to the caller.
         const fallback = /if \(matchesScheme\(uri, Schemas.http\) \|\| matchesScheme\(uri, Schemas.https\)\) \{\s*return uri;\s*\}/;
         if (!fallback.test(source)) throw new Error('Review Code - OSS asExternalUri fallback');
+        const search = 'extHostSearch.registerAITextSearchProvider(scheme, provider)';
+        if (source.split(search).length !== 2) throw new Error('Review Code - OSS AI text search identity');
         const compute = 'extHostEmbeddings.computeEmbeddings(embeddingsModel, input, token)';
         if (source.split(compute).length !== 3) throw new Error('Review Code - OSS embedding request identity');
         return { loader: 'ts', contents: source.replace(chat, '').replace(interactive, '').replace(fallback, '')
+          .replace(search, 'extHostSearch.registerAITextSearchProvider(scheme, provider, extension.identifier.value)')
           .replaceAll(compute, 'extHostEmbeddings.computeEmbeddings(embeddingsModel, input, token, extension.identifier.value)') };
       });
       // The upstream proxy agent's debug output can include credentials,
@@ -140,6 +143,20 @@ await build({
             .replace(reject, 'if (this._unconfirmedWorkspace !== optimistic) return;\n' +
               'for (const { folder, name, index } of original) { folder.name = name; folder.index = index; }\n' + reject)
             .replace(accept, accept + '\nconst optimistic = this._unconfirmedWorkspace;')) };
+      });
+      // An AI search can disclose the user's query to a third party. The
+      // pinned registration omits the owner. Carry the extension identity
+      // from the API factory so consent never relies on a provider's label.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostSearch\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const register = 'registerAITextSearchProvider(scheme: string, provider: vscode.AITextSearchProvider): IDisposable {';
+        const rpc = '$registerAITextSearchProvider(handle, this._transformScheme(scheme))';
+        if (source.split(register).length !== 2 || source.split(rpc).length !== 2) {
+          throw new Error('Review Code - OSS AI text search registration');
+        }
+        return { loader: 'ts', contents: source
+          .replace(register, register.replace('):', ', owner: string):'))
+          .replace(rpc, '$registerAITextSearchProvider(handle, this._transformScheme(scheme), owner)') };
       });
       // Pinned embedding RPCs omit both extension identities. Bind the
       // prompt to the actual requester and provider. Check the size of text

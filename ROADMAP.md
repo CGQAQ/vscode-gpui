@@ -1,52 +1,50 @@
 # Code GPUI roadmap
 
-**Current release** [0.270.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.271.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Let users review a search query and workspace folder before sending them to an independent search extension.
+**Next up** · Inspect settings and commands suggested by an extension without running its suggestions.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered in scope | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 412/473 (87.1%) | 61 | 0 |
+| Workbench | 414/473 (87.5%) | 59 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.270.0**, integration tests called **406/473 workbench methods** and 320/428 extension-host methods. That leaves 61 missing handlers and 6 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+At **0.271.0**, integration tests called **408/473 workbench methods** and 322/428 extension-host methods. That leaves 59 missing handlers and 6 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
 Some methods are tested without a separate call across the host boundary. For example, the pinned extension host reads a power blocker’s `isStarted` flag locally. The [service tests](host/test/power.test.mjs) check the workbench query separately. The pinned testing API also batches four test updates into one call. [Run and observer tests](host/test/testing-runtime.test.mjs) exercise their effects. The [account tests](host/test/accounts.test.mjs) verify sign-out through the shared removal service and the reverse call into the provider. The pinned extension API never sends a separate forward removal request. These six individual methods still count as untraced above.
 
 **Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS and Windows. Keep untested behavior open even when registration reaches 100%.
 
+## Next milestones
+
+The order below reflects current priorities. Each item includes a result we can test.
+
+1. **Settings and command search** — Show results from an approved extension and let the user inspect them before taking any action.
+2. **Command line** — Open files at a line and column and compare two files without modifying either source.
+3. **Browser tabs** — Open, select and close standalone OS webviews in the editor. Separate page navigation from extension webview permissions.
+
 ## Recent milestones
 
+- [x] **0.271** · [Search a trusted folder with an extension](README.md#search-with-an-extension) and open a selected match at the reported source range.
 - [x] **0.270** · Add [account sign-out for extension providers](README.md#extension-accounts), show session and access details, and recheck approvals after provider changes.
-
 - [x] **0.269** · Suppress duplicate extension errors and stop stale token counters. Verify diagnostic clearing, failed pickers and inline completion updates.
-
 - [x] **0.268** · Preserve editor focus when revealing extension views, reconnect virtual file watchers on provider replacement and support chunked provider reads and writes.
-
 - [x] **0.267** · Render [editor insets](README.md#inline-extension-webviews) as native webviews between lines of code, with editor-specific scrolling, messages and cleanup.
-
 - [x] **0.266** · Publish [read-only Git state](README.md#review-changes-in-git) and change events for trusted workspace repositories and linked worktrees.
-
 - [x] **0.265** · Support two [embedding provider APIs](README.md#compare-text-embeddings) with text preview, explicit approval, progress cancellation and result validation.
-
 - [x] **0.264** · Approve extension downloads, cancel in-progress transfers and clean up unchanged temporary files on normal exit.
-
 - [x] **0.263** · Choose and configure [test profiles](README.md#run-tests), run several defaults together and preserve test history. Verify debug session renames and terminal provider disposal.
-
 - [x] **0.262** · Report local idle and battery status, notify extensions of power changes and clean up extension-owned sleep blockers on host exit.
-
 - [x] **0.261** · [Copy a canonical URI or compare edit session identities](README.md#workspace-identity) for trusted local resources through extension providers.
-
 - [x] **0.260** · Resolve local extension proxies and bypass rules, load system certificates and translate wildcard web addresses to loopback.
-
 - [x] **0.259** · [Review and transfer selected preferences](README.md#transfer-profile-preferences) through a local profile file or an extension provider.
 - [x] **0.258** · Add, remove, rename and reorder workspace roots in place with trust review, recovery handoff and live extension events.
 - [x] **0.257** · Show extension-defined titles and paths in virtual editor tabs. Refresh open tabs when a formatter changes or is removed.
@@ -74,22 +72,14 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Run and debug](examples/counter-debug) | Launch configurations, breakpoints, stepping, watches, variable visualizers, [test profile selection](README.md#run-tests) and [tasks](docs/tasks.md) | Generated-source breakpoints and detailed coverage remain incomplete. |
 | [Notebooks](docs/notebooks.md) | Create, open, edit, execute and save notebooks with extension serializers and controllers | Save As requires a new destination and a filesystem that supports hard links. |
 
-## Next milestones
-
-The order below reflects current priorities. Each item includes a result we can test.
-
-1. **Extension search** — Let users select an independent text search provider and review the query and workspace folder before searching.
-2. **Settings and command search** — Show results from an approved extension and let the user inspect them before taking any action.
-3. **Command line** — Open files at a line and column and compare two files without modifying either source.
-
 ## Remaining protocol work
 
-The next milestones above are part of this backlog. The [method list](host/protocol/coverage.md#main-thread) tracks each remaining call.
+The [method list](host/protocol/coverage.md#main-thread) tracks each remaining call.
 
 - [ ] **Documents and UI** — Embedded browser tabs and support for insets in comparison editors.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, tunnels, port attributes, managed sockets, browser connections, remote hosts and generic network authentication.
-- [ ] **Third-party providers** — Generic authentication prompts, speech, search and MCP integrations that can run independently of built-in Chat.
+- [ ] **Third-party providers** — Generic authentication prompts, speech, settings and command search, and MCP integrations that can run independently of built-in Chat.
 - [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Verify cancellation, disposal and user-visible effects as remaining methods land.
 
 ## Native workbench checklist
@@ -113,7 +103,7 @@ For each native area, check keyboard-only operation and accessible labels. Test 
 
 ## Scope
 
-Built-in Chat, Copilot, Microsoft-only integrations, built-in GitHub or Microsoft sign-in, OAuth callbacks and telemetry are excluded. Independently installed extensions can use their own side bars, authentication providers, models and tools.
+Built-in Chat, Copilot, Microsoft-only integrations, built-in GitHub or Microsoft sign-in, OAuth callbacks and telemetry are excluded. For continuity the 473-method baseline still counts the unused search telemetry callback. It remains unimplemented and is listed in the missing total. Independently installed extensions can use their own side bars, authentication providers, models and tools.
 
 ## Keeping this page current
 

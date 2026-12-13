@@ -1,0 +1,9 @@
+{
+  "publisher": "local",
+  "name": "semantic",
+  "version": "1.0.0",
+  "main": "extension.cjs",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["aiTextSearchProvider", "textSearchProvider2", "findTextInFiles"],
+  "activationEvents": ["onSearch:file", "onCommand:semantic.control"]
+}

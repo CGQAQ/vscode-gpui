@@ -34,6 +34,14 @@ pub(super) fn install(cx: &mut App) {
     cx.set_prompt_builder(|level, text, detail, buttons, handle, window, cx| {
         let probe = cx.global_mut::<MessageProbe>();
         let answer = match probe.0.len() {
+            0 if text == "Share this search with local.semantic?" => {
+                let body = detail.expect("search approval must include the query and folder");
+                assert!(body.contains("Query find") && body.contains("hello-world"));
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new("Allow Once"))
+                    .unwrap()
+            }
             0 => 0, // synthetic OK
             1 => 1, // second of two identically named actions
             3 if text == "Allow gpui.native-ui-test to use this language model?" => 1,

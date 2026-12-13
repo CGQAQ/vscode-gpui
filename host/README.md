@@ -181,6 +181,8 @@ Cross-extension token counting uses the approved model or tool invocation as its
 
 For independent authentication providers, `Accounts: Sign Out...` and `_signOutOfAccount` share a confirmation flow with per-session revalidation. Provider disposal cancels outstanding prompts. Access grants are scoped to the requesting extension, provider, account, session and scopes. A newly created session with broader permissions needs fresh consent. Removal failures omit provider error text. No built-in login provider or OAuth callback is installed.
 
+The `aiTextSearchProvider` and `textSearchProvider2` proposals enable an explicit search command for local files. The command activates `onSearch:file`, asks for per-query approval and sends the selected root and query to its registered provider. File matches must satisfy workspace boundaries, configured excludes and current file identity. Keyword searches require fresh approval. Progress can be cancelled and calls time out after 60 seconds. This command leaves ordinary text search and telemetry unchanged.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

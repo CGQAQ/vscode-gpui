@@ -641,9 +641,10 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     return (await openFile(resource, show, options)).path;
   }
 
-  async function showTextDocument(resource, opts) {
+  async function showTextDocument(resource, opts, current = () => true) {
     if (resource.scheme !== 'file') return virtual.show(resource, opts);
     const { path, tabId, column } = await openFile(resource, true, opts);
+    if (!current()) return;
     // The returned tab may be unfocused. Never redirect a stale open
     // response to a different view of the same resource.
     const candidates = [...visible.keys()].filter(id => fileTarget(id)?.path === path);
@@ -874,7 +875,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste,
     activeDocument: () => docs.get(active) ?? virtualEditor(active),
-    virtual, text: path => docs.get(path)?.text,
+    virtual, showTextDocument, text: path => docs.get(path)?.text,
     encodingAt,
     openFiles: () => new Map([...docs].map(([path, doc]) => [path, doc.text])),
     editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), diffDocument: diffDocuments.get,

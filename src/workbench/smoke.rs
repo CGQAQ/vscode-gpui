@@ -682,6 +682,13 @@ pub(crate) fn run(cx: &mut App) {
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-fixture"));
     }
+    if std::env::var_os("CODE_GPUI_SEMANTIC_SEARCH_PROBE").is_some() {
+        fs::write(root.join("test.js"), "source").unwrap();
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/semantic-search-fixture"),
+        ];
+        modal::install(cx);
+    }
     if std::env::var_os("CODE_GPUI_GIT_PROBE").is_some() {
         source_control::Repository::timeline_fixture(&root);
         launch.extensions =
@@ -4051,6 +4058,29 @@ async fn exercise(
         println!(
             "Verified native change markers, overview ruler, keyboard navigation and settings."
         );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SEMANTIC_SEARCH_PROBE").is_some() {
+        const SEARCH: &str = "workbench.action.semanticSearch";
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_entries(cx)
+            .any(|(cmd, _)| cmd.id == SEARCH));
+        view.read_with(cx, |app, _| app.execute(SEARCH));
+        wait_for!(|app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. })));
+        for ch in ["f", "i", "n", "d"] {
+            key(cx, ch);
+        }
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 2
+            && app.choices[0].title == "test.js:1:2"
+            && app.choices[1].title == "queue");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, cx: &App| app.active_path()
+            == Some(root.join("test.js").as_path())
+            && app.tabs[app.active]
+                .editor()
+                .is_some_and(|e| e.read(cx).selected_text() == "our"));
+        println!("Verified approved extension search and opening an exact selected source range.");
         return;
     }
     if std::env::var_os("CODE_GPUI_TEST_PROFILES_PROBE").is_some() {

@@ -243,6 +243,12 @@ Right-click a file and choose **Open Timeline** to pin its history without switc
 
 Use **Refresh Timeline** to fetch recent changes. Scroll to the end or click **Load More** for older entries. The default page size is 50 per source. Set `timeline.pageSize` to a positive number or `timeline.pageOnScroll` to `false` to load older entries manually. History is limited to 2,000 entries per source.
 
+## Search with an extension
+
+When a compatible extension is installed, run **Search: Find with AI Text Provider...**. Choose one trusted folder and enter your query. Check the provider, folder and text before selecting **Allow Once**. The provider may use an external service. Ordinary searches remain local.
+
+Choose a match to open the file at the selected range. Choosing a suggested keyword asks for separate approval. The workbench limits results to 100 matches and 10 keywords. If a file changed after the search, run it again.
+
 ## Search and replace across files
 
 Use **⇧⌘F** to find or **⇧⌘H** to replace. Toggle case sensitivity, whole words or regular expressions. The **…** menu shows include and exclude fields for comma-separated globs such as `**/*.{ts,tsx}, *.js`. Searches use open buffers, including unsaved changes. In regex mode, use `\n` for a line break and `$1` or `${name}` for captures.

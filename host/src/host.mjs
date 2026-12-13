@@ -22,6 +22,7 @@ import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createLanguageModelTools } from './language-model-tools.mjs';
+import { createSemanticSearch, semanticCommand } from './search/semantic.mjs';
 import { createEmbeddings, compareEmbeddings } from './embeddings.mjs';
 import { createLanguageModels } from './language-models.mjs';
 import { createAccounts } from './accounts.mjs';
@@ -162,6 +163,11 @@ const identity = createWorkspaceIdentity({
   activate, trusted: uri => trust.service.$isResourceTrusted(uri), request, send, ui,
 });
 builtinCommands.push(...identity.commands);
+const semantic = createSemanticSearch({
+  ext, extensions: init.extensions.allExtensions, workspace: init.workspace, configuration, docs,
+  activate, trusted: uri => trust.service.$isResourceTrusted(uri), request, send, ui,
+});
+builtinCommands.push(...semantic.commands);
 builtinCommands.push(...testingProfileCommands);
 const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
 const menus = createMenus({
@@ -345,6 +351,7 @@ function editorLayout(layout) {
 
 async function execute(id, args = [], current) {
   if (profiles.commands.has(id)) return profiles.commands.get(id)();
+  if (id === semanticCommand && semantic.commands.length) return semantic.run();
   if (id === compareEmbeddings && embeddings.contributions.length) return embeddings.compare();
   if (runtime.commands.has(id)) return runtime.commands.get(id)();
   if (notebooks.commands.has(id)) return notebooks.commands.get(id)(args[0]);
@@ -487,7 +494,7 @@ async function execute(id, args = [], current) {
   return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
 }
 
-const search = createSearch({ workspace: init.workspace, configuration, docs, ext });
+const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic });
 const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage });
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
@@ -497,6 +504,7 @@ const folderChanges = createWorkspaceFolders({
   refresh() {
     identity.cancel();
     search.cancelLocal();
+    semantic.cancel();
     debug.cancelReviews();
     tasks.workspaceChanged();
     watchers.rebind();
@@ -660,7 +668,7 @@ const events = {
   timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,
   cancelProgress(event) {
-    if (embeddings.cancelProgress(event.id)) return;
+    if (semantic.cancelProgress(event.id) || embeddings.cancelProgress(event.id)) return;
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },
   async tabs(event) {
@@ -775,6 +783,7 @@ for await (const line of input) {
 disconnected = true;
 downloads.shutdown();
 power.shutdown();
+semantic.cancel();
 watchers.shutdown();
 settings.stop();
 custom.shutdown();

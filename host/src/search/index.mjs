@@ -4,8 +4,8 @@ import { localFiles } from './files.mjs';
 import { searchProviders } from './providers.mjs';
 import { textSearch } from './text.mjs';
 
-export function createSearch({ workspace, configuration, docs, ext }) {
-  const virtual = searchProviders(ext);
+export function createSearch({ workspace, configuration, docs, ext, semantic }) {
+  const virtual = searchProviders(ext, semantic);
   const findText = textSearch({ workspace, configuration, docs, ext });
   const active = new Set();
   async function local(token, fn) {
