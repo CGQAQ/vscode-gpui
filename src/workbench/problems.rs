@@ -1,8 +1,10 @@
 //! The Problems panel projects the latest host snapshot. Only the current
 //! projection can handle an open, copy or Quick Fix action.
 mod filter;
+mod tree;
 use super::*;
 use host::Problem;
+pub(super) use tree::Row;
 
 pub(super) const FILTER: &str = "problems.action.focusFilter";
 pub(super) const RESET: &str = "problems.action.clearFilters";
@@ -10,6 +12,9 @@ pub(super) const ERRORS: &str = "workbench.actions.workbench.panel.markers.view.
 pub(super) const WARNINGS: &str = "workbench.actions.workbench.panel.markers.view.toggleWarnings";
 pub(super) const INFO: &str = "workbench.actions.workbench.panel.markers.view.toggleInfos";
 pub(super) const ACTIVE: &str = "workbench.actions.workbench.panel.markers.view.toggleActiveFile";
+pub(super) const COLLAPSE: &str =
+    "workbench.actions.treeView.workbench.panel.markers.view.collapseAll";
+pub(super) const EXPAND: &str = "workbench.actions.treeView.workbench.panel.markers.view.expandAll";
 pub(super) const NEXT: &str = "editor.action.marker.nextInFiles";
 pub(super) const PREVIOUS: &str = "editor.action.marker.prevInFiles";
 pub(super) const FIX: &str = "problems.action.showQuickFixes";
@@ -27,6 +32,8 @@ pub(super) fn handles(id: &str) -> bool {
             | WARNINGS
             | INFO
             | ACTIVE
+            | COLLAPSE
+            | EXPAND
             | NEXT
             | PREVIOUS
             | FIX
@@ -44,8 +51,7 @@ pub(super) struct Panel {
     pub filter: filter::Filter,
     pub rows: filter::Rows,
     pub generation: u64,
-    pub selected: Option<usize>,
-    anchor: Option<Problem>,
+    pub tree: tree::Tree,
     path: Option<PathBuf>,
     #[cfg(feature = "smoke")]
     pub bounds: Vec<gpui::Bounds<gpui::Pixels>>,
@@ -71,8 +77,7 @@ impl Panel {
             filter: Default::default(),
             rows: Default::default(),
             generation: 0,
-            selected: None,
-            anchor: None,
+            tree: Default::default(),
             path: None,
             #[cfg(feature = "smoke")]
             bounds: vec![],
@@ -87,33 +92,23 @@ impl Panel {
         }
     }
 
-    // Diagnostics can refresh while the user is scrolling away from the
-    // selection. Only explicit navigation should move the viewport.
-    fn remember(&mut self, row: usize, items: &[Problem]) {
-        self.anchor = self.rows.indices.get(row).map(|&i| items[i].clone());
-        self.selected = self.anchor.as_ref().map(|_| row);
-    }
-
-    fn select(&mut self, row: usize, items: &[Problem]) {
-        self.remember(row, items);
-        if self.selected.is_some() {
+    // Only explicit navigation should move the viewport. A diagnostic
+    // publication can arrive while scrolling away from the selection.
+    fn reveal(&self) {
+        if let Some(row) = self.tree.selected {
             self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
         }
     }
 
-    fn move_by(&mut self, back: bool, wrap: bool, items: &[Problem]) {
-        let Some(last) = self.rows.indices.len().checked_sub(1) else {
-            return;
-        };
-        let next = match (self.selected, back) {
-            (None, true) => last,
-            (None, false) => 0,
-            (Some(0), true) if wrap => last,
-            (Some(n), false) if wrap && n == last => 0,
-            (Some(n), true) => n.saturating_sub(1),
-            (Some(n), false) => (n + 1).min(last),
-        };
-        self.select(next, items);
+    fn select(&mut self, row: usize, items: &[Problem]) {
+        self.tree.select(row, items);
+        self.reveal();
+    }
+
+    fn toggle(&mut self, row: usize, items: &[Problem]) {
+        self.tree.toggle(row, items, &self.rows.indices);
+        self.generation += 1;
+        self.reveal();
     }
 }
 
@@ -142,26 +137,19 @@ impl Workbench {
             panel.path.as_deref(),
         );
         panel.generation += 1;
-        // Republished snapshots may reorder providers and insert rows above
-        // the focused diagnostic. Never retain a raw index into the old list.
-        let old = panel.anchor.take();
-        let focused = panel.selected.take().is_some()
-            || (self.bottom_visible && self.bottom == Bottom::Problems);
-        if focused {
-            let row = panel
-                .rows
-                .indices
-                .iter()
-                .position(|&i| Some(&self.problems[i]) == old.as_ref())
-                .unwrap_or(0);
-            panel.remember(row, &self.problems);
-        }
+        panel.tree.rebuild(
+            &self.problems,
+            &panel.rows.indices,
+            self.bottom_visible && self.bottom == Bottom::Problems,
+        );
     }
 
     pub(super) fn focus_problems(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let panel = &mut self.problem_view;
-        if panel.selected.is_none() {
-            panel.select(0, &self.problems);
+        if panel.tree.selected.is_none()
+            && let Some(row) = panel.tree.initial()
+        {
+            panel.select(row, &self.problems);
         }
         w.focus(&panel.focus, cx);
     }
@@ -198,15 +186,30 @@ impl Workbench {
                 }
                 self.refresh_problems();
             }
+            COLLAPSE | EXPAND => {
+                panel
+                    .tree
+                    .expand_all(cmd == EXPAND, &self.problems, &panel.rows.indices);
+                panel.generation += 1;
+                panel.reveal();
+                w.focus(&panel.focus, cx);
+            }
             NEXT | PREVIOUS | FIX | OPEN | SIDE | COPY => {
-                if matches!(cmd, NEXT | PREVIOUS) {
-                    panel.move_by(cmd == PREVIOUS, true, &self.problems);
-                }
-                if let Some(row) = panel.selected {
+                let target = if matches!(cmd, NEXT | PREVIOUS) {
+                    panel.tree.next_marker(cmd == PREVIOUS)
+                } else {
+                    panel.tree.selected
+                };
+                if let Some(row) = target {
                     let generation = panel.generation;
                     self.open_problem(generation, row, cmd, w, cx);
                 } else {
-                    self.message("info", "No matching problems.", cx);
+                    let message = if panel.tree.rows.is_empty() {
+                        "No matching problems."
+                    } else {
+                        "Expand a file to navigate its problems."
+                    };
+                    self.message("info", message, cx);
                 }
             }
             _ => return,
@@ -226,7 +229,12 @@ impl Workbench {
         if generation != panel.generation {
             return;
         }
-        let Some(&index) = panel.rows.indices.get(row) else {
+        let Some(index) = panel.tree.marker(row) else {
+            if command == OPEN && matches!(panel.tree.rows.get(row), Some(Row::File { .. })) {
+                panel.toggle(row, &self.problems);
+                w.focus(&panel.focus, cx);
+                cx.notify();
+            }
             return;
         };
         panel.select(row, &self.problems);
@@ -326,10 +334,12 @@ impl Workbench {
             }
             "." if primary => self.problem_command(FIX, w, cx),
             "c" if primary => self.problem_command(COPY, w, cx),
-            "up" | "down" if plain => panel.move_by(key.key == "up", false, &self.problems),
-            "home" if plain => panel.select(0, &self.problems),
-            "end" if plain => {
-                panel.select(panel.rows.indices.len().saturating_sub(1), &self.problems)
+            "up" | "down" | "home" | "end" | "left" | "right" | "space" if plain => {
+                match panel.tree.cursor(&key.key) {
+                    Some(tree::Move::Select(row)) => panel.select(row, &self.problems),
+                    Some(tree::Move::Toggle(row)) => panel.toggle(row, &self.problems),
+                    None => {}
+                }
             }
             _ => return false,
         }

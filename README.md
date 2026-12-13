@@ -391,7 +391,9 @@ Open **View: Show Problems** with Cmd+Shift+M on macOS or Ctrl+Shift+M on Window
 
 Toggle errors, warnings, information and hints, or restrict the list to the active file. The status bar and editor markers still show all reported diagnostics. **Problems: Clear All Filters** restores the full list. Filters last for this window.
 
-Use Down to move from the filter to the list, Enter to open a result and Ctrl+Enter to open beside it. F8 and Shift+F8 step through matching problems across files. With a row selected, use Cmd+C or Ctrl+C to copy its message and Cmd+. or Ctrl+. to request a Quick Fix. If the provider supplied a document version and the text has since changed, wait for fresh diagnostics before requesting a fix.
+Problems are grouped by file. Each header shows the matching count and directory. Press Down to move from the filter to the list. Click a header or press Enter or Space on it to toggle the group. Use Left and Right to move between a file and its diagnostics or to collapse and expand the group. **Problems: Collapse All** and **Problems: Expand All** apply to the filtered files.
+
+F8 and Shift+F8 step through visible diagnostics, skipping collapsed groups. Press Enter on a diagnostic to open the file or Ctrl+Enter to open it beside the current editor. Use Cmd+C or Ctrl+C to copy the message and Cmd+. or Ctrl+. to request a Quick Fix. If the provider supplied a document version and the text has since changed, wait for fresh diagnostics before requesting a fix.
 
 ## JavaScript and TypeScript
 

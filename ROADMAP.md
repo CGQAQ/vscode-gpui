@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.288.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.289.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Group Problems by file, check keyboard navigation and run the desktop and packaged application suites.
+**Next up** · Keep enclosing symbols visible while scrolling and verify click navigation, folded code and line wrapping.
 
 ## Where we stand
 
@@ -19,12 +19,12 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.288.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.289.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
-The 11 untraced methods have separate service tests.
+The 11 untraced methods have separate service tests. Six use local state, shared services or batched messages. The other five belong to remote workspace paths.
 
 - **Power · 1** — The pinned host reads the blocker’s `isStarted` flag locally. [Power tests](host/test/power.test.mjs) check the workbench query.
 - **Test runs · 4** — The host batches four updates into one call. [Run and observer tests](host/test/testing-runtime.test.mjs) verify their effects.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Grouped Problems** — Collapse diagnostics by file, keep keyboard focus through filtering, and apply a fix to the selected diagnostic only.
-2. **Desktop verification** — Rerun workbench, extension, launch and packaged runtime checks and record any outstanding platform gaps.
-3. **Editor navigation** — Keep enclosing headings visible when scrolling and check wrapped and folded lines.
+1. **Editor navigation** — Keep enclosing symbols visible when scrolling. Test wrapped and folded code.
+2. **Explorer selection** — Move and copy multiple files across workspace roots and review name collisions before writing.
+3. **Desktop compatibility** — Check packaged startup, webviews, input, restoration and task termination on Windows.
 
 ## Recent milestones
 
+- [x] **0.289** · [Group Problems by file](README.md#filter-problems), collapse and expand file groups with the keyboard, and step through visible matches without losing the selected diagnostic on refresh.
 - [x] **0.288** · [Restore local file history](README.md#restore-local-file-history) from a read-only comparison, recover a deleted file and clear the workspace history after confirmation.
 - [x] **0.287** · [Approve Kerberos proxy access](README.md#use-a-kerberos-proxy-on-macos) for one eligible macOS request. All 469 in-scope workbench methods now have handlers. Native and cross-platform verification continues.
 - [x] **0.286** · [Review enterprise MCP access](README.md#use-enterprise-device-sign-in) with separate identity and resource clients, explicit scopes and one-time consent.
@@ -100,13 +101,13 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Managed connections](README.md#check-a-managed-connection) | Verify a transport once, with approval, through a resolver extension. | Tested with an in-memory transport. Opening and authenticating a remote workspace remain open. |
 | [Ports](README.md#forward-a-local-port) | Forward, list, copy and stop temporary local ports. Review provider recommendations and [verify the HTTP status](README.md#verify-a-browser-connection). | Local loopback only. Automatic discovery and remote sessions remain open. |
 | [Workspace services](README.md#workspace-identity) | Live folder changes, edit session comparisons, canonical URI lookup, local and virtual file watchers and read-only Git events | Git events cover workspace roots. Cloud session transfer remains open. |
-| [Editing tools](host/README.md#compatibility) | Completions, [filtered Problems](README.md#filter-problems), navigation, rename, formatting, code actions, snippets and semantic highlighting | Provider combinations and cancellation during rapid editing need broader testing. |
+| [Editing tools](host/README.md#compatibility) | Completions, [grouped and filtered Problems](README.md#filter-problems), navigation, rename, formatting, code actions, snippets and semantic highlighting | Provider combinations and cancellation during rapid editing need broader testing. |
 | [Run and debug](examples/counter-debug) | Launch configurations, breakpoints, stepping, watches, variable visualizers, [test profile selection](README.md#run-tests) and [tasks](docs/tasks.md) | Generated-source breakpoints and detailed coverage remain incomplete. |
 | [Notebooks](docs/notebooks.md) | Create, open, edit, execute and save notebooks with extension serializers and controllers | Save As requires a new destination and a filesystem that supports hard links. |
 
 ## Remaining protocol work
 
-**No missing handlers in project scope.** The [method list](host/protocol/coverage.md#main-thread) covers all 469 workbench methods. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) retains the four excluded methods. The 11 methods without a trace still need separate checks when their calling paths change.
+**No missing handlers in project scope.** The [coverage report](host/protocol/coverage.md#main-thread) covers all 469 workbench methods. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) retains the four excluded methods. The 11 methods without a trace still need separate checks when their calling paths change.
 
 ### Behavior still to verify
 
@@ -114,16 +115,16 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, full remote browser sessions, remote hosts and live Kerberos proxy interoperability. The current proxy broker is limited to macOS and a subset of HTTPS requests.
 - [ ] **Third-party providers** — Check enterprise sign-in with real providers and device session renewal beyond one inspection.
-- [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Verify cancellation, disposal and user-visible effects as remaining methods land.
+- [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Exercise cancellation, disposal and user-visible effects across provider combinations and on both desktop platforms.
 
 ## Native workbench checklist
 
-These are open workflow checks. The protocol percentage above measures registration only.
+**10 native workbench areas still have open work.** Each row covers several workflows. The protocol percentage above measures registration only.
 
 | Area | Work remaining | How to verify |
 | --- | --- | --- |
 | [Layout and windows](src/workbench/view.rs) | Move views and panels, detach editors, persist layouts and reset them. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
-| [Editor and navigation](src/workbench) | Sticky scroll, minimap and grouped Problems views. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
+| [Editor and navigation](src/workbench) | Sticky scroll and minimap. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Multi-select, move and copy, configurable excludes and per-file replacement previews. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Fetch, pull, push, stash, partial staging and three-way conflict resolution. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
@@ -137,9 +138,9 @@ For each native area, check keyboard-only operation and accessible labels. Test 
 
 ### Latest verification
 
-**0.281.0 on macOS arm64** passed 55 desktop checks, 471 Rust tests including two live Open VSX tests, and 1,206 extension host tests. Two Windows tests for WebView2 and task termination were skipped. The packaged app passed the signature check, 11 command-line checks and [bundled runtime tests](scripts/smoke-package.mjs).
+**0.289.0 on macOS arm64** passed 55 integrated desktop checks, 499 Rust tests including two live Open VSX tests, and 1,275 extension host tests. Two Windows tests for WebView2 and task termination were skipped. The ad hoc signed macOS app passed signature verification, 11 command-line checks and [bundled runtime tests](scripts/smoke-package.mjs). The standalone webview and pinned extension samples also passed.
 
-Seven additional desktop checks passed for [Search Editors](src/workbench/smoke/search_editor.rs), [Problems](src/workbench/smoke/problems.rs), [managed connections](host/test/managed-fixture/extension.cjs), [MCP](host/test/mcp-fixture/extension.cjs), [browser tabs](src/workbench/smoke/browsers.rs), [ports](src/workbench/smoke/ports.rs) and [speech](host/test/speech-fixture/extension.cjs). Managed connections used an in-memory transport. MCP used a local test server and simulated HTTP responses. Browser and port tests used temporary loopback services. Speech tests simulated provider events without accessing audio devices.
+Twelve [focused desktop checks](README.md) covered [saved searches](src/workbench/smoke/saved_search.rs), [Search Editors](src/workbench/smoke/search_editor.rs), [grouped Problems](src/workbench/smoke/problems.rs), [local history](src/workbench/smoke/history.rs), [browser tabs](src/workbench/smoke/browsers.rs), [ports](src/workbench/smoke/ports.rs), managed connections, MCP, standard and enterprise device sign-in, proxy approval and speech. Browser and port checks used local services. Sign-in checks used simulated providers, and speech checks used no audio devices. Kerberos tests used simulated challenges and a test broker. Live accounts and Windows desktop behavior remain unverified.
 
 ## Scope
 

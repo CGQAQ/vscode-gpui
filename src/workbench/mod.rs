@@ -590,6 +590,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (problems::WARNINGS, "Problems: Toggle Warnings", ""),
     (problems::INFO, "Problems: Toggle Information and Hints", ""),
     (problems::ACTIVE, "Problems: Toggle Active File Only", ""),
+    (problems::COLLAPSE, "Problems: Collapse All", ""),
+    (problems::EXPAND, "Problems: Expand All", ""),
     (problems::NEXT, "Go to Next Problem in Files", "f8"),
     (
         problems::PREVIOUS,

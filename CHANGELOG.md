@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.289.0
+
+Group filtered Problems by file with counts, keyboard expansion and collapse, and navigation between visible diagnostics. Preserve selection during diagnostic updates and reject stale actions.
+
 ## 0.288.0
 
 Compare saved text versions, recover a deleted file and clear local history for the current workspace after confirmation. Restrict capture to eligible local text files. Recheck the destination, trusted workspace and editor state before restoring.

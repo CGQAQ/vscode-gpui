@@ -96,13 +96,63 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         assert!(app.bottom_visible && app.bottom == Bottom::Problems);
         assert_eq!(app.problem_view.rows.counts, [1, 1, 2]);
-        assert_eq!(app.problem_view.selected, Some(0));
-        let error = &app.problems[app.problem_view.rows.indices[0]];
+        assert_eq!(app.problem_view.tree.selected, Some(1));
+        let tree = &app.problem_view.tree;
+        assert_eq!(tree.rows.len(), 6);
+        for row in [0, 3] {
+            assert!(matches!(
+                tree.rows[row],
+                problems::Row::File {
+                    count: 2,
+                    expanded: true,
+                    ..
+                }
+            ));
+        }
+        let error = &app.problems[tree.marker(1).unwrap()];
         assert_eq!(
             error.model_version_id,
             Some(app.tabs[0].doc().unwrap().version)
         );
     });
+    // File headers can be selected without opening a document. A stale
+    // marker click must not be retargeted at the row exposed by a collapse.
+    let before_fold = view.read_with(cx, |app, _| app.problem_view.generation);
+    key(cx, "left");
+    key(cx, "left");
+    draw(cx, "problems-collapsed");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let panel = &app.problem_view;
+            assert_eq!(panel.tree.selected, Some(0));
+            assert_eq!(panel.tree.rows.len(), 4);
+            assert_eq!(panel.count_label(app.problems.len()), "4");
+            app.open_problem(before_fold, 1, problems::OPEN, w, cx);
+            assert_eq!(app.problem_view.tree.rows.len(), 4);
+        })
+        .unwrap();
+    key(cx, "cmd-.");
+    key(cx, "f8");
+    view.read_with(cx, |app, _| {
+        assert!(app.picker.is_none());
+        assert_eq!(app.active_path(), Some(other.as_path()));
+    });
+    command(cx, "problems");
+    command(cx, problems::COLLAPSE);
+    key(cx, "f8");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.problem_view.tree.rows.len(), 2);
+        assert_eq!(app.active_path(), Some(other.as_path()));
+    });
+    key(cx, "home");
+    key(cx, "right");
+    key(cx, "right");
+    key(cx, "enter");
+    assert_eq!(
+        view.read_with(cx, |app, _| app.active_path().map(Path::to_owned)),
+        Some(file.clone())
+    );
+    command(cx, problems::EXPAND);
     key(cx, "cmd-f");
     view.downgrade()
         .update_in(cx, |app, w, cx| assert_eq!(app.binding_focus(w, cx), 1))
@@ -116,6 +166,10 @@ pub(super) async fn exercise(
     key(cx, "r");
     assert_eq!(count(cx), 1);
     let old = view.read_with(cx, |app, cx| {
+        assert!(matches!(
+            app.problem_view.tree.rows[0],
+            problems::Row::File { count: 1, .. }
+        ));
         assert_eq!(app.problem_view.count_label(app.problems.len()), "1/4");
         assert_eq!(
             app.tabs[0]
@@ -140,7 +194,7 @@ pub(super) async fn exercise(
     draw(cx, "problems-active");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.open_problem(old, 0, problems::OPEN, w, cx);
+            app.open_problem(old, 1, problems::OPEN, w, cx);
             assert!(app.problem_view.focus.is_focused(w));
             assert!(app.open_file(&other, None, w, cx));
             assert_eq!(app.problem_view.rows.indices.len(), 1);
@@ -155,9 +209,11 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| app.execute("problemsFixture.more"));
     wait_until!(view, cx, |app: &Workbench, _: &App| app.problems.len() == 5);
     assert_eq!(
-        view.read_with(cx, |app, _| app.problem_view.selected),
-        Some(1)
+        view.read_with(cx, |app, _| app.problem_view.tree.selected),
+        Some(5)
     );
+    key(cx, "home");
+    key(cx, "right");
     key(cx, "down");
     key(cx, "enter");
     view.read_with(cx, |app, cx| {
@@ -171,17 +227,23 @@ pub(super) async fn exercise(
             "other"
         );
     });
-    key(cx, "shift-f8");
-    view.read_with(cx, |app, cx| {
-        assert_eq!(app.active_path(), Some(file.as_path()));
-        assert_eq!(
-            app.tabs[app.active]
-                .editor()
-                .unwrap()
-                .read(cx)
-                .selected_text(),
-            "wrong"
-        );
+    // Go to the added error, then wrap across the first file header and
+    // visit both visible markers in the other file in reverse order.
+    for expected in ["issue", "target", "wrong"] {
+        key(cx, "shift-f8");
+        view.read_with(cx, |app, cx| {
+            assert_eq!(
+                app.tabs[app.active]
+                    .editor()
+                    .unwrap()
+                    .read(cx)
+                    .selected_text(),
+                expected
+            );
+        });
+    }
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.active_path(), Some(file.as_path()))
     });
     command(cx, "problems");
     draw(cx, "problems-updated");
@@ -191,12 +253,24 @@ pub(super) async fn exercise(
         f32::from(list.left()) + 70.,
         f32::from(list.top()) + 11.,
     );
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.active_path(), Some(file.as_path()));
+        assert_eq!(app.problem_view.tree.rows.len(), 4);
+    });
+    key(cx, "enter");
+    draw(cx, "");
+    click(
+        cx,
+        f32::from(list.left()) + 70.,
+        f32::from(list.top()) + 33.,
+    );
     assert_eq!(
         view.read_with(cx, |app, _| app.active_path().map(Path::to_owned)),
         Some(other)
     );
     command(cx, "problems");
-    key(cx, "down");
+    key(cx, "end");
+    key(cx, "up");
     key(cx, "cmd-.");
     wait_until!(view, cx, |app: &Workbench, _: &App| app.picker.is_some()
         && app
@@ -215,7 +289,7 @@ pub(super) async fn exercise(
     command(cx, "problems");
     view.read_with(cx, |app, _| {
         let panel = &app.problem_view;
-        let marker = &app.problems[panel.rows.indices[panel.selected.unwrap()]];
+        let marker = &app.problems[panel.tree.marker(panel.tree.selected.unwrap()).unwrap()];
         assert_eq!(marker.message, "Wrong spelling");
         assert_ne!(
             marker.model_version_id.unwrap(),
@@ -238,7 +312,7 @@ pub(super) async fn exercise(
         == 50);
     draw(cx, "");
     view.read_with(cx, |app, _| {
-        assert_eq!(app.problem_view.selected, Some(0));
+        assert_eq!(app.problem_view.tree.selected, Some(1));
         app.problem_view
             .scroll
             .scroll_to_item(40, ScrollStrategy::Bottom);
@@ -260,7 +334,11 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| app.execute("problemsFixture.clear"));
     wait_until!(view, cx, |app: &Workbench, _: &App| app.problems.is_empty());
     view.read_with(cx, |app, cx| {
-        assert!(app.problem_view.rows.indices.is_empty() && app.problem_view.selected.is_none());
+        assert!(
+            app.problem_view.rows.indices.is_empty()
+                && app.problem_view.tree.rows.is_empty()
+                && app.problem_view.tree.selected.is_none()
+        );
         assert!(
             app.tabs[0]
                 .editor()
@@ -272,6 +350,6 @@ pub(super) async fn exercise(
         );
     });
     println!(
-        "Verified filtered Problems, active-file updates, keyboard and mouse navigation, selection and scrolling across publications, versioned Quick Fixes and provider cleanup."
+        "Verified file groups, collapse and expansion, filtered Problems, active-file updates, keyboard and mouse navigation, selection and scrolling across publications, versioned Quick Fixes and provider cleanup."
     );
 }

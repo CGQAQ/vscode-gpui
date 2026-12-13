@@ -5,7 +5,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let panel = &self.problem_view;
         let generation = panel.generation;
-        let count = panel.rows.indices.len();
+        let count = panel.tree.rows.len();
         let mut bar = row()
             .flex_shrink_0()
             .px(px(12.))
@@ -49,6 +49,13 @@ impl Workbench {
                 },
             ),
         );
+        if count > 0 {
+            bar = bar.child(if panel.tree.first_marker.is_some() {
+                tool(problems::COLLAPSE, icons::COLLAPSE, "Collapse All", cx)
+            } else {
+                tool(problems::EXPAND, icons::CHEVRON_DOWN, "Expand All", cx)
+            });
+        }
         if panel.filter.enabled() {
             bar = bar.child(tool(problems::RESET, icons::CLOSE, "Clear All Filters", cx));
         }
@@ -112,19 +119,60 @@ impl Workbench {
     fn problem_row(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let panel = &self.problem_view;
         let generation = panel.generation;
-        let problem = &self.problems[panel.rows.indices[i]];
-        let selected = panel.selected == Some(i);
+        let selected = panel.tree.selected == Some(i);
         let colors = theme::palette(cx);
-        let path = self.workspace.project.relative(&problem.path);
-        let location = format!(
-            "{}:{}:{}",
-            path.display(),
-            problem.line + 1,
-            problem.character + 1
+        let index = match panel.tree.rows[i] {
+            problems::Row::Marker { index, .. } => index,
+            problems::Row::File {
+                first,
+                count,
+                expanded,
+            } => {
+                let path = &self.problems[first].path;
+                let label = self.workspace.project.relative(path);
+                let directory = label
+                    .parent()
+                    .unwrap_or_else(|| Path::new(""))
+                    .to_string_lossy()
+                    .into_owned();
+                let tooltip = format!("{} · {count}", path.display());
+                let glyph = if expanded {
+                    icons::CHEVRON_DOWN
+                } else {
+                    icons::CHEVRON_RIGHT
+                };
+                return list_row(i, selected, colors)
+                    .pl(px(8.))
+                    .child(icon(glyph, 16., colors.text))
+                    .child(self.file_icons.file(path, document::language(path), cx))
+                    .child(div().min_w_0().truncate().child(name(path)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w(relative(0.5))
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(rgb(colors.dim))
+                            .child(directory),
+                    )
+                    .child(count_badge(count as u64, colors))
+                    .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.open_problem(generation, i, problems::OPEN, w, cx)
+                    }));
+            }
+        };
+        let problem = &self.problems[index];
+        let line = problem.line + 1;
+        let column = problem.character + 1;
+        let location = format!("[Ln {line}, Col {column}]");
+        let tooltip = format!(
+            "{}:{line}:{column}\n{}",
+            problem.path.display(),
+            problem.message
         );
-        let tooltip = format!("{location}\n{}", problem.message);
         list_row(i, selected, colors)
-            .pl(px(16.))
+            .pl(px(30.))
             .child(severity(&problem.severity))
             .child(
                 div().flex_1().min_w_0().truncate().child(
