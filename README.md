@@ -76,9 +76,9 @@ New folders start in **Restricted Mode**. You can browse and edit files and reco
 
 Click **Restricted Mode** in the status bar or run **Manage Workspace Trust** to change your choice. The decision belongs to the workspace and its folder identities and lives in the Code GPUI profile, outside the project. Switching back closes extension panels, the host and its terminals in this window. It preserves text tabs. Reopen other windows for this folder to apply the change there.
 
-Try [the browser worker example](examples/browser-worker) with **Extensions: Load Extension Directory…**. Select some text and run **GPUI: Count Words in Browser Worker**. With an empty selection the command counts the whole document.
+Try [the browser worker example](examples/browser-worker) with **Extensions: Load Extension Directory…**. Select some text and run **GPUI: Count Words in Browser Worker** or **GPUI: Count Words in Blob Worker**. With an empty selection the command counts the whole document.
 
-Browser-only extensions can use ES modules, bundled CommonJS, file-based workers and local assets. Desktop entries take precedence when available. All extensions can read files and run commands with your privileges. Only install extensions you trust. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
+Browser-only extensions can use ES modules, bundled CommonJS, workers launched from files or Blob URLs, and local assets. Desktop entries take precedence when available. All extensions can read files and run commands with your privileges. Only install extensions you trust. The app leaves your VS Code profile alone. Extension state lives in `~/.code-gpui` by default.
 
 ## Open the secondary side bar
 

@@ -8,17 +8,40 @@ import { isWithin } from './workspace.mjs';
 
 // This function also runs in each dedicated worker thread. Keep it self-contained
 // so the packaged app can ship a single host bundle and no worker script files.
-async function browserRuntime(load, { root, href, name, module }, api) {
+async function browserRuntime(load, { root, href, name, module, entryBlob }, api) {
   const { parentPort, Worker, MessagePort } = load('node:worker_threads');
   const { readFileSync, realpathSync } = load('node:fs');
   const { readFile, realpath } = load('node:fs/promises');
   const { fileURLToPath } = load('node:url');
   const { relative, isAbsolute, sep } = load('node:path');
   const vm = load('node:vm');
-  const location = new URL(href);
   const events = new EventTarget();
   const workers = new Set();
   let closed = false;
+
+  // Node's object URL store is shared by all VMs on a thread. Only accept
+  // registrations from this extension (or this dedicated worker) and drop
+  // outstanding registrations along with the rest of the runtime.
+  const objects = new Map();
+  const objectKey = url => String(url).split('#', 1)[0];
+  class RuntimeURL extends URL {
+    static createObjectURL(blob) {
+      if (closed) throw new DOMException('Worker scope is closed', 'InvalidStateError');
+      const id = super.createObjectURL(blob);
+      objects.set(id, blob);
+      return id;
+    }
+    static revokeObjectURL(url) {
+      const id = objectKey(url);
+      if (objects.delete(id)) super.revokeObjectURL(id);
+    }
+  }
+  const location = new RuntimeURL(href);
+  function object(url) {
+    const blob = objects.get(objectKey(url));
+    if (!blob) throw new DOMException('Unknown or revoked object URL', 'SecurityError');
+    return blob;
+  }
 
   function within(path) {
     const rel = relative(root, path);
@@ -35,6 +58,8 @@ async function browserRuntime(load, { root, href, name, module }, api) {
   function dispose() {
     closed = true;
     for (const worker of workers) worker.terminate();
+    for (const id of objects.keys()) URL.revokeObjectURL(id);
+    objects.clear();
   }
 
   // Preserve ports passed only in the transfer list, not in the message body.
@@ -44,6 +69,7 @@ async function browserRuntime(load, { root, href, name, module }, api) {
   }
   function receive(port, target, handlers) {
     function emit(event) {
+      if (closed || (target !== events && !workers.has(target))) return;
       target.dispatchEvent(event);
       handlers['on' + event.type]?.call(handlers, event);
     }
@@ -58,11 +84,14 @@ async function browserRuntime(load, { root, href, name, module }, api) {
       super();
       if (closed) throw new DOMException('Worker scope is closed', 'InvalidStateError');
       const url = new URL(path, location);
-      local(url);
+      // Object URLs are thread-local. Capture the immutable Blob during the
+      // constructor so revoking the URL immediately cannot race worker startup.
+      const blob = url.protocol === 'blob:' ? object(url) : undefined;
+      if (!blob) local(url);
       const bootstrap = '(' + browserRuntime.toString() + ')(require, require("node:worker_threads").workerData)';
       const thread = this.#thread = new Worker(bootstrap, {
         eval: true, stdout: true, stderr: true,
-        workerData: { root, href: url.href, name: options.name || '', module: options.type === 'module' },
+        workerData: { root, href: url.href, name: options.name || '', module: options.type === 'module', entryBlob: blob },
       });
       workers.add(this);
       thread.once('exit', () => workers.delete(this));
@@ -80,12 +109,13 @@ async function browserRuntime(load, { root, href, name, module }, api) {
   }
 
   const globals = {
-    location, name, Worker: BrowserWorker,
+    location, name, Worker: BrowserWorker, URL: RuntimeURL,
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),
     async fetch(resourceOrRequest, init) {
       const url = new URL(resourceOrRequest?.url ?? resourceOrRequest, location);
+      if (url.protocol === 'blob:') object(url);
       if (url.protocol !== 'file:') return fetch(resourceOrRequest, init);
       const bytes = await resource(url);
       const headers = url.pathname.endsWith('.wasm') ? { 'Content-Type': 'application/wasm' } : {};
@@ -96,10 +126,7 @@ async function browserRuntime(load, { root, href, name, module }, api) {
       for (const path of urls) {
         const url = new URL(path, location);
         const code = readFileSync(within(realpathSync(local(url))), 'utf8');
-        vm.runInContext(code, context, {
-          filename: url.href,
-          importModuleDynamically: id => importModuleDynamically(id, { identifier: url.href }),
-        });
+        runScript(code, url.href);
       }
     },
   };
@@ -109,7 +136,7 @@ async function browserRuntime(load, { root, href, name, module }, api) {
     'AbortController', 'AbortSignal', 'Blob', 'File', 'FormData', 'Headers', 'Request', 'Response',
     'ReadableStream', 'WritableStream', 'TransformStream', 'TextEncoder', 'TextDecoder',
     'TextEncoderStream', 'TextDecoderStream', 'CompressionStream', 'DecompressionStream',
-    'URL', 'URLSearchParams', 'WebSocket', 'MessageChannel', 'MessagePort', 'MessageEvent',
+    'URLSearchParams', 'WebSocket', 'MessageChannel', 'MessagePort', 'MessageEvent',
     'Event', 'EventTarget', 'CustomEvent', 'DOMException', 'BroadcastChannel',
     'ArrayBuffer', 'SharedArrayBuffer', 'Uint8Array', 'DataView',
   ]) globals[key] = globalThis[key];
@@ -124,12 +151,19 @@ async function browserRuntime(load, { root, href, name, module }, api) {
   }
   const context = vm.createContext(globals, { name: href });
 
+  function runScript(code, identifier) {
+    vm.runInContext(code, context, {
+      filename: identifier,
+      importModuleDynamically: id => importModuleDynamically(id, { identifier }),
+    });
+  }
+
   // Each extension or worker owns one module graph. Cache before linking for
   // cycles, share concurrent imports and never delegate to Node's resolver.
   const modules = new Map();
   function resolveModule(specifier, referrer) {
     if (specifier === 'vscode' && api) return specifier;
-    if (!/^(?:\.\.?\/|\/|file:)/.test(specifier)) throw new Error('Unsupported browser module: ' + specifier);
+    if (!/^(?:\.\.?\/|\/|file:|blob:)/.test(specifier)) throw new Error('Unsupported browser module: ' + specifier);
     return new URL(specifier, referrer).href;
   }
   async function createModule(identifier) {
@@ -141,8 +175,11 @@ async function browserRuntime(load, { root, href, name, module }, api) {
         for (const key of keys) this.setExport(key, api[key]);
       }, { context, identifier });
     }
-    const source = await resource(new URL(identifier));
-    return new vm.SourceTextModule(source.toString('utf8'), {
+    const url = new URL(identifier);
+    const source = url.protocol === 'blob:'
+      ? await (identifier === href && entryBlob ? entryBlob : object(url)).text()
+      : (await resource(url)).toString('utf8');
+    return new vm.SourceTextModule(source, {
       context, identifier, importModuleDynamically,
       initializeImportMeta(meta) {
         meta.url = identifier;
@@ -180,6 +217,8 @@ async function browserRuntime(load, { root, href, name, module }, api) {
         throw new Error('Browser extensions must bundle dependencies: ' + specifier);
       });
       exports = bundle.exports;
+    } else if (entryBlob) {
+      runScript(await entryBlob.text(), href);
     } else {
       globals.importScripts(href);
     }

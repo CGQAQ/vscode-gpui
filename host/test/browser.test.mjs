@@ -193,5 +193,176 @@ test('browser worker example counts a Unicode selection from a live editor', asy
     active: true, dirty: true, version: 1, anchor: { line: 0, character: 7 }, activePosition: { line: 0, character: 20 } });
   h.command('gpui.countWords');
   assert.equal((await h.next('message')).text, '2 words');
+  h.command('gpui.countWordsInBlob');
+  assert.equal((await h.next('message')).text, '2 words');
+  await h.stop();
+});
+
+test('a classic Blob worker survives immediate URL revocation and can post transferable data to a child', async t => {
+  const source = `
+    self.onmessage = async ({ data: { base, href, bytes } }) => {
+      importScripts(new URL('./helper.js', base));
+      const script = 'onmessage = ({ data }) => { postMessage(data[0] * 2); close(); };';
+      const url = URL.createObjectURL(new Blob([script], { type: 'text/javascript' }));
+      const child = new Worker(url);
+      URL.revokeObjectURL(url);
+      const output = new Promise((resolve, reject) => {
+        child.onmessage = event => resolve(event.data);
+        child.onerror = event => reject(event.error);
+      });
+      child.postMessage(bytes, [bytes.buffer]);
+      const asset = await (await fetch(new URL('./asset.txt', base))).text();
+      postMessage([name, self === globalThis, location instanceof URL, location.href === href, location.protocol,
+        typeof process, typeof require, helper, asset, await output, bytes.byteLength]);
+      close();
+    };
+  `;
+  const { p, root } = browserFixture(t, { browser: './extension.cjs' }, {
+    'helper.js': 'self.helper = 9;',
+    'asset.txt': '別冊',
+    'extension.cjs': `
+      const v = require('vscode');
+      exports.activate = context => context.subscriptions.push(v.commands.registerCommand('browser.test', async () => {
+        const object = URL.createObjectURL(new Blob([${JSON.stringify(source)}], { type: 'text/javascript' }));
+        const href = object + '#start';
+        const worker = new Worker(new URL(href), { name: 'worker' });
+        URL.revokeObjectURL(object);
+        const result = new Promise((resolve, reject) => {
+          worker.onmessage = event => resolve(event.data);
+          worker.onerror = event => reject(event.error);
+        });
+        const bytes = new Uint8Array([21]);
+        worker.postMessage({ href, base: location.href, bytes }, { transfer: [bytes.buffer] });
+        let denied;
+        try { new Worker(object); } catch (error) { denied = error.name; }
+        await v.window.showInformationMessage(JSON.stringify([await result, bytes.byteLength, denied]));
+      }));
+    `,
+  });
+  const h = await launch(t, p, root);
+  h.command('browser.test');
+  assert.deepEqual(await h.message(), [
+    ['worker', true, true, true, 'blob:', 'undefined', 'undefined', 9, '別冊', 42, 0], 0, 'SecurityError',
+  ]);
+  await h.stop();
+});
+
+test('Blob modules support top-level await, local imports and scoped object URLs without a file base', async t => {
+  const { p, root } = browserFixture(t, { browser: './extension.mjs' }, {
+    'helper.js': "export const greeting = 'Hello 😀';",
+    'extension.mjs': `
+      import { window, commands } from 'vscode';
+      export function activate(context) {
+        context.subscriptions.push(commands.registerCommand('browser.test', async () => {
+          const dependency = new URL('./helper.js', import.meta.url).href;
+          const source = \`
+            import { greeting } from \${JSON.stringify(dependency)};
+            const url = URL.createObjectURL(new Blob(['export default 11;'], { type: 'text/javascript' }));
+            const chunk = await import(url);
+            const body = await (await fetch(url)).text();
+            URL.revokeObjectURL(url);
+            const rejected = async f => { try { await f(); return false; } catch { return true; } };
+            const denied = await Promise.all([rejected(() => fetch(url)), rejected(() => fetch('./helper.js')),
+              rejected(() => import('./helper.js')), rejected(() => import('vscode')), rejected(() => import('node:fs'))]);
+            await new Promise(done => setTimeout(done, 10));
+            onmessage = ({ data }) => {
+              postMessage([import.meta.url === data, location.href === data, greeting, chunk.default, body, denied]);
+            };
+          \`;
+          const url = URL.createObjectURL(new Blob([source], { type: 'application/javascript' }));
+          const worker = new Worker(url, { type: 'module' });
+          URL.revokeObjectURL(url);
+          const result = new Promise((resolve, reject) => {
+            worker.addEventListener('message', event => resolve(event.data));
+            worker.onerror = event => reject(event.error);
+          });
+          worker.postMessage(url);
+          await window.showInformationMessage(JSON.stringify(await result));
+          worker.terminate();
+        }));
+      }
+    `,
+  });
+  const h = await launch(t, p, root);
+  h.command('browser.test');
+  assert.deepEqual(await h.message(), [true, true, 'Hello 😀', 11, 'export default 11;', Array(5).fill(true)]);
+  await h.stop();
+});
+
+test('Blob worker errors propagate and neither scripts nor imports can leave the extension', async t => {
+  const { p, root } = browserFixture(t, { browser: './extension.cjs' }, {
+    'extension.cjs': `
+      const v = require('vscode');
+      exports.activate = context => context.subscriptions.push(v.commands.registerCommand('browser.test', async () => {
+        const run = (script, type) => new Promise(resolve => {
+          const url = URL.createObjectURL(new Blob([script]));
+          const worker = new Worker(url, { type });
+          URL.revokeObjectURL(url);
+          worker.onerror = event => resolve(event.message);
+          worker.onmessage = event => resolve(event.data);
+        });
+        const outside = JSON.stringify(new URL('../outside.js', location).href);
+        const link = JSON.stringify(new URL('./link/outside.js', location).href);
+        const results = await Promise.all([
+          run('throw new Error("classic failed")'),
+          run('importScripts(' + outside + ')'),
+          run('importScripts(' + link + ')'),
+          run('import ' + link, 'module'),
+          run('await fetch(' + outside + ')', 'module'),
+          run('import "https://example.invalid/module.js"', 'module'),
+          run('new Worker("https://example.invalid/worker.js")'),
+        ]);
+        await v.window.showInformationMessage(JSON.stringify(results));
+      }));
+    `,
+  });
+  writeFileSync(join(p.dir, 'outside.js'), "postMessage('allowed');");
+  symlinkSync(p.dir, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+  const h = await launch(t, p, root);
+  h.command('browser.test');
+  assert.deepEqual(await h.message(), [
+    'classic failed', ...Array(4).fill('Resource outside extension'),
+    'Unsupported browser module: https://example.invalid/module.js', 'Expected a local extension resource',
+  ]);
+  await h.stop();
+});
+
+test('a sibling browser extension cannot read, execute or revoke another extension’s object URL', async t => {
+  const { p, root } = browserFixture(t, { browser: './extension.cjs' }, {
+    'extension.cjs': `
+      const v = require('vscode');
+      exports.activate = context => context.subscriptions.push(v.commands.registerCommand('browser.test', async () => {
+        const url = URL.createObjectURL(new Blob(['postMessage(123)']));
+        const answers = await v.commands.executeCommand('sibling.check', url);
+        const worker = new Worker(url);
+        URL.revokeObjectURL(url);
+        const result = new Promise(resolve => worker.onmessage = event => resolve(event.data));
+        await v.window.showInformationMessage(JSON.stringify([answers, await result]));
+        worker.terminate();
+      }));
+    `,
+  });
+  const sibling = join(p.dir, 'sibling');
+  mkdirSync(sibling);
+  writeFileSync(join(sibling, 'package.json'), JSON.stringify({
+    publisher: 'local', name: 'sibling', version: '1.0.0', engines: { vscode: '^1.90.0' },
+    browser: './extension.mjs', contributes: { commands: [{ command: 'sibling.check', title: 'Check' }] },
+  }));
+  writeFileSync(join(sibling, 'extension.mjs'), `
+    import { commands } from 'vscode';
+    export function activate(context) {
+      context.subscriptions.push(commands.registerCommand('sibling.check', async url => {
+        const rejected = async f => { try { await f(); return false; } catch { return true; } };
+        const result = await Promise.all([
+          rejected(() => fetch(url)), rejected(() => import(url)), rejected(() => new Worker(url)),
+        ]);
+        URL.revokeObjectURL(url);
+        return result;
+      }));
+    }
+  `);
+  const h = await launch(t, p, root, sibling);
+  h.command('browser.test');
+  assert.deepEqual(await h.message(), [[true, true, true], 123]);
   await h.stop();
 });

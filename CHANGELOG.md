@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.193.0
+
+Support classic and module workers created from Blob URLs in browser extensions, with immediate URL revocation, nested workers and local module imports.
+
 ## 0.192.0
 
 Run independent tasks and debug watchers together. Review each launch separately, select its output, restart or terminate one run or all of them and configure task instance limits.

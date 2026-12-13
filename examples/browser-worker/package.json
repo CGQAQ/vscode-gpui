@@ -7,6 +7,9 @@
   "type": "module",
   "browser": "./extension.js",
   "contributes": {
-    "commands": [{ "command": "gpui.countWords", "title": "GPUI: Count Words in Browser Worker" }]
+    "commands": [
+      { "command": "gpui.countWords", "title": "GPUI: Count Words in Browser Worker" },
+      { "command": "gpui.countWordsInBlob", "title": "GPUI: Count Words in Blob Worker" }
+    ]
   }
 }

@@ -40,6 +40,7 @@ const js = (name, text = 'pair()', from = 5, to = from) => {
     anchor: { line: 0, character: from }, activePosition: { line: 0, character: to } });
   return path;
 };
+let blobWorker = false;
 let lensSelected = false, inlineAccepted = false, replaced = false;
 let edited = false, expanded = false, signature = false, queried = false, formatted = false, highlighted = false;
 try {
@@ -51,7 +52,12 @@ try {
       send(document);
       send({ type: 'command', id: 'gpui.countWords', args: [] });
     } else if (msg.type === 'message' && msg.text === '1 word') {
-      send({ type: 'command', id: 'gpui.uppercaseSelection', args: [] });
+      if (!blobWorker) {
+        blobWorker = true;
+        send({ type: 'command', id: 'gpui.countWordsInBlob', args: [] });
+      } else {
+        send({ type: 'command', id: 'gpui.uppercaseSelection', args: [] });
+      }
       continue;
     }
     if (msg.type === 'message' && msg.level === 'error') throw new Error(msg.text);
@@ -169,7 +175,7 @@ try {
   assert.ok(edited);
   assert.ok(expanded);
   assert.ok(signature && queried && formatted && highlighted && lensSelected && inlineAccepted && replaced);
-  console.log('Bundled Node verified browser modules and workers, edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions and completion replacement.');
+  console.log('Bundled Node verified browser modules, file and Blob workers, edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions and completion replacement.');
 } finally {
   if (child.exitCode === null) child.kill();
   rmSync(dir, { force: true, recursive: true });
