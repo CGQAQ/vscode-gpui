@@ -307,6 +307,7 @@ impl Workbench {
         self.repl.reset(window, cx);
         self.sync_debug_markers(cx);
         self.extensions.clear();
+        self.extension_runtime.clear();
         self.builtin_commands.clear();
         self.gallery.inactive.clear();
         self.modes.clear();
@@ -653,6 +654,9 @@ impl Workbench {
                 } else {
                     self.bracket_pairs.remove(&language_id);
                 }
+            }
+            Event::ExtensionRuntime(runtime) => {
+                self.extension_runtime.insert(runtime.id.to_ascii_lowercase(), runtime);
             }
             Event::Ready {
                 brackets,

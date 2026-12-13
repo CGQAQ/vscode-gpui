@@ -430,6 +430,7 @@ impl Workbench {
             "Open VSX"
         };
         let mut info = div().id("extension-info").size_full().overflow_y_scroll();
+        let runtime = self.extension_runtime.get(&item.id.to_ascii_lowercase());
         if page.section == Section::Details {
             info = info.child(
                 div()
@@ -442,6 +443,29 @@ impl Workbench {
             ("Identifier", Some(item.id.clone())),
             ("Version", Some(item.version.clone())),
             ("Source", Some(source.to_owned())),
+            (
+                "Runtime",
+                runtime.map(|r| r.status.clone()).or_else(|| {
+                    self.is_loaded(&item.id)
+                        .then(|| "Not yet activated".to_owned())
+                }),
+            ),
+            (
+                "Activated by",
+                runtime
+                    .and_then(|r| r.event.clone())
+                    .filter(|s| !s.is_empty()),
+            ),
+            (
+                "Activation time",
+                runtime.and_then(|r| r.total).map(|ms| format!("{ms} ms")),
+            ),
+            (
+                "Runtime errors",
+                runtime
+                    .filter(|r| r.errors > 0)
+                    .map(|r| r.errors.to_string()),
+            ),
             (
                 "Last updated",
                 metadata

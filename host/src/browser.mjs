@@ -1,6 +1,8 @@
 // Trusted browser extensions share desktop extensions' real API objects and
 // registry. The vm supplies worker-like globals, never an isolation boundary.
 import { ExtHostExtensionService as NodeService } from 'vs/workbench/api/node/extHostExtensionService.js';
+import { FileAccess } from 'vs/base/common/network.js';
+import { URI } from 'vs/base/common/uri.js';
 import { createRequire } from 'node:module';
 import { realpath } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -265,8 +267,13 @@ export class ExtHostExtensionService extends NodeService {
   }
 
   async _loadBrowser(extension, uri, times, module) {
+    const entry = URI.revive(await this._mainThreadExtensionsProxy.$asBrowserUri(uri));
+    // The worker VM loads from disk. Validate the translated location against
+    // the original package root, including after resolving symlinks.
+    const local = FileAccess.uriToFileUri(entry);
+    if (local.scheme !== 'file') throw new Error('Expected a local browser extension');
     const root = await realpath(extension.extensionLocation.fsPath);
-    const file = await realpath(/\.[cm]?js$/i.test(uri.fsPath) ? uri.fsPath : uri.fsPath + '.js');
+    const file = await realpath(/\.[cm]?js$/i.test(local.fsPath) ? local.fsPath : local.fsPath + '.js');
     if (!isWithin(root, file)) throw new Error('Resource outside extension');
     const load = createRequire(file);
     await this._extHostLocalizationService.initializeLocalizedMessages(extension);

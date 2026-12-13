@@ -980,6 +980,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("load", "Extensions: Load Extension Directory…", ""),
     ("install", "Extensions: Install VSIX for Workspace…", ""),
     ("vsix", "Extensions: Load from VSIX…", ""),
+    (
+        "workbench.action.showRuntimeExtensions",
+        "Developer: Show Running Extensions",
+        "",
+    ),
+    ("perfview.show", "Developer: Startup Performance", ""),
     ("complete", "Trigger Suggest", "ctrl-space"),
     ("inline.trigger", "Trigger Inline Suggestion", ""),
     ("signature", "Trigger Parameter Hints", "cmd-shift-space"),
@@ -1409,6 +1415,7 @@ pub struct Workbench {
     file_icons: file_icons::FileIcons,
     product_icons: file_icons::ProductIcons,
     extensions: Vec<host::Extension>,
+    extension_runtime: BTreeMap<String, host::ExtensionRuntime>,
     builtin_commands: Vec<host::Contribution>,
     modes: Vec<String>,
     comment_syntax: BTreeMap<String, host::CommentSyntax>,
@@ -1551,6 +1558,7 @@ impl Workbench {
             file_icons: Default::default(),
             product_icons: Default::default(),
             extensions: vec![],
+            extension_runtime: BTreeMap::new(),
             builtin_commands: vec![],
             modes: Default::default(),
             comment_syntax: Default::default(),
@@ -1841,6 +1849,13 @@ impl Workbench {
             "testing.cancelRun" => self.test_action("cancel", None, cx),
             "testing.stopContinuousRun" => self.test_action("unwatch", None, cx),
             "extensions" => self.show_side(Sidebar::Extensions, window, cx),
+            "workbench.action.showRuntimeExtensions" | "perfview.show" => {
+                if self.host.is_some() {
+                    self.execute(cmd.0);
+                } else {
+                    self.message("info", "The extension host is not running.", cx);
+                }
+            }
             "search" => self.show_side(Sidebar::Search, window, cx),
             "search.replace" => {
                 self.search.replacing = true;

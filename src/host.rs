@@ -319,6 +319,15 @@ pub struct Menus {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct ExtensionRuntime {
+    pub id: String,
+    pub status: String,
+    pub event: Option<String>,
+    pub total: Option<u64>,
+    pub errors: u64,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Extension {
     pub root: usize,
     #[serde(rename = "blockedBy")]
@@ -842,6 +851,7 @@ pub enum Event {
     },
     SelectTheme,
     SelectProductIconTheme,
+    ExtensionRuntime(ExtensionRuntime),
     Ready {
         #[serde(default)]
         icons: Vec<ContributedIcon>,

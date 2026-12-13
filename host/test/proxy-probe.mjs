@@ -11,7 +11,9 @@ registerHooks({
     const loaded = next(url, context);
     if (url !== bundle.href) return loaded;
     const source = Buffer.from(loaded.source).toString();
-    const marker = 'this._proxy = extHostRpc.getProxy(MainContext.' + actor + ');';
+    const marker = actor === 'MainThreadExtensionService'
+      ? 'this._mainThreadExtensionsProxy = this._extHostContext.getProxy(MainContext.MainThreadExtensionService);'
+      : 'this._proxy = extHostRpc.getProxy(MainContext.' + actor + ');';
     if (source.split(marker).length !== 2) throw new Error('Review the bundled ' + actor + ' proxy');
     return { ...loaded, source: source.replace(marker, 'globalThis.testProxy = ' + marker) };
   },

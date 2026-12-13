@@ -29,6 +29,7 @@ import { createDataChannels } from './data-channels.mjs';
 import { createDiff } from './diff.mjs';
 import { createDocumentDiff } from './structural-diff.mjs';
 import { setup } from './extensions.mjs';
+import { createExtensionRuntime } from './extension-runtime.mjs';
 import { createLocalization } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
@@ -102,6 +103,7 @@ const rpc = new RPCProtocol({
 }, null, null);
 const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
+const runtime = createExtensionRuntime({ extensions: init.extensions.allExtensions, ext, request, send, report });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send);
@@ -301,6 +303,7 @@ function editorLayout(layout) {
 }
 
 async function execute(id, args = [], current) {
+  if (runtime.commands.has(id)) return runtime.commands.get(id)();
   if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
   if (outputCommands.has(id)) return send({ type: 'outputChannel', op: outputCommands.get(id) });
   if (id === 'workbench.action.editor.nextChange' || id === 'workbench.action.editor.previousChange') {
@@ -434,7 +437,6 @@ async function execute(id, args = [], current) {
 }
 
 const search = createSearch({ workspace: init.workspace, configuration, docs, ext });
-const extensionError = (id, error) => report(new Error(`${id.value}: ${error.message}`));
 const services = {
   ...docs.services, ...ui.services,
   MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
@@ -454,7 +456,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, ...runtime.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
@@ -482,11 +484,7 @@ const services = {
     $resolveProxy: () => undefined,
     $loadCertificates: () => [],
   },
-  MainThreadExtensionService: {
-    $getExtension: id => init.extensions.allExtensions.find(e => e.identifier.value.toLowerCase() === id.toLowerCase()),
-    $onExtensionActivationError: extensionError, $onExtensionRuntimeError: extensionError,
-    $setPerformanceMarks() {}, $onWillActivateExtension() {}, $onDidActivateExtension() {},
-  },
+  MainThreadExtensionService: runtime.service,
   MainThreadConsole: { $logExtensionHostMessage: event => { log(event.arguments); } },
   MainThreadErrors: { $onUnexpectedError: report },
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },

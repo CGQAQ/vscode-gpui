@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.243.0
+
+Track extension activation, origin, timings and failures in Extension Info and the Running Extensions command. Show local startup marks and resolve browser entry points through the pinned URI mapper before checking the package boundary.
+
 ## 0.242.0
 
 Apply ordered workspace edit sequences as one validated transaction. Honor undo boundaries across calls, line-ending conversions and drafts edited before their first display.

@@ -569,7 +569,9 @@ pub(crate) fn run(cx: &mut App) {
         fs::create_dir_all(root.join(".vscode")).unwrap();
         fs::write(root.join(".vscode/settings.json"), r#"{"files.eol":"\n"}"#).unwrap();
     }
-    if std::env::var_os("CODE_GPUI_UNTITLED_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_UNTITLED_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_EXTENSION_RUNTIME_PROBE").is_some()
+    {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/untitled-fixture")];
     }
@@ -1103,6 +1105,40 @@ async fn exercise(
     draw(cx, "");
     if std::env::var_os("CODE_GPUI_EDIT_SEQUENCE_PROBE").is_some() {
         edit_sequence_probe::exercise(&view, key, cx).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_RUNTIME_PROBE").is_some() {
+        let id = "gpui.untitled-test";
+        wait_until!(view, cx, |app: &Workbench, _: &App| app.is_loaded(id));
+        view.read_with(cx, |app, _| {
+            assert!(!app.extension_runtime.contains_key(id));
+            app.send(json!({"type":"command","id":"test.untitled","args":["create",{}]}));
+        });
+        wait_until!(view, cx, |app: &Workbench, _: &App| app
+            .extension_runtime
+            .get(id)
+            .is_some_and(|r| r.status == "Active"
+                && r.total.is_some()
+                && r.event.as_deref() == Some("onCommand:test.untitled")));
+        let command = |cx: &mut gpui::AsyncApp, command| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| app.command(&Cmd(command), w, cx))
+                .unwrap();
+        };
+        command(cx, "workbench.action.showRuntimeExtensions");
+        wait_until!(view, cx, |app: &Workbench, _: &App| matches!(&app.picker,
+            Some(Picker::Extension{items:Some(items), ..}) if items.iter().any(|r| r.description.as_deref() == Some(id))));
+        key(cx, "enter");
+        wait_until!(view, cx, |app: &Workbench, _: &App| matches!(&app.picker,
+            Some(Picker::Extension{items:Some(items), ..}) if items.iter().any(|r| r.label == "Code loading")));
+        key(cx, "escape");
+        command(cx, "perfview.show");
+        wait_until!(view, cx, |app: &Workbench, _: &App| matches!(&app.picker,
+            Some(Picker::Extension{items:Some(items), ..}) if items.iter().any(|r| r.label == "code/extHost/ready")));
+        key(cx, "escape");
+        println!(
+            "Verified extension activation, the running extensions picker and host startup timings."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_UNTITLED_PROBE").is_some() {
