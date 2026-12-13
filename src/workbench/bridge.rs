@@ -961,6 +961,14 @@ impl Workbench {
             }
             Event::HierarchyCommand { id } => self.hierarchy_command(&id, window, cx),
             Event::ReopenClosedEditor => self.reopen_closed(window, cx),
+            Event::LayoutCommand { request_id, id } => {
+                if id == centered::TOGGLE {
+                    self.command(&Cmd(centered::TOGGLE), window, cx);
+                    self.reply(request_id, true, Value::Null);
+                } else {
+                    self.reply(request_id, false, json!("Unknown layout command."));
+                }
+            }
             Event::RenderWhitespace { request_id, id } => match self.set_whitespace(&id, cx) {
                 Ok(()) => self.reply(request_id,true,Value::Null),
                 Err(e) => self.reply(request_id,false,json!(format!("{e:#}"))),

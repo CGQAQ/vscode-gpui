@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.209.0
+
+Toggle Centered Layout from View, the Command Palette or extensions. Drag either margin, hold Alt to move one side or double-click to reset. Save sizing with the workspace and automatically reclaim space for editor columns and side-by-side diffs.
+
 ## 0.208.0
 
 Draw indentation guides and highlight the active scope in local and provider-backed text editors. Respect tab stops, per-document indentation, blank lines, folded ranges and language overrides. Read guide settings in extensions and use up to six pairs of theme colors.

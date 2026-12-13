@@ -350,6 +350,12 @@ Click **Spaces** or **Tab Size** in the status bar to change how the current fil
 
 The editor detects indentation when opening a file. Set `editor.detectIndentation` to false to use your configured defaults. **Detect Indentation from Content** runs detection again on the current buffer.
 
+## Center the editor
+
+Choose **View → Toggle Centered Layout** to give your editor margins. Drag either edge to resize both sides, hold **Option** on macOS or **Alt** on Windows to adjust one side, and double-click an edge to reset. The workspace remembers the layout and sizing. Sidebars and the bottom panel keep their own sizes.
+
+Enable **Centered Layout Fixed Width** to keep a target width as the window changes. It starts at 900 pixels and shrinks to fit smaller windows. **Centered Layout Auto Resize** temporarily removes the margins for side-by-side groups and diff editors. Turn it off to keep the margins there too.
+
 ## Work in editor groups
 
 Hold **Ctrl** and press **Tab** to move through recently used editors in the active group. **Ctrl+Shift+Tab** moves the other way. Release **Ctrl** to switch or press **Escape** to cancel. To move by tab position, use **⌘⌥←** and **⌘⌥→** on macOS or **Ctrl+Page Up** and **Ctrl+Page Down** on Windows.

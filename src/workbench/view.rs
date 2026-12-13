@@ -1372,10 +1372,71 @@ impl Workbench {
             f32::from(size.width) - left - right,
             f32::from(size.height) - 35. - 22. - panel,
         ];
-        if !self.groups.split() {
-            return self.group_view(0, extent[0], focus, cx);
+        let content = |x, width, cx: &mut Context<Self>| {
+            if !self.groups.split() {
+                self.group_view(0, width, focus, cx)
+            } else {
+                self.layout_view(
+                    &self.groups.layout,
+                    0,
+                    [x, 35.],
+                    [width, extent[1]],
+                    focus,
+                    cx,
+                )
+            }
+        };
+        let Some(widths) = self.centered_widths(extent[0]) else {
+            return content(left, extent[0], cx);
+        };
+        let colors = theme::palette(cx);
+        let mut area = row()
+            .relative()
+            .items_stretch()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .bg(rgb(colors.editor))
+            .child(div().flex_shrink_0().w(px(widths.left)))
+            .child(content(left + widths.left, widths.editor, cx))
+            .child(div().flex_shrink_0().w(px(widths.right)));
+        for (side, x) in [
+            (centered::Side::Left, widths.left),
+            (centered::Side::Right, widths.left + widths.editor),
+        ] {
+            area = area.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(x - 2.))
+                    .w(px(5.))
+                    .cursor_col_resize()
+                    .occlude()
+                    .children(webview_cutout(cx))
+                    .hover(|s| s.bg(rgb(colors.accent)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                            if event.click_count == 2 {
+                                this.centered.state = Default::default();
+                                this.resizing = None;
+                            } else {
+                                this.resizing = Some(Resize::Center(centered::Drag::new(
+                                    side,
+                                    widths,
+                                    f32::from(event.position.x),
+                                    event.modifiers.alt,
+                                )));
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ),
+            );
         }
-        self.layout_view(&self.groups.layout, 0, [left, 35.], extent, focus, cx)
+        area
     }
 
     fn layout_view(
@@ -2892,6 +2953,14 @@ impl Render for Workbench {
                         return;
                     }
                     match side {
+                        Resize::Center(mut drag) => {
+                            this.centered.state = drag.update(
+                                f32::from(e.position.x),
+                                this.groups.layout.minimum()[0],
+                                e.modifiers.alt,
+                            );
+                            this.resizing = Some(Resize::Center(drag));
+                        }
                         Resize::Terminal {
                             left,
                             right,
@@ -2940,7 +3009,11 @@ impl Render for Workbench {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.resizing = None),
+                cx.listener(|this, _, _, cx| {
+                    if matches!(this.resizing.take(), Some(Resize::Center(_))) {
+                        cx.notify();
+                    }
+                }),
             )
             .child(self.titlebar(cx))
             .child(

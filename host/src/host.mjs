@@ -213,6 +213,7 @@ const editorPickers = new Set([
   'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup',
 ]);
 const editorZoom = new Set(['editor.action.fontZoomIn', 'editor.action.fontZoomOut', 'editor.action.fontZoomReset']);
+const layoutCommands = new Set(['workbench.action.toggleCenteredLayout']);
 const whitespaceCommands = new Set([
   'editor.action.toggleRenderWhitespace',
   ...['none', 'boundary', 'selection', 'trailing', 'all'].map(mode => 'editor.action.renderWhitespace.' + mode),
@@ -305,6 +306,11 @@ async function execute(id, args = [], current) {
   if (id === 'workbench.action.selectTheme') return send({ type: 'selectTheme' });
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
   if (id === 'workbench.action.toggleAuxiliaryBar') return send({ type: 'secondaryBar' });
+  if (layoutCommands.has(id)) {
+    const { ok, value } = await request({ type: 'layoutCommand', id });
+    if (!ok) throw new Error(typeof value === 'string' && value ? value : 'Could not change the workbench layout.');
+    return;
+  }
   // ExtHostQuickOpen sends a single [options] tuple as the command argument.
   if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(init.workspace, request, args[0]?.[0]);
   if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args, current);
@@ -373,7 +379,7 @@ const services = {
       'editor.action.pasteAs', 'editor.action.pasteAsText',
       ...lineCommands, 'tab', 'workbench.action.quickOpen',
       ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
-      'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
+      'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', ...layoutCommands, 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],
     $fireCommandActivationEvent: id => activate('onCommand:' + id),
     $executeCommand: (id, args) => execute(id, args?.value ?? args),

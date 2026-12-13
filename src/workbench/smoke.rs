@@ -611,6 +611,11 @@ pub(crate) fn run(cx: &mut App) {
         .unwrap();
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_CENTERED_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-options-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_GUIDES_PROBE").is_some() {
         fs::write(
             &file,
@@ -967,6 +972,108 @@ async fn exercise(
     draw(cx, "");
     if std::env::var_os("CODE_GPUI_GUIDES_PROBE").is_some() {
         guides_probe::run(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CENTERED_PROBE").is_some() {
+        wait_for!(|a: &Workbench, _: &App| a.is_loaded("gpui-test.editor-options"));
+        let command = |cx: &mut gpui::AsyncApp, id| {
+            view.downgrade()
+                .update_in(cx, |a, w, cx| a.command(&Cmd(id), w, cx))
+                .unwrap();
+        };
+        let editor = view.read_with(cx, |a, _| a.tabs[a.active].editor().unwrap().clone());
+        let bounds = |cx: &mut gpui::AsyncApp, id: &str| {
+            draw(cx, "");
+            draw(cx, id);
+            let b = editor.read_with(cx, |s, _| s.input_bounds());
+            (f32::from(b.left()), f32::from(b.right()))
+        };
+        let check =
+            |v: f32, target: f32| assert!((v - target).abs() < 1.5, "{v} expected {target}");
+        let (left, right) = bounds(cx, "");
+        view.read_with(cx, |a, _| {
+            a.send(json!({"type":"command","id":"test.options","args":[null,centered::TOGGLE]}))
+        });
+        wait_for!(|a: &Workbench, _: &App| a.centered.enabled);
+        view.update(cx, |a, cx| {
+            a.toast = None;
+            cx.notify()
+        });
+        let start = bounds(cx, "centered");
+        check(start.0 - left, 168.);
+        check(right - start.1, 168.);
+        drag(cx, 468., 215., 498., 215.);
+        let moved = bounds(cx, "centered-drag");
+        check(moved.0 - start.0, 30.);
+        check(start.1 - moved.1, 30.);
+        // The drag helper first moves 8px normally, then switches to Alt.
+        drag_with(
+            cx,
+            982.,
+            215.,
+            1015.,
+            215.,
+            gpui::Modifiers {
+                alt: true,
+                ..Default::default()
+            },
+        );
+        let asym = bounds(cx, "centered-asymmetric");
+        check(asym.0 - moved.0, -8.);
+        check(asym.1 - moved.1, 33.);
+        command(cx, centered::TOGGLE);
+        check(bounds(cx, "").0, left);
+        command(cx, centered::TOGGLE);
+        check(bounds(cx, "").0, asym.0);
+        click_count(cx, 1015., 215., 2);
+        check(bounds(cx, "").0, start.0);
+        view.update(cx, |a, cx| {
+            a.set_preference(
+                true,
+                "workbench.editor.centeredLayoutFixedWidth",
+                json!(true),
+                cx,
+            )
+        });
+        let fixed = bounds(cx, "centered-fixed");
+        check(fixed.0 - left, 60.);
+        check(right - fixed.1, 60.);
+        view.update(cx, |a, cx| {
+            a.set_preference(
+                true,
+                "workbench.editor.centeredLayoutFixedWidth",
+                json!(false),
+                cx,
+            )
+        });
+        command(cx, "split");
+        let columns = bounds(cx, "centered-columns");
+        check(columns.0, left);
+        // Compare input edges, which exclude the editor padding.
+        check(columns.1, right - 440.);
+        command(cx, "group.toggleLayout");
+        check(bounds(cx, "centered-stacked").0, start.0);
+        command(cx, "group.toggleLayout");
+        view.update(cx, |a, cx| {
+            a.set_preference(
+                true,
+                "workbench.editor.centeredLayoutAutoResize",
+                json!(false),
+                cx,
+            )
+        });
+        check(bounds(cx, "centered-split").0, start.0);
+        drag(cx, 740., 215., 710., 215.);
+        view.read_with(cx, |a, _| check(a.groups.layout.root().1 * 544., 242.));
+        command(cx, "group.first");
+        command(cx, "group.join");
+        command(cx, centered::TOGGLE);
+        let restored = bounds(cx, "centered-off");
+        check(restored.0, left);
+        check(restored.1, right);
+        println!(
+            "Verified centered layout via extension, both sashes, Alt drag, reset, fixed width, auto-resize and nested split coordinates."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_INDENT_GUIDES_PROBE").is_some() {

@@ -256,6 +256,8 @@ export function setup(workspace, roots, report) {
   }
   const defaults = Object.create(null);
   defaults['workbench.productIconTheme'] = 'Default';
+  defaults['workbench.editor.centeredLayoutAutoResize'] = true;
+  defaults['workbench.editor.centeredLayoutFixedWidth'] = false;
   defaults['editor.comments.insertSpace'] = true;
   defaults['editor.comments.ignoreEmptyLines'] = true;
   defaults['editor.detectIndentation'] = true;

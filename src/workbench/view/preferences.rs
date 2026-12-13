@@ -46,6 +46,18 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "workbench.editor.centeredLayoutAutoResize",
+        title: "Workbench · Centered Layout Auto Resize",
+        help: "Use the full editor area for side-by-side groups and diff editors.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "workbench.editor.centeredLayoutFixedWidth",
+        title: "Workbench · Centered Layout Fixed Width",
+        help: "Keep the editor width when resizing the window in Centered Layout.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "editor.guides.indentation",
         title: "Editor · Guides · Indentation",
         help: "Draw a vertical guide at each indentation level.",

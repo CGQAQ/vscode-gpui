@@ -1163,6 +1163,10 @@ pub enum Event {
     },
     ShowAllSymbols,
     ReopenClosedEditor,
+    LayoutCommand {
+        request_id: u64,
+        id: String,
+    },
     RenderWhitespace {
         request_id: u64,
         id: String,

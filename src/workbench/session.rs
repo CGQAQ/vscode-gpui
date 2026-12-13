@@ -101,6 +101,8 @@ struct Snapshot {
     closed_editors: reopen::History,
     sidebar: bool,
     primary_width: f32,
+    #[serde(default)]
+    centered: centered::Mode,
     secondary_width: f32,
     panel_height: f32,
     wrap: bool,
@@ -376,6 +378,7 @@ impl Workbench {
                 .collect(),
             sidebar: self.sidebar_visible,
             primary_width: self.sidebar_width,
+            centered: self.centered,
             secondary_width: self.secondary.width,
             panel_height: self.bottom_height,
             wrap: self.wrap,
@@ -391,6 +394,7 @@ impl Workbench {
         self.debug.exception_settings = state.exception_settings;
         self.closed_editors = state.closed_editors;
         self.sidebar_visible = state.sidebar;
+        self.centered = state.centered;
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
         self.bottom_height = state.panel_height.clamp(80., 1200.);
@@ -702,6 +706,13 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         app.group_command("split", w, cx);
         app.groups.layout.resize(2, 0.42);
         app.sidebar_width = 290.;
+        app.centered.enabled = true;
+        app.centered.state = centered::Widths {
+            left: 120.,
+            editor: 660.,
+            right: 220.,
+        }
+        .remember();
         app.groups.layout.resize(1, 0.6);
         app.debug.restore_watches(vec!["count".into()]);
         app.debug
@@ -744,6 +755,9 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         };
         assert_eq!(children[1].root(), (false, 0.42));
         assert_eq!(app.sidebar_width, 290.);
+        assert!(app.centered.enabled);
+        assert_eq!(app.centered.state.layout(1000., 190., false).right, 220.);
+        assert!(app.centered_widths(1000.).is_none());
         assert_eq!(app.groups.layout.root(), (true, 0.6));
         assert_eq!(app.debug.watches[0].name, "count");
         assert_eq!(app.debug.exception_settings[0].debug_type, "inline");
@@ -953,6 +967,7 @@ mod tests {
             closed_editors: Default::default(),
             sidebar: true,
             primary_width: 280.,
+            centered: Default::default(),
             secondary_width: 390.,
             panel_height: 100.,
             wrap: true,

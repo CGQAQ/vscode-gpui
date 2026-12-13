@@ -75,6 +75,8 @@ Read scoped `editor.rulers` and `editor.renderWhitespace` through workspace conf
 
 Read `indentation` and `highlightActiveIndentation` with `workspace.getConfiguration("editor.guides", document)`. Both default to true. Changes to editor tab and indent sizes update the native guides.
 
+Run `workbench.action.toggleCenteredLayout` to center the editor area and focus its active group. Read `workbench.editor.centeredLayoutAutoResize` and `workbench.editor.centeredLayoutFixedWidth` from configuration. User keybindings can test `isCenteredLayout` while the layout is enabled.
+
 Local editors honor per-file indentation. Changing tabSize, insertSpaces or indentSize updates the document and notifies onDidChangeTextEditorOptions listeners. File-specific settings feed formatters and folding. These indentation options do not change the user or workspace configuration.
 
 The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extensionHostMain.ts) with a second upstream RPC endpoint in the same process. Both sides share one version of the [private protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Build adapters select the browser entry loader and route output to the workbench. Webview resources use `vscode-resource://local/…` on macOS and `https://vscode-resource.local/…` on Windows. Wry intercepts the Windows origin locally. Use `webview.asWebviewUri` and `webview.cspSource` so that URLs and content security policies match on both platforms. Windows webviews accept local drive paths and exclude UNC shares. The upstream API surface is broader than the services implemented by this workbench.

@@ -1,5 +1,6 @@
 mod activity;
 mod bridge;
+mod centered;
 mod chat;
 mod completions;
 mod custom;
@@ -562,6 +563,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
     ("panel", "View: Toggle Panel", "cmd-j"),
+    (centered::TOGGLE, "View: Toggle Centered Layout", ""),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
     (
         "editor.action.toggleRenderWhitespace",
@@ -915,6 +917,7 @@ enum Bottom {
 
 #[derive(Clone, Copy)]
 enum Resize {
+    Center(centered::Drag),
     DebugToolbar {
         offset_x: f32,
         offset_y: f32,
@@ -1031,6 +1034,7 @@ pub struct Workbench {
     sidebar: Sidebar,
     sidebar_visible: bool,
     sidebar_width: f32,
+    centered: centered::Mode,
     expanded: bool,
     bottom: Bottom,
     bottom_visible: bool,
@@ -1168,6 +1172,7 @@ impl Workbench {
             sidebar: Sidebar::Explorer,
             sidebar_visible: true,
             sidebar_width: 252.,
+            centered: Default::default(),
             expanded: true,
             bottom: Bottom::Terminal,
             bottom_visible: false,
@@ -1614,6 +1619,11 @@ impl Workbench {
                         cx,
                     );
                 }
+            }
+            centered::TOGGLE => {
+                self.resizing = None;
+                self.centered.enabled = !self.centered.enabled;
+                self.focus_editor(window, cx);
             }
             "wrap" => {
                 self.wrap = !self.wrap;

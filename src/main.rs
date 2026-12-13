@@ -350,6 +350,10 @@ fn main() -> Result<()> {
                     item("Toggle Secondary Side Bar", "secondary"),
                     item("Chat", "workbench.action.chat.open"),
                     item("Toggle Panel", "panel"),
+                    item(
+                        "Toggle Centered Layout",
+                        "workbench.action.toggleCenteredLayout",
+                    ),
                     item("Word Wrap", "wrap"),
                     MenuItem::submenu(Menu::new("Render Whitespace").items([
                         item("None", "editor.action.renderWhitespace.none"),

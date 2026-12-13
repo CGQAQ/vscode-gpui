@@ -31,6 +31,38 @@ test('extensions discover and execute font zoom commands without modifying confi
   await h.stop();
 });
 
+test('extensions discover centered layout, read its settings and await the native toggle', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    'workbench.editor.centeredLayoutAutoResize': false,
+    'workbench.editor.centeredLayoutFixedWidth': true,
+  }));
+  const h = await run(t, p, async () => {
+    const id = 'workbench.action.toggleCenteredLayout';
+    const settings = v.workspace.getConfiguration('workbench.editor');
+    const names = ['centeredLayoutAutoResize', 'centeredLayoutFixedWidth'];
+    const available = (await v.commands.getCommands(true)).includes(id);
+    const defaults = names.map(name => settings.inspect(name).defaultValue);
+    const configured = names.map(name => settings.get(name));
+    await v.window.showInformationMessage(JSON.stringify({ available, defaults, configured }));
+    const results = [];
+    for (let i = 0; i < 2; i++) {
+      try { results.push((await v.commands.executeCommand(id)) === undefined); }
+      catch (error) { results.push(error.message); }
+    }
+    await v.window.showInformationMessage(JSON.stringify(results));
+  });
+  assert.deepEqual(await h.message(), { available: true, defaults: [true, false], configured: [false, true] });
+  for (const error of [null, 'Layout unavailable']) {
+    const request = await h.next('layoutCommand');
+    assert.equal(request.id, 'workbench.action.toggleCenteredLayout');
+    h.result(request, error, !error);
+  }
+  assert.deepEqual(await h.message(), [true, 'Layout unavailable']);
+  await h.stop();
+});
+
 test('whitespace commands await native settings writes and propagate failed updates', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('editor');
