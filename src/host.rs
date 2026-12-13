@@ -388,6 +388,18 @@ pub struct Preference {
     pub maximum: Option<f64>,
     pub min_length: Option<f64>,
     pub max_length: Option<f64>,
+    pub collection: Option<Box<PreferenceCollection>>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PreferenceCollection {
+    pub fields: Vec<Preference>,
+    pub entry: Option<Preference>,
+    pub required: Vec<String>,
+    pub min_count: usize,
+    pub max_count: Option<usize>,
+    pub unique: bool,
 }
 
 #[derive(Debug, Deserialize)]

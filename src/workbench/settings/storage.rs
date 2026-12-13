@@ -2,6 +2,58 @@
 //! property edit must not rewrite sibling entries, comments or other scopes.
 use super::*;
 
+// Preserve opaque siblings, comments and ordering when a map is edited.
+// Avoid reassigning comments to different entries when a list changes length.
+fn replace_value(raw: &str, before: &Value, after: &Value) -> Result<String> {
+    if let (Some(old), Some(new)) = (before.as_object(), after.as_object()) {
+        let mut result = raw.to_owned();
+        for (name, was) in old {
+            if new.get(name) != Some(was) {
+                result = change(&result, &[name], new.get(name))?;
+            }
+        }
+        for (name, value) in new {
+            if !old.contains_key(name) {
+                result = change(&result, &[name], Some(value))?;
+            }
+        }
+        ensure!(
+            jsonc(&result)? == *after,
+            "Could not update this object safely."
+        );
+        return Ok(result);
+    }
+    if let (Some(old), Some(new)) = (before.as_array(), after.as_array()) {
+        let plain = stripped(raw)?;
+        if old.len() == new.len() {
+            let mut next = String::new();
+            let mut last = 0;
+            for (was, value) in old.iter().zip(new) {
+                let start = crate::jsonc::skip(&plain, crate::jsonc::skip(&plain, last) + 1);
+                let end = crate::jsonc::end(&plain, start)?;
+                next.push_str(&raw[last..start]);
+                if was == value {
+                    next.push_str(&raw[start..end]);
+                } else {
+                    next.push_str(&value.to_string());
+                }
+                last = end;
+            }
+            next.push_str(&raw[last..]);
+            ensure!(
+                jsonc(&next)? == *after,
+                "Could not update this list safely."
+            );
+            return Ok(next);
+        }
+        ensure!(
+            !raw.bytes().zip(plain).any(|(a, b)| a == b'/' && b == b' '),
+            "Use Open JSON to add or remove entries in a commented list."
+        );
+    }
+    Ok(after.to_string())
+}
+
 pub(super) fn change(raw: &str, keys: &[&str], value: Option<&Value>) -> Result<String> {
     if let Some(rest) = raw.strip_prefix('\u{feff}') {
         return Ok(format!("\u{feff}{}", change(rest, keys, value)?));
@@ -72,6 +124,23 @@ pub(super) fn change(raw: &str, keys: &[&str], value: Option<&Value>) -> Result<
     let mut result = raw.to_string();
     if let Some((start, span, separator)) = found {
         if rest.is_empty() && value.is_none() {
+            // Removing the final map override removes its parent. Check the
+            // member in the original JSONC first, since parsing can collapse
+            // duplicate property names and erase comments.
+            if let Some(map) = object[*key].as_object()
+                && map.len() == 1
+                && let Some((name, entry)) = map.iter().next()
+            {
+                let member = &raw[span.clone()];
+                change(member, &[name], Some(entry))?;
+                ensure!(
+                    !member
+                        .bytes()
+                        .zip(stripped(member)?)
+                        .any(|(a, b)| a == b'/' && b == b' '),
+                    "Use Open JSON to remove the last entry in a commented map."
+                );
+            }
             object.remove(*key);
             if let Some(comma) = separator.filter(|&pos| pos >= span.end) {
                 result.remove(comma);
@@ -82,7 +151,7 @@ pub(super) fn change(raw: &str, keys: &[&str], value: Option<&Value>) -> Result<
             }
         } else {
             let text = if rest.is_empty() {
-                value.unwrap().to_string()
+                replace_value(&raw[span.clone()], &object[*key], value.unwrap())?
             } else {
                 change(&raw[span.clone()], rest, value)?
             };
@@ -260,6 +329,40 @@ impl Scope {
         Ok(path)
     }
 
+    /// Read only the layers that contribute to a draft at this scope.
+    pub(super) fn current(
+        &self,
+        project: &workspace::Project,
+        profile: &Path,
+        dirty: impl Fn(&Path) -> bool,
+    ) -> Result<Settings> {
+        let load = |scope: &Scope| -> Result<Value> {
+            let path = scope.path(project, profile)?;
+            ensure!(!path.is_symlink(), "Cannot edit linked settings.");
+            ensure!(
+                !dirty(&path),
+                "Save or revert edits to inherited settings first."
+            );
+            let mut data = read(&path, json!({}))?;
+            if scope == &Self::Workspace && project.file.is_some() {
+                data = data.get("settings").cloned().unwrap_or_else(|| json!({}));
+            }
+            ensure!(data.is_object(), "Settings must be an object.");
+            Ok(data)
+        };
+        let mut settings = Settings {
+            user: load(&Self::User)?,
+            ..Default::default()
+        };
+        if self != &Self::User && (!project.multi() || project.file.is_some()) {
+            settings.workspace = load(&Self::Workspace)?;
+        }
+        if let Self::Folder(folder) = self {
+            settings.folders.push((folder.clone(), load(self)?));
+        }
+        Ok(settings)
+    }
+
     pub(super) fn save(
         &self,
         path: &Path,
@@ -341,6 +444,47 @@ impl Scope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collections_preserve_comments_order_and_unrecognized_fields() -> Result<()> {
+        let raw = r#"{ "layout": { "width" : 8, /* keep */ "private": {"a":1,}, "visible":true, },
+            "colors": [ "red", /* first */ "🦀", ], }"#;
+        let changed = change(
+            raw,
+            &["layout"],
+            Some(&json!({"width":9,"private":{"a":1},"compact":true})),
+        )?;
+        assert!(changed.contains(r#""width" : 9, /* keep */ "private": {"a":1,}"#));
+        assert!(!changed.contains("visible"));
+        let next = change(&changed, &["colors"], Some(&json!(["red", "green"])))?;
+        assert_eq!(next, changed.replace("🦀", "green"));
+        assert!(change(&changed, &["colors"], Some(&json!(["red"]))).is_err());
+        assert!(change(r#"{"map":{"a":1,"a":2}}"#, &["map"], Some(&json!({"a":3}))).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn final_map_removal_rejects_duplicate_members_and_comments_before_writing() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("settings.json");
+        for raw in [
+            r#"{"demo.map":{"a":1,"a":2}}"#,
+            r#"{"demo.map":{/* keep */ "a":2}}"#,
+        ] {
+            fs::write(&path, raw)?;
+            assert!(
+                Scope::User
+                    .save(&path, false, "", "demo.map", Some(&json!({"a":2})), None)
+                    .is_err()
+            );
+            assert_eq!(fs::read_to_string(&path)?, raw);
+        }
+        assert_eq!(
+            change(r#"{"demo.map":{"a":2}}"#, &["demo.map"], None)?,
+            "{}"
+        );
+        Ok(())
+    }
 
     #[test]
     fn language_edits_preserve_comments_crlf_and_workspace_metadata() -> Result<()> {

@@ -1594,8 +1594,13 @@ async fn exercise(
             .output
             .iter()
             .any(|line| line.contains("Fixture width 8")));
+        settings::probe::collections(&view, cx, draw, key);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("green,blue · em 4")));
         println!(
-            "Verified contributed settings, live single and combined language overrides, validation, inheritance and reset."
+            "Verified contributed settings, lists, objects, exclusion maps, language overrides, validation, inheritance and reset."
         );
         return;
     }

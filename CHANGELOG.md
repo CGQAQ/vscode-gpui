@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.328.0
+
+Edit typed lists, properties and exclusion maps in Settings. Stage changes, validate against the contributed schema and preserve inherited values and untouched keys. Reject stale, untrusted or conflicting edits. Keep JSON available for unsupported constraints and lists whose comments would be lost during resizing.
+
 ## 0.327.0
 
 Add a repeatable native desktop verifier for ten workbench areas with isolated profiles, strict completion checks and a JSON report for each platform.

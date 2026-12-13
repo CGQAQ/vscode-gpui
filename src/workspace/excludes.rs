@@ -95,6 +95,26 @@ impl Default for Excludes {
 }
 
 impl Excludes {
+    pub(crate) fn defaults(search: bool) -> Value {
+        let defaults = Config::merged(std::iter::empty());
+        Value::Object(if search {
+            defaults.search
+        } else {
+            defaults.files
+        })
+    }
+
+    pub(crate) fn valid_pattern(input: &str) -> bool {
+        let key = input.trim_end_matches('/');
+        let name = if let Some(exception) = key.strip_prefix('!') {
+            exception.trim().trim_start_matches("./")
+        } else {
+            let name = key.strip_prefix("./").unwrap_or(key);
+            name.strip_suffix("/**").unwrap_or(name)
+        };
+        !name.split('/').any(|p| p == "..") && pattern(name).is_some()
+    }
+
     /// Keep one immutable snapshot for in-flight walks. Unrelated preferences
     /// must not discard a live search or reopen a cancelled Search Editor.
     pub fn update(

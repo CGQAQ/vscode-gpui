@@ -1,12 +1,94 @@
-// The Settings UI receives presentation metadata only, never application
-// settings values or executable Markdown. Discard unsupported constraints
-// from the wire but keep these properties available via Open JSON.
+// Only bounded presentation metadata and schema defaults go to the Settings
+// editor. Current values come from the native reader for the selected scope.
 const groups = value => Array.isArray(value) ? value : value ? [value] : [];
 const scopes = new Set(['application', 'machine', 'window', 'resource', 'machine-overridable', 'language-overridable']);
 const types = new Set(['string', 'integer', 'number', 'boolean']);
 const plain = value => typeof value === 'string' ? value : '';
-const sensitive = /password|credential|secret|token|api[._-]?key|private[._-]?key|authorization|connection[._-]?string/i;
+const sensitive = /password|passwd|passcode|passphrase|credential|secret|token|apikey|privatekey|signingkey|bearer|authorization|connectionstring|accesskey|cookie|headers/i;
 const excluded = /^(?:chat|copilot|github\.copilot|telemetry|http|security|workbench\.trust)(?:\.|$)/i;
+const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
+const safe = name => typeof name === 'string' && !!name && name.length <= 256 && !/[\x00-\x1f\x7f]/.test(name)
+  && !sensitive.test(name.replace(/[^a-z0-9]/gi, '')) && !/(?:^|[^a-z0-9])(?:auth|pwd|jwt)(?:$|[^a-z0-9])/i.test(name)
+  && !name.split('.').some(k => ['__proto__', 'constructor', 'prototype'].includes(k));
+const hidden = schema => !object(schema) || schema.included === false || schema.secret || schema.sensitive ||
+  schema.writeOnly || schema.format === 'password';
+const unsupported = schema => [
+  'pattern', 'format', 'anyOf', 'oneOf', 'allOf', 'not', 'multipleOf', 'exclusiveMinimum', 'exclusiveMaximum',
+  'const', '$ref', 'editPresentation', 'if', 'then', 'else', 'patternProperties', 'propertyNames', 'dependencies',
+  'dependentSchemas', 'dependentRequired', 'unevaluatedProperties', 'contains', 'prefixItems', 'additionalItems', 'readOnly',
+].some(k => Object.hasOwn(schema, k));
+const count = n => n === undefined || (Number.isSafeInteger(n) && n >= 0 && n <= 2147483647);
+const valid = (field, value) => {
+  if (field.kind === 'string') {
+    if (typeof value !== 'string' || value.length < (field.minLength ?? 0) ||
+        value.length > (field.maxLength ?? Infinity) || /[\r\n]/.test(value)) return false;
+  } else if (field.kind === 'boolean') {
+    if (typeof value !== 'boolean') return false;
+  } else if (!Number.isFinite(value) || (field.kind === 'integer' && !Number.isSafeInteger(value)) ||
+      value < (field.minimum ?? -Infinity) || value > (field.maximum ?? Infinity)) return false;
+  return !field.choices.length || field.choices.includes(value);
+};
+
+function scalar(schema, localized) {
+  if (hidden(schema) || unsupported(schema)) return;
+  const kind = schema.type ?? (Array.isArray(schema.enum) ? typeof schema.enum[0] : undefined);
+  if (!types.has(kind) || !count(schema.minLength) || !count(schema.maxLength) ||
+      [schema.minimum, schema.maximum].some(v => v !== undefined && !Number.isFinite(v)) ||
+      schema.minLength > schema.maxLength || schema.minimum > schema.maximum) return;
+  const field = { kind, choices: [] };
+  for (const name of ['minimum', 'maximum', 'minLength', 'maxLength']) {
+    if (schema[name] !== undefined) field[name] = schema[name];
+  }
+  const choices = schema.enum !== undefined ? schema.enum : (kind === 'boolean' ? [true, false] : []);
+  if (!Array.isArray(choices) || choices.length > 64 || (schema.enum !== undefined && !choices.length) ||
+      !choices.every(value => valid(field, value))) return;
+  field.choices = choices;
+  field.labels = choices.map((_, i) => localized(schema.enumItemLabels?.[i]));
+  field.descriptions = choices.map((_, i) => localized((schema.markdownEnumDescriptions ?? schema.enumDescriptions)?.[i]));
+  return field;
+}
+
+function collection(schema, value, localized) {
+  const array = schema.type === 'array';
+  if ((!array && schema.type !== 'object') || unsupported(schema) || schema.enum !== undefined) return;
+  const minCount = (array ? schema.minItems : schema.minProperties) ?? 0;
+  const maxCount = array ? schema.maxItems : schema.maxProperties;
+  if (!count(minCount) || !count(maxCount) || minCount > maxCount || minCount > 128) return;
+  const fields = [];
+  const metadata = { fields, minCount, maxCount };
+  if (array) {
+    const entry = scalar(schema.items, localized);
+    if (!entry || (schema.uniqueItems !== undefined && typeof schema.uniqueItems !== 'boolean')) return;
+    if (value !== undefined && (!Array.isArray(value) || value.length > 128 || !value.every(v => valid(entry, v)))) return;
+    metadata.entry = entry;
+    metadata.unique = !!schema.uniqueItems;
+  } else {
+    if (schema.properties !== undefined && !object(schema.properties)) return;
+    for (const [key, child] of Object.entries(schema.properties ?? {})) {
+      const field = scalar(child, localized);
+      if (fields.length >= 64 || !safe(key) || !field) return;
+      fields.push({ ...field, key, help: localized(child.markdownDescription || child.description) });
+    }
+    const extra = schema.additionalProperties;
+    if (extra !== undefined && typeof extra !== 'boolean') {
+      metadata.entry = scalar(extra, localized);
+      if (!metadata.entry) return;
+    }
+    if (!fields.length && !metadata.entry) return;
+    const required = schema.required ?? [];
+    if (!Array.isArray(required) || required.length > 64 ||
+        !required.every(key => fields.some(field => field.key === key))) return;
+    metadata.required = required;
+    if (value !== undefined) {
+      if (!object(value) || Object.keys(value).length > 128) return;
+      for (const [key, v] of Object.entries(value)) {
+        const field = fields.find(item => item.key === key) ?? metadata.entry;
+        if (!safe(key) || !field || !valid(field, v)) return;
+      }
+    }
+  }
+  return { kind: schema.type, collection: metadata, default: value };
+}
 
 export function collectSettings(extensions, defaults) {
   const keys = new Map();
@@ -15,35 +97,21 @@ export function collectSettings(extensions, defaults) {
     for (const group of groups(description.contributes?.configuration)) {
       if (!group?.properties || typeof group.properties !== 'object') continue;
       for (const [key, schema] of Object.entries(group.properties)) {
-        if (!schema || typeof schema !== 'object' || schema.included === false || schema.secret
-            || schema.format === 'password' || sensitive.test(key) || excluded.test(key)
-            || key.length > 256 || !/^[\w-]+(?:\.[\w-]+)*$/.test(key)
-            || key.split('.').some(k => ['__proto__', 'constructor', 'prototype'].includes(k))) continue;
+        if (hidden(schema) || !safe(key) || excluded.test(key) || !/^[\w-]+(?:\.[\w-]+)*$/.test(key)) continue;
         const scope = schema.scope ?? group.scope ?? 'window';
         if (!scopes.has(scope)) continue;
         const localized = value => plain(label(typeof value === 'string' ? value : plain(value?.value))).slice(0, 1024);
         const help = localized(schema.markdownDescription || schema.description);
         const title = localized(group.title) || plain(info.name).slice(0, 128) || info.id;
-        const type = schema.type;
-        const scalar = value => typeof value === type || (type === 'integer' && Number.isSafeInteger(value));
-        const enumerated = Array.isArray(schema.enum) && schema.enum.length > 0
-          && schema.enum.length <= 64 && schema.enum.every(scalar);
-        const simple = types.has(type) && (!schema.enum || enumerated)
-          && !['pattern', 'format', 'anyOf', 'oneOf', 'allOf', 'not', 'multipleOf',
-            'exclusiveMinimum', 'exclusiveMaximum', 'const', '$ref', 'editPresentation']
-            .some(k => Object.hasOwn(schema, k));
-        const kind = simple ? type : 'json';
-        const choices = enumerated && simple ? schema.enum : kind === 'boolean' && simple ? [true, false] : [];
-        const property = {
-          key, owner: info.id, title, help, scope, kind, choices,
-          labels: choices.map((_, i) => localized(schema.enumItemLabels?.[i])),
-          descriptions: choices.map((_, i) => localized((schema.markdownEnumDescriptions ?? schema.enumDescriptions)?.[i])),
-        };
-        if (simple && scalar(defaults[key])) property.default = defaults[key];
-        for (const name of ['minimum', 'maximum', 'minLength', 'maxLength']) {
-          if (Number.isFinite(schema[name])) property[name] = schema[name];
+        const simple = scalar(schema, localized);
+        const shape = simple ?? collection(schema, defaults[key], localized);
+        let property = { key, owner: info.id, title, help, scope, kind: 'json', choices: [], ...shape };
+        if (simple && valid(simple, defaults[key])) property.default = defaults[key];
+        let size = Buffer.byteLength(JSON.stringify(property));
+        if (size > 32768 && property.collection) {
+          property = { key, owner: info.id, title, help, scope, kind: 'json', choices: [] };
+          size = Buffer.byteLength(JSON.stringify(property));
         }
-        const size = Buffer.byteLength(JSON.stringify(property));
         if (size > 32768) continue;
         if (size > budget || keys.size >= 2048) return [...keys.values()];
         budget -= size;

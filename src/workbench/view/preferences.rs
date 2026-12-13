@@ -1,4 +1,5 @@
 use super::*;
+mod components;
 
 struct Setting {
     key: &'static str,
@@ -452,8 +453,18 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                 key: setting.key.into(),
                 title: setting.title.into(),
                 help: setting.help.into(),
-                default: choices.first().cloned().unwrap_or_else(|| json!({})),
-                kind: if choices.is_empty() { "json" } else { "native" }.into(),
+                default: choices.first().cloned().unwrap_or_else(|| {
+                    workspace::Excludes::defaults(setting.key == "search.exclude")
+                }),
+                kind: if choices.is_empty() {
+                    "object"
+                } else {
+                    "native"
+                }
+                .into(),
+                collection: choices
+                    .is_empty()
+                    .then(settings::collection::exclude_schema),
                 choices,
                 scope: if setting.key.starts_with("editor.") {
                     "language-overridable"
@@ -473,12 +484,30 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
 }
 
 #[test]
-fn native_settings_keep_json_objects_and_editor_choices_in_their_scopes() {
+fn native_settings_keep_exclusion_maps_and_editor_choices_in_their_scopes() {
     let rows: Vec<_> = native().collect();
     let get = |key: &str| rows.iter().find(|item| item.key == key).unwrap();
     for key in ["files.exclude", "search.exclude"] {
-        assert_eq!(get(key).kind, "json");
-        assert!(get(key).default.is_object());
+        assert_eq!(get(key).kind, "object");
+        assert_eq!(
+            get(key)
+                .collection
+                .as_ref()
+                .unwrap()
+                .entry
+                .as_ref()
+                .unwrap()
+                .kind,
+            "boolean"
+        );
+        assert_eq!(
+            get(key).default[if key == "files.exclude" {
+                "**/.git"
+            } else {
+                "**/target"
+            }],
+            true
+        );
         assert!(get(key).choices.is_empty());
         assert_eq!(get(key).scope, "resource");
     }
@@ -490,6 +519,13 @@ fn native_settings_keep_json_objects_and_editor_choices_in_their_scopes() {
 }
 
 fn label(value: &Value) -> String {
+    if value.is_object()
+        || value
+            .as_array()
+            .is_some_and(|list| !list.iter().all(Value::is_number))
+    {
+        return "Edit in JSON".into();
+    }
     let text = settings::text(value);
     match text.as_str() {
         "\n" => "LF".into(),
@@ -586,6 +622,13 @@ fn setting_row(
             format!("{}   ▾", current.as_str().unwrap_or("System Default"))
         } else if item.kind == "json" {
             "Edit in JSON".into()
+        } else if item.collection.is_some() {
+            if item.kind == "array" {
+                "Edit List…"
+            } else {
+                "Edit Properties…"
+            }
+            .into()
         } else {
             let text = item
                 .choices
@@ -617,7 +660,9 @@ fn setting_row(
             cx,
         ));
     }
-    let mut hint = if item.kind == "json" {
+    let mut hint = if item.kind == "object" {
+        "Edit individual properties and review inherited values".into()
+    } else if item.kind == "json" || item.collection.is_some() {
         format!("Source · {source}")
     } else if page.language.starts_with('[') {
         format!(
@@ -704,6 +749,11 @@ impl Workbench {
         }
         if let Some(draft) = &page.draft {
             let item = &draft.item;
+            if !page.rows.contains(item) {
+                return area
+                    .child("This setting or its schema changed. Review the setting again.")
+                    .child(button("cancel-pref", 0, "Back", Action::Cancel, false, cx));
+            }
             let mut content = col()
                 .id("preference-details")
                 .gap(px(10.))
@@ -723,7 +773,12 @@ impl Workbench {
                     draft.language
                 ))
                 .child(div().text_color(rgb(p.dim)).child(item.help.clone()));
-            if draft.language.starts_with('[')
+            if let Some(list) = &draft.collection {
+                return area.child(components::render(content, page, item, list, cx));
+            }
+            if item.collection.is_none()
+                && item.kind != "json"
+                && draft.language.starts_with('[')
                 && draft.language == page.language
                 && draft.scope == page.scope
             {
@@ -739,7 +794,9 @@ impl Workbench {
                 content = content
                     .child("Only this group will change. Single-language settings take priority.");
             }
-            if draft.reset {
+            if draft.reset && item.kind == "object" {
+                content = content.child("Remove all overrides for this setting at this scope, including any unlisted properties? Inherited properties will still apply.");
+            } else if draft.reset {
                 content=content.child("Remove this setting from the selected scope? Inherited settings will still apply.");
             } else if item.choices.is_empty() {
                 content = content.child(Input::new(&page.input).cleanable(true));
@@ -760,7 +817,7 @@ impl Workbench {
                     content = content.child(note.clone());
                 }
             }
-            if item.kind != "json" {
+            if item.kind != "json" && item.collection.is_none() {
                 content = content.child(format!("Default · {}", label(&item.default)));
             }
             return area.child(content).child(

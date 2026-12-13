@@ -15,6 +15,7 @@ pub(in crate::workbench) enum Action {
     Edit(usize),
     Reset(usize),
     Choice(usize),
+    Member(collection::Command),
     Quick(usize, usize, String, Scope, String),
     Cancel,
     Confirm,
@@ -24,6 +25,7 @@ pub(in crate::workbench) struct Draft {
     pub item: Preference,
     pub index: usize,
     pub reset: bool,
+    pub collection: Option<collection::Collection>,
     expected: Option<Value>,
     project: workspace::Project,
     pub scope: Scope,
@@ -53,7 +55,7 @@ pub(in crate::workbench) fn text(value: &Value) -> String {
     }
 }
 
-fn parsed(item: &Preference, raw: &str) -> Result<Value> {
+pub(super) fn parsed(item: &Preference, raw: &str) -> Result<Value> {
     ensure!(
         raw.len() <= 16384,
         "Use Open JSON for values longer than 16 KiB."
@@ -74,7 +76,7 @@ fn parsed(item: &Preference, raw: &str) -> Result<Value> {
                 .context("Enter a number.")?;
             let number = n.as_f64().context("Enter a finite number.")?;
             if item.kind == "integer" {
-                ensure!(n.is_i64() || n.is_u64(), "Enter a whole number.");
+                ensure!(number.fract() == 0., "Enter a whole number.");
                 ensure!(
                     number.abs() <= 9_007_199_254_740_991.,
                     "Use a safe integer."
@@ -92,7 +94,7 @@ fn parsed(item: &Preference, raw: &str) -> Result<Value> {
         _ => anyhow::bail!("Edit this value in JSON."),
     };
     ensure!(
-        item.choices.is_empty() || item.choices.contains(&value),
+        item.choices.is_empty() || item.choices.iter().any(|v| collection::same(v, &value)),
         "Choose a listed value."
     );
     Ok(value)
@@ -191,6 +193,9 @@ impl Page {
 
     pub fn focus_target(&self, cx: &App) -> FocusHandle {
         match &self.draft {
+            Some(draft) if draft.collection.as_ref().is_some_and(|c| !c.typing()) => {
+                self.focus.clone()
+            }
             Some(draft) if !draft.reset && draft.item.choices.is_empty() => {
                 self.input.focus_handle(cx)
             }
@@ -279,6 +284,24 @@ impl Workbench {
     }
 
     fn commit_preference(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        let Some(scope) = self.tabs.get(self.active).and_then(|tab| match tab {
+            Tab::Settings(page) => page.draft.as_ref().map(|draft| draft.scope.clone()),
+            _ => None,
+        }) else {
+            return Ok(());
+        };
+        // Revalidate trust and target paths before reading any inherited values.
+        let path = scope.file(self, cx)?;
+        let dirty = |path: &Path| {
+            let target = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+            self.tabs
+                .iter()
+                .any(|t| t.path() == Some(&target) && t.dirty())
+        };
+        ensure!(
+            !self.changing_files() && !dirty(&path),
+            "Save or revert your edits to the settings file first."
+        );
         let Some(Tab::Settings(page)) = self.tabs.get(self.active) else {
             return Ok(());
         };
@@ -298,6 +321,9 @@ impl Workbench {
         );
         let value = if draft.reset {
             None
+        } else if let Some(list) = &draft.collection {
+            let live = scope.current(&draft.project, &profile()?, dirty)?;
+            list.finish(item, &live, &draft.scope, &draft.language, &draft.project)?
         } else if !item.choices.is_empty() {
             let choice = item.choices.get(draft.index).context("Choose a value.")?;
             if item.owner.is_empty() {
@@ -308,20 +334,9 @@ impl Workbench {
         } else {
             Some(parsed(item, &page.input.read(cx).value())?)
         };
-        let scope = draft.scope.clone();
         let language = draft.language.clone();
         let key = item.key.clone();
         let expected = draft.expected.clone();
-        let path = scope.file(self, cx)?;
-        let target = workspace::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        ensure!(
-            !self.changing_files()
-                && !self
-                    .tabs
-                    .iter()
-                    .any(|t| t.path() == Some(&target) && t.dirty()),
-            "Save or revert your edits to the settings file first."
-        );
         ensure!(
             scope.layer(&self.settings).is_some(),
             "Settings target unavailable."
@@ -465,14 +480,35 @@ impl Workbench {
                 if !reset && item.kind == "json" {
                     return self.preference_action_inner(Action::Json, w, cx);
                 }
-                let current = text(value);
+                let collection = if !reset && item.collection.is_some() {
+                    let Ok(collection) = collection::Collection::new(
+                        &item,
+                        &self.settings,
+                        &page.scope,
+                        &page.language,
+                        &self.workspace.project,
+                    ) else {
+                        return self.preference_action_inner(Action::Json, w, cx);
+                    };
+                    Some(collection)
+                } else {
+                    None
+                };
+                let current = if !reset && collection.is_none() && item.choices.is_empty() {
+                    if value.is_array() || value.is_object() {
+                        return self.preference_action_inner(Action::Json, w, cx);
+                    }
+                    Some(text(value))
+                } else {
+                    None
+                };
                 let choice = item
                     .choices
                     .iter()
-                    .position(|v| v == value)
+                    .position(|v| collection::same(v, value))
                     .unwrap_or_default();
                 page.select(index);
-                if !reset && item.choices.is_empty() {
+                if let Some(current) = current {
                     ensure!(
                         !current.contains(['\n', '\r']) && current.len() <= 16384,
                         "Edit multiline or long values in JSON."
@@ -489,11 +525,32 @@ impl Workbench {
                     item,
                     index: choice,
                     reset,
+                    collection,
                     expected,
                     scope: page.scope.clone(),
                     language: page.language.clone(),
                     project: self.workspace.project.clone(),
                 });
+            }
+            Action::Member(command) => {
+                let draft = page.draft.as_mut().context("Select a setting.")?;
+                ensure!(
+                    page.rows.contains(&draft.item),
+                    "Setting changed. Cancel and review it again."
+                );
+                let list = draft
+                    .collection
+                    .as_mut()
+                    .context("Select a list or object.")?;
+                list.act(&draft.item, command, &page.input.read(cx).value())?;
+                if list.typing() {
+                    let initial = list.field.as_ref().unwrap().initial.clone();
+                    page.input.update(cx, |s, cx| {
+                        s.set_value(initial, w, cx);
+                        s.select_all(w, cx);
+                    });
+                }
+                w.focus(&page.focus_target(cx), cx);
             }
             Action::Choice(index) => {
                 if let Some(draft) = &mut page.draft {
@@ -559,7 +616,51 @@ impl Workbench {
             if page.input.read(cx).is_composing() {
                 return false;
             }
-            if plain && name == "escape" {
+            if !page.rows.contains(&draft.item) {
+                if plain && matches!(name, "enter" | "escape") {
+                    Action::Cancel
+                } else {
+                    return false;
+                }
+            } else if let Some(collection) = &draft.collection {
+                use collection::{Command as C, PAGE};
+                if name == "enter"
+                    && m == Modifiers::secondary_key(cx)
+                    && collection.field.is_none()
+                {
+                    Action::Confirm
+                } else if !plain {
+                    return false;
+                } else if let Some(field) = &collection.field {
+                    let count = field.schema.choices.len();
+                    Action::Member(match name {
+                        "escape" => C::Back,
+                        "enter" => C::Apply,
+                        "left" | "up" if count > 0 => C::Choice((field.choice + count - 1) % count),
+                        "down" | "right" | "space" if count > 0 => {
+                            C::Choice((field.choice + 1) % count)
+                        }
+                        _ => return false,
+                    })
+                } else if name == "escape" {
+                    Action::Cancel
+                } else {
+                    let i = collection.selected;
+                    Action::Member(match name {
+                        "up" => C::Select(i.saturating_sub(1)),
+                        "down" => C::Select(i + 1),
+                        "home" => C::Select(0),
+                        "end" => C::Select(usize::MAX),
+                        "pageup" => C::Select(i.saturating_sub(PAGE)),
+                        "pagedown" => C::Select(i + PAGE),
+                        "enter" if collection.rows(&draft.item).0.is_empty() => C::Add,
+                        "enter" => C::Edit(i),
+                        "delete" | "backspace" => C::Remove(i),
+                        "a" => C::Add,
+                        _ => return false,
+                    })
+                }
+            } else if plain && name == "escape" {
                 Action::Cancel
             } else if name == "enter" && (plain || m == Modifiers::secondary_key(cx)) {
                 Action::Confirm

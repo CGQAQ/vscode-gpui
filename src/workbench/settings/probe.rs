@@ -59,7 +59,7 @@ pub(in crate::workbench) fn edit(
         let Tab::Settings(page) = &app.tabs[app.active] else {
             panic!()
         };
-        assert_eq!(page.rows.len(), 6);
+        assert_eq!(page.rows.len(), 7);
         assert!(
             page.rows
                 .iter()
@@ -118,6 +118,69 @@ fn value(view: &Entity<Workbench>, cx: &mut AsyncApp, number: &'static str) {
             page.input.update(cx, |s, cx| s.set_value(number, w, cx));
         })
         .unwrap();
+}
+
+pub(in crate::workbench) fn collections(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+) {
+    let choose = |cx: &mut AsyncApp, query: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let Tab::Settings(page) = &app.tabs[app.active] else {
+                    panic!()
+                };
+                assert!(page.draft.is_none(), "{}", page.notice);
+                assert_eq!(page.scope, Scope::Workspace);
+                page.filter.update(cx, |s, cx| s.set_value(query, w, cx));
+            })
+            .unwrap();
+        key(cx, "enter");
+    };
+    let save = |cx: &mut AsyncApp, setting: &str, expected: Value| {
+        key(cx, "cmd-enter");
+        view.read_with(cx, |app, _| {
+            let Tab::Settings(page) = &app.tabs[app.active] else {
+                panic!()
+            };
+            assert!(page.draft.is_none(), "{}", page.notice);
+            assert_eq!(page.scope.slot(&app.settings, setting, ""), Some(&expected));
+        });
+    };
+    choose(cx, "@id:fixtureUi.colors");
+    key(cx, "a");
+    value(view, cx, "green");
+    key(cx, "enter");
+    view.read_with(cx, |app, _| {
+        let Tab::Settings(page) = &app.tabs[app.active] else {
+            panic!()
+        };
+        assert!(page.notice.contains("unique"), "{}", page.notice);
+    });
+    value(view, cx, "blue");
+    key(cx, "enter");
+    draw(cx, "extension-settings-list");
+    save(cx, "fixtureUi.colors", json!(["green", "blue"]));
+    choose(cx, "@id:fixtureUi.layout");
+    key(cx, "enter");
+    key(cx, "right");
+    key(cx, "enter");
+    draw(cx, "extension-settings-object");
+    save(cx, "fixtureUi.layout", json!({"mode":"em"}));
+    choose(cx, "@id:files.exclude");
+    key(cx, "a");
+    value(view, cx, "**/cache/*.tmp");
+    key(cx, "enter");
+    key(cx, "enter");
+    draw(cx, "extension-settings-map");
+    save(cx, "files.exclude", json!({"**/cache/*.tmp":true}));
+    key(cx, "delete");
+    key(cx, "enter");
+    view.read_with(cx, |app, _| {
+        assert!(app.settings.workspace.get("files.exclude").is_none());
+    });
 }
 
 pub(in crate::workbench) fn reset(

@@ -9,10 +9,14 @@ test('contributed setting metadata matches live language-specific configuration 
   const h = await launch(t, p, resolve('test/setting-ui-fixture'));
   const { ready } = h;
   const settings = ready.preferences.filter(s => s.owner === 'fixture.setting-ui');
-  assert.equal(settings.length, 6);
+  assert.equal(settings.length, 7);
+  assert.equal(settings.find(s => s.key === 'fixtureUi.colors').collection.entry.maxLength, 8);
+  assert.equal(settings.find(s => s.key === 'fixtureUi.layout').collection.fields[0].labels[0], 'Pixels');
   assert.equal(settings[0].help, 'Width of the editor ruler.');
   h.command('fixtureUi.inspect');
-  assert.equal((await h.next('message')).text, 'Fixture width 4');
+  const read = async (width, rest = 'green · px 4') =>
+    assert.equal((await h.next('message')).text, 'Fixture width ' + width + ' · ' + rest);
+  await read(4);
   mkdirSync(join(p.root, '.vscode'));
   const file = join(p.root, '.vscode/settings.json');
   const groups = {
@@ -20,16 +24,22 @@ test('contributed setting metadata matches live language-specific configuration 
     '[go][rust]': { 'fixtureUi.width': 9 },
   };
   writeFileSync(file, JSON.stringify({ '[rust]': { 'fixtureUi.width': 7 }, ...groups }));
-  assert.equal((await h.next('message')).text, 'Fixture width 7');
+  await read(7);
   writeFileSync(file, JSON.stringify(groups));
-  assert.equal((await h.next('message')).text, 'Fixture width 9');
+  await read(9);
   // Reordering without changing any value is significant for overlapping groups.
   const reversed = Object.fromEntries(Object.entries(groups).reverse());
   writeFileSync(file, JSON.stringify(reversed));
-  assert.equal((await h.next('message')).text, 'Fixture width 6');
+  await read(6);
   delete reversed['[rust][typescript]']['fixtureUi.width'];
   writeFileSync(file, JSON.stringify(reversed));
-  assert.equal((await h.next('message')).text, 'Fixture width 9');
+  await read(9);
+  writeFileSync(file, JSON.stringify({
+    'fixtureUi.colors': ['red', 'blue'],
+    'fixtureUi.layout': { width: 10 },
+    '[rust]': { 'fixtureUi.layout': { mode: 'em' } },
+  }));
+  await read(4, 'red,blue · em 10');
   writeFileSync(file, '{}');
-  assert.equal((await h.next('message')).text, 'Fixture width 4');
+  await read(4);
 });

@@ -42,7 +42,7 @@ export const probes = [
     'Verified per-test and per-task UTF-16 coverage, filter cancellation, hit counts, missed-line navigation, rerun and edit invalidation and profile disposal.'],
   // settings
   ['settings', 'EXTENSION_SETTINGS', 'smoke.rs',
-    'Verified contributed settings, live single and combined language overrides, validation, inheritance and reset.'],
+    'Verified contributed settings, lists, objects, exclusion maps, language overrides, validation, inheritance and reset.'],
   ['settings', 'SHORTCUTS', 'menus/user/shortcuts/probe.rs',
     'Verified keyboard capture, conflict review, cancellation, stale write protection, immediate chord dispatch and reset.'],
   // languages

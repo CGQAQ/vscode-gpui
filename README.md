@@ -405,6 +405,14 @@ To change tab size for Rust and Go together, select the target scope and search 
 
 A single-language override takes precedence over a shared one, even if the shared one is in a more specific scope. The editor keeps an existing group’s order and sorts language IDs in new groups. Use **Language groups** for shortcuts to the first 32 groups in the current scope. Search accepts up to 16 distinct IDs in a group of up to 1,024 bytes. If more than one group has the same languages in different orders, use **Open JSON** to resolve the ambiguity.
 
+### Edit lists and maps
+
+Select a supported list or object in Settings. Press **Enter** to edit an item, **A** to add one or **Delete** to remove a local item. Press **Enter** to apply a field to the draft and **Esc** to back out. Save the draft with **⌘+Enter** on macOS or **Ctrl+Enter** on Windows.
+
+Saving a list replaces the inherited list. A map such as `files.exclude` or `search.exclude` saves only local overrides. Search inherits patterns from `files.exclude`. Set an inherited pattern to false to include those files in Search. Removing a local override reveals the inherited value. **Reset** asks before removing the whole setting at this scope. Use **Open JSON** to resolve duplicate keys or to remove the last entry of a commented map.
+
+The editor supports single-line strings, numbers, booleans and enum choices in lists, declared properties and typed maps. It leaves unsupported sibling values alone and filters sensitive fields and unsafe keys. Use **Open JSON** for other schemas or when resizing a list would discard comments. The controls handle up to 128 entries and 16 KiB per value, with up to 64 declared properties or choices.
+
 ### Record a keyboard shortcut
 
 Open **Keyboard Shortcuts** with **⌘K then ⌘S** on macOS or **Ctrl+K then Ctrl+S** on Windows. Search by title, `@command:wrap` or `@source:user`. Press **Alt+K** to search by recording a shortcut. Move to a command and press **Enter** to record one or two keystrokes. Press **Enter** again to review matching shortcuts, including chords that start with the same keys. Check the listed conditions. Two bindings may apply in different contexts.

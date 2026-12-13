@@ -21,7 +21,19 @@
         "properties": {
           "fixtureUi.caption": {"type":"string", "default":"Example", "minLength":1, "markdownDescription":"Text shown on the ruler."},
           "fixtureUi.opacity": {"type":"number", "minimum":0, "maximum":1, "default":0.5, "scope":"machine"},
-          "fixtureUi.colors": {"type":"array", "items":{"type":"string"}, "default":["green"]},
+          "fixtureUi.colors": {
+            "type":"array", "items":{"type":"string","minLength":1,"maxLength":8},
+            "maxItems":3, "uniqueItems":true, "scope":"resource", "default":["green"]
+          },
+          "fixtureUi.layout": {
+            "type":"object", "scope":"language-overridable",
+            "properties":{
+              "mode":{"type":"string", "enum":["px","em"], "enumItemLabels":["%pixels%","Em"]},
+              "width":{"type":"integer", "minimum":1, "maximum":12},
+              "visible":{"type":"boolean"}
+            },
+            "required":["mode"], "additionalProperties":false, "default":{"mode":"px","width":4}
+          },
           "fixtureUi.hidden": {"type":"boolean", "included":false}
         }
       }

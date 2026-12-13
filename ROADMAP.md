@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.327.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.328.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Edit simple lists, typed object properties and common exclusion maps. Preserve unsupported fields.
+**Next up** · Follow a diagnostic in wrapped and folded code, apply a fix and verify sticky headers and minimap markers.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.327.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.328.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
@@ -42,12 +42,13 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Structured settings** — Edit simple lists, typed object properties and common exclusion maps. Preserve unsupported fields.
-2. **Editor navigation** — Follow a diagnostic in wrapped and folded code, apply a fix and verify sticky headers and minimap markers.
-3. **Desktop compatibility** — Check packaged startup, webviews, input, restoration and task termination on Windows.
+1. **Editor navigation** — Follow a diagnostic in wrapped and folded code, apply a fix and verify sticky headers and minimap markers.
+2. **Desktop compatibility** — Check packaged startup, webviews, input, restoration and task termination on Windows.
+3. **Window layouts** — Move a split editor to a separate window and restore its position and focus after restarting.
 
 ## Recent milestones
 
+- [x] **0.328** · [Edit lists and maps](README.md#edit-lists-and-maps) in Settings. Review inherited and local values, preserve unsupported properties and check for competing edits before saving.
 - [x] **0.327** · [Run native desktop checks](README.md#run-desktop-checks) across ten workbench areas with clean profiles, a per-run binary hash and a report of completed, failed, skipped and unrun workflows.
 - [x] **0.326** · [Review related rename conflicts](README.md#resolve-a-rename-conflict) together. Keep both destinations or approve removal of one after checking the index and working files.
 - [x] **0.325** · [Use extension syntax rules in built-in languages](README.md#use-a-language-grammar). Highlight injected patterns while keeping native colors elsewhere and giving semantic providers priority.
@@ -171,7 +172,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Explorer and search](src/workbench/explorer.rs) | Verify transfers, excludes and replacement previews on Windows. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Check SSH and HTTPS transfers and conflict resolution on Windows. Ambiguous renames and edited rename pairs still require manual review. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Verify debugger launches, session cleanup and individual coverage filters on Windows. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
-| [Settings](src/workbench/settings.rs) | Add native controls for complex settings. Verify language groups and shortcut review on Windows. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
+| [Settings](src/workbench/settings.rs) | Verify lists, maps, language groups and shortcut review on Windows. Nested objects and unsupported constraints still use JSON. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
 | [Languages](src/workbench/syntax_tokens.rs) | Expand support for complex TextMate theme selectors. Verify native colors, injected patterns and fallback on Windows. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Broaden browser-worker compatibility. Verify profile switches, grouped updates and offline restores on Windows. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |

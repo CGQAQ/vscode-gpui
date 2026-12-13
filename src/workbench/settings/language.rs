@@ -112,9 +112,25 @@ pub(super) fn resolve<'a>(
     key: &str,
     language: &str,
 ) -> Option<(usize, &'a str, &'a Value)> {
-    let mut fallback = None;
-    let mut specific = None;
-    let mut combined = None;
+    let mut result = None;
+    let mut priority = 0;
+    visit(layers, key, language, |rank, i, tag, value| {
+        if rank >= priority {
+            priority = rank;
+            result = Some((i, tag, value));
+        }
+    });
+    result
+}
+
+// Compound settings need every contributing layer, in the exact same order
+// as the ordinary resolver, to show and reset individual overrides.
+pub(super) fn visit<'a>(
+    layers: &[Option<&'a Value>],
+    key: &str,
+    language: &str,
+    mut push: impl FnMut(usize, usize, &'a str, &'a Value),
+) {
     let mut order = HashMap::new();
     let group = identifiers(language);
     for (i, layer) in layers.iter().enumerate() {
@@ -122,7 +138,7 @@ pub(super) fn resolve<'a>(
             continue;
         };
         if let Some(value) = object.get(key) {
-            fallback = Some((i, "", value));
+            push(0, i, "", value);
         }
         if language.is_empty() {
             continue;
@@ -134,32 +150,31 @@ pub(super) fn resolve<'a>(
             let Some(ids) = identifiers(name) else {
                 continue;
             };
-            let value = block.get(key).map(|v| (i, name.as_str(), v));
+            let value = block.get(key);
             if let Some(wanted) = &group {
                 // The group editor shows just this group, not the value
                 // of one arbitrarily selected member.
-                if &ids == wanted {
-                    specific = value.or(specific);
+                if &ids == wanted
+                    && let Some(value) = value
+                {
+                    push(usize::MAX, i, name, value);
                 }
             } else if ids.contains(&language) {
                 if ids.len() == 1 {
-                    specific = value.or(specific);
+                    if let Some(value) = value {
+                        push(usize::MAX, i, name, value);
+                    }
                 } else {
                     // Even a block without this setting establishes its rank.
                     let next = order.len();
                     let rank = *order.entry(ids).or_insert(next);
-                    if let Some(value) = value
-                        && combined.is_none_or(|(best, _)| rank >= best)
-                    {
-                        combined = Some((rank, value));
+                    if let Some(value) = value {
+                        push(rank + 1, i, name, value);
                     }
                 }
             }
         }
     }
-    specific
-        .or_else(|| combined.map(|(_, value)| value))
-        .or(fallback)
 }
 
 #[cfg(test)]

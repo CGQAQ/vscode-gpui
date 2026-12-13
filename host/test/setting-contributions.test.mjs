@@ -16,8 +16,8 @@ function fixture() {
 test('localized labels, bounds and inherited or overridden scopes reach the editor', () => {
   const item = fixture();
   const settings = collectSettings([item], item.defaults);
-  assert.equal(settings.length, 6);
-  const [width, units, visible, caption, opacity, colors] = settings;
+  assert.equal(settings.length, 7);
+  const [width, units, visible, caption, opacity, colors, layout] = settings;
   assert.equal(width.help, 'Width of the editor ruler.');
   assert.equal(width.title, 'Measurements');
   assert.equal(width.default, 4);
@@ -30,8 +30,70 @@ test('localized labels, bounds and inherited or overridden scopes reach the edit
   assert.equal(caption.scope, 'window');
   assert.equal(caption.minLength, 1);
   assert.equal(opacity.scope, 'machine');
-  assert.equal(colors.kind, 'json');
-  assert.equal(colors.default, undefined);
+  assert.equal(colors.kind, 'array');
+  assert.deepEqual(colors.default, ['green']);
+  assert.equal(colors.collection.entry.maxLength, 8);
+  assert.equal(colors.collection.maxCount, 3);
+  assert.equal(colors.collection.unique, true);
+  assert.equal(layout.kind, 'object');
+  assert.deepEqual(layout.collection.required, ['mode']);
+  assert.equal(layout.collection.fields[0].labels[0], 'Pixels');
+  assert.equal(layout.collection.fields[1].minimum, 1);
+  assert.deepEqual(layout.collection.fields[2].choices, [true, false]);
+  assert.equal(layout.collection.entry, undefined);
+});
+
+test('typed dictionaries and lists carry enum choices and count limits', () => {
+  const item = fixture();
+  item.description.contributes.configuration = { properties: {
+    'demo.list': { type: 'array', items: { enum: ['flat', 'deep'], enumDescriptions: ['Flat', 'Deep'] }, minItems: 1 },
+    'demo.map': { type: 'object', additionalProperties: { type: 'number', minimum: 0 }, maxProperties: 8 },
+  } };
+  const [list, map] = collectSettings([item], { 'demo.list': ['flat'], 'demo.map': { hello: 3 } });
+  assert.deepEqual(list.collection.entry.choices, ['flat', 'deep']);
+  assert.equal(list.collection.entry.descriptions[1], 'Deep');
+  assert.equal(list.collection.minCount, 1);
+  assert.equal(map.collection.entry.minimum, 0);
+  assert.equal(map.collection.maxCount, 8);
+  assert.deepEqual(map.default, { hello: 3 });
+});
+
+test('malformed numeric bounds do not prevent loading sibling settings', () => {
+  const item = fixture();
+  item.description.contributes.configuration = { properties: {
+    'demo.invalid': { type: 'array', items: { type: 'number', minimum: { toString: null }, maximum: 1 } },
+    'demo.valid': { type: 'boolean' },
+  } };
+  const [bad, good] = collectSettings([item], {});
+  assert.equal(bad.kind, 'json');
+  assert.equal(good.kind, 'boolean');
+});
+
+test('private, unknown and invalid fields never reach the graphical editor', () => {
+  const item = fixture();
+  const string = { type: 'string' };
+  const map = { type: 'object', additionalProperties: string };
+  const cases = [
+    ...['api_key', 'access-token', 'password', 'constructor', 'proxy.headers', 'clientSecret'].map(key =>
+      [{ type: 'object', properties: { [key]: string } }, { [key]: 'PRIVATE' }]),
+    ...[{ secret: true }, { sensitive: true }, { format: 'password' }, { writeOnly: true }, { included: false }].map(tags =>
+      [{ type: 'array', items: { ...string, ...tags } }, ['PRIVATE']]),
+    [map, { api_key: 'PRIVATE' }], [map, { foo: [] }],
+    [{ type: 'object', properties: { known: string } }, { unexpected: 'PRIVATE' }],
+    [{ ...map, patternProperties: { '.+': string } }, { foo: 'PRIVATE' }],
+    [{ ...map, maxProperties: -1 }], [{ type: 'array', items: { type: 'object' } }],
+    [{ type: 'array', items: { enum: [1, 'PRIVATE'] } }],
+    [{ type: 'array', items: { ...string, pattern: '.*' } }, ['PRIVATE']],
+    [{ type: 'array', items: string }, ['x'.repeat(33000)]],
+  ];
+  for (const [schema, value] of cases) {
+    item.description.contributes.configuration = { properties: { 'demo.value': schema } };
+    const [setting] = collectSettings([item], { 'demo.value': value });
+    assert.equal(setting.kind, 'json');
+    assert.equal(setting.collection, undefined);
+    assert.equal(setting.default, undefined);
+    assert.doesNotMatch(JSON.stringify(setting), /PRIVATE/);
+  }
 });
 
 test('sensitive, invalid and unsupported settings stay out of ordinary input controls', () => {

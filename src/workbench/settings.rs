@@ -126,6 +126,7 @@ impl Settings {
     }
 }
 
+pub(super) mod collection;
 mod editor;
 mod language;
 mod storage;
