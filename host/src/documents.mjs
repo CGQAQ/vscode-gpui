@@ -163,12 +163,13 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   return { text, tabstops, crlf };
 }
 
-export function createDocuments({ languageStatus, applyNotebookEdits, workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
+export function createDocuments({ comments, languageStatus, applyNotebookEdits, workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
   const { folders } = workspace;
   const docs = new Map();
-  const snippetContext = (positions, path, ...offsets) => ({
-    ...positions.snippetContext(path, ...offsets), workspace, languageId: docs.get(path)?.languageId,
-  });
+  const snippetContext = (positions, path, ...offsets) => {
+    const languageId = docs.get(path)?.languageId;
+    return { ...positions.snippetContext(path, ...offsets), workspace, languageId, comments: comments.get(languageId) };
+  };
   const editTransaction = (source, edits, eol, path, currentCrlf) =>
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf);
   const activating = new Set();
@@ -690,7 +691,9 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
         ...formatting.services,
         $registerCompletionsProvider: completions.register,
         $registerSignatureHelpProvider: signatures.register,
+        $setLanguageConfiguration: comments.register,
         $unregister(handle) {
+          comments.unregister(handle);
           formatting.unregister(handle);
           for (const query of queries) query.unregister(handle);
           workspaceSymbols.unregister(handle);

@@ -46,6 +46,18 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.comments.insertSpace",
+        title: "Editor · Comments · Insert Space",
+        help: "Add a space between the comment marker and the text.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.comments.ignoreEmptyLines",
+        title: "Editor · Comments · Ignore Empty Lines",
+        help: "Skip blank lines when adding line comments to a selection.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.detectIndentation",
         title: "Editor · Detect Indentation",
         help: "Infer tabs or spaces and their width from a file when opening it.",

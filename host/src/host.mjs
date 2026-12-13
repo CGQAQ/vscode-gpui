@@ -34,6 +34,7 @@ import { createTrees } from './trees.mjs';
 import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { createTerminals } from './terminals.mjs';
+import { createComments } from './comments.mjs';
 import { createInputResolver } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
 import { createScm } from './scm.mjs';
@@ -95,7 +96,8 @@ const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) =
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
-const docs = createDocuments({ languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
+const comments = await createComments(init.extensions.allExtensions, languages, send);
+const docs = createDocuments({ comments, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
@@ -160,6 +162,10 @@ const cursorCommands = new Set([
   'editor.action.insertCursorAbove', 'editor.action.insertCursorBelow', 'removeSecondaryCursors',
 ]);
 const lineCommands = new Set([
+  'editor.action.commentLine',
+  'editor.action.addCommentLine',
+  'editor.action.removeCommentLine',
+  'editor.action.blockComment',
   'editor.action.moveLinesUpAction',
   'editor.action.moveLinesDownAction',
   'editor.action.copyLinesUpAction',
@@ -404,7 +410,7 @@ const profile = { profileName: 'Default', path: shell, isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace(init.workspace, 1, true);
-send({ type: 'ready', extensions: info, inactive, icons, languages: [...languages] });
+send({ type: 'ready', extensions: info, inactive, icons, languages: [...languages], comments: comments.snapshot() });
 menus.refresh();
 themes.publish();
 

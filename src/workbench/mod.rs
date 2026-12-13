@@ -191,6 +191,26 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.action.insertCursorAbove", "Add Cursor Above", ""),
     ("editor.action.insertCursorBelow", "Add Cursor Below", ""),
     ("removeSecondaryCursors", "Remove Secondary Cursors", ""),
+    ("editor.action.commentLine", "Toggle Line Comment", "cmd-/"),
+    (
+        "editor.action.addCommentLine",
+        "Add Line Comment",
+        "cmd-k cmd-c",
+    ),
+    (
+        "editor.action.removeCommentLine",
+        "Remove Line Comment",
+        "cmd-k cmd-u",
+    ),
+    (
+        "editor.action.blockComment",
+        "Toggle Block Comment",
+        if cfg!(target_os = "linux") {
+            "cmd-shift-a"
+        } else {
+            "alt-shift-a"
+        },
+    ),
     ("editor.action.moveLinesUpAction", "Move Line Up", "alt-up"),
     (
         "editor.action.moveLinesDownAction",
@@ -988,6 +1008,7 @@ pub struct Workbench {
     product_icons: file_icons::ProductIcons,
     extensions: Vec<host::Extension>,
     modes: Vec<String>,
+    comment_syntax: BTreeMap<String, host::CommentSyntax>,
     problems: Vec<host::Problem>,
     status: Vec<StatusItem>,
     language_status: view::language_status::LanguageStatus,
@@ -1120,6 +1141,7 @@ impl Workbench {
             product_icons: Default::default(),
             extensions: vec![],
             modes: Default::default(),
+            comment_syntax: Default::default(),
             problems: vec![],
             status: Default::default(),
             language_status: view::language_status::LanguageStatus::load(),

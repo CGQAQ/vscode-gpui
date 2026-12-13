@@ -235,11 +235,13 @@ export function setup(workspace, roots, report) {
   }
   const defaults = Object.create(null);
   defaults['workbench.productIconTheme'] = 'Default';
+  defaults['editor.comments.insertSpace'] = true;
+  defaults['editor.comments.ignoreEmptyLines'] = true;
   defaults['editor.detectIndentation'] = true;
   defaults['editor.tabSize'] = 4;
   defaults['editor.insertSpaces'] = true;
   defaults['debug.inlineValues'] = 'auto';
-  const resourceKeys = new Set(['editor.tabSize', 'editor.insertSpaces']);
+  const resourceKeys = new Set(['editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines']);
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',
     'javascriptreact', 'typescriptreact', 'jsonc', 'toml', 'css', 'html', 'yaml', 'c', 'cpp', 'go', 'shellscript',
     'sql', 'java', 'ruby', 'swift', 'xml']);

@@ -270,6 +270,8 @@ With a matching language extension loaded, type a trigger such as `(` in a saved
 
 ## Edit lines and selections
 
+Press **Cmd+/** on macOS or **Ctrl+/** on Windows and Linux to [toggle comments](docs/editor-comments.md) on selected lines. Use **Edit → Toggle Block Comment** to wrap just the selected text.
+
 Use the Selection menu or the Command Palette to [move, copy, sort and join lines, transform text or transpose characters](docs/line-commands.md).
 
 ## Change indentation

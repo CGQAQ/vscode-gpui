@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.189.0
+
+Add line and block comment actions with keyboard shortcuts, multi-cursor undo, language settings and extension-supplied comment delimiters.
+
 ## 0.188.0
 
 Use file encoding settings for local search, replace, diffs, Git comparisons and closed-file extension edits. Keep open buffers authoritative and refuse lossy replacements.

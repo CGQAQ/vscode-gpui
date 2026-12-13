@@ -67,10 +67,11 @@ impl Op {
     }
 }
 pub(crate) fn is_command(id: &str) -> bool {
-    Op::parse(id).is_some()
+    Op::parse(id).is_some() || comments::Action::parse(id).is_some()
 }
 
 mod case;
+mod comments;
 #[cfg(test)]
 mod tests;
 
@@ -82,9 +83,6 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(op) = Op::parse(id) else {
-            return false;
-        };
         let (editor, text) = match self.tabs.get(self.active) {
             Some(Tab::Doc(doc)) => (&doc.editor, &doc.text),
             Some(Tab::Virtual(doc)) if doc.writable => (&doc.editor, &doc.text),
@@ -95,7 +93,12 @@ impl Workbench {
             return false;
         }
         let selections = state.selections();
-        let Some((next, ranges)) = transform(text, &selections, op, auto_save) else {
+        let result = if let Some(op) = Op::parse(id) {
+            transform(text, &selections, op, auto_save)
+        } else {
+            comments::Action::parse(id).and_then(|action| action.apply(self, text, &selections))
+        };
+        let Some((next, ranges)) = result else {
             return false;
         };
         let changed = next != *text;

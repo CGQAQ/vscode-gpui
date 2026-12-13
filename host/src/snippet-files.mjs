@@ -1,11 +1,9 @@
 // Load declarative extension snippets without activating any extension code.
-import { constants } from 'node:fs';
-import { lstat, open, realpath } from 'node:fs/promises';
-import { basename, isAbsolute, join, relative } from 'node:path';
+import { readContribution } from './contribution-file.mjs';
+import { basename, isAbsolute, join } from 'node:path';
 import { match } from 'vs/base/common/glob.js';
 import { parse } from 'vs/base/common/json.js';
 
-const FILE_LIMIT = 2 * 1024 * 1024;
 const TOTAL_LIMIT = 16 * 1024 * 1024;
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const valid = (value, limit) => typeof value === 'string' && value.isWellFormed() &&
@@ -44,37 +42,6 @@ function contributions(extensions) {
   return files;
 }
 
-async function read(file, budget) {
-  // setup() supplies canonical extension roots. Refuse links at every level,
-  // and verify the opened handle still denotes the checked regular file.
-  let dir = file.root;
-  for (const part of file.parts.slice(0, -1)) {
-    dir = join(dir, part);
-    if (!(await lstat(dir)).isDirectory()) return;
-  }
-  const meta = await lstat(file.path);
-  if (!meta.isFile() || !meta.size || meta.size > FILE_LIMIT || meta.size > budget.input) return;
-  const handle = await open(file.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const { dev, ino, size } = await handle.stat();
-    // Windows realpath can return an uppercase drive even for a lowercase URI.fsPath.
-    if (meta.dev !== dev || meta.ino !== ino || meta.size !== size || relative(file.path, await realpath(file.path))) return;
-    if (size > budget.input) return;
-    budget.input -= size;
-    const buffer = Buffer.alloc(size);
-    let offset = 0;
-    while (offset < size) {
-      const { bytesRead } = await handle.read(buffer, offset, size - offset, offset);
-      if (!bytesRead) return;
-      offset += bytesRead;
-    }
-    if ((await handle.stat()).size !== size) return;
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
-  } finally {
-    await handle.close();
-  }
-}
-
 function lines(value) {
   if (!Array.isArray(value)) return value;
   if (value.every(line => typeof line === 'string')) return value.join('\n');
@@ -96,7 +63,7 @@ function patterns(value) {
 }
 
 async function load(file, budget) {
-  const content = await read(file, budget);
+  const content = await readContribution(file, budget);
   if (!content) return [];
   const errors = [];
   const data = parse(content, errors, { allowTrailingComma: true });

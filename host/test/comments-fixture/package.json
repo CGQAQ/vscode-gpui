@@ -1,0 +1,16 @@
+{
+  "publisher": "test",
+  "name": "comments-fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.cjs",
+  "activationEvents": ["onCommand:test.comments"],
+  "contributes": {
+    "languages": [
+      { "id": "gpui-comments", "extensions": [".demo-comments"], "configuration": "./language.json" }
+    ],
+    "commands": [
+      { "command": "test.comments", "title": "Exercise Comment Commands" }
+    ]
+  }
+}

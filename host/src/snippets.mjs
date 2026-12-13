@@ -1,3 +1,4 @@
+import syntax from './comment-syntax.json' with { type: 'json' };
 import { basename, dirname, parse, relative } from 'node:path';
 import { Placeholder, TextmateSnippet, Variable } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import {
@@ -36,24 +37,10 @@ function validate(template) {
   return markers;
 }
 
-function comments(language) {
-  switch (language) {
-    case 'javascript': case 'javascriptreact': case 'typescript': case 'typescriptreact':
-    case 'c': case 'cpp': case 'csharp': case 'java': case 'go': case 'rust': case 'swift':
-    case 'jsonc': case 'scss': case 'less': case 'php': case 'kotlin':
-      return ['//', '/*', '*/'];
-    case 'python': case 'ruby': case 'shellscript': case 'yaml': case 'toml': case 'dockerfile':
-      return ['#'];
-    case 'html': case 'xml': case 'markdown': return [undefined, '<!--', '-->'];
-    case 'css': return [undefined, '/*', '*/'];
-    case 'sql': return ['--', '/*', '*/'];
-    default: return [];
-  }
-}
-
-function variables({ path, lineIndex, currentLine, currentWord, cursorIndex = 0, workspace, languageId }) {
+function variables({ path, lineIndex, currentLine, currentWord, cursorIndex = 0, workspace, languageId, comments }) {
   const folder = workspace && path && containingFolder(workspace.folders, path);
-  const [LINE_COMMENT, BLOCK_COMMENT_START, BLOCK_COMMENT_END] = comments(languageId);
+  const { line: LINE_COMMENT, block = [] } = comments ?? syntax[languageId] ?? {};
+  const [BLOCK_COMMENT_START, BLOCK_COMMENT_END] = block;
   return {
     LINE_COMMENT, BLOCK_COMMENT_START, BLOCK_COMMENT_END,
     CURSOR_INDEX: String(cursorIndex),

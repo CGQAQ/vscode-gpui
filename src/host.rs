@@ -22,6 +22,15 @@ use std::{
     time::Duration,
 };
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentSyntax {
+    pub line: Option<String>,
+    pub block: Option<[String; 2]>,
+    #[serde(default)]
+    pub no_indent: bool,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct FileDecoration {
     pub path: PathBuf,
@@ -764,6 +773,12 @@ pub enum Event {
         extensions: Vec<Extension>,
         inactive: Vec<Extension>,
         languages: Vec<String>,
+        #[serde(default)]
+        comments: std::collections::BTreeMap<String, CommentSyntax>,
+    },
+    LanguageComments {
+        language_id: String,
+        comments: Option<CommentSyntax>,
     },
     Mode {
         path: PathBuf,

@@ -1,0 +1,7 @@
+{
+  // A prefix in column one, even on indented lines.
+  "comments": {
+    "lineComment": { "comment": "!!", "noIndent": true },
+    "blockComment": ["<*", "*>"],
+  },
+}

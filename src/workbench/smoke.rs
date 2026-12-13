@@ -518,6 +518,12 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_COMMENTS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/comments-fixture")];
+        fs::write(&file, "ab 😀\r\ncd").unwrap();
+        fs::write(root.join("sample.demo-comments"), "    hello").unwrap();
+    }
     if std::env::var_os("CODE_GPUI_MULTI_CURSOR_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LINE_COMMANDS_PROBE").is_some()
     {
@@ -4964,6 +4970,98 @@ async fn exercise(
         });
         println!(
             "Verified multi-file snippets, transformed variables, linked edits, Tab and unsaved buffers."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COMMENTS_PROBE").is_some() {
+        let syntax = |app: &Workbench| {
+            app.comment_syntax
+                .get("gpui-comments")
+                .and_then(|s| s.line.clone())
+        };
+        wait_for!(|app: &Workbench, _: &App| syntax(app).as_deref() == Some("!!"));
+        let editor = view.update(cx, |app, cx| {
+            app.set_mode(app.active, "rust".into(), true, cx);
+            let editor = app.tabs[app.active].doc().unwrap().editor.clone();
+            editor.update(cx, |s, cx| {
+                s.set_selections(vec![(8..10, true), (3..7, false)], cx)
+            });
+            editor
+        });
+        key(cx, "cmd-/");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "// ab 😀\n// cd");
+        assert_eq!(
+            view.read_with(cx, |_, cx| editor.read(cx).selections()),
+            vec![(14..16, true), (6..10, false)]
+        );
+        key(cx, "cmd-k");
+        key(cx, "cmd-c");
+        wait_for!(
+            |_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "// // ab 😀\n// // cd"
+        );
+        key(cx, "cmd-k");
+        key(cx, "cmd-u");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "// ab 😀\n// cd");
+        key(cx, "cmd-/");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "ab 😀\ncd");
+        key(
+            cx,
+            if cfg!(target_os = "linux") {
+                "ctrl-shift-a"
+            } else {
+                "alt-shift-a"
+            },
+        );
+        wait_for!(
+            |_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "ab /* 😀 */\n/* cd */"
+        );
+        draw(cx, "editor-comments");
+        key(cx, "cmd-z");
+        wait_for!(
+            |app: &Workbench, cx: &App| editor.read(cx).value().as_str() == "ab 😀\ncd"
+                && !app.tabs[app.active].dirty()
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "ab 😀\r\ncd");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&root.join("sample.demo-comments"), None, w, cx));
+            })
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| app.tabs[app.active].doc().unwrap().language()
+                == "gpui-comments"
+        );
+        let text_is =
+            |app: &Workbench, text: &str| app.tabs[app.active].doc().unwrap().text.as_ref() == text;
+        let ask = |cx: &mut gpui::AsyncApp, args: Value| {
+            view.read_with(cx, |app, _| {
+                app.send(json!({"type":"command","id":"test.comments","args":args}))
+            });
+        };
+        ask(cx, json!(["editor.action.commentLine"]));
+        wait_for!(|app: &Workbench, _: &App| text_is(app, "!!     hello")
+            && app
+                .output
+                .iter()
+                .any(|s| s.contains(r#""text":"!!     hello""#)));
+        key(cx, "cmd-/");
+        wait_for!(|app: &Workbench, _: &App| text_is(app, "    hello"));
+        ask(cx, json!(["register", {"lineComment":"#"}]));
+        wait_for!(|app: &Workbench, _: &App| syntax(app).as_deref() == Some("#"));
+        key(cx, "cmd-/");
+        wait_for!(|app: &Workbench, _: &App| text_is(app, "    # hello"));
+        key(cx, "cmd-z");
+        wait_for!(|app: &Workbench, _: &App| text_is(app, "    hello"));
+        ask(cx, json!(["dispose", 0]));
+        wait_for!(|app: &Workbench, _: &App| syntax(app).as_deref() == Some("!!"));
+        view.update(cx, |app, _| {
+            app.settings.workspace =
+                json!({"[gpui-comments]":{"editor.comments.insertSpace":false}});
+        });
+        key(cx, "cmd-/");
+        wait_for!(|app: &Workbench, _: &App| text_is(app, "!!    hello"));
+        println!(
+            "Verified comment shortcuts, chords, multiple selections, undo and extension comment syntax registration and disposal."
         );
         return;
     }

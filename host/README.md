@@ -59,6 +59,8 @@ The [shared provider adapter](builtin/language.cjs) runs a separate worker for e
 
 [Line endings](../docs/editor-eol.md) stay in sync between the status bar, TextDocument.eol, editor edits and workspace edits, including on single-line files.
 
+[Comment commands](../docs/editor-comments.md) use extension language configuration files and runtime `languages.setLanguageConfiguration` registrations. Disposing a registration restores the preceding syntax. The same delimiters feed local snippet variables.
+
 Local text editors expose resolved indentation through TextEditor.options. Changing tabSize, insertSpaces or indentSize updates the document and notifies onDidChangeTextEditorOptions listeners. File-specific settings feed formatters and folding. These indentation options do not change the user or workspace configuration.
 
 The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extensionHostMain.ts) with a second upstream RPC endpoint in the same process. Both sides share one version of the [private protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Build adapters select the browser entry loader and route output to the workbench. Webview resources use `vscode-resource://local/…` on macOS and `https://vscode-resource.local/…` on Windows. Wry intercepts the Windows origin locally. Use `webview.asWebviewUri` and `webview.cspSource` so that URLs and content security policies match on both platforms. Windows webviews accept local drive paths and exclude UNC shares. The upstream API surface is broader than the services implemented by this workbench.

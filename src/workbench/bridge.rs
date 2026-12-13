@@ -263,6 +263,7 @@ impl Workbench {
         self.extensions.clear();
         self.gallery.inactive.clear();
         self.modes.clear();
+        self.comment_syntax.clear();
         self.contributions.set(None, cx);
         self.contributed_themes.clear();
         self.refresh_color_themes(None, cx);
@@ -560,7 +561,15 @@ impl Workbench {
                     self.set_mode(ix, language_id, false, cx);
                 }
             }
+            Event::LanguageComments { language_id, comments } => {
+                if let Some(syntax) = comments {
+                    self.comment_syntax.insert(language_id, syntax);
+                } else {
+                    self.comment_syntax.remove(&language_id);
+                }
+            }
             Event::Ready {
+                comments,
                 icons,
                 extensions,
                 inactive,
@@ -576,6 +585,7 @@ impl Workbench {
                 self.refresh_file_icons(cx);
                 self.register_icons(icons, cx);
                 self.modes = languages;
+                self.comment_syntax = comments;
                 if self.sidebar_visible && self.sidebar == Sidebar::Git {
                     self.send(json!({"type":"scm", "op":"open"}));
                 }
