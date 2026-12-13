@@ -265,7 +265,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         const id = editor(tabs[group.active]);
         if (id) positions.set(id, column);
       }
-      layout = { selected, positions };
+      layout = { selected, positions, hasVisibleEditors: groups.some(group => group.active >= 0) };
     } else {
       // Older workbenches drive normal editor visibility via document/blur.
       if (!layout && tabs[index]?.kind !== 'diff' && !active?.startsWith('diff:') && !virtualEditor(selected) && !virtualEditor(active)) return;
@@ -631,9 +631,10 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         async $tryOpenDocument(uri, options) {
           if (uri.scheme !== 'file') return virtual.open(uri);
           // showTextDocument(uri) first asks for the model without column
-          // information. Keep the current pane selected until the show call.
+          // information. Preserve the pane selection even when an empty
+          // group has focus and only its neighbours contain visible editors.
           const encoding = openEncoding(options?.encoding);
-          return URI.file(await open(uri, false, { encoding, background: encoding !== undefined || !!(layout && active) }));
+          return URI.file(await open(uri, false, { encoding, background: encoding !== undefined || layout?.hasVisibleEditors }));
         },
         $trySaveDocument: uri => save(uri.scheme === 'file' ? filePath(uri) : 'virtual:' + URI.revive(uri).toString()),
       },

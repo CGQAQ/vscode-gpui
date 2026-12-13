@@ -2,14 +2,21 @@ use super::*;
 use gpui::AsyncApp;
 
 async fn request(view: &Entity<Workbench>, cx: &mut AsyncApp, args: Value) -> Value {
+    run_test(view, cx, "test.layout", args).await
+}
+
+async fn run_test(view: &Entity<Workbench>, cx: &mut AsyncApp, id: &str, args: Value) -> Value {
     let count = view.read_with(cx, |a, _| {
-        a.send(json!({"type":"command","id":"test.layout","args":args}));
+        a.send(json!({"type":"command","id":id,"args":args}));
         a.output.len()
     });
     let response = |a: &Workbench, _: &App| {
         a.output.iter().skip(count).find_map(|line| {
             let value = serde_json::from_str::<Value>(line).ok()?;
-            (value.get("layout").is_some() || value.get("error").is_some()).then_some(value)
+            (value.get("layout").is_some()
+                || value.get("focused").is_some()
+                || value.get("error").is_some())
+            .then_some(value)
         })
     };
     wait_until!(view, cx, |a, app| response(a, app).is_some());
@@ -70,6 +77,7 @@ pub(super) async fn run(
     assert!(bad.get("error").is_some());
     assert_eq!(request(view, cx, json!([])).await, now);
     command(cx, "group.third");
+    command(cx, "new");
     key(cx, "q");
     command(cx, "group.pin");
     let first = view.read_with(cx, |a, _| a.active);
@@ -187,5 +195,98 @@ pub(super) async fn sizing(
     view.read_with(cx, |a, _| assert!(!a.groups.maximized()));
     println!(
         "Verified maximize, restore button, group switching, expand, equal sizes, focused view resizing and extension controls."
+    );
+}
+
+pub(super) async fn navigation(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+    click: impl Fn(&mut AsyncApp, f32, f32),
+) {
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let command = |cx: &mut AsyncApp, id| {
+        view.downgrade()
+            .update_in(cx, |a, w, cx| a.command(&Cmd(id), w, cx))
+            .unwrap()
+    };
+    command(cx, "workbench.action.editorLayoutTwoRowsRight");
+    draw(cx, "");
+    click(cx, 900., 550.);
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.active == NO_EDITOR
+        && a.groups.focused() == 2);
+    draw(cx, "groups-empty-focus");
+    let report = run_test(view, cx, "test.layoutFocus", json!([])).await;
+    assert_eq!(
+        report,
+        json!({"focused":3,"editor":null,"groups":[["notes.txt"],[],[]]})
+    );
+    let left = run_test(
+        view,
+        cx,
+        "test.layoutFocus",
+        json!(["workbench.action.focusLeftGroup"]),
+    )
+    .await;
+    assert_eq!(left["focused"], 1);
+    assert!(left["editor"].as_str().unwrap().ends_with("notes.txt"));
+    key(cx, "cmd-k");
+    key(cx, "cmd-right");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.focused() == 2
+        && a.active == NO_EDITOR);
+    command(cx, "workbench.action.focusBelowGroupWithoutWrap");
+    view.read_with(cx, |a, _| assert_eq!(a.groups.focused(), 2));
+    command(cx, "workbench.action.focusBelowGroup");
+    view.read_with(cx, |a, _| assert_eq!(a.groups.focused(), 1));
+    let preload = run_test(view, cx, "test.layoutFocus", json!(["preload"])).await;
+    assert_eq!(
+        preload,
+        json!({"focused":2,"editor":null,"groups":[["notes.txt","main.rs"],[],[]]})
+    );
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 2);
+    key(cx, "cmd-2");
+    key(cx, "cmd-n");
+    key(cx, "q");
+    command(cx, "group.pin");
+    let ix = view.read_with(cx, |a, _| a.active);
+    key(cx, "cmd-k");
+    key(cx, "left");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.focused() == 0
+        && a.active == ix
+        && a.groups.is_pinned(ix));
+    draw(cx, "groups-moved");
+    let moved = run_test(
+        view,
+        cx,
+        "test.layoutFocus",
+        json!(["workbench.action.moveActiveEditorGroupRight"]),
+    )
+    .await;
+    assert_eq!(
+        moved["groups"],
+        json!([["notes.txt", "main.rs"], ["Untitled-1"]])
+    );
+    assert_eq!(moved["focused"], 2);
+    view.read_with(cx, |a, _| {
+        assert!(a.tabs[ix].dirty() && a.groups.is_pinned(ix))
+    });
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs[ix]
+        .doc()
+        .unwrap()
+        .text
+        .is_empty());
+    key(cx, "cmd-3");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 3
+        && a.active == NO_EDITOR);
+    command(cx, "group.join");
+    view.read_with(cx, |a, _| {
+        assert!(a.active < a.tabs.len() && a.groups.len() == 1)
+    });
+    println!(
+        "Verified directional focus, wrap, MRU, real empty groups, extension state, background loading, group movement and undo."
     );
 }

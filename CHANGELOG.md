@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.213.0
+
+Navigate and move whole editor groups with directional shortcuts and extension commands. Match shared edges, prefer the most recently used neighbor and support wrap-free focus. Empty groups now accept focus without opening a document, including during background loads.
+
 ## 0.212.0
 
 Maximize an editor group without losing its grid, expand it to the limits of neighboring panes or restore equal group sizes. Resize focused views and editor dimensions from the workbench or extensions. Preserve maximization across workspace recovery.

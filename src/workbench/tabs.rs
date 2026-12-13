@@ -197,8 +197,14 @@ impl Workbench {
         // Code - OSS sends zero-based columns. Beside targets the next
         // pane. Keep a single editor and undo history for every open file.
         let mut previous = self.active;
-        let mut had_editor = self.groups.selected(self.groups.focused()).is_some();
-        self.groups.sync(self.tabs.len(), previous);
+        let origin = self.groups.focused();
+        let mut had_editor = self.groups.selected(origin).is_some();
+        let empty_focus = !had_editor && previous == NO_EDITOR;
+        if empty_focus && placement.background {
+            self.groups.sync_background(self.tabs.len());
+        } else {
+            self.groups.sync(self.tabs.len(), previous);
+        }
         if let Some(column) = placement.column {
             let down = self
                 .settings
@@ -226,12 +232,26 @@ impl Workbench {
             self.discard_tab(old, w, cx);
             had_editor &= previous != old;
             ix -= usize::from(old < ix);
-            previous = if previous == old {
+            previous = if previous == NO_EDITOR {
+                NO_EDITOR
+            } else if previous == old {
                 ix
             } else {
                 previous - usize::from(old < previous)
             };
             self.active = previous;
+        }
+        if empty_focus
+            && (placement.background || placement.preserve_focus)
+            && self.groups.focus_empty(origin)
+        {
+            self.sync_panels();
+            self.title(w);
+            if let Some(doc) = self.tabs[ix].doc().filter(|doc| doc.path.is_some()) {
+                self.send(doc.snapshot(false));
+            }
+            cx.notify();
+            return ix;
         }
         let still_visible = self.groups.visible(previous);
         if had_editor
@@ -284,8 +304,18 @@ impl Workbench {
         );
     }
 
-    pub(super) fn close_empty_group(&mut self, group: usize, cx: &mut Context<Self>) {
+    pub(super) fn close_empty_group(
+        &mut self,
+        group: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active = self.groups.focused() == group;
         if self.groups.close_empty(group) {
+            if active {
+                self.focus_group_at(self.groups.focused(), w, cx);
+                return;
+            }
             self.sync_tabs();
             self.sync_panels();
             cx.notify();
@@ -305,23 +335,28 @@ impl Workbench {
             "group.seventh" => Some(6),
             "group.eighth" => Some(7),
             "group.ninth" => Some(8),
-            "group.next" | "group.previous" => (1..=count)
-                .map(|step| {
-                    let offset = if command == "group.next" {
-                        step
-                    } else {
-                        count - step
-                    };
-                    (focused + offset) % count
-                })
-                .find(|&group| self.groups.selected(group).is_some()),
+            "group.last" => Some(count - 1),
+            "group.next" => Some((focused + 1) % count),
+            "group.previous" => Some((focused + count - 1) % count),
             _ => None,
         };
         if let Some(group) = target {
-            if let Some(ix) = self.groups.selected(group) {
-                self.activate(ix, false, w, cx);
-            } else {
-                self.new_in_group(group, w, cx);
+            if group == count {
+                let stacked = self
+                    .settings
+                    .get("workbench.editor.openSideBySideDirection", "")
+                    == "down";
+                self.groups.add_empty_after(count - 1, stacked);
+            }
+            self.focus_group_at(group, w, cx);
+            return;
+        }
+        if self.groups.selected(focused).is_none() && matches!(command, "split" | "split.down") {
+            if self
+                .groups
+                .add_empty_after(focused, command == "split.down")
+            {
+                self.focus_group_at(focused + 1, w, cx);
             }
             return;
         }
@@ -345,7 +380,7 @@ impl Workbench {
             }
             "group.join" => {
                 self.groups.merge();
-                self.activate(self.active, false, w, cx);
+                self.focus_group_at(0, w, cx);
             }
             "group.move" if self.groups.split() => {
                 self.groups.move_to(self.active, (focused + 1) % count);
@@ -376,13 +411,12 @@ impl Workbench {
         self.groups.sync(self.tabs.len(), self.active);
         let Some(host) = &self.host else { return };
         let tabs = self.tabs.iter().map(Tab::tab_snapshot).collect::<Vec<_>>();
-        let active = if tabs.is_empty() {
+        let active = if self.active >= tabs.len() {
             -1
         } else {
             self.active as i64
         };
-        let snapshot =
-            json!({"type":"tabs","active":active,"tabs":tabs,"groups":self.groups.snapshot()});
+        let snapshot = json!({"type":"tabs","active":active,"focused":self.groups.focused(),"tabs":tabs,"groups":self.groups.snapshot()});
         if self.last_tabs.as_ref() != Some(&snapshot) {
             host.send(snapshot.clone());
             self.last_tabs = Some(snapshot);
@@ -437,7 +471,7 @@ impl Workbench {
             .into_iter()
             .rev()
         {
-            self.close_empty_group(group, cx);
+            self.close_empty_group(group, w, cx);
         }
         indices.sort_unstable();
         indices.dedup();

@@ -1549,10 +1549,8 @@ impl Workbench {
                     .min_w_0()
                     .min_h_0()
                     .capture_any_mouse_down(cx.listener(move |this, _, w, cx| {
-                        if this.groups.focused() != group
-                            && let Some(ix) = this.groups.selected(group)
-                        {
-                            this.activate(ix, false, w, cx);
+                        if this.groups.focused() != group {
+                            this.focus_group_at(group, w, cx);
                         }
                     }))
                     .child(self.group_view(group, extent[0], focus, cx)),
@@ -1660,6 +1658,9 @@ impl Workbench {
                 col()
                     .id(("empty-group", group))
                     .size_full()
+                    .when(self.groups.focused() == group, |s| {
+                        s.border_t_1().border_color(rgb(colors.accent))
+                    })
                     .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
                         app.drop_tab(drag, group, 0, w, cx);
                     }))
@@ -1691,8 +1692,8 @@ impl Workbench {
                                             16.,
                                             colors.text,
                                         ))
-                                        .on_click(cx.listener(move |app, _, _, cx| {
-                                            app.close_empty_group(group, cx)
+                                        .on_click(cx.listener(move |app, _, w, cx| {
+                                            app.close_empty_group(group, w, cx)
                                         })),
                                 ),
                         )

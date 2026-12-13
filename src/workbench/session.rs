@@ -514,7 +514,15 @@ impl Workbench {
         for ix in selected.iter().copied().flatten() {
             self.groups.sync(self.tabs.len(), ix);
         }
-        if let Some(ix) = selected
+        if state.empty_groups.contains(&state.focused) {
+            let offset = selected
+                .iter()
+                .enumerate()
+                .take(state.focused)
+                .filter(|(i, ix)| ix.is_none() && !state.empty_groups.contains(i))
+                .count();
+            self.focus_group_at(state.focused - offset, w, cx);
+        } else if let Some(ix) = selected
             .get(state.focused)
             .copied()
             .flatten()

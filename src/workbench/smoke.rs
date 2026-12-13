@@ -611,7 +611,8 @@ pub(crate) fn run(cx: &mut App) {
         .unwrap();
         launch.extensions.clear();
     }
-    if std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some()
+    if std::env::var_os("CODE_GPUI_GROUP_NAV_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_SIZING_PROBE").is_some()
     {
         launch.extensions =
@@ -992,6 +993,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some() {
         layout_probe::run(&view, cx, draw, key, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_GROUP_NAV_PROBE").is_some() {
+        layout_probe::navigation(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SIZING_PROBE").is_some() {
@@ -3313,6 +3318,10 @@ async fn exercise(
         run(cx, "check");
         wait_for!(|app: &Workbench, _: &App| reported(app, "Columns panel 4 active 3"));
         key(cx, "cmd-2");
+        wait_for!(|app: &Workbench, _: &App| app.groups.focused() == 1
+            && app.active == NO_EDITOR
+            && app.tabs.len() == 4);
+        key(cx, "cmd-n");
         wait_for!(|app: &Workbench, _: &App| app.groups.focused() == 1
             && app.tabs.len() == 5
             && app.groups.len() == 4);

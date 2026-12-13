@@ -1,5 +1,6 @@
 //! Tabs live in Workbench.tabs. Each global index occurs in exactly one pane.
 //! Append with sync(), and call removed() once after every Vec::remove.
+mod movement;
 mod sizing;
 
 use serde_json::{Value, json};
@@ -10,6 +11,8 @@ struct Pane {
     // A layout can deliberately leave an empty drop target. Sparse
     // ViewColumn placeholders, in contrast, can disappear with their tail.
     reserved: bool,
+    // Follows the pane through grid reordering, independent of tab history.
+    last_focus: u64,
     // Pinned tabs occupy the first N slots of each strip.
     pinned: usize,
     // Global index. Explicit moves and pinning keep a preview open.
@@ -187,7 +190,10 @@ pub(super) struct Groups {
 impl Default for Groups {
     fn default() -> Self {
         Self {
-            panes: vec![Pane::default()],
+            panes: vec![Pane {
+                last_focus: 1,
+                ..Default::default()
+            }],
             layout: Layout::Leaf,
             single_stacked: true,
             wrapped_root: false,
@@ -341,10 +347,11 @@ impl Groups {
             },
         );
         self.focused = from + 1;
+        self.record_group_focus();
         true
     }
 
-    pub(super) fn sync(&mut self, len: usize, active: usize) {
+    fn append_missing(&mut self, len: usize, background: bool) {
         let mut known = self
             .panes
             .iter()
@@ -355,9 +362,34 @@ impl Groups {
             *self = Self::default();
             known = 0;
         }
-        self.panes[self.focused].indices.extend(known..len);
-        if let Some((group, pos)) = self.locate(active.min(len.saturating_sub(1))) {
-            self.focus_group(group);
+        if len == known {
+            return;
+        }
+        let target = if background && self.selected(self.focused).is_none() {
+            let recent = self.recent_groups();
+            recent
+                .iter()
+                .copied()
+                .find(|&g| self.selected(g).is_some())
+                .or_else(|| recent.into_iter().find(|&g| g != self.focused))
+                .unwrap_or(self.focused)
+        } else {
+            self.focused
+        };
+        self.panes[target].indices.extend(known..len);
+    }
+
+    pub(super) fn sync_background(&mut self, len: usize) {
+        self.append_missing(len, true);
+    }
+
+    pub(super) fn sync(&mut self, len: usize, active: usize) {
+        self.append_missing(len, false);
+        // An empty group can have keyboard focus while other groups hold tabs.
+        if active != usize::MAX
+            && let Some((group, pos)) = self.locate(active.min(len.saturating_sub(1)))
+        {
+            self.select_group(group);
             self.panes[group].selected = pos;
         }
     }
@@ -367,6 +399,7 @@ impl Groups {
             self.reset_sizing();
             self.single_stacked = self.root_stacked();
             let old_axis = self.layout.root().0;
+            let lost_focus = group == self.focused;
             self.layout.remove(group);
             self.panes.remove(group);
             if !self.split() || old_axis != self.layout.root().0 {
@@ -375,13 +408,16 @@ impl Groups {
             if group < self.focused || self.focused == self.len() {
                 self.focused -= 1;
             }
+            if lost_focus {
+                self.record_group_focus();
+            }
         }
     }
 
     // Sparse ViewColumn requests can leave gaps. Trailing placeholders no
     // longer serve a purpose once the last populated group to their right
     // is closed. Keep interior group numbers stable until a real removal.
-    fn trim_empty_tail(&mut self) {
+    fn trim_empty_tail(&mut self, preserve_empty_focus: bool) {
         while self.split()
             && self
                 .panes
@@ -390,12 +426,12 @@ impl Groups {
         {
             self.collapse_empty(self.len() - 1);
         }
-        if self.selected(self.focused).is_none() {
+        if !preserve_empty_focus && self.selected(self.focused).is_none() {
             let next = (0..self.len())
                 .filter(|&group| self.selected(group).is_some())
                 .min_by_key(|group| group.abs_diff(self.focused))
                 .unwrap_or(0);
-            self.focus_group(next);
+            self.select_group(next);
         }
     }
 
@@ -437,6 +473,8 @@ impl Groups {
     }
 
     pub(super) fn removed(&mut self, ix: usize) -> usize {
+        let focused = &self.panes[self.focused];
+        let preserve_empty_focus = focused.reserved && focused.indices.is_empty();
         if let Some((group, pos)) = self.locate(ix) {
             self.panes[group].remove(pos);
             self.recent.retain_mut(|entry| {
@@ -461,9 +499,15 @@ impl Groups {
                 }
             }
             self.collapse_empty(group);
-            self.trim_empty_tail();
+            self.trim_empty_tail(preserve_empty_focus);
         }
-        self.selected(self.focused).unwrap_or(0)
+        self.selected(self.focused).unwrap_or_else(|| {
+            if preserve_empty_focus && self.panes.iter().any(|p| !p.indices.is_empty()) {
+                usize::MAX
+            } else {
+                0
+            }
+        })
     }
 
     // Extension columns are zero-based. Like Code - OSS, materialize gaps
@@ -489,7 +533,7 @@ impl Groups {
             _ => return,
         };
         let (from, pos) = self.locate(ix).expect("placing an existing editor");
-        self.focus_group(target);
+        self.select_group(target);
         if from == target {
             self.panes[from].selected = pos;
             return;
@@ -500,7 +544,7 @@ impl Groups {
         pane.selected = pane.insert(ix, pane.indices.len(), pinned);
         if from > target {
             self.collapse_empty(from);
-            self.trim_empty_tail();
+            self.trim_empty_tail(false);
         }
     }
 
@@ -512,7 +556,7 @@ impl Groups {
             self.insert_pane(group - 1, false, Pane::default());
         }
         if from == group {
-            self.focus_group(group);
+            self.select_group(group);
             self.panes[group].selected = pos;
             return true;
         }
@@ -532,9 +576,9 @@ impl Groups {
         self.panes[from].remove(pos);
         let target = &mut self.panes[group];
         target.selected = target.insert(ix, destination, pinned);
-        self.focus_group(group);
+        self.select_group(group);
         self.collapse_empty(from);
-        self.trim_empty_tail();
+        self.trim_empty_tail(false);
         true
     }
 
@@ -565,6 +609,7 @@ impl Groups {
             },
         );
         self.focused = group;
+        self.record_group_focus();
         self.layout = layout;
     }
 
@@ -589,7 +634,7 @@ impl Groups {
         if count < self.len() {
             let last = count - 1;
             let selected = if self.focused >= count {
-                self.selected(self.focused)
+                self.selected(self.focused).or_else(|| self.selected(last))
             } else {
                 self.selected(last)
             };
@@ -606,7 +651,7 @@ impl Groups {
             target.selected = selected
                 .and_then(|ix| target.indices.iter().position(|&i| i == ix))
                 .unwrap_or(0);
-            self.focused = self.focused.min(last);
+            self.select_group(self.focused.min(last));
         } else {
             self.panes.resize_with(count, Pane::default);
         }

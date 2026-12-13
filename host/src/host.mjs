@@ -224,6 +224,13 @@ const layoutCommands = new Set([
   'workbench.action.increaseViewSize', 'workbench.action.decreaseViewSize',
   'workbench.action.increaseViewWidth', 'workbench.action.decreaseViewWidth',
   'workbench.action.increaseViewHeight', 'workbench.action.decreaseViewHeight',
+  'workbench.action.focusNextGroup', 'workbench.action.focusPreviousGroup',
+  ...['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Last']
+    .map(position => 'workbench.action.focus' + position + 'EditorGroup'),
+  ...['Left', 'Right', 'Above', 'Below'].flatMap(direction => [
+    'workbench.action.focus' + direction + 'Group', 'workbench.action.focus' + direction + 'GroupWithoutWrap',
+  ]),
+  ...['Left', 'Right', 'Up', 'Down'].map(direction => 'workbench.action.moveActiveEditorGroup' + direction),
   getLayout, ...setLayoutCommands,
   ...['Single', 'TwoColumns', 'ThreeColumns', 'TwoRows', 'ThreeRows', 'TwoByTwoGrid', 'TwoColumnsBottom', 'TwoRowsRight']
     .map(name => 'workbench.action.editorLayout' + name),

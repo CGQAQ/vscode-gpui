@@ -39,7 +39,7 @@ export function tabResource(tab) {
   return data.modified ?? data.uri;
 }
 
-function model({ tabs, active, groups }) {
+function model({ tabs, active, groups, focused = 0 }) {
   const ids = new Set(tabs.map(tab => tab.id));
   if (ids.size !== tabs.length || tabs.some(tab => !tab.id)) throw new Error('Expected unique tab IDs');
   const layout = groups ?? [{ id: 1, active, indices: tabs.map((_, i) => i) }];
@@ -53,7 +53,9 @@ function model({ tabs, active, groups }) {
       throw new Error('Invalid editor group');
     }
     return {
-      groupId: group.id, viewColumn, isActive: active === -1 ? viewColumn === 0 : group.indices.includes(active),
+      // An empty pane can have focus without an active tab. Older snapshots
+      // omit its zero-based column and default to the first group.
+      groupId: group.id, viewColumn, isActive: active === -1 ? viewColumn === focused : group.indices.includes(active),
       tabs: group.indices.map((index, slot) => {
         const tab = tabs[index];
         return {

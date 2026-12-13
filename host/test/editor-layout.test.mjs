@@ -15,6 +15,14 @@ const sizing = [
   'toggleEditorWidths', 'evenEditorWidths', 'increaseViewSize', 'decreaseViewSize',
   'increaseViewWidth', 'increaseViewHeight', 'decreaseViewWidth', 'decreaseViewHeight',
 ].map(name => 'workbench.action.' + name);
+const navigation = [
+  'focusFirstEditorGroup', 'focusSecondEditorGroup', 'focusThirdEditorGroup', 'focusFourthEditorGroup',
+  'focusFifthEditorGroup', 'focusSixthEditorGroup', 'focusSeventhEditorGroup', 'focusEighthEditorGroup',
+  'focusLastEditorGroup', 'focusNextGroup', 'focusPreviousGroup',
+  'focusLeftGroup', 'focusRightGroup', 'focusAboveGroup', 'focusBelowGroup',
+  'focusLeftGroupWithoutWrap', 'focusRightGroupWithoutWrap', 'focusAboveGroupWithoutWrap', 'focusBelowGroupWithoutWrap',
+  'moveActiveEditorGroupLeft', 'moveActiveEditorGroupRight', 'moveActiveEditorGroupUp', 'moveActiveEditorGroupDown',
+].map(name => 'workbench.action.' + name);
 
 function invoke(h, ...args) {
   h.send({ type: 'command', id: 'test.layout', args });
@@ -60,6 +68,84 @@ test('extensions can discover and await group sizing and view resize commands', 
     h.result(await request(h, id), null);
     await inspect(h, { orientation: 0, groups: [{ size: 600 }, { size: 400 }] }, [['A'], ['B']]);
   }
+  await h.stop();
+});
+
+test('extensions discover and execute indexed, directional and move-group commands', async t => {
+  const h = await launch(t, project(t), fixture);
+  const requested = [...navigation, 'workbench.action.focusNinthEditorGroup', 'workbench.action.focusFirstGroup'];
+  h.send({ type: 'command', id: 'test.layoutCommands', args: [requested] });
+  assert.deepEqual(await h.message(), [...navigation].sort());
+  for (const id of navigation) {
+    invoke(h, id);
+    h.result(await request(h, id), null);
+    await inspect(h, { orientation: 0, groups: [{}] }, [[]]);
+  }
+  await h.stop();
+});
+
+test('an empty group can gain focus without taking the visible file as its active tab or text editor', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const file = { id: 1, indices: [0], active: 0 };
+  const empty = { id: 2, indices: [], active: -1 };
+  const tabs = [{ id: 'source', kind: 'text', title: 'test.js', path: p.path }];
+  const focus = (...args) => h.send({ type: 'command', id: 'test.layoutFocus', args });
+  h.send({ type: 'document', path: p.path, active: true, text: 'source', languageId: 'javascript', version: 1 });
+  h.send({ type: 'tabs', tabs, active: 0, groups: [file] });
+  focus();
+  assert.deepEqual(await h.message(), { focused: 1, editor: p.path, groups: [['test.js']] });
+
+  const id = 'workbench.action.focusSecondEditorGroup';
+  focus(id);
+  const split = await request(h, id);
+  const snapshot = { type: 'tabs', tabs, active: -1, focused: 1, groups: [file, empty] };
+  h.send(snapshot);
+  h.send({ type: 'blur' });
+  h.result(split, null);
+  const groups = [['test.js'], []];
+  assert.deepEqual(await h.message(), { focused: 2, editor: null, groups });
+
+  // Moving focus between existing groups follows the incremental tab update path.
+  h.send({ ...snapshot, active: 0, focused: 0 });
+  focus();
+  assert.deepEqual(await h.message(), { focused: 1, editor: p.path, groups });
+  h.send(snapshot);
+  focus();
+  assert.deepEqual(await h.message(), { focused: 2, editor: null, groups });
+  h.send({ type: 'tabs', tabs: [], active: -1, groups: [{ ...empty, id: 1 }, empty] });
+  focus();
+  assert.deepEqual(await h.message(), { focused: 1, editor: null, groups: [[], []] });
+  await h.stop();
+});
+
+test('opening a background model preserves empty group focus until the extension explicitly shows it', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture, resolve('test/fixture'));
+  const left = { id: 'left', kind: 'text', title: 'left.js', path: resolve(p.root, 'left.js') };
+  const right = { id: 'right', kind: 'text', title: 'test.js', path: p.path };
+  const visible = { id: 1, indices: [0], active: 0 };
+  const snapshot = { type: 'tabs', active: -1, focused: 1, tabs: [left], groups: [visible, { id: 2, indices: [], active: -1 }] };
+  const document = { type: 'document', languageId: 'javascript', active: false, version: 1, dirty: false };
+  h.send(snapshot);
+  h.send({ ...document, path: left.path, text: 'left' });
+  // test.open calls openTextDocument(test.js), then showTextDocument(document).
+  h.command('test.open');
+  const preload = await h.next('open');
+  assert.equal(preload.path, p.path);
+  assert.equal(preload.background, true);
+  h.send({ ...document, path: p.path, text: 'source' });
+  h.result(preload);
+  const show = await h.next('open');
+  assert.equal(show.path, p.path);
+  assert.equal(show.background, undefined);
+  h.command('test.layoutFocus');
+  assert.deepEqual(await h.message(), { focused: 2, editor: null, groups: [['left.js'], []] });
+  h.send({ ...snapshot, active: 1, tabs: [left, right], groups: [visible, { id: 2, indices: [1], active: 1 }] });
+  h.result(show);
+  assert.equal(await h.message(), 'source');
+  h.command('test.layoutFocus');
+  assert.deepEqual(await h.message(), { focused: 2, editor: p.path, groups: [['left.js'], ['test.js']] });
   await h.stop();
 });
 

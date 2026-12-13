@@ -3,7 +3,9 @@
 use super::*;
 use anyhow::{Result, bail, ensure};
 use groups::Layout;
+mod neighbors;
 mod resize;
+pub(super) use neighbors::Direction;
 
 const PREFIX: &str = "workbench.action.editorLayout";
 const GET: &str = "vscode.getEditorLayout";
@@ -88,7 +90,7 @@ fn branch(groups: &Value, stacked: bool, depth: usize, leaves: &mut usize) -> Re
 }
 
 // Balance wide sibling lists to keep render and session serialization depth bounded.
-fn combine(nodes: &mut [(Layout, f64)], stacked: bool) -> (Layout, f64) {
+pub(super) fn combine(nodes: &mut [(Layout, f64)], stacked: bool) -> (Layout, f64) {
     if nodes.len() == 1 {
         return std::mem::take(&mut nodes[0]);
     }
@@ -171,7 +173,7 @@ impl Workbench {
         &mut self,
         id: &str,
         input: &Value,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Value> {
         let root = self.groups.root_stacked();
@@ -191,6 +193,11 @@ impl Workbench {
         self.resizing = None;
         self.groups.sync(self.tabs.len(), self.active);
         self.groups.apply_layout(next, stacked);
+        if self.active == NO_EDITOR
+            && let Some(index) = self.groups.selected(self.groups.focused())
+        {
+            self.activate(index, false, window, cx);
+        }
         // Extensions reading tabGroups immediately after await must see the
         // new columns before the command reply, including all empty groups.
         self.sync_tabs();

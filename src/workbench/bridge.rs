@@ -965,6 +965,9 @@ impl Workbench {
                 let result = if id == centered::TOGGLE {
                     self.command(&Cmd(centered::TOGGLE), window, cx);
                     Ok(Value::Null)
+                } else if group_navigation::handles(&id) {
+                    self.navigate_group(&id,window,cx);
+                    Ok(Value::Null)
                 } else if group_sizing::handles(&id) {
                     self.size_command(&id, window, cx);
                     Ok(Value::Null)

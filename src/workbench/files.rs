@@ -34,7 +34,11 @@ impl Workbench {
         self.cancel_inline(false, cx);
         self.cancel_completion(cx);
         self.dismiss_signature(cx);
-        self.active = ix.min(self.tabs.len().saturating_sub(1));
+        self.active = if ix == NO_EDITOR && self.groups.selected(self.groups.focused()).is_none() {
+            NO_EDITOR
+        } else {
+            ix.min(self.tabs.len().saturating_sub(1))
+        };
         if let Some(doc) = self.tabs.get_mut(self.active).and_then(Tab::doc_mut) {
             doc.preloaded = false;
         }

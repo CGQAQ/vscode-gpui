@@ -25,6 +25,7 @@ mod file_icons;
 mod files;
 mod folding;
 mod gallery;
+mod group_navigation;
 mod group_sizing;
 mod groups;
 mod guides;
@@ -98,6 +99,9 @@ use std::{
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
 pub struct Cmd(pub &'static str);
+
+// An empty editor group can own keyboard focus while other groups have tabs.
+const NO_EDITOR: usize = usize::MAX;
 
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("commands", "View: Show All Commands", "cmd-shift-p"),
@@ -687,6 +691,66 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("split", "View: Split Editor Right", "cmd-\\"),
     ("split.down", "View: Split Editor Down", ""),
     ("group.toggleLayout", "View: Toggle Editor Group Layout", ""),
+    (
+        "workbench.action.focusLeftGroup",
+        "View: Focus Editor Group Left",
+        "cmd-k cmd-left",
+    ),
+    (
+        "workbench.action.focusLeftGroupWithoutWrap",
+        "View: Focus Editor Group Left Without Wrap",
+        "",
+    ),
+    (
+        "workbench.action.moveActiveEditorGroupLeft",
+        "View: Move Editor Group Left",
+        "cmd-k left",
+    ),
+    (
+        "workbench.action.focusRightGroup",
+        "View: Focus Editor Group Right",
+        "cmd-k cmd-right",
+    ),
+    (
+        "workbench.action.focusRightGroupWithoutWrap",
+        "View: Focus Editor Group Right Without Wrap",
+        "",
+    ),
+    (
+        "workbench.action.moveActiveEditorGroupRight",
+        "View: Move Editor Group Right",
+        "cmd-k right",
+    ),
+    (
+        "workbench.action.focusAboveGroup",
+        "View: Focus Editor Group Above",
+        "cmd-k cmd-up",
+    ),
+    (
+        "workbench.action.focusAboveGroupWithoutWrap",
+        "View: Focus Editor Group Above Without Wrap",
+        "",
+    ),
+    (
+        "workbench.action.moveActiveEditorGroupUp",
+        "View: Move Editor Group Up",
+        "cmd-k up",
+    ),
+    (
+        "workbench.action.focusBelowGroup",
+        "View: Focus Editor Group Below",
+        "cmd-k cmd-down",
+    ),
+    (
+        "workbench.action.focusBelowGroupWithoutWrap",
+        "View: Focus Editor Group Below Without Wrap",
+        "",
+    ),
+    (
+        "workbench.action.moveActiveEditorGroupDown",
+        "View: Move Editor Group Down",
+        "cmd-k down",
+    ),
     ("group.first", "View: Focus First Editor Group", "cmd-1"),
     ("group.second", "View: Focus Second Editor Group", "cmd-2"),
     ("group.third", "View: Focus Third Editor Group", "cmd-3"),
@@ -695,7 +759,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("group.sixth", "View: Focus Sixth Editor Group", "cmd-6"),
     ("group.seventh", "View: Focus Seventh Editor Group", "cmd-7"),
     ("group.eighth", "View: Focus Eighth Editor Group", "cmd-8"),
-    ("group.ninth", "View: Focus Ninth Editor Group", "cmd-9"),
+    ("group.ninth", "View: Focus Ninth Editor Group", ""),
+    ("group.last", "View: Focus Last Editor Group", "cmd-9"),
     ("group.next", "View: Focus Next Editor Group", ""),
     ("group.previous", "View: Focus Previous Editor Group", ""),
     ("group.shiftLeft", "View: Move Editor Left", ""),
@@ -1562,7 +1627,9 @@ impl Workbench {
             }
             "reopenClosed" => self.reopen_closed(window, cx),
             "close" => {
-                if self.tabs.is_empty() {
+                if self.groups.split() && self.groups.selected(self.groups.focused()).is_none() {
+                    self.close_empty_group(self.groups.focused(), window, cx);
+                } else if self.tabs.is_empty() {
                     self.request_close(window, cx)
                 } else {
                     self.close(self.active, window, cx)
@@ -1713,6 +1780,7 @@ impl Workbench {
                     );
                 }
             }
+            id if group_navigation::handles(id) => self.navigate_group(id, window, cx),
             id if group_sizing::handles(id) => self.size_command(id, window, cx),
             id if editor_layout::handles(id) => {
                 if let Err(e) = self.editor_layout_command(id, &Value::Null, window, cx) {

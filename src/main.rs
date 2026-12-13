@@ -406,6 +406,26 @@ fn main() -> Result<()> {
                     ])),
                     item("Toggle Editor Group Layout", "group.toggleLayout"),
                     item("Move Editor into Other Group", "group.move"),
+                    MenuItem::submenu(Menu::new("Navigate Editor Groups").items([
+                        item("Focus Left", "workbench.action.focusLeftGroup"),
+                        item("Focus Right", "workbench.action.focusRightGroup"),
+                        item("Focus Above", "workbench.action.focusAboveGroup"),
+                        item("Focus Below", "workbench.action.focusBelowGroup"),
+                        MenuItem::separator(),
+                        item(
+                            "Move Group Left",
+                            "workbench.action.moveActiveEditorGroupLeft",
+                        ),
+                        item(
+                            "Move Group Right",
+                            "workbench.action.moveActiveEditorGroupRight",
+                        ),
+                        item("Move Group Up", "workbench.action.moveActiveEditorGroupUp"),
+                        item(
+                            "Move Group Down",
+                            "workbench.action.moveActiveEditorGroupDown",
+                        ),
+                    ])),
                     item("Focus First Editor Group", "group.first"),
                     item("Focus Second Editor Group", "group.second"),
                     item("Focus Next Editor Group", "group.next"),
