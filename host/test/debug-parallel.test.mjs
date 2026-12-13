@@ -741,3 +741,30 @@ test('concurrent pre-launch watchers stop only with their owning sessions', asyn
   await idle();
   await h.stop();
 });
+
+test('extension renames a background session without stealing focus or changing launch configuration', async t => {
+  const { h, start, command, running, until, inspect } = await setup(t);
+  await start('Front');
+  const front = (await running(1)).selected;
+  h.command('inline.scope');
+  assert.equal((await h.message()).resolvedScope, 'project');
+  h.command('inline.dropConfiguration');
+  assert.equal(await h.message(), 'configuration disposed');
+  await start('Back');
+  const back = (await running(2, 'Back')).selected;
+  h.command('inline.scope');
+  assert.equal((await h.message()).resolvedScope, undefined);
+
+  command('inline.rename', front, 'Back');
+  const renamed = await until('sessions', u => u.sessions.some(s => s.name === 'Back (2)'));
+  assert.equal(renamed.selected, back);
+  assert.deepEqual(renamed.sessions.map(s => [s.id, s.name]), [[front, 'Back (2)'], [back, 'Back']]);
+  assert.deepEqual(await inspect(), [
+    { id: front, name: 'Back', active: false }, { id: back, name: 'Back', active: true },
+  ]);
+  command('inline.rename', back, 'Service');
+  assert.equal((await running(2, 'Service')).selected, back);
+  h.command('inline.scope');
+  assert.equal((await h.message()).name, 'Back');
+  await h.stop();
+});

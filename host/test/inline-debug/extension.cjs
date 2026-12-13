@@ -307,6 +307,7 @@ function adapter({ configuration }) {
 
 exports.activate = context => {
   let changed;
+  let configurationProvider;
   const sessions = new Set();
   const factory = debug.registerDebugAdapterDescriptorFactory('inline', { createDebugAdapterDescriptor: adapter });
   context.subscriptions.push(
@@ -394,7 +395,15 @@ exports.activate = context => {
     commands.registerCommand('inline.stopAll', () => debug.stopDebugging()),
     commands.registerCommand('inline.failLaunch', id =>
       (id ? [...sessions].find(s => s.id === id) : debug.activeDebugSession).customRequest('failLaunch')),
-    debug.registerDebugConfigurationProvider('inline', {
+    commands.registerCommand('inline.rename', (id, name) => {
+      const session = [...sessions].find(session => session.id === id);
+      session.name = name;
+    }),
+    commands.registerCommand('inline.dropConfiguration', () => {
+      configurationProvider.dispose();
+      return window.showInformationMessage(JSON.stringify('configuration disposed'));
+    }),
+    configurationProvider = debug.registerDebugConfigurationProvider('inline', {
       resolveDebugConfiguration(folder, config) {
         return { ...config, rawScope: folder?.name ?? null, unresolved: config.program?.includes('${'),
           resolvedNoDebug: config.noDebug };

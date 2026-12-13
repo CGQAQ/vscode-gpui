@@ -30,8 +30,10 @@ exports.activate = context => {
   }, true);
   coverageProfile.loadDetailedCoverage = (_run, report) => report.uri.toString() === uri.toString()
     ? [new vscode.StatementCoverage(9, new vscode.Position(1, 7))] : [];
-  controller.createRunProfile('Alternate', vscode.TestRunProfileKind.Run, () => {
-    throw new Error('Expected default profile');
+  const alternate = controller.createRunProfile('Alternate', vscode.TestRunProfileKind.Run, request => {
+    const run = controller.createTestRun(request, 'Alternate task');
+    run.passed(ok, 3);
+    run.end();
   });
   const profile = controller.createRunProfile('Run', vscode.TestRunProfileKind.Run, async (request, token) => {
     if (request.continuous) {
@@ -81,6 +83,51 @@ exports.activate = context => {
     }
   }, true, undefined, true);
   const command = (id, handler) => context.subscriptions.push(vscode.commands.registerCommand(id, handler));
+  const message = data => vscode.window.showInformationMessage(JSON.stringify(data));
+  const defaults = [];
+  for (const p of [alternate, profile]) {
+    context.subscriptions.push(p.onDidChangeDefault(value => defaults.push([p.label, value])));
+  }
+  profile.configureHandler = () => message('configured');
+  command('fixture.defaultState', () => message({ alternate: alternate.isDefault, run: profile.isDefault, defaults }));
+  command('fixture.dropRun', () => profile.dispose());
+  command('fixture.dropController', () => controller.dispose());
+  let observer;
+  command('fixture.observeTests', () => {
+    observer = vscode.tests.createTestObserver();
+    const labels = items => items.map(i => i.label);
+    observer.onDidChangeTest(({ added, updated, removed }) => message({
+      roots: labels(observer.tests), added: labels(added), updated: labels(updated), removed: labels(removed),
+    }));
+  });
+  command('fixture.unobserveTests', () => {
+    observer.dispose();
+    message('released');
+  });
+  command('fixture.apiRun', async () => {
+    const fresh = controller.createTestItem('fresh', 'Just Added', uri);
+    suite.children.add(fresh);
+    const transient = controller.createRunProfile('By request', vscode.TestRunProfileKind.Run, request => {
+      const run = controller.createTestRun(request);
+      run.started(ok);
+      run.appendOutput('Excluded: ' + request.exclude.map(t => t.label).join(', ') + '\r\n',
+        new vscode.Location(uri, ok.range), ok);
+      run.passed(ok, 8);
+      run.failed(fail, new vscode.TestMessage('API failure'), 5);
+      run.end();
+    });
+    try {
+      await vscode.tests.runTests(new vscode.TestRunRequest([suite], [fresh], transient));
+    } finally { transient.dispose(); }
+  });
+  command('fixture.retire', all => controller.invalidateTestResults(all ? undefined : fail));
+  command('fixture.retireDuringRun', () => {
+    const run = controller.createTestRun(new vscode.TestRunRequest([ok]));
+    run.started(ok);
+    controller.invalidateTestResults(ok);
+    run.passed(ok);
+    run.end();
+  });
   let observed = 0;
   context.subscriptions.push(vscode.tests.onDidChangeTestResults(() => ++observed));
   command('fixture.results', async () => {

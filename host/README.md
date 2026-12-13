@@ -165,6 +165,8 @@ The `canonicalUriProvider` and `editSessionIdentityProvider` proposals support l
 
 The `environmentPower` proposal connects local extensions to a per-host native worker on macOS and Windows. It reads idle time, lock and battery status and relays suspend and resume notifications. Thermal state and shutdown notifications are available on macOS. Battery, lock, thermal and available speed limits are sampled every two seconds. A stronger display-sleep blocker takes priority over application blockers. Releasing the last handle or exiting the host releases the temporary assertion. Unsupported queries return browser-compatible defaults.
 
+Testing observers receive current discovery state, updates, retirement and removal. Test runs flush pending discovery before matching exclusions. The profile picker remembers workspace overrides by controller and profile, supports several defaults and discards stale picker answers. The four per-test update methods share handlers with the pinned `$applyTestRunUpdates` batch. Debug sessions propagate renames. Removing a terminal profile invalidates its outstanding choices without preventing re-registration.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

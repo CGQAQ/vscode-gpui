@@ -3983,6 +3983,39 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_TEST_PROFILES_PROBE").is_some() {
+        const DEFAULTS: &str = "testing.selectDefaultTestProfiles";
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.testing-fixture"));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("workbench.view.testing"), w, cx)
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_entries(cx)
+            .any(|(cmd, _)| cmd.id == DEFAULTS));
+        view.read_with(cx, |app, _| app.execute(DEFAULTS));
+        wait_for!(
+            |app: &Workbench, _: &App| app.choices.len() == 3 && app.choices[0].title == "Run"
+        );
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 2
+            && app.choices[1].title == "Alternate");
+        key(cx, "down");
+        key(cx, "space");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_none());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("testing.runAll"), w, cx))
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.testing.history_size == 1
+            && app.testing.output.contains("Alternate task")
+            && app.testing.output.contains("wrong result"));
+        println!(
+            "Verified multiple default test profiles from the native picker through one shared run."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TEST_HISTORY_PROBE").is_some() {
         wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
         let command = |cx: &mut gpui::AsyncApp, name: &'static str| {

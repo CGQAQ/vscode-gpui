@@ -265,16 +265,20 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       if (active && (!active.task || active.desktopTask) && !active.closed) emit(active, 'find', { command });
     },
     async chooseProfile() {
-      if (!profiles.length) {
+      // An unactivated declaration can still be selected. Once explicitly
+      // unregistered it stays unavailable until a provider registers again.
+      const available = profiles.filter(p => profileProviders.get(p.id) !== null)
+        .map(p => ({ ...p, registration: profileProviders.get(p.id) }));
+      if (!available.length) {
         send({ type: 'message', level: 'info', text: 'No loaded extensions contribute terminal profiles.' });
         return;
       }
       const choice = await request({
         type: 'pick', title: 'Create New Terminal', placeholder: 'Select a terminal profile',
-        items: profiles.map(({ label, owner }, handle) => ({ handle, label, description: owner })),
+        items: available.map(({ label, owner }, handle) => ({ handle, label, description: owner })),
       });
       if (!choice.ok || !Number.isSafeInteger(choice.value)) return;
-      const profile = profiles[choice.value];
+      const profile = available[choice.value];
       if (!profile) return;
       const location = { gpuiProfile: true };
       if (workspace.folders.length > 1) {
@@ -288,7 +292,9 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
         if (!workspace.folders.some(f => f.uri.fsPath === location.gpuiFolder)) return;
       }
       await activate('onTerminalProfile:' + profile.id);
-      if (profileProviders.get(profile.id)?.toLowerCase() !== profile.owner.toLowerCase()) {
+      const provider = profileProviders.get(profile.id);
+      if (provider === null || (profile.registration && profile.registration !== provider)) return;
+      if (provider?.owner.toLowerCase() !== profile.owner.toLowerCase()) {
         throw new Error(profile.owner + ' did not register terminal profile ' + profile.id);
       }
       // Both upstream launch paths forward the workbench location to $createTerminal.
@@ -367,8 +373,8 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       },
       $startLinkProvider() { setLinkProvider(true); },
       $stopLinkProvider() { setLinkProvider(false); },
-      $registerProfileProvider(id, owner) { profileProviders.set(id, owner); },
-      $unregisterProfileProvider(id) { profileProviders.delete(id); },
+      $registerProfileProvider(id, owner) { profileProviders.set(id, { owner }); },
+      $unregisterProfileProvider(id) { profileProviders.set(id, null); },
       $setEnvironmentVariableCollection(id, _persistent, entries) {
         if (entries?.length) collections.set(id, { map: new Map(entries) });
         else collections.delete(id);
@@ -397,9 +403,12 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       },
       $sendProcessReady: (id, pid) => api.$acceptTerminalProcessId(id, pid > 0 ? pid : undefined),
       $sendProcessProperty(id, property) {
-        if (property.type === 'title' && entries.has(id)) {
-          emit(entries.get(id), 'title', { name: property.value });
-          return api.$acceptTerminalTitleChange(id, property.value);
+        const term = entries.get(id);
+        if (!term || term.finished) return;
+        if (property.type === 'title' && typeof property.value === 'string') {
+          term.name = property.value;
+          if (!term.task || term.desktopTask) emit(term, 'title', { name: term.name });
+          return api.$acceptTerminalTitleChange(id, term.name);
         }
       },
       $sendProcessExit(id, code) {

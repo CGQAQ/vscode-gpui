@@ -110,6 +110,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
   }
   let shareProviderCount = 0;
   enablement.set('workbench.action.share', 'shareProviderCount > 0');
+  enablement.set('testing.configureProfile', 'testing.hasConfigurableProfile');
+  enablement.set('testing.selectDefaultTestProfiles', 'testing.hasNonDefaultProfile');
   function expression(raw) {
     if (typeof raw !== 'string' || !raw) return;
     if (!expressions.has(raw)) expressions.set(raw, ContextKeyExpr.deserialize(raw));
@@ -398,6 +400,10 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     },
     setShareProviderCount(count) {
       shareProviderCount = count;
+      refresh();
+    },
+    setTestProfileContexts(values) {
+      for (const [key, value] of Object.entries(values)) custom.set('testing.' + key, value);
       refresh();
     },
     setContext(key, value) {

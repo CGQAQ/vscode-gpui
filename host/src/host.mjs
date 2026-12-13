@@ -57,6 +57,7 @@ import { createInputResolver } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
 import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
+import { testingProfileCommands } from './testing-profiles.mjs';
 import { createDebug } from './debug/index.mjs';
 import { outputCommands } from './output.mjs';
 import { createUI } from './ui.mjs';
@@ -153,6 +154,7 @@ const identity = createWorkspaceIdentity({
   activate, trusted: uri => trust.service.$isResourceTrusted(uri), request, send, ui,
 });
 builtinCommands.push(...identity.commands);
+builtinCommands.push(...testingProfileCommands);
 const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
 const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel: ui.panels.activeEditor,
@@ -182,7 +184,7 @@ const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve,
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request, watchEditors });
-const testing = createTesting({ ext, activate, send, dispatch, request, menus });
+const testing = createTesting({ ext, activate, send, dispatch, request, menus, storage });
 const debug = createDebug({
   ext, init, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
   resolveInputs: inputs.resolve, runDebugTask: tasks.runDebugTask,

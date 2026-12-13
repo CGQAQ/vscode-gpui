@@ -219,3 +219,50 @@ test('terminal Find commands target only the selected extension terminal', async
   assert.equal((await next(h, 'close')).id, id);
   await h.stop();
 });
+
+test('PTY title changes reach both the terminal pane and the extension, and hide keeps the PTY alive', async t => {
+  const h = await launch(t, project(t), profileFixture);
+  h.command(newWithProfile);
+  h.result(await h.next('pick'), 0);
+  const { id } = await next(h, 'open');
+  await next(h, 'show');
+  await next(h, 'data');
+  h.send({ type: 'terminal', id, op: 'select' });
+  h.send({ type: 'terminal', id, op: 'input', text: 'rename' });
+  assert.deepEqual(await next(h, 'title'), { op: 'title', id, name: 'Renamed PTY' });
+  h.command('fixture.hideProfile');
+  assert.equal((await next(h, 'hide')).id, id);
+  assert.equal(await h.message(), 'Renamed PTY');
+  h.send({ type: 'terminal', id, op: 'input', text: 'alive' });
+  assert.match((await next(h, 'data')).text, /key alive/);
+  await h.stop();
+});
+
+test('terminal profile disposal leaves other profiles available and invalidates a stale picker after re-registration', async t => {
+  const h = await launch(t, project(t), profileFixture);
+  h.command(newWithProfile);
+  h.result(await h.next('pick'), 0);
+  const first = await next(h, 'open');
+  await next(h, 'show');
+  await next(h, 'data');
+
+  h.command(newWithProfile);
+  const old = await h.next('pick');
+  h.command('fixture.toggleProfile');
+  assert.equal(await h.message(), false);
+  h.command(newWithProfile);
+  const remaining = await h.next('pick');
+  assert.deepEqual(remaining.items.map(i => i.label), ['Process Profile']);
+  h.result(remaining, 0, false);
+  h.command('fixture.toggleProfile');
+  assert.equal(await h.message(), true);
+  h.result(old, 0);
+  h.command(newWithProfile);
+  const restored = await h.next('pick');
+  assert.equal(restored.items[0].label, 'Virtual Profile');
+  h.result(restored, 1);
+  const second = await next(h, 'open');
+  assert.equal(second.name, 'Profile process');
+  assert.notEqual(first.id, second.id);
+  await h.stop();
+});

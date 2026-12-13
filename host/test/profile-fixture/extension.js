@@ -1,20 +1,43 @@
 const vscode = require('vscode');
 
 exports.activate = context => {
-  const virtual = vscode.window.registerTerminalProfileProvider('fixture.virtual', {
+  const create = () => vscode.window.registerTerminalProfileProvider('fixture.virtual', {
     async provideTerminalProfile() {
       const write = new vscode.EventEmitter();
+      const title = new vscode.EventEmitter();
       return new vscode.TerminalProfile({
         name: 'Profile PTY',
         pty: {
           onDidWrite: write.event,
+          onDidChangeName: title.event,
           open() { write.fire('Profile ready: issue 42\r\n'); },
-          handleInput(data) { write.fire('key ' + data + '\r\n'); },
-          close() { write.dispose(); },
+          handleInput(data) {
+            if (data === 'rename') title.fire('Renamed PTY');
+            else write.fire('key ' + data + '\r\n');
+          },
+          close() { write.dispose(); title.dispose(); },
         },
       });
     },
   });
+  let virtual = create();
+  context.subscriptions.push(
+    vscode.commands.registerCommand('fixture.hideProfile', () => {
+      const terminal = vscode.window.activeTerminal;
+      terminal.hide();
+      vscode.window.showInformationMessage(JSON.stringify(terminal.name));
+    }),
+    vscode.commands.registerCommand('fixture.toggleProfile', () => {
+      if (virtual) {
+        virtual.dispose();
+        virtual = undefined;
+      } else {
+        virtual = create();
+        context.subscriptions.push(virtual);
+      }
+      vscode.window.showInformationMessage(JSON.stringify(!!virtual));
+    }),
+  );
   const processProfile = vscode.window.registerTerminalProfileProvider('fixture.process', {
     provideTerminalProfile() {
       const windows = process.platform === 'win32';

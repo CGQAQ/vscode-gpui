@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.262.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.263.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Verify debugger, terminal and test provider lifecycles, including changes while a picker or test run is open.
+**Next up** · Support approved extension downloads to temporary files with cancellation and cleanup.
 
 ## Where we stand
 
@@ -17,13 +17,15 @@
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.262.0**, integration tests called **366/473 workbench methods** and 297/428 extension-host methods. That leaves 73 missing handlers and 34 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+At **0.263.0**, integration tests called **377/473 workbench methods** and 303/428 extension-host methods. That leaves 73 missing handlers and 23 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
-Some methods are tested without a separate call across the host boundary. For example, the pinned extension host reads a power blocker’s `isStarted` flag locally. The [service tests](host/test/power.test.mjs) check the workbench query separately. It still counts as untraced above.
+Some methods are tested without a separate call across the host boundary. For example, the pinned extension host reads a power blocker’s `isStarted` flag locally. The [service tests](host/test/power.test.mjs) check the workbench query separately. The pinned testing API also batches four test updates into one call. [Run and observer tests](host/test/testing-runtime.test.mjs) exercise their effects. The individual methods still count as untraced above.
 
 **Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS and Windows. Keep untested behavior open even when registration reaches 100%.
 
 ## Recent milestones
+
+- [x] **0.263** · Choose and configure [test profiles](README.md#run-tests), run several defaults together and preserve test history. Verify debug session renames and terminal provider disposal.
 
 - [x] **0.262** · Report local idle and battery status, notify extensions of power changes and clean up extension-owned sleep blockers on host exit.
 
@@ -60,8 +62,8 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Runtime checks** — Verify debug session names, terminal visibility, provider cleanup, test profile selection and updates.
-2. **Downloads** — Confirm the source before copying a local or HTTPS resource to a temporary file. Cancel partial transfers and clean up on exit.
+1. **Downloads** — Confirm the source before copying a local or HTTPS resource to a temporary file. Cancel partial transfers and clean up on exit.
+2. **Extension embeddings** — Ask before dispatching text to independent providers and check cancellation, limits and provider disposal.
 3. **Git extension events** — Refresh repository consumers on real changes and stop notifications after disposal.
 
 ## Remaining protocol work
@@ -72,7 +74,7 @@ The next milestones above are part of this backlog. The [method list](host/proto
 - [ ] **Workspace and profiles** — Git repository change events. Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, tunnels, port attributes, managed sockets, browser connections, remote hosts and generic network authentication.
 - [ ] **Third-party providers** — Generic authentication prompts, speech, embeddings, search and MCP integrations that can run independently of built-in Chat.
-- [ ] **Behavior checks** — Test currently unreached methods, including debug session renaming, terminal visibility, file watchers, test updates and provider cleanup.
+- [ ] **Behavior checks** — Test currently unreached methods, including file watchers, webview visibility and provider cleanup.
 
 ## Native workbench checklist
 
@@ -84,7 +86,7 @@ These are open workflow checks. The protocol percentage above measures registrat
 | [Editor and navigation](src/workbench) | Sticky scroll, minimap, Search Editor and filtered Problems views. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Multi-select, move and copy, configurable excludes and per-file replacement previews. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Fetch, pull, push, stash, partial staging and three-way conflict resolution. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
-| [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints, test profile selection and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
+| [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
 | [Settings](src/workbench/settings.rs) | Extension settings, folder and language overrides, keyboard shortcut recording and conflict review. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
 | [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Task configuration, approved folder-open tasks, terminal profiles and editor terminals. | Verify the selected folder, environment and shell. A declined task must never start. |

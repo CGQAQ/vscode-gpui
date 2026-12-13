@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.263.0
+
+Choose, configure and persist workspace test profiles, run selected defaults together and reconcile observer changes and test retirement. Verify debug session renames and reject stale terminal profiles after disposal.
+
 ## 0.262.0
 
 Connect extension power queries and events to native macOS and Windows workers. Track temporary sleep blockers per host, preserve the strongest active request and release assertions when the host exits.
