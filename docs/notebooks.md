@@ -35,6 +35,10 @@ The active notebook shows extension commands from `notebook/toolbar`. Navigation
 
 Extensions can use conditions such as `notebookType == gpui.text-notebook`, `notebookCellType == code`, `notebookKernelSelected` and `!notebookHasRunningCell`. The command receives a context object with `ui: true`, `source: 'notebookToolbar'` and the active notebook’s URI in `notebookEditor.notebookUri`. The host checks the active notebook and command availability again after extension activation.
 
+Each cell heading can show its own extension actions from `notebook/cell/title`. Groups starting with `inline` appear before **Delete**. Open **More Cell Actions** (…) to see secondary commands and actions that do not fit. Clicking a cell action keeps the current selection and passes that row’s original `NotebookCell` to the extension.
+
+The host evaluates cell conditions separately for each row, including the cell type, language, focus, execution state and outputs. Rows with the same actions share a menu. The host discards stale clicks if the row moves, the notebook changes or the command becomes unavailable.
+
 ## Select and run cells
 
 Click a cell heading to select it. Shift-click another heading to extend the selection. Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual cells. Combine the modifier with Shift to add a range. **Select All** selects the entire notebook.

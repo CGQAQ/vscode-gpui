@@ -88,6 +88,7 @@ function prepare(book, edits, { clean, toModel, cellPreview, renderers, budget }
         if (slot.handle >= book.nextHandle) book.renderers.set(token, slot);
       }
       book.nextHandle = next;
+      if (ranges.length) book.cellRevision++;
       book.revision++;
       book.dirty ||= dirty;
       return documents.$acceptModelChanged(book.uri,

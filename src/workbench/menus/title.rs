@@ -18,6 +18,7 @@ pub(in crate::workbench) struct TitleCommand {
     action: Action,
 }
 
+#[derive(Clone)]
 pub(in crate::workbench) enum TitleArt {
     Glyph(Vec<u8>),
     Images([std::sync::Arc<gpui::Image>; 2]),

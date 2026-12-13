@@ -103,6 +103,7 @@ impl Notebook {
                     .enumerate()
                     .map(|(i, button)| notebook_button(offset + i, button, cx)),
             );
+        let cell_buttons = app.notebook_cell_buttons(&self.id, width);
         let list = div()
             .id(SharedString::from(self.id.clone()))
             .track_scroll(&self.scroll)
@@ -191,7 +192,14 @@ impl Notebook {
                         )
                     })
                     .child(div().flex_1())
-                    .child(div().truncate().child(caption.to_owned()))
+                    .child(div().min_w_0().truncate().child(caption.to_owned()))
+                    .children(
+                        cell_buttons
+                            .row(ix, handle)
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, button)| notebook_button(i, button, cx)),
+                    )
                     .child(action(
                         "deleteCell",
                         Some(handle),

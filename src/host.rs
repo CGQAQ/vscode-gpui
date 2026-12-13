@@ -220,10 +220,18 @@ pub struct MenuEntry {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct NotebookCellMenus {
+    /// Document order, with each stable handle paired with its action table.
+    pub rows: Vec<(u64, usize)>,
+    pub tables: Vec<Vec<MenuEntry>>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct NotebookMenu {
     pub id: String,
     pub token: u64,
     pub items: Vec<MenuEntry>,
+    pub cells: Option<NotebookCellMenus>,
 }
 
 #[derive(Debug, Deserialize)]

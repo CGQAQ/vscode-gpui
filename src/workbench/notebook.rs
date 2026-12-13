@@ -44,6 +44,10 @@ pub(super) struct Notebook {
 }
 
 impl Notebook {
+    pub(super) fn cell_handle(&self, index: usize) -> Option<u64> {
+        self.cells.get(index).map(|cell| cell.handle)
+    }
+
     pub(super) fn saving(&self) -> bool {
         self.saving.is_some()
     }

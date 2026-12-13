@@ -1,0 +1,31 @@
+{
+  "name": "notebook-cell",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "cells.code", "title": "Inspect Code", "icon": "$(code)", "enablement": "!notebookCellExecuting" },
+      { "command": "cells.markup", "title": "Inspect Markdown", "icon": "$(book)" },
+      { "command": "cells.outputs", "title": "Inspect Outputs" },
+      { "command": "cells.focused", "title": "Current Cell", "enablement": "notebookCellFocused && notebookCellEditorFocused" },
+      { "command": "cells.hide", "title": "Hide Tools" },
+      { "command": "cells.inactive", "title": "Other Notebook" }
+    ],
+    "submenus": [{ "id": "cells.tools", "label": "Cell Tools" }],
+    "menus": {
+      "notebook/cell/title": [
+        { "command": "cells.markup", "when": "notebookCellType == markup && notebookCellMarkdownEditMode && resourceExtname == .gpnb", "group": "inline@1" },
+        { "command": "cells.code", "when": "notebookCellType == code && notebookCellEditable && notebookType == gpui.text-notebook && editorLangId == plaintext", "group": "inline/inspect@1" },
+        { "command": "cells.inactive", "when": "notebookType == other", "group": "inline" },
+        { "submenu": "cells.tools", "when": "!cells.hidden", "group": "tools" }
+      ],
+      "cells.tools": [
+        { "command": "cells.focused" },
+        { "command": "cells.hide" },
+        { "command": "cells.outputs", "when": "notebookCellHasOutputs && notebookCellExecutionState == succeeded" }
+      ]
+    }
+  }
+}

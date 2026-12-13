@@ -2,6 +2,7 @@
 // output and metadata on this side of the pipe, including formats GPUI cannot draw.
 import { targetColumn } from './tabs.mjs';
 import { notebookEdits } from './notebook-edits.mjs';
+import { cellTitle } from './notebook-menus.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -170,13 +171,28 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     return success == null ? 'idle' : success ? 'succeeded' : 'failed';
   }
 
+  function cellContext(uri, cell, focused) {
+    const markup = cell?.cellKind === CellKind.Markup;
+    return {
+      notebookCellFocused: focused, notebookCellEditable: !!cell, notebookCellEditorFocused: focused,
+      notebookCellType: cell && (markup ? 'markup' : 'code'), notebookCellMarkdownEditMode: markup,
+      // Avoid formatting every URI when none of the menu rules needs it.
+      get notebookCellResource() { return cell && CellUri.generate(uri, cell.handle).toString(); },
+      notebookCellExecuting: !!cell?.running, notebookCellHasOutputs: !markup && !!cell?.outputs.length,
+      notebookCellExecutionState: executionState(cell), notebookCellLineNumbers: 'inherit',
+      notebookCellInputIsCollapsed: false, notebookCellOutputIsCollapsed: false,
+    };
+  }
+
   function activeContext() {
     if (!active || active.closed || !active.attached) return;
     const { id, uri, viewType, dirty, selections, cells } = active;
     const cell = cells[selections[0]?.start];
     const kernel = kernels.get(active.kernel);
     const running = cells.some(c => c.running);
-    return { id, uri, keys: {
+    const cellKeys = target => Object.assign(cellContext(uri, target, target === cell),
+      { editorLangId: target.language, resourceLangId: target.language });
+    return { id, uri, cells, cellKeys, cellRevision: active.cellRevision, keys: {
       activeEditor: NOTEBOOK_EDITOR_ID, activeEditorIsDirty: dirty, editorIsOpen: true,
       notebookType: viewType, notebookEditable: true, notebookEditorFocused: true,
       notebookHasRunningCell: running, notebookHasSomethingRunning: running,
@@ -184,11 +200,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       notebookKernel: kernel?.id ?? '', notebookKernelSelected: !!kernel,
       notebookKernelCount: [...kernels.values()].filter(k => k.notebookType === viewType).length,
       notebookInterruptibleKernel: !!kernel?.implementsInterrupt, kernelHasVariableProvider: !!kernel?.hasVariableProvider,
-      notebookCellFocused: !!cell, notebookCellEditable: !!cell,
-      notebookCellType: cell && (cell.cellKind === CellKind.Markup ? 'markup' : 'code'),
-      notebookCellResource: cell && CellUri.generate(uri, cell.handle).toString(),
-      notebookCellExecuting: !!cell?.running, notebookCellHasOutputs: !!cell?.outputs.length,
-      notebookCellExecutionState: executionState(cell),
+      ...cellContext(uri, cell, !!cell),
     } };
   }
 
@@ -253,7 +265,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     if (copy) await publishCopy(path, copy);
     const book = {
       id: randomUUID(), uri: URI.file(path), path, serializer, viewType, saved, renderers: new Map(),
-      versionId: 1, revision: 0, dirty: false, metadata: data.metadata, nextHandle: data.cells.length,
+      versionId: 1, revision: 0, cellRevision: 0, dirty: false, metadata: data.metadata, nextHandle: data.cells.length,
       cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })),
     };
     const { id, uri, cells, metadata, versionId } = book;
@@ -401,6 +413,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       for (const { cell } of removed) renderers.clear(book, cell.handle);
       const handles = new Set(removed.map(({cell}) => cell.handle));
       book.cells = book.cells.filter(cell => !handles.has(cell.handle));
+      book.cellRevision++;
       book.revision++;
       return changeModel(book, [{ kind: Change.ModelChange, changes }]);
     }
@@ -412,6 +425,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       const cell = { handle, cellKind: markup ? CellKind.Markup : CellKind.Code,
         language, source: '', outputs: [], version: 1 };
       book.cells.splice(event.index, 0, cell);
+      book.cellRevision++;
       return changeModel(book, [{ kind: Change.ModelChange, changes: [[event.index, 0, [toModel(book, cell)]]] }]);
     }
     if (index === -1) throw new Error('Unknown notebook cell');
@@ -468,6 +482,24 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     }
   }
 
+  // A kernel may start or complete hundreds of cells in one batch. Publish
+  // its first state immediately, then coalesce further row changes per frame.
+  const hasCellMenus = extensions.some(ext => ext.contributes?.menus?.[cellTitle]?.length);
+  let scheduled, pendingMenus = false;
+  function executionMenusChanged() {
+    if (!hasCellMenus) return menusChanged();
+    if (scheduled) {
+      pendingMenus = true;
+      return;
+    }
+    scheduled = setTimeout(() => {
+      scheduled = undefined;
+      if (pendingMenus) executionMenusChanged();
+    }, 16).unref();
+    pendingMenus = false;
+    menusChanged();
+  }
+
   function executionUpdate({ book, cell }, updates) {
     if (book.closed || !book.cells.includes(cell)) return;
     const rawEvents = [];
@@ -476,7 +508,9 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       if (update.editType === Update.Output) {
         const target = book.cells.find(c => c.handle === update.cellHandle);
         if (!target) continue;
+        const hadOutputs = target.outputs.length > 0;
         target.outputs = update.append ? target.outputs.concat(update.outputs) : update.outputs;
+        if (hadOutputs !== (target.outputs.length > 0)) book.cellRevision++;
         changed.add(target);
       } else if (update.editType === Update.OutputItems) {
         const output = cell.outputs.find(o => o.outputId === update.outputId);
@@ -484,7 +518,10 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         output.items = update.append ? output.items.concat(update.items) : update.items;
         changed.add(cell);
       } else {
-        if (update.editType === Update.ExecutionState) cell.pending = false;
+        if (update.editType === Update.ExecutionState && cell.pending) {
+          cell.pending = false;
+          book.cellRevision++;
+        }
         const { editType, ...metadata } = update;
         cell.internalMetadata = { ...cell.internalMetadata, ...metadata };
         rawEvents.push({ kind: Change.ChangeCellInternalMetadata, index: book.cells.indexOf(cell),
@@ -496,7 +533,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     }
     const dirty = !book.serializer.options.transientOutputs;
     if (rawEvents.length) changeModel(book, rawEvents, dirty).catch(report);
-    menusChanged();
+    executionMenusChanged();
     const updated = new Set([...changed, cell]);
     for (const target of updated) notify(book, 'output', {
       handle: target.handle, ...cellPreview(book, target, undefined, changed.has(target)), running: !!target.running,
@@ -655,7 +692,8 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
           if (!cell || book.pendingEdit) return;
           cell.running = true;
           cell.pending = true;
-          menusChanged();
+          book.cellRevision++;
+          executionMenusChanged();
           executions.set(handle, { book, cell });
           notify(book, 'output', { handle: cellHandle, ...cellPreview(book, cell, undefined, false), running: true, dirty: false });
         },
@@ -668,6 +706,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
           if (!execution) return;
           executions.delete(handle);
           execution.cell.running = false;
+          execution.book.cellRevision++;
           executionUpdate(execution, [value]);
         },
       },

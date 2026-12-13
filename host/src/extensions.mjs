@@ -62,7 +62,7 @@ function collectIcons(extensions) {
   // File artwork uses the command's own extension root. The native loader
   // canonicalizes each candidate and performs bounded decoding off the UI thread.
   const titles = new Set(extensions.flatMap(({ description }) =>
-    ['editor/title', 'notebook/toolbar'].flatMap(name => many(description.contributes?.menus?.[name]).map(item => item?.command))));
+    ['editor/title', 'notebook/toolbar', 'notebook/cell/title'].flatMap(name => many(description.contributes?.menus?.[name]).map(item => item?.command))));
   for (const { viewActions, rootIndex } of extensions) {
     if (rootIndex < 0) continue;
     for (const [id, { icon }] of viewActions) {

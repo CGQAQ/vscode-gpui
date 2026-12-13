@@ -359,6 +359,13 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_CELLS_PROBE").is_some() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        launch.extensions = vec![
+            base.join("examples/notebook-extension"),
+            base.join("host/test/notebook-cell-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_TOOLBAR_PROBE").is_some() {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         launch.extensions = vec![
@@ -4117,6 +4124,50 @@ async fn exercise(
         draw(cx, "reopen-editor");
         eprintln!(
             "Verified Reopen Closed Editor, pinned groups, UTF-16 selections, batches and already-open guards."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_CELLS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let path = root.join("cells.gpnb");
+        fs::write(&path, br#"{"cells":[{"language":"markdown","text":"Heading"},{"language":"plaintext","text":"hello"}]}"#).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.open_notebook(&path, w, cx))
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Notebook(book))
+                if app.notebook_cell_buttons(&book.id, 760.).row(1, 1).len() == 2)
+        );
+        view.read_with(cx, |app, _| {
+            let Tab::Notebook(book) = &app.tabs[app.active] else {
+                unreachable!()
+            };
+            let buttons = app.notebook_cell_buttons(&book.id, 760.);
+            for (i, label) in ["Inspect Markdown", "Inspect Code"].into_iter().enumerate() {
+                let row = buttons.row(i, i as u64);
+                assert_eq!(row[0].label, label);
+                assert!(row[0].art.is_some());
+                assert_eq!(row[1].label, "More Cell Actions");
+            }
+            let narrow = app.notebook_cell_buttons(&book.id, 395.).row(1, 1);
+            assert_eq!(narrow.len(), 1);
+            assert_eq!(narrow[0].label, "More Cell Actions");
+        });
+        draw(cx, "notebook-cell-actions");
+        // Both headers place Inspect immediately before More and Delete.
+        // Invoke the second cell without moving the first cell's selection.
+        click(cx, 1065., 232.);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"["code",1,"hello",true,0]"#)));
+        click(cx, 1065., 133.);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"["markup",0,"Heading",true,0]"#)));
+        println!(
+            "Verified notebook cell commands, original NotebookCell identity, focus preservation and overflow."
         );
         return;
     }

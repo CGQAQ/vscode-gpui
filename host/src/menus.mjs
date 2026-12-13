@@ -6,6 +6,7 @@ import { KeyCodeUtils } from 'vs/base/common/keyCodes.js';
 import { containingFolder } from './workspace.mjs';
 import { tabResource } from './tabs.mjs';
 import { codicon } from './extensions.mjs';
+import { cellArguments, cellDependencies, cellTables, cellTitle } from './notebook-menus.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform];
@@ -101,9 +102,15 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when });
     }
   }
+  function expression(raw) {
+    if (typeof raw !== 'string' || !raw) return;
+    if (!expressions.has(raw)) expressions.set(raw, ContextKeyExpr.deserialize(raw));
+    return expressions.get(raw);
+  }
+  const cellKeys = cellDependencies(menus, enablement, expression);
   let last, publishedViews, currentTitle = [], notebook, generation = 0;
   const visibleViews = new Set();
-  const notebookKey = book => book && JSON.stringify([book.id, book.keys]);
+  const notebookKey = book => book && JSON.stringify([book.id, book.keys, cellKeys && book.cellRevision]);
   const active = (book = activeNotebook()) => {
     const doc = book ? undefined : activeDocument();
     return {
@@ -159,7 +166,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       else if (book) {
         Object.assign(values, book.keys);
         if (explorer || focus === 1 || focus === 2) {
-          values.notebookEditorFocused = values.notebookCellFocused = false;
+          values.notebookEditorFocused = values.notebookCellFocused = values.notebookCellEditorFocused = false;
         }
       }
       return {
@@ -175,8 +182,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       if (raw == null || raw === '') return 0xffffffff;
       if (typeof raw !== 'string') return 0;
       if (!viewId && masks.has(raw)) return masks.get(raw);
-      if (!expressions.has(raw)) expressions.set(raw, ContextKeyExpr.deserialize(raw));
-      const expr = expressions.get(raw);
+      const expr = expression(raw);
       let result = 0;
       if (expr) {
         for (const [i, context] of contexts.entries()) {
@@ -191,23 +197,23 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       return result;
     }
     const enabled = id => mask(enablement.get(id));
-    function build(name, parents = []) {
-      const title = ['editor/title', 'notebook/toolbar'].includes(parents[0] ?? name);
+    function build(name, parents = [], evaluate = mask) {
+      const title = ['editor/title', 'notebook/toolbar', cellTitle].includes(parents[0] ?? name);
       if (parents.includes(name) || parents.length >= 8) return [];
       const items = [];
       for (const entry of menus.get(name) ?? []) {
         if (!entry) continue;
-        const visible = mask(entry.when);
+        const visible = evaluate(entry.when);
         if (!visible) continue;
         const order = parseGroup(entry.group);
         if (entry.submenu && labels.has(entry.submenu)) {
-          const children = build(entry.submenu, [...parents, name]);
+          const children = build(entry.submenu, [...parents, name], evaluate);
           const label = labels.get(entry.submenu);
           if (children.length) items.push({ ...(title ? label : { title: label.title }), visible, children, ...order });
         } else if (commands.has(entry.command)) {
           const id = entry.command;
           const action = scope || title ? viewActions.get(id) : undefined;
-          items.push({ id, title: commands.get(id), ...action, visible, enabled: enabled(id), ...order });
+          items.push({ id, title: commands.get(id), ...action, visible, enabled: evaluate(enablement.get(id)), ...order });
         }
       }
       return items.sort(compare);
@@ -252,9 +258,16 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     currentTitle = build('editor/title');
     if (book) {
       const items = build('notebook/toolbar');
+      // Reuse the active notebook context. Running refresh for each cell
+      // would scan the whole notebook again for every row.
+      const cells = cellTables(book, cellKeys, values => {
+        const context = { getValue: key => Object.hasOwn(values, key) ? values[key] : contexts[0].getValue(key) };
+        return build(cellTitle, [], raw => raw == null || raw === '' || expression(raw)?.evaluate(context) ? 1 : 0);
+      });
       // An unrelated setContext during lazy activation must not cancel a click.
-      if (!sameBook || JSON.stringify(items) !== JSON.stringify(notebook.items)) {
-        notebook = { id: book.id, token: ++generation, items };
+      if (!sameBook || JSON.stringify(items) !== JSON.stringify(notebook.items)
+          || JSON.stringify(cells) !== JSON.stringify(notebook.cells)) {
+        notebook = { id: book.id, token: ++generation, items, cells };
       }
     } else notebook = undefined;
     send({
@@ -262,6 +275,12 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       diffUri, palette, editor: build('editor/context'), title: currentTitle,
       bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: (mask(when) & enabled(id)) >>> 0 })),
     });
+  }
+
+  function currentNotebook({ id, token }) {
+    const book = activeNotebook();
+    if (book && notebook && id === book.id && id === notebook.id && token === notebook.token
+        && last?.notebook === notebookKey(book)) return book;
   }
 
   return {
@@ -282,10 +301,13 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     tab({ id, tab }) {
       send({ type: 'tabMenu', id, items: refresh(undefined, undefined, tab) });
     },
-    notebookArguments({ id, token, command }) {
-      const book = activeNotebook();
-      if (!book || !notebook || id !== book.id || id !== notebook.id || token !== notebook.token
-          || last?.notebook !== notebookKey(book) || !enabledCommand(notebook.items, command, 1)) return;
+    notebookCellArguments(event) {
+      const book = currentNotebook(event);
+      if (book) return cellArguments(book, notebook.cells, event, enabledCommand);
+    },
+    notebookArguments(event) {
+      const book = currentNotebook(event);
+      if (!book || !enabledCommand(notebook.items, event.command, 1)) return;
       // NotebookEditorToolbar passes its UI context. NotebookEditorWidget's
       // toJSON serializes only the URI of the notebook in that editor.
       return [{ ui: true, notebookEditor: { notebookUri: book.uri }, source: 'notebookToolbar' }];

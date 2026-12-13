@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.164.0
+
+Render notebook cell title actions and overflow menus with per-cell conditions, enablement and execution state. Deliver the original NotebookCell to extension commands even when a different cell is selected. Share menu tables across cells and invalidate stale actions.
+
 ## 0.163.0
 
 Open dropped files in the native editor or hold Shift to choose an insertion at the pointer. Support extension document drop providers, URI lists, lazy file reads, snippet text, additional edits and workspace-relative path actions. Cancel obsolete drops.

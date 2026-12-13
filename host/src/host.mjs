@@ -403,6 +403,7 @@ const events = {
   dropFiles(event) { dispatch(docs.drop(event)); },
   editorTitleCommand: menuCommand(menus.titleArguments),
   notebookToolbarCommand: menuCommand(menus.notebookArguments),
+  notebookCellCommand: menuCommand(menus.notebookCellArguments),
   tabMenu: menus.tab,
   tabCommand(event) {
     const args = menus.tabArguments(event);
