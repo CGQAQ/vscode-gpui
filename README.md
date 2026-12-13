@@ -567,7 +567,7 @@ On Windows, use **Ctrl** for **⌘**, **Shift** for **⇧**, **Alt** for **⌥**
 | Toggle breakpoint / step over / into / out | F9 / F10 / F11 / ⇧F11 |
 | Toggle word wrap | ⌥Z |
 
-When your language extension supplies **symbol highlights**, pause on a name to see reads and writes in the current file. **F7** and **⇧F7** move between occurrences and wrap at the ends. Set `"editor.occurrencesHighlight": "off"` to disable them.
+When your language extension supplies **symbol highlights**, pause on a name to see reads and writes in the current file. **F7** and **⇧F7** move between occurrences in that file and wrap at the ends. Set `"editor.occurrencesHighlight": "multiFile"` to include other visible local files when an extension provides multi-document highlights. Use `"off"` to disable highlights or set `editor.occurrencesHighlightDelay` to wait up to 2,000 ms before showing automatic results.
 
 Language extensions can mark **color values** in the editor with their actual background colors. Use `"editor.colorDecorators": false` to hide them or `editor.colorDecoratorsLimit` to change the default limit of 500. Color presentations are available to extension commands. There is no interactive color picker yet.
 
@@ -653,6 +653,9 @@ cargo run --locked --example webview_smoke
 
 # Full macOS workbench suite
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
+
+# Multi-file highlights in split editors and cancellation on layout changes
+CODE_GPUI_DATA_DIR="$PWD/target/smoke/highlight-data" CODE_GPUI_MULTI_HIGHLIGHT_PROBE=1 cargo run --locked --features smoke -- --smoke-test
 
 # Webview tab icons, theme changes and page continuity
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/icon-data" CODE_GPUI_PANEL_ICON_PROBE=1 cargo run --locked --features smoke -- --smoke-test

@@ -69,6 +69,13 @@ pub struct CodeLens {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct PeerHighlights {
+    pub path: PathBuf,
+    pub version: u64,
+    pub items: Vec<Highlight>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Highlight {
     pub kind: u8,
     pub start: Pos,
@@ -1086,6 +1093,8 @@ pub enum Event {
         path: PathBuf,
         version: u64,
         items: Vec<Highlight>,
+        #[serde(default)]
+        others: Vec<PeerHighlights>,
     },
     FoldingCommand {
         id: String,

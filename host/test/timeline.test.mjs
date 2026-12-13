@@ -44,7 +44,9 @@ test('onView activation, schemes, sorted sources, resource labels, opaque comman
   assert.equal(page.items[2].action, undefined);
   send('more');
   send('refresh');
-  const fresh = await next();
+  // An exhausted 'more' can publish the unchanged last page before
+  // 'refresh' starts. Only the refreshed first page has a cursor again.
+  const fresh = await next(snapshot => snapshot.more);
   assert.equal(fresh.items[1].label, 'Saved test.js #3');
   cmd('calls');
   assert.deepEqual(await h.message(), [

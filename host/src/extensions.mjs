@@ -272,6 +272,9 @@ export function setup(workspace, roots, report) {
   defaults['editor.guides.highlightActiveIndentation'] = true;
   defaults['editor.lineHeight'] = 0;
   defaults['editor.lineNumbers'] = 'on';
+  defaults['editor.occurrencesHighlight'] = 'singleFile';
+  defaults['editor.occurrencesHighlightDelay'] = 0;
+  defaults['editor.occurrencesHighlightFromAllProviders'] = false;
   defaults['editor.renderWhitespace'] = 'selection';
   defaults['editor.rulers'] = [];
   defaults['editor.wordSeparators'] = USUAL_WORD_SEPARATORS;
@@ -287,6 +290,7 @@ export function setup(workspace, roots, report) {
   const resourceKeys = new Set([
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',
     'editor.guides.indentation', 'editor.guides.highlightActiveIndentation', 'editor.wordSeparators',
+    'editor.occurrencesHighlight', 'editor.occurrencesHighlightDelay', 'editor.occurrencesHighlightFromAllProviders',
     'editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines',
   ]);
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',

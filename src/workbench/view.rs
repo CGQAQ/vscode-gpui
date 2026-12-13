@@ -3007,6 +3007,7 @@ impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
         self.sync_linked(window, cx);
+        self.sync_highlight_peers(cx);
         self.sync_output(window, cx);
         self.sync_gutters(cx);
         self.sync_folding(window, cx);

@@ -8,6 +8,7 @@ use std::ops::Range;
 pub(super) struct View {
     pub view_id: u64,
     pub owner: Entity<EditorState>,
+    pub occurrences: Option<gpui_kit::component::input::TextDecorationCollection>,
     pub editor: Entity<EditorState>,
     pub title: String,
     pub path: Option<PathBuf>,
@@ -191,6 +192,7 @@ impl Workbench {
         self.tabs.push(Tab::Linked(Box::new(View {
             view_id: editor.entity_id().as_u64(),
             owner: doc.editor.clone(),
+            occurrences: None,
             editor,
             title: doc.title.clone(),
             path: doc.path.clone(),

@@ -561,6 +561,21 @@ pub(crate) fn run(cx: &mut App) {
         ];
         fs::write(&file, "first\nreview 😀\nnext 🌎\nlast\noutside\n").unwrap();
     }
+    if std::env::var_os("CODE_GPUI_MULTI_HIGHLIGHT_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/multi-highlight-fixture"),
+        ];
+        launch.files = vec![root.join("multi-main.js")];
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/settings.json"),
+            r#"{"editor.occurrencesHighlight":"multiFile"}"#,
+        )
+        .unwrap();
+        fs::write(&launch.files[0], "let count = 1;\ncount++;\n").unwrap();
+        fs::write(root.join("multi-peer.js"), "/*🐈*/ count += count;\n").unwrap();
+        fs::write(root.join("unrelated.js"), "count();\n").unwrap();
+    }
     if std::env::var_os("CODE_GPUI_MULTI_CURSOR_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LINE_COMMANDS_PROBE").is_some()
     {
@@ -796,6 +811,8 @@ macro_rules! wait_until {
 mod guides_probe;
 #[path = "smoke/layout.rs"]
 mod layout_probe;
+#[path = "smoke/multi_highlight.rs"]
+mod multi_highlight_probe;
 #[path = "smoke/panel_icon.rs"]
 mod panel_icon_probe;
 #[path = "smoke/review_comments.rs"]
@@ -1048,6 +1065,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_MULTI_HIGHLIGHT_PROBE").is_some() {
+        multi_highlight_probe::run(&view, cx, &root, draw, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_PANEL_ICON_PROBE").is_some() {
         panel_icon_probe::run(&view, cx, draw).await;
         return;

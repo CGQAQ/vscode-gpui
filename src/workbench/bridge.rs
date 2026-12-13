@@ -917,7 +917,8 @@ impl Workbench {
                 path,
                 version,
                 items,
-            } => self.receive_highlights(session, &path, version, items, cx),
+                others,
+            } => self.receive_highlights(session, &path, version, items, others,cx),
             Event::FoldingCommand { id } => self.fold_command(&id, window, cx),
             Event::RefreshFolding { enabled } => {
                 self.refresh_folding(enabled, cx);

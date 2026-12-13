@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.234.0
+
+Complete the MainThreadLanguageFeatures method table. Request multi-document highlights for visible split editors, clear stale peer decorations when files or layouts change, and keep occurrence navigation local to the active file. Make the Timeline test wait for the first refreshed page after pagination ends.
+
 ## 0.233.0
 
 Support WebviewPanel.iconPath with live product icons, extension-local SVG and PNG images, and light and dark variants. Update ordinary, restored and custom editor tabs without reloading the page or stealing focus.

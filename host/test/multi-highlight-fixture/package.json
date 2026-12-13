@@ -1,0 +1,10 @@
+{
+  "publisher": "gpui",
+  "name": "multi-highlight-test",
+  "displayName": "Multi-document highlight test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["multiDocumentHighlightProvider"],
+  "activationEvents": ["onLanguage:javascript"]
+}

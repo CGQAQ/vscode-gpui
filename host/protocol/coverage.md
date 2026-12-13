@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 342/564 | 340/473 | 21 |
+| MainContext | 343/564 | 341/473 | 21 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -35,7 +35,6 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadExtensionService | 6/8 | $activateExtension, $asBrowserUri | $onDidActivateExtension (empty), $onWillActivateExtension (empty), $setPerformanceMarks (empty) |
 | MainThreadGitExtension | 0/1 | $onDidChangeRepository |  |
 | MainThreadLabelService | 0/2 | $registerResourceLabelFormatter, $unregisterResourceLabelFormatter |  |
-| MainThreadLanguageFeatures | 47/48 | $registerMultiDocumentHighlightProvider |  |
 | MainThreadLanguages | 4/5 | $computeFullSyntaxHighlighting | $tokensAtPosition (empty) |
 | MainThreadLocalization | 0/2 | $fetchBuiltInBundleUri, $fetchBundleContents |  |
 | MainThreadLogger | 6/6 |  | $flush (empty), $registerLogger (empty), $setVisibility (empty) |
