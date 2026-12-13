@@ -7,6 +7,7 @@ import { containingFolder } from './workspace.mjs';
 import { tabResource } from './tabs.mjs';
 import { codicon } from './extensions.mjs';
 import { cellArguments, cellDependencies, cellTables, cellTitle } from './notebook-menus.mjs';
+import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform];
@@ -77,7 +78,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged }) {
+export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged }) {
   const custom = new Map();
   let debug = { inDebugMode: false, debugState: 'inactive', stepBackSupported: false };
   const expressions = new Map();
@@ -94,6 +95,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       if (typeof label === 'string') labels.set(entry.id, { title: label, ...codicon(entry.icon) });
     }
     for (const [name, entries] of Object.entries(contributes.menus ?? {})) {
+      const proposal = reviewProposals.get(name);
+      if (proposal && !extension.enabledApiProposals?.includes(proposal)) continue;
       if (!menus.has(name)) menus.set(name, []);
       menus.get(name).push(...many(entries));
     }
@@ -133,8 +136,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     const provider = book?.uri ?? diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
     const editorPath = book?.uri.fsPath ?? provider?.path ?? file;
     const activePath = explorer?.path ?? editorPath;
-    const resource = tab ? tabResource(tab) : !explorer && provider ? provider : activePath && URI.file(activePath);
-    const path = tab ? resource?.fsPath : activePath;
+    const resource = scope?.resource ?? (tab ? tabResource(tab) : !explorer && provider ? provider : activePath && URI.file(activePath));
+    const path = tab || scope?.resource ? resource?.fsPath : activePath;
     const language = tab ? tab.languageId : explorer ? explorer.languageId : editorLanguage;
     const folder = resource?.scheme === 'file' && configuration.folders.length
       ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
@@ -144,7 +147,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     // Precompute the small set of local editor states. GPUI can then handle
     // selection changes, dirty buffers and focus synchronously on keydown or
     // right click, while Code - OSS parses and evaluates the real when clauses.
-    const contexts = Array.from({ length: scope || tab ? 1 : 32 }, (_, i) => {
+    const contexts = Array.from({ length: scope?.review ? 2 : scope || tab ? 1 : 32 }, (_, index) => {
+      const i = scope?.review ? 0 : index;
       const focus = scope || tab ? 3 : (i >> 2) & 3;
       const editor = !explorer && !book && !!(diff || editorPath) && focus === 0;
       const dirty = !readonly && !!editorPath && !!(i & 2);
@@ -176,6 +180,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       }
       return {
         getValue(key) {
+          if (scope?.review && key === 'commentIsEmpty') return index === 0;
           if (scope && Object.hasOwn(scope.values, key)) return scope.values[key];
           if (Object.hasOwn(values, key)) return values[key];
           if (key.startsWith('config.')) return setting(configuration, key.slice(7), language, folderSettings);
@@ -224,6 +229,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       return items.sort(compare);
     }
     if (tab) return build('editor/title/context');
+    if (scope?.review) return reviewActions(scope, build);
     if (scope) return build(scope.name);
     if (explorer) {
       send({ type: 'explorerMenu', id: explorer.id, items: build('explorer/context') });
@@ -257,6 +263,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     }
     treeChanged?.();
     timelineChanged?.();
+    commentsChanged?.();
     const serialized = JSON.stringify(secondary);
     if (publishedViews !== serialized) {
       publishedViews = serialized;
@@ -349,6 +356,9 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       return refresh(undefined, { name, values });
     },
     enabledCommand,
+    reviewActions(controller, uri, thread, comment) {
+      return refresh(undefined, reviewScope(controller, uri, thread, comment));
+    },
     hasTimeline: menus.has('timeline/title') || menus.has('timeline/item/context'),
     timeline: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     scm: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],

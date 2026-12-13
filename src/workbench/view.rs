@@ -1,3 +1,5 @@
+pub(super) mod comment_gutter;
+mod comment_threads_view;
 mod debug;
 mod extension;
 mod file_drop;
@@ -2068,6 +2070,7 @@ impl Workbench {
             (Bottom::Output, "OUTPUT"),
             (Bottom::Debug, "DEBUG CONSOLE"),
             (Bottom::Terminal, "TERMINAL"),
+            (Bottom::Comments, "COMMENTS"),
             (
                 Bottom::Tasks,
                 if self.tasks.busy() {
@@ -2080,6 +2083,12 @@ impl Workbench {
         .into_iter()
         .enumerate()
         {
+            if tab == Bottom::Comments
+                && self.comments.data.controllers.is_empty()
+                && self.bottom != tab
+            {
+                continue;
+            }
             let selected = self.bottom == tab;
             strip = strip.child(
                 row()
@@ -2303,6 +2312,7 @@ impl Workbench {
             Bottom::Terminal => self.terminal_view(cx).into_any_element(),
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),
             Bottom::Debug => self.debug_console(cx).into_any_element(),
+            Bottom::Comments => self.comments_panel(cx).into_any_element(),
             Bottom::Output => div()
                 .id("output-body")
                 .px(px(18.))
@@ -2988,6 +2998,7 @@ impl Render for Workbench {
         self.sync_gutters(cx);
         self.sync_folding(window, cx);
         self.sync_lenses(cx);
+        self.sync_editor_spacers(cx);
         self.sync_document_links(cx);
         self.sync_blame(false, cx);
         self.sync_timeline(cx);

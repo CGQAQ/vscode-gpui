@@ -121,6 +121,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | Product icon themes | `contributes.productIconThemes`, localized picker, JSONC, local TrueType, OpenType and WOFF 1 glyphs, named icon overrides on native controls and extension actions, `contributes.icons` aliases and local glyphs (up to 2,048 definitions, 64 font files and 32 lookup steps per icon across all loaded extensions) |
 | [Explorer Timeline](../docs/timeline.md) | `workspace.registerTimelineProvider` for local files and `workspace.registerWorkspaceTimelineProvider`, `onView:timeline` activation, per-source cursors, refresh events, cancellation, theme icons, plain-text tooltips, item commands, `timeline/title` actions and `timeline/item/context` actions with provider-scoped selections. The workbench combines file entries with local Git history. |
 | File decorations | `window.registerFileDecorationProvider`, text badges, theme colors, tooltips, folder propagation and change events for local Explorer rows and file tabs. At most 1,024 paths are observed at once. Each provider caches up to 4,096 paths and receives batches of up to 64 requests with a five-second timeout. |
+| [Review comments](#review-comments) | `comments.createCommentController`, commenting ranges, file comments, thread templates, inline discussions, extension actions and reactions, and the native Comments panel |
 | File icon themes | Native picker for `contributes.iconThemes`, file and folder rules, language IDs, light and high contrast overrides, bounded PNG and simple SVG icons, local TrueType, OpenType and WOFF 1 glyphs with font IDs, sizes and colors |
 | Color themes | Local `contributes.themes` extensions, JSONC includes, common TextMate and semantic token foreground colors, native picker persistence, user and trusted workspace color overrides, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
 | UI | Native focus changes, recent user activity and `window.onDidChangeWindowState`, notifications, modal message dialogs, action prompts, single and multi-select quick picks with focus previews, live `createQuickPick` and `createInputBox` sessions with steps, buttons, selection and visibility events, plain and masked input with UTF-16 default selections, live async validation and cancellation, status items with alignment, priority, inline icons, CSS and theme colors, warning and error backgrounds, and command arguments, cancellable progress, clipboard consent, native file/folder dialogs and output |
@@ -312,6 +313,14 @@ Visible local files in trusted workspaces also share comparisons with the native
 
 `TextEditor.setDecorations` supports up to 100,000 ranges per call on each visible local text editor. Native colors, line backgrounds, emphasis, underlining, strikethrough, overview ruler marks and gutter strips follow light and dark themes. Gutter images, hover text, attachments, CSS borders, per-range overrides and decorations on comparison panes are unsupported.
 
+### Review comments
+
+The [comment adapter](src/review-comments.mjs) queries each controller’s `commentingRangeProvider` for the active local or provider-backed text document. It checks up to 4,096 ranges per result, cancels stale requests and applies a ten-second timeout. A provider can return `enableFileComments: true` to accept a thread without a range. The extension owns the threads and their persistence. Inline widgets are limited to the active text editor.
+
+The [menu adapter](src/review-menus.mjs) passes a thread to `comments/commentThread/title`, a `{ thread, text }` reply to `comments/commentThread/context`, and the original comment and thread to `comments/comment/title`. An edit submitted through `comments/comment/context` passes the updated comment. Conditions include `commentController`, `commentThread`, `comment`, `commentThreadIsEmpty` and `commentIsEmpty`. The host checks command enablement and the thread revision again after activation. Returning `false` from a reply command keeps the draft.
+
+Comment bodies and submissions are limited to 65,536 UTF-16 code units. Longer bodies are shortened for display and cannot be edited through the form. The [extension tests](test/review-comments.test.mjs) cover the API and command arguments. The [native probe](../README.md#verification) uses `CODE_GPUI_REVIEW_COMMENTS_PROBE=1` to exercise gutter clicks, keyboard submissions, editing, reactions, resolution and disposal.
+
 ### Extension messages
 
 `window.showInformationMessage`, `showWarningMessage` and `showErrorMessage` with `modal: true` use GPUI window prompts and share a queue with extension file dialogs and clipboard consent. The prompt shows the message, optional `detail` and action labels. The last item marked `isCloseAffordance` handles dismissal. Without one, Cancel or the default OK returns `undefined`. Selecting an action returns the original string or `MessageItem`, including when labels repeat. Nonmodal messages still use notifications or a Quick Pick for choices.
@@ -354,6 +363,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `selection` | `path, tabId?, anchor, activePosition` where both positions contain `line, character` |
 | `save`, `close` | `path` identifies the saved or closed document |
 | `blur` | No active text editor, except while a contributed view has focus |
+| `reviewComment` | `op` selects `create`, `active`, `reveal`, `collapse`, `command`, `reaction`, `move` or `discard`. Existing threads use `controller, handle`. Commands and reactions also carry `revision` and an optional comment ID. Creation uses `controller, uri` and an optional UTF-16 range |
 | `command` | `id, args, resource?, resourceUri?` activates and executes a command. A path or full resource URI supplies a single URI argument |
 | `editorTitleCommand` | `command, groupId, mask, resource?, resourceUri?` runs a visible and enabled editor title command for the active resource. The mask identifies the current focus, selection and dirty state. |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
@@ -387,6 +397,8 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 
 | From the host | Fields and behavior |
 | --- | --- |
+| `reviewComments`, `reviewSubmitted` | Replace the controllers, active resource ranges and thread list, optionally revealing or hiding a thread. A successful form submission returns its `token` so the editor can preserve newer draft text |
+| `focusComments`, `commentCommand` | Open the Comments panel or dispatch an editor comment command by `id` |
 | `consent` | `requestId, extension, provider, account?, scopes` requests permission to share a session |
 | `secret` | `requestId, extension, operation` reads or writes an extension-specific dictionary. Windows encrypts files in the profile’s `secrets` directory for the current Windows user. Never log the payload or result |
 | `ready` | `extensions` lists `id, name, version, commands`. Each command has `id, title` |

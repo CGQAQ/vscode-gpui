@@ -87,8 +87,12 @@ fn documentation(doc: &Documentation, colors: theme::Palette) -> StyledText {
         Documentation::String(s) => return StyledText::new(s.clone()),
         Documentation::MarkupContent(content) => content,
     };
-    let Ok(root) = markdown::to_mdast(&content.value, &Default::default()) else {
-        return StyledText::new(content.value.clone());
+    inert_markdown(&content.value, colors)
+}
+
+pub(super) fn inert_markdown(source: &str, colors: theme::Palette) -> StyledText {
+    let Ok(root) = markdown::to_mdast(source, &Default::default()) else {
+        return StyledText::new(source.to_owned());
     };
     let mut rendered = HintText::default();
     rendered.push(&root, HighlightStyle::default(), colors.hover);

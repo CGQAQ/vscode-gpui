@@ -316,6 +316,11 @@ impl Workbench {
         self.contributed_themes.clear();
         self.refresh_color_themes(None, cx);
         self.problems.clear();
+        self.comments = Default::default();
+        if self.bottom == Bottom::Comments {
+            self.bottom_visible = false;
+            self.bottom = Bottom::Problems;
+        }
         self.sync_diagnostics(cx);
         if matches!(self.sidebar, Sidebar::Contributed(_) | Sidebar::Tree(_)) {
             self.sidebar = Sidebar::Extensions;
@@ -362,6 +367,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         match event {
+            Event::ReviewComments(data) => self.receive_comments(*data, window, cx),
+            Event::ReviewSubmitted {token} => self.review_submitted(token, window, cx),
+            Event::FocusComments => self.show_bottom(Bottom::Comments, window, cx),
+            Event::CommentCommand {id,file} => self.comment_command(&id,file,window,cx),
             Event::Diff(request) => self.open_diff(*request, window, cx),
             Event::VirtualDocument(event) => self.virtual_document(*event, window, cx),
             Event::VirtualSaveRequest {request_id, uri, model, version} => {

@@ -1,0 +1,52 @@
+{
+  "name": "review-comments-fixture",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "main": "extension.cjs",
+  "enabledApiProposals": [
+    "activeComment", "commentReveal", "commentingRangeHint", "commentReactor", "commentThreadApplicability",
+    "contribCommentThreadAdditionalMenu", "contribCommentEditorActionsMenu"
+  ],
+  "contributes": {
+    "commands": [
+      { "command": "review.seed", "title": "Create Review" },
+      { "command": "review.inspect", "title": "Inspect Review" },
+      { "command": "review.configure", "title": "Change Review" },
+      { "command": "review.reveal", "title": "Reveal Review" },
+      { "command": "review.hide", "title": "Hide Review" },
+      { "command": "review.dispose", "title": "Remove Review" },
+      { "command": "review.resolve", "title": "Resolve", "enablement": "!review.locked" },
+      { "command": "review.reply", "title": "Reply", "enablement": "!commentIsEmpty && !review.locked" },
+      { "command": "review.edit", "title": "Edit" },
+      { "command": "review.preview", "title": "Preview" },
+      { "command": "review.pin", "title": "Pin" },
+      { "command": "review.save", "title": "Save", "enablement": "!commentIsEmpty" },
+      { "command": "review.hidden", "title": "Hidden" }
+    ],
+    "menus": {
+      "comments/commentThread/title": [
+        { "command": "review.resolve", "when": "commentController == gpui.review && commentThread == discussion && resourceScheme == file && !commentThreadIsEmpty", "group": "inline" }
+      ],
+      "comments/commentThread/context": [
+        { "command": "review.reply", "when": "commentController == gpui.review && (commentThreadIsEmpty || commentThread == discussion)" }
+      ],
+      "comments/commentThread/additionalActions": [
+        { "command": "review.pin", "when": "commentController == gpui.review && resourceFilename == review-alternate.js" }
+      ],
+      "comments/commentThread/title/context": [
+        { "command": "review.hidden", "when": "commentController == gpui.review" }
+      ],
+      "comments/comment/title": [
+        { "command": "review.edit", "when": "commentController == gpui.review && commentThread == discussion && comment == note", "group": "inline" },
+        { "command": "review.hidden", "when": "comment == hidden" }
+      ],
+      "comments/comment/context": [
+        { "command": "review.save", "when": "comment == note" }
+      ],
+      "comments/comment/editorActions": [
+        { "command": "review.preview", "when": "commentController == gpui.review && review.toolbar && !commentIsEmpty" }
+      ]
+    }
+  }
+}

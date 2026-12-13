@@ -10,6 +10,7 @@ mod debug_smoke;
 mod zen;
 pub(crate) use debug::EditorAssets;
 mod blame;
+mod comment_threads;
 pub(crate) mod decorations;
 mod details;
 mod diagnostics;
@@ -450,6 +451,27 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("problems", "View: Show Problems", "cmd-shift-m"),
+    ("workbench.panel.comments", "View: Show Comments", ""),
+    (
+        "workbench.action.addComment",
+        "Comments: Add Comment on Current Selection",
+        "",
+    ),
+    (
+        "workbench.action.focusCommentOnCurrentLine",
+        "Comments: Focus Comment on Current Line",
+        "",
+    ),
+    (
+        "editor.action.nextCommentThreadAction",
+        "Comments: Go to Next Comment Thread",
+        "",
+    ),
+    (
+        "editor.action.previousCommentThreadAction",
+        "Comments: Go to Previous Comment Thread",
+        "",
+    ),
     ("output", "View: Toggle Output", "cmd-shift-u"),
     (
         "workbench.action.showOutputChannels",
@@ -1181,6 +1203,7 @@ enum Sidebar {
 #[derive(PartialEq, Clone, Copy)]
 enum Bottom {
     Problems,
+    Comments,
     Output,
     Tasks,
     Debug,
@@ -1334,6 +1357,7 @@ pub struct Workbench {
     git_diff: Option<Task<()>>,
     debug: debug::Debugger,
     repl: repl::Repl,
+    comments: comment_threads::State,
     testing: host::testing::Snapshot,
     git_task: Option<Task<()>>,
     explorer: explorer::Explorer,
@@ -1476,6 +1500,7 @@ impl Workbench {
             git_diff: None,
             debug: Default::default(),
             repl: repl::Repl::new(window, cx),
+            comments: Default::default(),
             testing: Default::default(),
             git_task: None,
             explorer: explorer::Explorer::new(window, cx),
@@ -1654,6 +1679,7 @@ impl Workbench {
     }
 
     fn show_bottom(&mut self, tab: Bottom, window: &mut Window, cx: &mut Context<Self>) {
+        self.comments.opened |= tab == Bottom::Comments;
         if tab == Bottom::Output {
             return self.choose_output(self.channels.selected.clone(), false, window, cx);
         }
@@ -1886,6 +1912,16 @@ impl Workbench {
             | "output.level"
             | "output.lock" => self.output_command(cmd.0, window, cx),
             "problems" => self.show_bottom(Bottom::Problems, window, cx),
+            "workbench.panel.comments" => self.show_bottom(Bottom::Comments, window, cx),
+            "workbench.action.addFileComment" => {
+                self.comment_command("workbench.action.addComment", true, window, cx)
+            }
+            id @ ("workbench.action.addComment"
+            | "workbench.action.focusCommentOnCurrentLine"
+            | "editor.action.nextCommentThreadAction"
+            | "editor.action.previousCommentThreadAction"
+            | "editor.action.submitComment"
+            | "workbench.action.hideComment") => self.comment_command(id, false, window, cx),
             "editor.action.fontZoomIn"
             | "editor.action.fontZoomOut"
             | "editor.action.fontZoomReset" => self.zoom_editor(cmd.0, cx),

@@ -439,6 +439,18 @@ Extensions can also open a comparison with `vscode.diff`. They can follow visibl
 
 These comparisons are read-only text snapshots up to 16 MiB and 100,000 lines per side. The preview shortens lines longer than 4,096 UTF-8 bytes and may simplify alignment for highly repetitive files.
 
+## Review comments
+
+Run **View: Show Comments** to find discussions supplied by a review extension. In the active text editor, click a speech bubble in the gutter to expand or collapse a thread. Use **Comments: Go to Next Comment Thread** or **Comments: Go to Previous Comment Thread** to move between discussions.
+
+Hover in the gutter beside a line the extension accepts and click **+** to start a thread. You can also select text and right-click **Add Comment**. **Add File Comment** appears when the extension accepts comments on the whole file. Type a reply and press **⌘Enter** on macOS or **Ctrl+Enter** on Windows to submit it. The extension supplies the available actions, such as edit, resolve and react, and decides where to publish your comments.
+
+Inline threads appear in local files and extension-provided text documents. Set `"comments.openView": "never"` to keep the bottom panel from opening automatically. To try a local discussion without a review service, [build the extension host](#build-from-source), launch the test extension below, then run **Create Review** from the Command Palette. The example keeps comments in memory.
+
+```sh
+cargo run --locked -- . src/main.rs --extension host/test/review-comments-fixture
+```
+
 ## Build from source
 
 Install Rust via rustup and Node.js 24 or later with npm. The project pins Rust 1.100.0. The first host build uses curl and tar to fetch and verify the pinned upstream sources.
@@ -639,6 +651,9 @@ cargo run --locked --example webview_smoke
 
 # Full macOS workbench suite
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
+
+# Review comments with a temporary project and the local test extension
+CODE_GPUI_DATA_DIR="$PWD/target/smoke/review-data" CODE_GPUI_REVIEW_COMMENTS_PROBE=1 cargo run --locked --features smoke -- --smoke-test
 ```
 
 On Windows, build the extension host and run the full desktop suite from PowerShell with Git on PATH. Keep the window visible so Windows can render the test frames.

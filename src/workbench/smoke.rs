@@ -545,6 +545,12 @@ pub(crate) fn run(cx: &mut App) {
         fs::write(&file, "ab 😀\r\ncd").unwrap();
         fs::write(root.join("sample.demo-comments"), "    hello").unwrap();
     }
+    if std::env::var_os("CODE_GPUI_REVIEW_COMMENTS_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/review-comments-fixture"),
+        ];
+        fs::write(&file, "first\nreview 😀\nnext 🌎\nlast\noutside\n").unwrap();
+    }
     if std::env::var_os("CODE_GPUI_MULTI_CURSOR_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LINE_COMMANDS_PROBE").is_some()
     {
@@ -775,6 +781,8 @@ macro_rules! wait_until {
 mod guides_probe;
 #[path = "smoke/layout.rs"]
 mod layout_probe;
+#[path = "smoke/review_comments.rs"]
+mod review_comments_probe;
 #[path = "smoke/typography.rs"]
 mod typography_probe;
 #[path = "smoke/zen.rs"]
@@ -1023,6 +1031,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_REVIEW_COMMENTS_PROBE").is_some() {
+        review_comments_probe::run(&view, cx, draw, key, click).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_GUIDES_PROBE").is_some() {
         guides_probe::run(&view, cx, draw).await;
         return;

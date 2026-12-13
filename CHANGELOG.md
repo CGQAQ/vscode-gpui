@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.232.0
+
+Support all nine MainThreadComments methods. Review extension threads in the Comments panel and editor gutter, create drafts on permitted ranges, reply, edit, react and resolve with extension commands. Preserve draft text on failures and share inline space with CodeLens.
+
 ## 0.231.0
 
 Connect MainThreadDocumentDiff to the pinned advanced diff worker. Compare live files, provider documents, comparison snapshots and notebook cells with UTF-16 ranges, trim options, moves and cancellation.

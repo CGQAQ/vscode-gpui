@@ -131,7 +131,8 @@ impl Contributions {
                 if event.input_preference == gpui::InputPreference::CharacterInput {
                     return;
                 }
-                if wb.console_key(&event.keystroke, window, cx)
+                if wb.comment_key(&event.keystroke, window, cx)
+                    || wb.console_key(&event.keystroke, window, cx)
                     // Tab accepts a visible suggestion or advances a snippet
                     // before an extension binding (e.g. Emmet) can claim it.
                     || wb.inline_key(&event.keystroke, window, cx)
@@ -397,6 +398,15 @@ impl Workbench {
         }
         if !title {
             menu = self.cursor_debug_menu(menu, cx);
+            if self.can_comment(false, cx) {
+                menu = menu.menu("Add Comment", Box::new(Cmd("workbench.action.addComment")));
+            }
+            if self.can_comment(true, cx) {
+                menu = menu.menu(
+                    "Add File Comment",
+                    Box::new(Cmd("workbench.action.addFileComment")),
+                );
+            }
         }
         if title {
             menu = menu.menu("Show All Commands…", Box::new(Cmd("commands")));

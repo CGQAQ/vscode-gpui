@@ -6,14 +6,17 @@ use gpui_kit::component::{
     input::{RopeExt, Spacer, SpacerProvider},
     tooltip::Tooltip,
 };
-use std::{ops::Range, rc::Rc};
+use std::{collections::HashMap, ops::Range, rc::Rc};
 
 #[derive(Default)]
 pub(super) struct Lenses {
     enabled: bool,
     sequence: u64,
     visible: Vec<Session>,
+    spacers: HashMap<Entity<EditorState>, Rc<EditorSpacers>>,
 }
+
+type LensRows = BTreeMap<usize, Vec<(usize, host::CodeLens)>>;
 
 struct Session {
     id: u64,
@@ -22,7 +25,8 @@ struct Session {
     language: String,
     editor: Entity<EditorState>,
     _timer: Task<()>,
-    rows: Rc<Rows>,
+    rows: Rc<LensRows>,
+    lines: Option<Rc<[usize]>>,
 }
 
 impl Session {
@@ -33,26 +37,44 @@ impl Session {
             && Some(&self.path) == doc.path.as_ref()
     }
 
-    fn clear(&self, host: Option<&Host>, cx: &mut App) {
+    fn dismiss(&self, host: Option<&Host>) {
         if let Some(host) = host {
             host.send(json!({"type":"dismissCodeLenses","session": self.id}));
-        }
-        if !self.rows.0.is_empty() {
-            self.editor
-                .update(cx, |s, cx| s.set_spacer_provider(None, cx));
         }
     }
 }
 
-#[derive(Default)]
-struct Rows(BTreeMap<usize, Vec<(usize, host::CodeLens)>>);
+// GPUI has one provider per editor. Keep the geometry independent of command
+// handles and comment bodies so content updates don't invalidate text layout.
+#[derive(Default, PartialEq, Eq)]
+struct EditorSpacers {
+    above: Option<Rc<[usize]>>,
+    below: Vec<(usize, usize)>,
+}
 
-impl SpacerProvider for Rows {
-    fn spacers(&self, lines: Range<usize>, _: &App) -> Vec<Spacer> {
-        self.0
-            .range(lines)
-            .map(|(&line, _)| Spacer::above(line, 1))
+impl EditorSpacers {
+    fn in_lines(&self, lines: Range<usize>) -> Vec<Spacer> {
+        // Supply buffer lines. GPUI projects them before the first or after the
+        // last soft wrap, skipping folded lines until they become visible again.
+        self.above
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter(|&line| lines.contains(line))
+            .map(|&line| Spacer::above(line, 1))
+            .chain(
+                self.below
+                    .iter()
+                    .filter(|&&(line, rows)| rows > 0 && lines.contains(&line))
+                    .map(|&(line, rows)| Spacer::below(line, rows)),
+            )
             .collect()
+    }
+}
+
+impl SpacerProvider for EditorSpacers {
+    fn spacers(&self, lines: Range<usize>, _: &App) -> Vec<Spacer> {
+        self.in_lines(lines)
     }
 }
 
@@ -61,7 +83,6 @@ impl Lenses {
     pub(super) fn has_title(&self, title: &str) -> bool {
         self.visible.iter().any(|s| {
             s.rows
-                .0
                 .values()
                 .flatten()
                 .any(|(_, item)| item.title == title)
@@ -73,7 +94,7 @@ impl Workbench {
     pub(super) fn refresh_lenses(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.lenses.enabled = enabled;
         for session in self.lenses.visible.drain(..) {
-            session.clear(self.host.as_ref(), cx);
+            session.dismiss(self.host.as_ref());
         }
         cx.notify();
     }
@@ -98,7 +119,7 @@ impl Workbench {
             if docs.iter().flatten().any(|doc| session.matches(doc)) {
                 return true;
             }
-            session.clear(self.host.as_ref(), cx);
+            session.dismiss(self.host.as_ref());
             false
         });
         for doc in docs.into_iter().flatten() {
@@ -126,6 +147,7 @@ impl Workbench {
                 path: doc.path.clone().unwrap(),
                 language: doc.language().to_owned(),
                 rows: Default::default(),
+                lines: None,
                 _timer: timer,
             });
         }
@@ -147,21 +169,62 @@ impl Workbench {
         else {
             return;
         };
-        if items.is_empty() {
-            return;
-        }
         let count = s.editor.read(cx).text().lines_len();
-        let mut rows = Rows::default();
+        let mut rows = LensRows::new();
         for (index, item) in items.into_iter().enumerate() {
             if item.line < count {
-                rows.0.entry(item.line).or_default().push((index, item));
+                rows.entry(item.line).or_default().push((index, item));
             }
         }
+        s.lines = (!rows.is_empty()).then(|| rows.keys().copied().collect());
         s.rows = Rc::new(rows);
-        s.editor.update(cx, |state, cx| {
-            state.set_spacer_provider(Some(s.rows.clone()), cx)
-        });
         cx.notify();
+    }
+
+    // Reconcile even without a lens provider. Comments can outlive a lens
+    // session, and each linked view has its own wrap, fold and scroll state.
+    pub(super) fn sync_editor_spacers(&mut self, cx: &mut Context<Self>) {
+        let mut previous = std::mem::take(&mut self.lenses.spacers);
+        for group in 0..self.groups.len() {
+            if self.groups.maximized() && group != self.groups.focused() {
+                continue;
+            }
+            let Some(tab) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix)) else {
+                continue;
+            };
+            let editor = match tab {
+                Tab::Doc(doc) => &doc.editor,
+                Tab::Linked(view) => &view.editor,
+                Tab::Virtual(doc) => &doc.editor,
+                _ => continue,
+            };
+            let above = self
+                .lenses
+                .visible
+                .iter()
+                .find(|s| s.editor == *editor)
+                .and_then(|s| s.lines.clone());
+            let below = self.comment_blocks(editor, cx);
+            if above.is_none() && below.is_empty() {
+                continue;
+            }
+            let layout = EditorSpacers { above, below };
+            let provider = match previous.remove(editor) {
+                Some(old) if *old == layout => old,
+                _ => {
+                    let provider = Rc::new(layout);
+                    editor.update(cx, |state, cx| {
+                        state.set_spacer_provider(Some(provider.clone()), cx);
+                    });
+                    provider
+                }
+            };
+            self.lenses.spacers.insert(editor.clone(), provider);
+        }
+        // Editors hidden by a tab/group switch or left without any rows.
+        for editor in previous.into_keys() {
+            editor.update(cx, |state, cx| state.set_spacer_provider(None, cx));
+        }
     }
 
     pub(super) fn lens_layer(
@@ -173,7 +236,7 @@ impl Workbench {
             .lenses
             .visible
             .iter()
-            .find(|s| s.matches(doc) && !s.rows.0.is_empty())?;
+            .find(|s| s.matches(doc) && !s.rows.is_empty())?;
         let id = session.id;
         let rows = session.rows.clone();
         let editor = doc.editor.clone();
@@ -190,7 +253,7 @@ impl Workbench {
                         return vec![];
                     };
                     let mut elements = Vec::new();
-                    for (&line, actions) in &rows.0 {
+                    for (&line, actions) in rows.iter() {
                         let Some(row) = state.row_bounds(line) else {
                             continue;
                         };
@@ -306,4 +369,31 @@ fn lens_action(
             });
             cx.stop_propagation();
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lenses_and_comment_blocks_can_share_a_line_and_refresh_independently() {
+        let mut layout = EditorSpacers {
+            above: Some(Rc::from([1, 2, 3])),
+            below: vec![(0, 4), (1, 6), (2, 0), (3, 2)],
+        };
+        assert_eq!(
+            layout.in_lines(1..3),
+            [
+                Spacer::above(1, 1),
+                Spacer::above(2, 1),
+                Spacer::below(1, 6)
+            ]
+        );
+        layout.above = None;
+        assert_eq!(layout.in_lines(1..3), [Spacer::below(1, 6)]);
+        layout.above = Some(Rc::from([1]));
+        layout.below.clear();
+        assert_eq!(layout.in_lines(0..2), [Spacer::above(1, 1)]);
+        assert!(layout.in_lines(0..1).is_empty());
+    }
 }

@@ -38,7 +38,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
   // resource. Their original revisions and command results can differ.
   const jobKey = (uri, editor) => editor?.startsWith('diff:') ? '\0' + editor : uri.toString();
   const resource = doc => doc.uri ?? URI.file(doc.path);
-  docs.virtual.onChange(() => schedule());
+  const unsubscribe = docs.virtual.onChange(() => schedule());
 
   function snapshot(uri) {
     return uri.scheme === 'file'
@@ -186,7 +186,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
 
   return {
     schedule, getDiffInformation, gutter,
-    shutdown() { docs.virtual.onChange(undefined); for (const key of jobs.keys()) stop(key); },
+    shutdown() { unsubscribe(); for (const key of jobs.keys()) stop(key); },
     service: {
       $createSourceControlDiffInformation(handle, resource) {
         observers.set(handle, URI.revive(resource));

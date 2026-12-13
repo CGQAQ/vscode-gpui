@@ -22,7 +22,8 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
   const documents = new Map();
   const files = providerFiles(ext);
   let model = 0;
-  let onChange, resolveDebugSource;
+  let resolveDebugSource;
+  const listeners = new Set();
   const lookup = (map, scheme) => [...map].find(([, value]) => value === scheme)?.[0];
   const providerInfo = (scheme, capabilities) =>
     ext.ExtHostFileSystemInfo.$acceptProviderInfos({ scheme }, capabilities);
@@ -113,7 +114,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
       versionId: doc.version, changes: [delta], eol: text.includes('\r\n') ? '\r\n' : '\n',
     }, false);
     if (notify && (doc.displayed || doc.pending)) send(snapshot(doc));
-    onChange?.(uri);
+    for (const listener of listeners) listener(uri);
   }
 
   function snapshot(doc) {
@@ -182,7 +183,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     await ext.ExtHostDocuments.$acceptModelChanged(doc.uri, {
       versionId: version, changes: [modelChange(before, doc)], eol: crlf ? '\r\n' : '\n',
     }, dirty);
-    onChange?.(doc.uri);
+    for (const listener of listeners) listener(doc.uri);
   }
 
   async function write({ uri, model, version, session }) {
@@ -285,7 +286,10 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
   return {
     open, read, adopt, show, showDebugSource, endDebugSession, edit, changed, write, save, revert,
     supports: scheme => lookup(providers, scheme) !== undefined || lookup(fileSystems, scheme) !== undefined,
-    onChange(callback) { onChange = callback; },
+    onChange(callback) {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
     async refreshDebugSource(uri, text) {
       const doc = documents.get(uri.toString());
       if (doc?.debug && !doc.expired) await update(uri, text);

@@ -1,0 +1,755 @@
+//! Workbench state for extension-owned review threads. The host retains
+//! original comments, extension commands and argument processors.
+use super::*;
+use gpui::{App, Keystroke, ScrollHandle};
+use gpui_kit::component::input::{RopeExt, TextareaState};
+use host::review_comments::{Command, Key, Range, Snapshot, Thread};
+
+pub(super) type Form = (u64, u64, Option<u64>);
+#[derive(Default)]
+pub(super) struct State {
+    pub data: Snapshot,
+    pub focused: Option<Key>,
+    pub forms: BTreeMap<Form, Entity<TextareaState>>,
+    pub scroll: BTreeMap<Key, ScrollHandle>,
+    pub selected: Option<u64>,
+    sequence: u64,
+    submitted: BTreeMap<Form, (u64, SharedString)>,
+    pub opened: bool,
+    visible: bool,
+}
+
+#[derive(Clone)]
+pub(super) enum Action {
+    Title(String),
+    Submit(String),
+    Reaction(usize),
+    Collapse(bool),
+    Discard,
+    Move,
+    Reveal,
+    Active,
+}
+
+impl State {
+    pub fn thread(&self, key: Key) -> Option<&Thread> {
+        self.data.threads.iter().find(|t| t.key() == key)
+    }
+
+    fn focused_input(&self, window: &Window, cx: &App) -> Option<Form> {
+        self.forms
+            .iter()
+            .find_map(|(k, v)| v.focus_handle(cx).is_focused(window).then_some(*k))
+    }
+}
+
+// Ranges may cover only part of a line. Keep a zero-width intersection
+// (e.g. a provider advertising column 0) and never widen the allowed span.
+fn intersection(a: Range, b: Range) -> Option<Range> {
+    let (l, c) = (a[0], a[1]).max((b[0], b[1]));
+    let (r, d) = (a[2], a[3]).min((b[2], b[3]));
+    ((l, c) <= (r, d)).then_some([l, c, r, d])
+}
+
+fn allowed(ranges: &[Range], selection: Range, line: usize) -> Option<Range> {
+    let mut candidates = ranges.iter().filter(|r| r[0] <= line && line <= r[2]);
+    candidates
+        .clone()
+        .find_map(|r| intersection(*r, selection))
+        .or_else(|| {
+            // A caret on the right line outside the permitted columns.
+            if selection[..2] != selection[2..] {
+                return None;
+            }
+            let r = candidates.next()?;
+            let pos = if selection[..2] < r[..2] {
+                [r[0], r[1]]
+            } else {
+                [r[2], r[3]]
+            };
+            Some([pos[0], pos[1], pos[0], pos[1]])
+        })
+}
+
+fn form_actions(thread: &Thread, comment: Option<u64>) -> &[Command] {
+    match comment {
+        Some(id) => thread
+            .comments
+            .iter()
+            .find(|c| c.id == id && c.editing)
+            .map_or(&[], |c| c.edit_actions.as_slice()),
+        None if thread.can_reply => &thread.reply_actions,
+        _ => &[],
+    }
+}
+
+impl Workbench {
+    fn review_resource(&self, path: Option<&Path>, uri: &str) -> bool {
+        match self.tabs.get(self.active) {
+            Some(Tab::Doc(doc)) => path.is_some() && doc.path.as_deref() == path,
+            Some(Tab::Virtual(doc)) => doc.uri == uri,
+            _ => false,
+        }
+    }
+
+    pub(super) fn current_thread(&self, t: &Thread) -> bool {
+        self.review_resource(t.path.as_deref(), &t.uri)
+    }
+
+    fn comment_resource(&self) -> Option<&str> {
+        let snapshot = &self.comments.data;
+        let uri = snapshot.resource.as_deref()?;
+        self.review_resource(snapshot.path.as_deref(), uri)
+            .then_some(uri)
+    }
+
+    fn comment_selection(&self, cx: &App) -> Option<Range> {
+        let editor = self.tabs.get(self.active)?.editor()?.read(cx);
+        let (a, b) = document::selections(editor).0;
+        let (a, b) = (a.min(b), a.max(b));
+        Some([a.line, a.character, b.line, b.character])
+    }
+
+    pub(super) fn can_comment(&self, file: bool, cx: &App) -> bool {
+        if self.comment_resource().is_none() {
+            return false;
+        }
+        let selection = self.comment_selection(cx);
+        self.comments.data.controllers.iter().any(|c| {
+            if file {
+                c.file_comments
+            } else {
+                selection.is_some_and(|s| allowed(&c.ranges, s, s[0]).is_some())
+            }
+        })
+    }
+
+    fn showing_reviews(&self, editor: &Entity<EditorState>) -> bool {
+        (!self.comments.data.controllers.is_empty()
+            && self.tabs.get(self.active).and_then(Tab::editor) == Some(editor))
+            && (self.comments.visible || self.settings.get("comments.visible", "") != false)
+    }
+
+    pub(super) fn review_gutter_rows(
+        &self,
+        editor: &Entity<EditorState>,
+        _: &App,
+    ) -> Option<view::comment_gutter::GutterRows> {
+        if !self.showing_reviews(editor) {
+            return None;
+        }
+        let rows: Vec<_> = self
+            .comments
+            .data
+            .threads
+            .iter()
+            .filter(|t| self.current_thread(t))
+            .map(Thread::line)
+            .collect();
+        let ranges: Vec<_> = if self.comment_resource().is_some() {
+            self.comments
+                .data
+                .controllers
+                .iter()
+                .flat_map(|p| p.ranges.iter().map(|r| r[0]..=r[2]))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        (!rows.is_empty() || !ranges.is_empty()).then_some((ranges, rows))
+    }
+
+    // Reserve the same number of rows for prepaint and the editor display
+    // map. Long discussions scroll inside their own widget.
+    pub(super) fn review_rows(
+        &self,
+        editor: &Entity<EditorState>,
+        cx: &App,
+    ) -> Vec<(usize, usize, &Thread)> {
+        if !self.showing_reviews(editor) {
+            return vec![];
+        }
+        let state = editor.read(cx);
+        let height = state.line_height().map_or(20., f32::from).max(1.);
+        let mut rows = Vec::new();
+        for thread in &self.comments.data.threads {
+            if thread.expanded
+                && self.current_thread(thread)
+                && thread.line() < state.text().lines_len()
+            {
+                let reply = !thread.reply_actions.is_empty();
+                let px = 44
+                    + 82 * thread.comments.len().min(3)
+                    + 86 * usize::from(reply)
+                    + 58 * usize::from(thread.comments.iter().any(|c| c.editing));
+                rows.push((
+                    thread.line(),
+                    (px as f32 / height).ceil().max(3.) as usize,
+                    thread,
+                ));
+            }
+        }
+        rows.sort_by_key(|r| r.0);
+        rows
+    }
+
+    pub(super) fn comment_blocks(
+        &self,
+        editor: &Entity<EditorState>,
+        cx: &App,
+    ) -> Vec<(usize, usize)> {
+        let mut blocks: Vec<(usize, usize)> = vec![];
+        for (line, height, _) in self.review_rows(editor, cx) {
+            if let Some((last, rows)) = blocks.last_mut()
+                && *last == line
+            {
+                *rows += height;
+            } else {
+                blocks.push((line, height));
+            }
+        }
+        blocks
+    }
+
+    pub(super) fn receive_comments(
+        &mut self,
+        mut data: Snapshot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let reveal = data.reveal.take();
+        let hide = data.hide.take();
+        let old_input = self.comments.focused_input(window, cx);
+        let first = self.comments.data.resource != data.resource;
+        let previous = std::mem::replace(&mut self.comments.data, data);
+        // A resolve transition collapses the discussion once. A later
+        // explicit reveal must be able to reopen that resolved thread.
+        if self.settings.get("comments.collapseOnResolve", "") != false {
+            let unresolved: std::collections::BTreeSet<_> = previous
+                .threads
+                .iter()
+                .filter(|t| t.expanded && !t.resolved)
+                .map(Thread::key)
+                .collect();
+            for t in &self.comments.data.threads {
+                if t.resolved
+                    && t.expanded
+                    && unresolved.contains(&t.key())
+                    && reveal
+                        .as_ref()
+                        .is_none_or(|r| (r.controller, r.handle) != t.key())
+                {
+                    self.send(json!({"type":"reviewComment","op":"collapse","controller":t.controller,"handle":t.handle,"expanded":false}));
+                    if self.comments.focused == Some(t.key()) {
+                        self.send(json!({"type":"reviewComment","op":"active"}));
+                    }
+                }
+            }
+        }
+        let state = &mut self.comments;
+        let mut forms = BTreeMap::new();
+        let mut scroll = BTreeMap::new();
+        let mut focus = None;
+        for thread in &state.data.threads {
+            let (controller, handle) = thread.key();
+            scroll.insert(
+                thread.key(),
+                state.scroll.remove(&thread.key()).unwrap_or_default(),
+            );
+            let ids = thread
+                .comments
+                .iter()
+                .filter(|c| c.editing)
+                .map(|c| Some(c.id))
+                .chain(std::iter::once(None));
+            for id in ids {
+                let key = (controller, handle, id);
+                if form_actions(thread, id).is_empty() {
+                    continue;
+                }
+                if let Some(input) = state.forms.remove(&key) {
+                    forms.insert(key, input);
+                    continue;
+                }
+                if !thread.expanded {
+                    continue;
+                }
+                let initial = thread
+                    .comments
+                    .iter()
+                    .find(|c| Some(c.id) == id)
+                    .map(|c| c.body.clone())
+                    .unwrap_or_default();
+                let placeholder = thread
+                    .placeholder
+                    .clone()
+                    .unwrap_or_else(|| "Reply…".into());
+                let input = cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .auto_grow(1, 4)
+                        .placeholder(placeholder)
+                        .default_value(initial)
+                });
+                cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify())
+                    .detach();
+                cx.on_focus(&input.focus_handle(cx), window, move |app, w, cx| {
+                    if let Some(t) = app.comments.thread((controller, handle)) {
+                        app.review_action(t.key(), t.revision, id, Action::Active, w, cx);
+                    }
+                })
+                .detach();
+                if id.is_some() && state.focused == Some(thread.key()) {
+                    focus = Some(key);
+                }
+                forms.insert(key, input);
+            }
+        }
+        state.forms = forms;
+        state
+            .submitted
+            .retain(|key, _| state.forms.contains_key(key));
+        state.scroll = scroll;
+        if let Some(key) = state.focused
+            && (state.thread(key).is_none_or(|t| !t.expanded)
+                || hide.is_some_and(|h| (h.controller, h.handle) == key))
+        {
+            state.focused = None;
+            state.selected = None;
+        }
+        if let Some(r) = reveal {
+            let key = (r.controller, r.handle);
+            state.visible = true;
+            state.focused = Some(key);
+            state.selected = r.comment;
+            if r.focus_reply {
+                if let Some(s) = state.scroll.get(&key) {
+                    s.scroll_to_bottom();
+                }
+                if !r.preserve_focus {
+                    focus = Some((key.0, key.1, None));
+                }
+            } else if let Some(s) = state.scroll.get(&key) {
+                let ix = state
+                    .thread(key)
+                    .and_then(|t| t.comments.iter().position(|c| Some(c.id) == r.comment))
+                    .unwrap_or(0);
+                s.scroll_to_item(ix);
+            }
+        }
+        let lost = old_input.is_some_and(|key| {
+            !state.forms.contains_key(&key)
+                || state.thread((key.0, key.1)).is_none_or(|t| !t.expanded)
+        });
+        if let Some(key) = focus
+            && let Some(input) = state.forms.get(&key)
+        {
+            window.focus(&input.focus_handle(cx), cx);
+        } else if lost {
+            self.focus_editor(window, cx);
+        }
+        self.auto_open_comments(first, &previous, cx);
+        cx.notify();
+    }
+
+    fn auto_open_comments(&mut self, switched: bool, previous: &Snapshot, cx: &mut Context<Self>) {
+        let setting = self
+            .settings
+            .get("comments.openView", "")
+            .as_str()
+            .unwrap_or("firstFile");
+        let open = match setting {
+            "file" => {
+                switched
+                    || !previous
+                        .threads
+                        .iter()
+                        .any(|t| self.current_thread(t) && !t.draft)
+            }
+            "firstFile" | "firstFileUnresolved" => !self.comments.opened,
+            _ => false,
+        };
+        if open
+            && self.comments.data.threads.iter().any(|t| {
+                self.current_thread(t)
+                    && !t.comments.is_empty()
+                    && (setting != "firstFileUnresolved" || !t.resolved)
+            })
+        {
+            self.comments.opened = true;
+            self.bottom = Bottom::Comments;
+            self.bottom_visible = true;
+            self.sync_terminal_selection();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn review_submitted(
+        &mut self,
+        token: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(key) = self
+            .comments
+            .submitted
+            .iter()
+            .find_map(|(&key, (id, _))| (*id == token).then_some(key))
+        else {
+            return;
+        };
+        let (_, value) = self.comments.submitted.remove(&key).unwrap();
+        // Typing may have continued while the extension was submitting.
+        if key.2.is_none()
+            && let Some(input) = self.comments.forms.get(&key)
+            && input.read(cx).value() == value
+        {
+            input.update(cx, |s, cx| s.set_value("", window, cx));
+            if let Some(scroll) = self.comments.scroll.get(&(key.0, key.1)) {
+                scroll.scroll_to_bottom();
+            }
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn open_gutter_review(
+        &mut self,
+        line: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(t) = self
+            .comments
+            .data
+            .threads
+            .iter()
+            .filter(|t| self.current_thread(t) && t.line() == line)
+            .min_by_key(|t| t.expanded)
+        {
+            self.review_action(
+                t.key(),
+                t.revision,
+                None,
+                Action::Collapse(!t.expanded),
+                window,
+                cx,
+            );
+            return;
+        }
+        let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) else {
+            return;
+        };
+        let text = editor.read(cx).text();
+        if line >= text.lines_len() {
+            return;
+        }
+        let slice = text.slice_line(line);
+        let selected = self
+            .comment_selection(cx)
+            .filter(|r| r[..2] != r[2..] && r[0] <= line && line <= r[2])
+            .unwrap_or([line, 0, line, slice.byte_to_utf16_idx(slice.len())]);
+        self.create_review(Some(selected), line, window, cx);
+    }
+
+    fn create_review(
+        &self,
+        selection: Option<Range>,
+        line: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(uri), Some(host)) = (self.comment_resource(), &self.host) else {
+            return;
+        };
+        let mut choices:Vec<_>=self.comments.data.controllers.iter().filter_map(|c|{
+            let range=match selection {
+                Some(s)=>Some(allowed(&c.ranges,s,line)?),
+                None if c.file_comments=>None,
+                None=>return None,
+            };
+            Some((c.label.clone(),json!({"type":"reviewComment","op":"create","controller":c.handle,"uri":uri,"range":range})))
+        }).collect();
+        if choices.is_empty() {
+            return;
+        }
+        if choices.len() == 1 {
+            self.send(choices.pop().unwrap().1);
+            return;
+        }
+        let labels: Vec<_> = choices
+            .iter()
+            .map(|(label, _)| label.as_str())
+            .chain(["Cancel"])
+            .collect();
+        let prompt = window.prompt(
+            PromptLevel::Info,
+            "Add Comment",
+            Some("Choose a comment provider."),
+            &labels,
+            cx,
+        );
+        let sender = host.sender.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(index) = prompt.await
+                && index < choices.len()
+            {
+                let (_, event) = choices.swap_remove(index);
+                let _ = this.update_in(cx, |app, _, _| {
+                    if app
+                        .host
+                        .as_ref()
+                        .is_some_and(|h| h.sender.same_channel(&sender))
+                        && app.comment_resource() == event["uri"].as_str()
+                    {
+                        app.send(event);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn review_action(
+        &mut self,
+        key: Key,
+        revision: u64,
+        comment: Option<u64>,
+        action: Action,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(t) = self.comments.thread(key).filter(|t| t.revision == revision) else {
+            return;
+        };
+        let mut event = json!({"type":"reviewComment","controller":key.0,"handle":key.1,"revision":revision,"comment":comment});
+        let op = match action {
+            Action::Title(id) => {
+                event["id"] = id.into();
+                event["form"] = "title".into();
+                self.comments.focused = Some(key);
+                self.comments.selected = comment;
+                "command"
+            }
+            Action::Submit(id) => {
+                let form = (key.0, key.1, comment);
+                let Some(input) = self.comments.forms.get(&form) else {
+                    return;
+                };
+                let state = input.read(cx);
+                let value = state.value();
+                if state.is_composing()
+                    || value.encode_utf16().count() > 65536
+                    || !form_actions(t, comment)
+                        .iter()
+                        .any(|c| c.id == id && c.enabled(!value.is_empty()))
+                {
+                    return;
+                }
+                self.comments.sequence += 1;
+                event["token"] = self.comments.sequence.into();
+                event["text"] = json!(value.as_str());
+                event["form"] = if comment.is_some() { "edit" } else { "reply" }.into();
+                event["id"] = id.into();
+                self.comments
+                    .submitted
+                    .insert(form, (self.comments.sequence, value));
+                "command"
+            }
+            Action::Reaction(i) => {
+                event["index"] = i.into();
+                "reaction"
+            }
+            Action::Move => {
+                if !t.draft || self.comment_resource() != Some(&t.uri) {
+                    return;
+                }
+                let Some(range) = self.comment_selection(cx) else {
+                    return;
+                };
+                let Some(allowed) = self
+                    .comments
+                    .data
+                    .controllers
+                    .iter()
+                    .find(|c| c.handle == key.0)
+                    .and_then(|c| allowed(&c.ranges, range, range[0]))
+                else {
+                    return;
+                };
+                event["uri"] = json!(t.uri);
+                event["range"] = json!(allowed);
+                "move"
+            }
+            Action::Discard if t.draft => "discard",
+            Action::Discard => return,
+            Action::Reveal => "reveal",
+            Action::Active => {
+                self.comments.focused = Some(key);
+                self.comments.selected = comment;
+                "active"
+            }
+            Action::Collapse(expanded) => {
+                event["expanded"] = expanded.into();
+                if expanded {
+                    self.comments.focused = Some(key);
+                    self.comments.selected = None;
+                    self.send(json!({"type":"reviewComment","op":"active","controller":key.0,"handle":key.1}));
+                } else if self.comments.focused == Some(key) {
+                    self.comments.focused = None;
+                    self.comments.selected = None;
+                    self.send(json!({"type":"reviewComment","op":"active"}));
+                    if self.comments.focused_input(window, cx).is_some() {
+                        self.focus_editor(window, cx);
+                    }
+                }
+                "collapse"
+            }
+        };
+        event["op"] = op.into();
+        self.send(event);
+        cx.notify();
+    }
+
+    pub(super) fn comment_key(
+        &mut self,
+        key: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let submit = if cfg!(target_os = "macos") {
+            gpui::Modifiers::command()
+        } else {
+            gpui::Modifiers::control()
+        };
+        let id = match key.key.as_str() {
+            "enter" if key.modifiers == submit => "editor.action.submitComment",
+            "escape" if key.modifiers == gpui::Modifiers::default() => {
+                "workbench.action.hideComment"
+            }
+            _ => return false,
+        };
+        let Some(form) = self.comments.focused_input(window, cx) else {
+            return false;
+        };
+        if self.comments.forms[&form].read(cx).is_composing() {
+            return false;
+        }
+        self.comment_command(id, false, window, cx);
+        true
+    }
+
+    pub(super) fn comment_command(
+        &mut self,
+        id: &str,
+        file: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let form = self.comments.focused_input(window, cx);
+        let focused = form.map(|(a, b, _)| (a, b)).or(self.comments.focused);
+        if matches!(
+            id,
+            "editor.action.submitComment" | "workbench.action.hideComment"
+        ) {
+            let Some(t) = focused
+                .and_then(|key| self.comments.thread(key))
+                .filter(|t| t.expanded && self.current_thread(t))
+            else {
+                return;
+            };
+            if id == "workbench.action.hideComment" {
+                self.review_action(
+                    t.key(),
+                    t.revision,
+                    None,
+                    Action::Collapse(false),
+                    window,
+                    cx,
+                );
+            } else {
+                let comment = form.and_then(|k| k.2);
+                let Some(input) = self.comments.forms.get(&(t.controller, t.handle, comment))
+                else {
+                    return;
+                };
+                let filled = !input.read(cx).value().is_empty();
+                if let Some(c) = form_actions(t, comment).iter().find(|c| c.enabled(filled)) {
+                    self.review_action(
+                        t.key(),
+                        t.revision,
+                        comment,
+                        Action::Submit(c.id.clone()),
+                        window,
+                        cx,
+                    );
+                }
+            }
+            return;
+        }
+        let Some(range) = self.comment_selection(cx) else {
+            return;
+        };
+        if id == "workbench.action.addComment" {
+            self.create_review((!file).then_some(range), range[0], window, cx);
+            return;
+        }
+        let mut threads: Vec<_> = self
+            .comments
+            .data
+            .threads
+            .iter()
+            .filter(|t| self.current_thread(t))
+            .collect();
+        threads.sort_by_key(|t| (t.range, t.key()));
+        if threads.is_empty() {
+            return;
+        }
+        let current = threads
+            .iter()
+            .position(|t| Some(t.key()) == focused && (form.is_some() || t.line() == range[0]));
+        let count = threads.len();
+        let index = match id {
+            "workbench.action.focusCommentOnCurrentLine" => {
+                threads.iter().position(|t| t.line() == range[0])
+            }
+            "editor.action.nextCommentThreadAction" => Some(current.map_or_else(
+                || {
+                    threads
+                        .iter()
+                        .position(|t| t.line() > range[0])
+                        .unwrap_or(0)
+                },
+                |i| (i + 1) % count,
+            )),
+            "editor.action.previousCommentThreadAction" => Some(current.map_or_else(
+                || {
+                    threads
+                        .iter()
+                        .rposition(|t| t.line() < range[0])
+                        .unwrap_or(count - 1)
+                },
+                |i| (i + count - 1) % count,
+            )),
+            _ => None,
+        };
+        if let Some(i) = index {
+            let t = threads[i];
+            self.review_action(t.key(), t.revision, None, Action::Reveal, window, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn restrict_selection_to_provider_columns_and_gutter_row() {
+        let ranges = [[1, 2, 2, 5], [3, 0, 3, 0]];
+        assert_eq!(allowed(&ranges, [1, 0, 4, 1], 1), Some([1, 2, 2, 5]));
+        assert_eq!(allowed(&ranges, [1, 0, 4, 1], 3), Some([3, 0, 3, 0]));
+        assert_eq!(allowed(&ranges, [2, 1, 2, 3], 2), Some([2, 1, 2, 3]));
+        assert_eq!(allowed(&ranges, [3, 4, 3, 4], 3), Some([3, 0, 3, 0]));
+        assert_eq!(allowed(&ranges, [1, 0, 1, 1], 1), None);
+        assert_eq!(allowed(&ranges, [4, 0, 4, 0], 4), None);
+    }
+}

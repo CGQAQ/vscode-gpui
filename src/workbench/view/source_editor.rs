@@ -77,6 +77,7 @@ impl Workbench {
             .line_height(px(metrics.height))
             .gutter_style(built_in);
         let target = state.entity_id();
+        let review = self.comment_gutter(state, cx);
         let content = div()
             .capture_any_mouse_down(cx.listener(move |app, _, _, _| {
                 app.selection_input.mouse(target);
@@ -92,7 +93,10 @@ impl Workbench {
             }))
             .relative()
             .size_full()
+            .when(review.is_some(), |s| s.pl(px(comment_gutter::WIDTH)))
             .child(editor)
+            .children(review)
+            .children(self.comment_layer(state, cx))
             .child(guide_layer::layer(
                 state,
                 metrics.font,

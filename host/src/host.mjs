@@ -40,6 +40,7 @@ import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { createTerminals } from './terminals.mjs';
 import { createLanguageSyntax } from './comments.mjs';
+import { createReviewComments } from './review-comments.mjs';
 import { createInputResolver } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
 import { createScm } from './scm.mjs';
@@ -128,7 +129,9 @@ const menus = createMenus({
   contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
   timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh,
+  commentsChanged: () => reviews.refresh(),
 });
+const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate });
 const terminals = createTerminals({
@@ -294,6 +297,7 @@ function editorLayout(layout) {
 }
 
 async function execute(id, args = [], current) {
+  if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
   if (outputCommands.has(id)) return send({ type: 'outputChannel', op: outputCommands.get(id) });
   if (id === 'workbench.action.editor.nextChange' || id === 'workbench.action.editor.previousChange') {
     return send({ type: 'navigateScmChange', previous: id.endsWith('.previousChange') });
@@ -433,6 +437,7 @@ const services = {
   MainThreadEditorTabs: tabs.service,
   MainThreadDocumentDiff: createDocumentDiff(docs, notebooks),
   MainThreadTimeline: timeline.service,
+  MainThreadComments: reviews.service,
   MainThreadDecorations: fileDecorations.service,
   ...createAccounts({ ext, activate, request }),
   MainThreadTreeViews: trees.service,
@@ -445,7 +450,7 @@ const services = {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
-      ...timelineCommands, ...providerCommands, 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
+      ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
@@ -560,6 +565,7 @@ const events = {
   ...docs.events, ...ui.events, ...dataChannels.events,
   languageStatusAction: languageStatus.click,
   timeline: timeline.handle,
+  reviewComment(event) { dispatch(reviews.handle(event)); },
   timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,
   async tabs(event) {
@@ -661,12 +667,14 @@ for await (const line of input) {
     if (!Object.hasOwn(events, event.type)) throw new Error('Unknown workbench event ' + event.type);
     await events[event.type](event);
     if (['document', 'tabs', 'close', 'blur', 'save'].includes(event.type)) scm.quick.info.schedule();
+    reviews.observe();
     menus.changed();
   } catch (error) { report(error); }
 }
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
+reviews.shutdown();
 dataChannels.shutdown();
 docs.cancelQueries();
 languageModelTools.shutdown();

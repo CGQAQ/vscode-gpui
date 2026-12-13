@@ -2,6 +2,7 @@
 pub mod debug;
 pub mod notebook;
 mod queue;
+pub mod review_comments;
 pub mod scm;
 pub mod secrets;
 pub mod tasks;
@@ -680,6 +681,16 @@ pub enum SaveTarget {
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    ReviewComments(Box<review_comments::Snapshot>),
+    FocusComments,
+    ReviewSubmitted {
+        token: u64,
+    },
+    CommentCommand {
+        id: String,
+        #[serde(default)]
+        file: bool,
+    },
     TimelineCommand {
         id: String,
         path: Option<PathBuf>,
