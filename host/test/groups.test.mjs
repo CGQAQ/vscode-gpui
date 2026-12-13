@@ -31,6 +31,114 @@ async function setup(t, ...extra) {
   return { h, left, right, other, tabs, document, live, changes };
 }
 
+async function sameFile(t) {
+  const { h, tabs, left } = await setup(t, resolve('test/split-editor-fixture'));
+  const first = { ...left, id: 'text:31' };
+  const beside = { ...left, id: 'text:82' };
+  const pos = character => ({ line: 0, character });
+  const snapshot = {
+    type: 'document', path: left.path, languageId: 'plaintext', text: 'a😀bcd', dirty: false, version: 1,
+  };
+  const command = (...args) => h.send({ type: 'command', id: 'test.splitEditors', args });
+  const inspect = async () => {
+    command();
+    return h.message();
+  };
+  const select = (tab, anchor, active) => h.send({
+    type: 'selection', path: left.path, tabId: tab.id, version: 1, anchor: pos(anchor), activePosition: pos(active),
+  });
+  writeFileSync(left.path, snapshot.text);
+  tabs(0, [first], [0, 0]);
+  h.send({ ...snapshot, tabId: first.id, active: true, anchor: pos(1), activePosition: pos(1) });
+  command('split');
+  const open = await h.next('open');
+  assert.equal(open.path, left.path);
+  assert.equal(open.column, -2);
+  assert.equal(open.preserveFocus, true);
+  tabs(0, [first, beside], [0, 0], [1, 1]);
+  h.send({ ...snapshot, tabId: beside.id, active: false, anchor: pos(3), activePosition: pos(4) });
+  h.result(open, beside.id);
+  const initial = {
+    active: 'first', views: [[1, 'first', 1, 1], [2, 'beside', 3, 4]],
+    shared: true, documents: 1, model: [snapshot.text, 1, false], changes: [], saves: 0, closes: 0,
+  };
+  assert.deepEqual(await h.message(), initial);
+  return { h, tabs, first, beside, pos, snapshot, command, inspect, select, initial };
+}
+
+test('showTextDocument beside returns a distinct editor sharing one document across focus, reorder and close', async t => {
+  const { h, tabs, first, beside, select, inspect, initial } = await sameFile(t);
+  select(beside, 5, 3);
+  select(first, 0, 1);
+  tabs(1, [first, beside], [0, 0], [1, 1]);
+  assert.deepEqual(await inspect(), { ...initial, active: 'beside', views: [[1, 'first', 0, 1], [2, 'beside', 5, 3]] });
+  tabs(1, [first, beside], [1, 1], [0, 0]);
+  assert.deepEqual(await inspect(), { ...initial, active: 'beside', views: [[1, 'beside', 5, 3], [2, 'first', 0, 1]] });
+  // Hiding a view disposes its TextEditor, while the visible sibling and
+  // their shared TextDocument survive. Revealing it creates a fresh editor.
+  const settings = { id: 'settings', kind: 'settings', title: 'Settings' };
+  tabs(1, [first, beside, settings], [1, 1], [2, 0, 2]);
+  assert.deepEqual(await inspect(), { ...initial, active: 'beside', views: [[1, 'beside', 5, 3]] });
+  tabs(0, [first, beside], [1, 1], [0, 0]);
+  select(first, 4, 4);
+  assert.deepEqual(await inspect(), { ...initial, active: 'other', views: [[1, 'beside', 5, 3], [2, 'other', 4, 4]] });
+  // Close the active view and reindex the remaining tab. Late selection
+  // notifications for the removed view cannot move the surviving cursor.
+  tabs(0, [beside], [0, 0]);
+  select(first, 1, 1);
+  assert.deepEqual(await inspect(), { ...initial, active: 'beside', views: [[1, 'beside', 5, 3]] });
+  tabs(-1, [], [-1]);
+  h.send({ type: 'close', path: first.path });
+  assert.deepEqual(await inspect(), { ...initial, active: null, views: [], documents: 0, model: null, closes: 1 });
+  await h.stop();
+});
+
+test('a background split routes editor operations independently and publishes one document change and save', async t => {
+  const { h, tabs, first, beside, pos, snapshot, command, inspect, initial } = await sameFile(t);
+  const target = { path: first.path, tabId: beside.id };
+  command('target');
+  const selection = await h.next('selection');
+  assert.deepEqual(selection, {
+    type: 'selection', ...target, version: 1, anchor: pos(5), activePosition: pos(3), secondary: [],
+  });
+  assert.deepEqual(await h.next('revealRange'), {
+    type: 'revealRange', ...target, kind: 1, start: pos(3), end: pos(5),
+  });
+  assert.deepEqual(await h.next('editorOptions'), {
+    type: 'editorOptions', ...target, version: 1, options: { lineNumbers: 0 },
+  });
+  const paint = async () => (await h.next('decorations')).update;
+  const { key, kind } = await paint();
+  assert.equal(kind, 'register');
+  assert.deepEqual(await paint(), { kind: 'set', ...target, version: 1, key, ranges: [[0, 3, 0, 5]] });
+  assert.equal(await h.message(), true);
+  h.send(selection);
+  command('edit');
+  const edit = await h.next('edit');
+  assert.equal(edit.path, first.path);
+  assert.equal(edit.tabId, beside.id);
+  assert.equal(edit.version, 1);
+  assert.equal(edit.text, 'a😀Xd');
+  const changed = { ...snapshot, dirty: true, version: 2, text: edit.text };
+  h.send({ ...changed, ...target, active: false, anchor: pos(4), activePosition: pos(4) });
+  h.send({ ...changed, tabId: first.id, active: true, anchor: pos(1), activePosition: pos(1) });
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  const after = { ...initial, views: [[1, 'first', 1, 1], [2, 'beside', 4, 4]], model: [edit.text, 2, true], changes: [2] };
+  assert.deepEqual(await inspect(), after);
+  command('save');
+  const save = await h.next('saveRequest');
+  assert.equal(save.path, first.path);
+  h.send({ type: 'save', path: first.path });
+  h.result(save);
+  assert.equal(await h.message(), true);
+  assert.deepEqual(await inspect(), { ...after, model: [edit.text, 2, false], saves: 1 });
+  tabs(0, [first], [0, 0]);
+  assert.deepEqual(await paint(), { kind: 'clear', ...target });
+  assert.deepEqual(await inspect(), { ...initial, views: [[1, 'first', 1, 1]], model: [edit.text, 2, false], changes: [2], saves: 1 });
+  await h.stop();
+});
+
 test('Groups track independent selected tabs, dirty state and focus with interleaved global indices', async t => {
   const { h, left, right, other, tabs, document, live, changes } = await setup(t);
   await changes();

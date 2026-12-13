@@ -117,6 +117,8 @@ pub struct EditSelection {
 
 #[derive(Debug, Deserialize)]
 pub struct Change {
+    #[serde(rename = "tabId")]
+    pub tab_id: Option<String>,
     pub crlf: Option<bool>,
     #[serde(default)]
     pub tabstops: Vec<Tabstop>,
@@ -871,6 +873,7 @@ pub enum Event {
         request_id: u64,
     },
     Edit {
+        tab_id: Option<String>,
         crlf: Option<bool>,
         save_session: Option<u64>,
         request_id: u64,
@@ -903,6 +906,7 @@ pub enum Event {
         path: PathBuf,
     },
     Selection {
+        tab_id: Option<String>,
         path: PathBuf,
         version: Option<u64>,
         #[serde(default)]
@@ -911,6 +915,7 @@ pub enum Event {
         active_position: Pos,
     },
     RevealRange {
+        tab_id: Option<String>,
         path: PathBuf,
         start: Pos,
         end: Pos,
@@ -1115,6 +1120,7 @@ pub enum Event {
         shrink: bool,
     },
     EditorOptions {
+        tab_id: Option<String>,
         path: PathBuf,
         version: u64,
         options: Value,

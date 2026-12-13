@@ -396,8 +396,12 @@ impl Workbench {
             let index = if matches!(origin, Some(Origin::Created(_))) {
                 None
             } else {
-                self.index(path)
+                self.text_view_index(path, change.tab_id.as_deref())
             };
+            // A stale view is not an unopened file. Reject the complete batch.
+            if change.tab_id.is_some() && index.is_none() {
+                return None;
+            }
             let saved = match (index, change.version, &change.original) {
                 (Some(ix), Some(version), None)
                     if self.tabs[ix].doc().is_some_and(|d| {
@@ -464,6 +468,7 @@ impl Workbench {
     ) {
         for (
             host::Change {
+                tab_id,
                 path,
                 text,
                 crlf,
@@ -476,7 +481,7 @@ impl Workbench {
         {
             let ix = match saved {
                 Some(file) => self.add_doc(Some(path), file, window, cx),
-                None => self.index(&path).unwrap(),
+                None => self.text_view_index(&path, tab_id.as_deref()).unwrap(),
             };
             let text = text.replace("\r\n", "\n");
             if let Some(crlf) = crlf

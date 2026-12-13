@@ -37,19 +37,23 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
   // An editor can show a comparison alongside a normal view of the same
   // resource. Their original revisions and command results can differ.
   const jobKey = (uri, editor) => editor?.startsWith('diff:') ? '\0' + editor : uri.toString();
+  const resource = doc => doc.uri ?? URI.file(doc.path);
+  const baseline = (uri, editor) => editor?.startsWith('diff:') && diff.active()?.modified === uri.toString()
+    ? diff.active().original : undefined;
   docs.virtual.onChange(uri => schedule(diff.active()?.original === uri.toString()));
 
   function snapshot(uri) {
     return uri.scheme === 'file' ? docs.editorDocument(uri.fsPath) : docs.virtual.get(uri.toString());
   }
 
-  async function compute(uri, doc, token, editor) {
-    const targets = choices(uri, doc.languageId).filter(t => editor || t.primary);
-    if (editor?.startsWith('diff:') && diff.active()?.modified === uri.toString()) {
-      const original = URI.parse(diff.active().original);
+  function createReader(uri, doc, token, baseline) {
+    if (!doc) return async () => [];
+    const targets = choices(uri, doc.languageId);
+    if (baseline) {
+      const original = URI.parse(baseline);
       targets.unshift({ nativeDiff: true, provider: { resolve: () => original }, valid: () => true });
     }
-    const entries = await Promise.all(targets.map(async ({ primary, nativeDiff, provider, valid }) => {
+    async function compare({ primary, nativeDiff, provider, valid }) {
       try {
         const original = URI.revive(await provider.resolve(uri, token));
         if (!original || !valid() || token.isCancellationRequested) return;
@@ -62,8 +66,17 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
         // A missing original or an unavailable provider doesn't invalidate
         // results from unrelated comparisons.
       }
-    }));
-    return entries.filter(Boolean);
+    }
+    // Hidden documents only need the primary comparison. Opening another
+    // editor can request additional providers without reading that one again.
+    const pending = new Map();
+    return async (all = true) => {
+      const entries = await Promise.all(targets.filter(t => all || t.primary).map(target => {
+        if (!pending.has(target)) pending.set(target, compare(target));
+        return pending.get(target);
+      }));
+      return entries.filter(Boolean);
+    };
   }
 
   function stop(key) {
@@ -78,35 +91,27 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
     if (!watchEditors && !observers.size && !gutters.size && !jobs.size) return;
     if (providersChanged) generation++;
     const requested = new Map();
-    for (const [handle, uri] of observers) {
-      const key = uri.toString();
-      if (!requested.has(key)) requested.set(key, { uri, handles: [] });
-      requested.get(key).handles.push(handle);
+    function request(uri, editor) {
+      const key = jobKey(uri, editor);
+      if (!requested.has(key)) requested.set(key, { uri, handles: [], editors: [] });
+      return requested.get(key);
     }
+    for (const [handle, uri] of observers) request(uri).handles.push(handle);
     if (watchEditors) for (const editor of docs.visibleEditors().keys()) {
       const doc = docs.editorDocument(editor);
-      if (!doc) continue;
-      const uri = doc.uri ?? URI.file(editor);
-      const key = jobKey(uri, editor);
-      if (!requested.has(key)) requested.set(key, { uri, handles: [] });
-      requested.get(key).editor = editor;
+      if (doc) request(resource(doc), editor).editors.push(editor);
     }
-    for (const [editor, gutter] of gutters) {
-      const doc = docs.editorDocument(editor);
-      if (doc?.version !== gutter.version) continue;
-      const uri = URI.file(editor);
-      const key = jobKey(uri, editor);
-      if (!requested.has(key)) requested.set(key, { uri, handles: [] });
-      Object.assign(requested.get(key), { editor, gutter });
+    for (const [path, gutter] of gutters) {
+      if (docs.editorDocument(path)?.version === gutter.version) request(URI.file(path)).gutter = gutter;
     }
     for (const key of jobs.keys()) if (!requested.has(key)) stop(key);
-    for (const [key, { uri, handles, editor, gutter }] of requested) {
+    for (const [key, { uri, handles, editors, gutter }] of requested) {
       const doc = snapshot(uri);
-      const original = editor?.startsWith('diff:') && diff.active()?.original;
+      const original = baseline(uri, editors[0]);
       // Attaching another consumer to a pending/finished document must not
       // ask the provider or its content resolver for the same revision twice.
-      const signature = JSON.stringify([generation, doc?.version, doc?.languageId, editor, original]);
-      const consumers = JSON.stringify([handles, gutter?.session]);
+      const signature = JSON.stringify([generation, doc?.version, doc?.languageId, original]);
+      const consumers = JSON.stringify([handles, editors, gutter?.session]);
       let job = jobs.get(key);
       if (job?.signature !== signature) {
         if (job?.gutter && job.gutter.session === gutter?.session) {
@@ -114,29 +119,41 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
         }
         stop(key);
         const source = new CancellationTokenSource();
-        let pending;
-        const read = () => pending ??= doc ? compute(uri, doc, source.token, editor) : Promise.resolve([]);
-        job = { signature, source, read };
+        const read = createReader(uri, doc, source.token, original);
+        job = { signature, source, read, sentHandles: new Set(), sentEditors: new Set() };
         jobs.set(key, job);
       }
       if (job.consumers === consumers) continue;
       job.consumers = consumers;
+      // A hidden editor can be recreated with the same ID. Only that editor
+      // needs a fresh notification when it returns to the visible layout.
+      for (const id of job.sentEditors) if (!editors.includes(id)) job.sentEditors.delete(id);
+      for (const id of job.sentHandles) if (!handles.includes(id)) job.sentHandles.delete(id);
+      if (!gutter) job.sentSession = undefined;
       job.gutter = gutter;
       clearTimeout(job.timer);
       job.timer = setTimeout(() => dispatch(publish()), 100);
       async function publish() {
-        const entries = await job.read();
+        const entries = await job.read(!!gutter || editors.length > 0);
         if (jobs.get(key) !== job || job.consumers !== consumers || snapshot(uri)?.version !== doc?.version) return;
         const primary = entries.find(t => t.primary)?.info;
         const inline = entries.find(t => t.nativeDiff)?.info;
         // A clean original ([]) is authoritative. Only absence of a usable
         // baseline (null) allows the native Git index fallback.
-        if (gutter) send({ type: 'scmGutter', session: gutter.session,
-          ranges: (primary ?? entries[0]?.info)?.changes ?? null });
-        const updates = handles.map(handle => ext.ExtHostQuickDiff.$acceptSourceControlDiffInformation(handle, primary));
-        if (watchEditors && editor && docs.visibleEditors().has(editor)) {
-          const editorEntries = entries.filter(t => !inline || !t.primary);
-          updates.push(ext.ExtHostEditors.$acceptEditorDiffInformation(editor, editorEntries.map(t => t.info)));
+        if (gutter && job.sentSession !== gutter.session) {
+          job.sentSession = gutter.session;
+          send({ type: 'scmGutter', session: gutter.session,
+            ranges: (primary ?? entries[0]?.info)?.changes ?? null });
+        }
+        const updates = [];
+        for (const handle of handles) if (!job.sentHandles.has(handle)) {
+          job.sentHandles.add(handle);
+          updates.push(ext.ExtHostQuickDiff.$acceptSourceControlDiffInformation(handle, primary));
+        }
+        const editorEntries = entries.filter(t => !inline || !t.primary).map(t => t.info);
+        for (const editor of editors) if (!job.sentEditors.has(editor) && docs.visibleEditors().has(editor)) {
+          job.sentEditors.add(editor);
+          updates.push(ext.ExtHostEditors.$acceptEditorDiffInformation(editor, editorEntries));
         }
         await Promise.all(updates);
       }
@@ -152,12 +169,13 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
   async function getDiffInformation(editor) {
     const doc = docs.editorDocument(editor);
     if (!doc || !docs.visibleEditors().has(editor)) return [];
-    const uri = doc.uri ?? URI.file(editor);
+    const uri = resource(doc);
     const key = jobKey(uri, editor);
     const cached = jobs.get(key);
     const source = cached ? undefined : new CancellationTokenSource();
     try {
-      const entries = await (cached ? cached.read() : compute(uri, doc, source.token, editor));
+      const read = cached?.read ?? createReader(uri, doc, source.token, baseline(uri, editor));
+      const entries = await read();
       if (cached && jobs.get(key) !== cached) return [];
       if (!docs.visibleEditors().has(editor) || snapshot(uri)?.version !== doc.version) return [];
       return (entries.find(t => t.nativeDiff || t.primary)?.info.changes ?? []).map(legacy);

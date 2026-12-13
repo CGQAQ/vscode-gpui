@@ -366,6 +366,7 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
             (None, Encoding::Utf8)
         };
         changes.push(Change {
+            tab_id: None,
             crlf: None,
             tabstops: Vec::new(),
             path: path.clone(),

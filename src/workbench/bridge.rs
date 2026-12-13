@@ -405,10 +405,11 @@ impl Workbench {
             Event::FileDecorations { version, entries } => self.file_decorations.receive(version, entries),
             Event::RevealRange {
                 path,
+                tab_id,
                 start,
                 end,
                 kind,
-            } => self.reveal_range(&path, start, end, kind, cx),
+            } => self.reveal_range(&path, tab_id.as_deref(), start, end, kind, cx),
             Event::CloseTabs {
                 request_id,
                 ids,
@@ -699,16 +700,27 @@ impl Workbench {
                     Some(id) => document::TextEncoding::parse(&id).is_some_and(|format| self.open_encoded(&path, Some(format.encoding), placement, window, cx)),
                     None => self.open_text(&path, placement, window, cx),
                 };
-                self.reply(request_id, ok, Value::Null);
+                let opened = if ok {
+                    let canonical = workspace::canonicalize(&path).unwrap_or(path);
+                    self.index(&canonical).and_then(|ix|match &self.tabs[ix] {
+                        Tab::Doc(doc) => Some(doc.tab_id()),
+                        _ => None,
+                    })
+                } else { None };
+                self.reply(request_id, ok, json!(opened));
             }
-            Event::Selection {path, version, anchor, active_position, secondary} => {
-                if let Some(ix) = self.index(&path)
+            Event::Selection {path, tab_id, version, anchor, active_position, secondary} => {
+                if let Some(ix) = self.text_view_index(&path, tab_id.as_deref())
                     && let Some(doc) = self.tabs[ix].doc()
                     && version.is_none_or(|v|v == doc.version && doc.editor.read(cx).value() == doc.text) {
                     super::multi_cursor::set(&doc.editor, (anchor,active_position), &secondary, cx);
                 }
             }
-            Event::EditorOptions {path,version,options} => self.editor_options(&path,version,&options,cx),
+            Event::EditorOptions {path,tab_id,version,options} => {
+                if let Some(ix) = self.text_view_index(&path, tab_id.as_deref()) {
+                    self.editor_options(ix,version,&options,cx);
+                }
+            }
             Event::Indentation {path,version,command,request_id} => {
                 let current = self.tabs.get(self.active).and_then(Tab::doc).is_some_and(|d|d.path.as_ref()==Some(&path) && d.version==version);
                 let ok = current && self.indent_command(&command,window,cx);
@@ -790,8 +802,9 @@ impl Workbench {
                     self.reply(request_id,false,Value::Null);
                 }
             }
-            Event::Edit {save_session,selection,path,version,text,crlf,tabstops,request_id} => {
+            Event::Edit {save_session,selection,path,tab_id,version,text,crlf,tabstops,request_id} => {
                 let change = host::Change {
+                    tab_id,
                     tabstops:if save_session.is_some(){Vec::new()}else{tabstops},
                     selection,
                     path,

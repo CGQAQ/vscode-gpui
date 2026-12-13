@@ -17,7 +17,8 @@ exports.activate = context => {
     }),
     vscode.window.onDidChangeTextEditorDiffInformation(event => {
       const info = event.textEditor.diffInformation;
-      report({ kind: 'editor', matches: info === event.diffInformation, entries: info?.map(summary) });
+      report({ kind: 'editor', column: event.textEditor.viewColumn,
+        matches: info === event.diffInformation, entries: info?.map(summary) });
     }),
     vscode.commands.registerDiffInformationCommand('fixture.lineChanges', lines => report({ kind: 'lines', lines })));
 };

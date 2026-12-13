@@ -8,6 +8,16 @@ impl Workbench {
     pub(super) fn index(&self, path: &Path) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.path() == Some(path))
     }
+    // A late reply for a closed view must never target a different editor
+    // that happens to have the same file open.
+    pub(super) fn text_view_index(&self, path: &Path, tab_id: Option<&str>) -> Option<usize> {
+        match tab_id {
+            None => self.index(path),
+            Some(id) => self.tabs.iter().position(|tab| {
+                matches!(tab, Tab::Doc(doc) if doc.path.as_deref() == Some(path) && doc.tab_id() == id)
+            }),
+        }
+    }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(any(target_os = "macos", windows))]
         if let Some(pane) = self.tabs.get(self.active).and_then(Tab::pane) {

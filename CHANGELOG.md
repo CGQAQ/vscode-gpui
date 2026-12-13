@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.217.0
+
+Track local text editors separately from the files they show. Give extension views independent cursors, decorations, column changes and edit targets while sharing document versions and source control comparisons. Reject stale native view requests.
+
 ## 0.216.0
 
 Remove built-in Chat, its toolbar button, menus, shortcut, participant support and model picker. Keep the secondary side bar for extension views and retain independent provider and tool APIs for extensions.

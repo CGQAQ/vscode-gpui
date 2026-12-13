@@ -13,7 +13,11 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, ops::Range, path::PathBuf, rc::Rc};
 
 #[derive(Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub(crate) enum Update {
     Register {
         key: String,
@@ -22,6 +26,7 @@ pub(crate) enum Update {
         light: Style,
     },
     Set {
+        tab_id: Option<String>,
         key: String,
         path: PathBuf,
         version: u64,
@@ -31,6 +36,7 @@ pub(crate) enum Update {
         key: String,
     },
     Clear {
+        tab_id: Option<String>,
         path: PathBuf,
     },
 }
@@ -170,6 +176,7 @@ pub(super) struct Decorations {
 
 #[derive(Default)]
 struct EditorLayers {
+    tab_id: String,
     path: PathBuf,
     layers: BTreeMap<String, Layer>,
     // Text collections have clear() but no dispose(). Reuse them across editor switches.
@@ -215,6 +222,10 @@ impl Decorations {
 }
 
 impl EditorLayers {
+    fn matches(&self, path: &std::path::Path, tab_id: Option<&str>) -> bool {
+        self.path == path && tab_id.is_none_or(|id| self.tab_id == id)
+    }
+
     fn remove(&mut self, key: &str, cx: &mut App) {
         let Some(layer) = self.layers.remove(key) else {
             return;
@@ -363,12 +374,17 @@ impl Workbench {
                 decorations.kinds.insert(key, Kind { whole, dark, light });
             }
             Update::Dispose { key } => decorations.remove_type(&key, cx),
-            Update::Clear { path } => {
-                for owner in decorations.editors.values_mut().filter(|e| e.path == path) {
+            Update::Clear { path, tab_id } => {
+                for owner in decorations
+                    .editors
+                    .values_mut()
+                    .filter(|e| e.matches(&path, tab_id.as_deref()))
+                {
                     owner.reset(cx);
                 }
             }
             Update::Set {
+                tab_id,
                 key,
                 path,
                 version,
@@ -377,7 +393,11 @@ impl Workbench {
                 // Clearing has no coordinates. A late clear after typing must still
                 // remove this editor's old layer, even if the version has advanced.
                 if ranges.is_empty() {
-                    for owner in decorations.editors.values_mut().filter(|e| e.path == path) {
+                    for owner in decorations
+                        .editors
+                        .values_mut()
+                        .filter(|e| e.matches(&path, tab_id.as_deref()))
+                    {
                         owner.remove(&key, cx);
                     }
                     return;
@@ -385,7 +405,10 @@ impl Workbench {
                 let Some(doc) = (0..self.groups.len())
                     .filter_map(|group| self.groups.selected(group))
                     .filter_map(|ix| self.tabs.get(ix).and_then(Tab::doc))
-                    .find(|doc| doc.path.as_ref() == Some(&path))
+                    .find(|doc| {
+                        doc.path.as_ref() == Some(&path)
+                            && tab_id.as_ref().is_none_or(|id| doc.tab_id() == *id)
+                    })
                 else {
                     return;
                 };
@@ -404,9 +427,11 @@ impl Workbench {
                     .editors
                     .entry(doc.editor.downgrade())
                     .or_default();
-                if owner.path != path {
+                let view = doc.tab_id();
+                if !owner.matches(&path, Some(&view)) {
                     owner.reset(cx);
                     owner.path = path;
+                    owner.tab_id = view;
                 }
                 owner.paint(&doc.editor, key, kind, marks, &self.themes, cx);
             }

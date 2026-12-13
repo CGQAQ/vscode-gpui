@@ -1,0 +1,10 @@
+{
+  "publisher": "test",
+  "name": "split-editor-fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.cjs",
+  "contributes": {
+    "commands": [{ "command": "test.splitEditors", "title": "Inspect split editors" }]
+  }
+}

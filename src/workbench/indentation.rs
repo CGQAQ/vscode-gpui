@@ -298,14 +298,11 @@ impl Workbench {
 
     pub(super) fn editor_options(
         &mut self,
-        path: &Path,
+        ix: usize,
         version: u64,
         options: &Value,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.index(path) else {
-            return;
-        };
         let Some(Tab::Doc(doc)) = self.tabs.get_mut(ix) else {
             return;
         };

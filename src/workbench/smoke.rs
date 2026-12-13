@@ -3338,6 +3338,22 @@ async fn exercise(
                 && app.groups.indices(1).is_empty()
                 && app.groups.indices(2).is_empty()
         );
+        view.read_with(cx, |app, cx| {
+            let first = app.tabs[0].tab_id();
+            let second = app.tabs[1].tab_id();
+            let doc = app.tabs[1].doc().unwrap();
+            let path = doc.path.as_deref().unwrap();
+            assert_eq!(doc.snapshot(false)["tabId"], second);
+            assert_eq!(doc.selection_event()["tabId"], second);
+            let change = |id: &str| {
+                serde_json::from_value::<host::Change>(json!({
+                    "tabId":id,"path":path,"version":doc.version,"text":"replacement"
+                }))
+                .unwrap()
+            };
+            assert!(app.stage_changes(vec![change(&first)], None, cx).is_none());
+            assert!(app.stage_changes(vec![change(&second)], None, cx).is_some());
+        });
         draw(cx, "view-columns");
         key(cx, "cmd-4");
         wait_for!(|app: &Workbench, _: &App| app.groups.focused() == 3);
@@ -9457,6 +9473,7 @@ async fn exercise(
         .update_in(cx, |app, w, cx| {
             let invalid = vec![
                 host::Change {
+                    tab_id: None,
                     crlf: None,
                     tabstops: Vec::new(),
                     selection: None,
@@ -9467,6 +9484,7 @@ async fn exercise(
                     encoding: Default::default(),
                 },
                 host::Change {
+                    tab_id: None,
                     crlf: None,
                     tabstops: Vec::new(),
                     selection: None,

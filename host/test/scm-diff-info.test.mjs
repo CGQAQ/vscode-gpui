@@ -42,6 +42,53 @@ test('source control observers track hidden documents and expose half-open and l
   await h.stop();
 });
 
+test('split text editors share comparisons with the gutter and keep independent diff notifications', async t => {
+  const p = project(t);
+  const path = join(p.root, 'notes.txt');
+  const h = await launch(t, p, resolve('test/scm-diff-fixture'), resolve('test/scm-info-fixture'));
+  const layout = (...ids) => h.send({ type: 'tabs', active: ids.length - 1,
+    tabs: ids.map(id => ({ id, path, kind: 'text', title: 'notes.txt' })),
+    groups: ids.map((_, i) => ({ id: i + 1, active: i, indices: [i] })) });
+  const edit = version => h.send({ type: 'document', path, version, active: true,
+    text: 'Working Tree content\nchange ' + version + '\n', languageId: 'plaintext', dirty: true });
+  const next = async kind => {
+    for (;;) {
+      const event = await h.message();
+      if (event.kind === kind) return event;
+    }
+  };
+  const editor = async version => {
+    const event = await next('editor');
+    assert.deepEqual(event.entries.map(e => [e.original, e.version]), [['Working Tree', version], ['Staged', version]]);
+    assert.deepEqual(event.entries[0].changes, [[2, 2, 2, 3]]);
+    return event.column;
+  };
+  edit(1);
+  layout('left', 'right');
+  h.send({ type: 'scm', op: 'open' });
+  while (!(await h.next('scm')).provider.groups.length) {}
+  h.send({ type: 'scmGutter', path, version: 1, session: 1 });
+  assert.deepEqual((await h.next('scmGutter')).ranges, [[2, 2, 2, 3]]);
+  assert.deepEqual([await editor(1), await editor(1)].sort(), [1, 2]);
+  h.command('fixture.lineChanges');
+  assert.equal((await next('lines')).lines[0].modifiedStartLineNumber, 2);
+
+  // Recreating a view on the same revision reuses the completed comparison.
+  layout('left');
+  layout('left', 'right');
+  assert.equal(await editor(1), 2);
+  h.command('compare.reads');
+  assert.deepEqual((await next('reads')).reads, { 'Working Tree': 1, Staged: 1 });
+
+  // Removing the original view moves the remaining editor to column 1.
+  layout('right');
+  edit(2);
+  assert.equal(await editor(2), 1);
+  h.command('compare.reads');
+  assert.deepEqual((await next('reads')).reads, { 'Working Tree': 2, Staged: 2 });
+  await h.stop();
+});
+
 test('diff commands read line changes from a virtual diff editor without a local file', async t => {
   const h = await launch(t, project(t), resolve('test/diff-fixture'), resolve('test/scm-info-fixture'));
   h.send({ type: 'scm', op: 'open' });

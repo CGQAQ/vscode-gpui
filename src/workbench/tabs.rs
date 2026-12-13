@@ -20,7 +20,7 @@ impl Tab {
         match self {
             Self::Diff(_, id) => format!("diff:{id}"),
             Self::Virtual(doc) => format!("virtual:{}", doc.editor.entity_id().as_u64()),
-            Self::Doc(doc) => format!("text:{}", doc.editor.entity_id().as_u64()),
+            Self::Doc(doc) => doc.tab_id(),
             Self::Custom(editor) => format!("custom:{}", editor.pane.id),
             Self::Web(pane) => format!("web:{}", pane.id),
             Self::Notebook(book) => format!("notebook:{}", book.id),
@@ -522,15 +522,16 @@ impl Workbench {
     pub(super) fn reveal_range(
         &self,
         path: &Path,
+        tab_id: Option<&str>,
         start: Pos,
         end: Pos,
         kind: u8,
         cx: &mut Context<Self>,
     ) {
-        let Some(doc) = (0..self.groups.len())
-            .filter_map(|group| self.groups.selected(group))
-            .filter_map(|ix| self.tabs.get(ix).and_then(Tab::doc))
-            .find(|doc| doc.path.as_deref() == Some(path))
+        let Some(doc) = self
+            .text_view_index(path, tab_id)
+            .filter(|&ix| self.groups.visible(ix))
+            .and_then(|ix| self.tabs[ix].doc())
         else {
             return;
         };

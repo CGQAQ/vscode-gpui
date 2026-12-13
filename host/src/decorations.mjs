@@ -29,14 +29,15 @@ function style(options, variant) {
   };
 }
 
-export function createDecorations({ docs, visible, send }) {
+export function createDecorations({ docs, fileTarget, send }) {
   const types = new Set();
   const painted = new Map();
   const publish = update => send({ type: 'decorations', update });
 
-  function set(path, key, ranges, fast) {
-    const doc = docs.get(path);
-    if (!doc || !visible(path) || !types.has(key)) return;
+  function set(id, key, ranges, fast) {
+    const target = fileTarget(id);
+    if (!target || !types.has(key)) return;
+    const doc = docs.get(target.path);
     const spans = [];
     // Both upstream entry points use one-based UTF-16 positions. Bound each
     // publication even for an extension painting one decoration per character.
@@ -47,17 +48,19 @@ export function createDecorations({ docs, visible, send }) {
         : [range.startLineNumber, range.startColumn, range.endLineNumber, range.endColumn];
       if (span.every(n => Number.isSafeInteger(n) && n > 0)) spans.push(span.map(n => n - 1));
     }
-    const keys = painted.get(path) ?? new Set();
+    const keys = painted.get(id)?.keys ?? new Set();
     if (spans.length) keys.add(key);
     else keys.delete(key);
-    if (keys.size) painted.set(path, keys);
-    else painted.delete(path);
-    publish({ kind: 'set', path, key, version: doc.version, ranges: spans });
+    if (keys.size) painted.set(id, { target, keys });
+    else painted.delete(id);
+    publish({ kind: 'set', ...target, key, version: doc.version, ranges: spans });
   }
 
   return {
-    clear(path) {
-      if (painted.delete(path)) publish({ kind: 'clear', path });
+    clear(id) {
+      // The tab can already be gone from the latest layout.
+      const last = painted.get(id);
+      if (painted.delete(id)) publish({ kind: 'clear', ...last.target });
     },
     services: {
       $registerTextEditorDecorationType(extensionId, key, options) {
@@ -68,14 +71,14 @@ export function createDecorations({ docs, visible, send }) {
         });
       },
       $removeTextEditorDecorationType(key) {
-        for (const [path, keys] of painted) {
+        for (const [id, { keys }] of painted) {
           keys.delete(key);
-          if (!keys.size) painted.delete(path);
+          if (!keys.size) painted.delete(id);
         }
         if (types.delete(key)) publish({ kind: 'dispose', key });
       },
-      $trySetDecorations: (path, key, ranges) => set(path, key, ranges, false),
-      $trySetDecorationsFast: (path, key, ranges) => set(path, key, ranges, true),
+      $trySetDecorations: (id, key, ranges) => set(id, key, ranges, false),
+      $trySetDecorationsFast: (id, key, ranges) => set(id, key, ranges, true),
     },
   };
 }

@@ -75,6 +75,10 @@ function selections(doc) {
   return [selection(doc), ...(doc.secondary ?? []).map(([anchor, activePosition]) => selection({ anchor, activePosition }))];
 }
 
+function cursor({ anchor, activePosition, secondary }) {
+  return { anchor, activePosition, secondary };
+}
+
 function sameSelections(a, b) {
   return a.length === b.length && a.every((item, i) => Object.keys(item).every(k => item[k] === b[i][k]));
 }
@@ -178,10 +182,14 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   const activating = new Set();
   const virtual = createVirtualDocuments({ ext, activate, change, modelChange, send, request, invalidate: () => apiQueries.invalidate() });
   const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
+  // Providers and workspace edits address models by path. Editor RPCs address
+  // a particular view of that model, even when several panes show one file.
   let active = null;
+  let activeEditor = null;
+  const fileViews = new Map();
   let layout;
   let visible = new Map();
-  const decorations = createDecorations({ docs, send, visible: path => visible.has(path) });
+  const decorations = createDecorations({ docs, send, fileTarget });
   const formatting = createFormatting({
     ext, docs, active: () => active, activate, providers, edit, options, send, request, configuration, folders,
   });
@@ -213,8 +221,31 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     for (const query of queries) query.invalidate();
   }
 
+  function fileView(path, tabId, targeted = false) {
+    // Save As can reuse a tab for a new model. Never rebind a live
+    // TextEditor to a different TextDocument, even if its column is unchanged.
+    const id = JSON.stringify([tabId, path]);
+    let view = fileViews.get(id);
+    if (!view) {
+      view = { path, tabId };
+      fileViews.set(id, view);
+    }
+    if (targeted) view.targeted = true;
+    return id;
+  }
+
+  function fileTarget(id) {
+    if (!visible.has(id)) return;
+    const view = fileViews.get(id);
+    const path = view?.path ?? id;
+    if (!docs.has(path)) return;
+    // Older document snapshots and open replies did not carry a tab ID.
+    // Preserve path-only addressing unless it would be ambiguous.
+    return { path, tabId: view?.targeted || layout?.paths.get(path)?.shared ? view?.tabId : undefined };
+  }
+
   function editorDocument(id) {
-    if (!id.startsWith('diff:')) return virtualEditor(id) ?? docs.get(id);
+    if (!id.startsWith('diff:')) return virtualEditor(id) ?? docs.get(fileViews.get(id)?.path ?? id);
     const key = id.slice(5);
     const uri = URI.parse(key, true);
     if (uri.scheme !== 'file') return virtual.get(key);
@@ -226,9 +257,9 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
 
   // Native layout and document snapshots can arrive in either order. Keep
   // desired positions even if the corresponding document has not arrived yet.
-  async function focus(path, delta = {}) {
-    const positions = layout?.positions ?? (path ? [[path, 0]] : []);
-    const selected = layout ? layout.selected : path;
+  async function focus(editor, delta = {}) {
+    const positions = layout?.positions ?? (editor ? [[editor, 0]] : []);
+    const selected = layout ? layout.selected : editor;
     const next = new Map();
     const moved = Object.create(null);
     for (const [id, editorPosition] of positions) {
@@ -236,9 +267,11 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       if (!doc) continue;
       next.set(id, editorPosition);
       if (!visible.has(id)) {
+        const view = fileViews.get(id);
+        if (view) view.cursor ??= cursor(doc);
         (delta.addedEditors ??= []).push({
-          id, documentUri: doc.uri ?? URI.file(id), options: editorOptions(doc), editorPosition,
-          selections: selections(doc), visibleRanges: [new PositionOffsetTransformer(doc.text).textLength.toRange()],
+          id, documentUri: doc.uri ?? URI.file(doc.path), options: editorOptions(doc), editorPosition,
+          selections: selections(view?.cursor ?? doc), visibleRanges: [new PositionOffsetTransformer(doc.text).textLength.toRange()],
         });
       } else if (visible.get(id) !== editorPosition) moved[id] = editorPosition;
     }
@@ -249,23 +282,41 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     }
     visible = next;
     const focused = next.has(selected) ? selected : null;
-    if (focused !== active) delta.newActiveEditor = active = focused;
-    languageStatus.select(active && editorDocument(active));
+    if (focused !== activeEditor) delta.newActiveEditor = activeEditor = focused;
+    const view = fileViews.get(focused);
+    active = view?.path ?? focused;
+    if (view) Object.assign(docs.get(active), view.cursor, { tabId: fileTarget(focused).tabId });
+    languageStatus.select(focused && editorDocument(focused));
     invalidateQueries();
     if (Object.keys(moved).length) await ext.ExtHostEditors.$acceptEditorPositionData(moved);
     if (Object.keys(delta).length) await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta);
   }
 
   function syncEditors({ tabs, groups, active: index }) {
-    const editor = tab => tab?.kind === 'virtual' ? 'virtual:' + tab.uri : tab?.kind === 'text' ? tab.path : tab?.kind === 'diff' ? 'diff:' + tab.modified : null;
-    const selected = editor(tabs[index]);
+    const retained = new Set();
+    const paths = new Map();
+    const editors = tabs.map(tab => {
+      if (tab.kind === 'virtual') return 'virtual:' + tab.uri;
+      if (tab.kind === 'diff') return 'diff:' + tab.modified;
+      if (tab.kind !== 'text' || !tab.path) return null;
+      if (!groups) return tab.path;
+      const other = paths.get(tab.path);
+      const id = fileView(tab.path, tab.id);
+      if (other) other.shared = true;
+      else paths.set(tab.path, { id });
+      retained.add(id);
+      return id;
+    });
+    const selected = editors[index] ?? null;
     if (groups) {
+      // Keep selections for hidden tabs until the tab itself is closed.
+      for (const id of fileViews.keys()) if (!retained.has(id)) fileViews.delete(id);
       const positions = new Map();
       for (const [column, group] of groups.entries()) {
-        const id = editor(tabs[group.active]);
+        const id = editors[group.active];
         if (id) positions.set(id, column);
       }
-      layout = { selected, positions, hasVisibleEditors: groups.some(group => group.active >= 0) };
+      layout = { selected, positions, paths, hasVisibleEditors: groups.some(group => group.active >= 0) };
     } else {
       // Older workbenches drive normal editor visibility via document/blur.
       if (!layout && tabs[index]?.kind !== 'diff' && !active?.startsWith('diff:') && !virtualEditor(selected) && !virtualEditor(active)) return;
@@ -274,19 +325,37 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     return focus(selected);
   }
 
-  async function acceptSelection(event, prior) {
-    const doc = docs.get(event.path) ?? virtualEditor(event.path);
-    if (!doc || ((doc.uri || event.version != null) && event.version !== doc.version)
-      || (event.model != null && doc.model !== event.model)) return;
-    const previous = selections(prior ?? doc);
-    Object.assign(doc, { anchor: event.anchor, activePosition: event.activePosition, secondary: event.secondary });
-    invalidateQueries();
-    const next = selections(doc);
-    if (visible.has(event.path) && !sameSelections(previous, next)) {
-      await ext.ExtHostEditors.$acceptEditorPropertiesChanged(event.path, {
+  function captureSelection(event, prior) {
+    const { path, tabId } = event;
+    const id = tabId ? fileView(path, tabId, true)
+      : path === active ? activeEditor : layout?.paths.get(path)?.id ?? path;
+    const view = fileViews.get(id);
+    const previous = view?.cursor ?? prior;
+    const current = cursor(event);
+    if (view) view.cursor = current;
+    return { id, previous, current };
+  }
+
+  async function notifySelection({ id, previous, current }) {
+    if (!visible.has(id)) return;
+    const next = selections(current);
+    if (!sameSelections(selections(previous), next)) {
+      await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, {
         selections: { selections: next, source: 'keyboard' }, visibleRanges: null, options: null,
       });
     }
+  }
+
+  async function acceptSelection(event) {
+    const doc = docs.get(event.path) ?? virtualEditor(event.path);
+    if (!doc || ((doc.uri || event.version != null) && event.version !== doc.version)
+      || (event.model != null && doc.model !== event.model)) return;
+    const change = captureSelection(event, cursor(doc));
+    if (change.id === event.path || change.id === activeEditor || (event.path !== active && visible.has(change.id))) {
+      Object.assign(doc, change.current);
+      invalidateQueries();
+    }
+    await notifySelection(change);
   }
 
   async function updateEditorOptions(doc, prev) {
@@ -317,13 +386,19 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       send({ type: 'mode', path, languageId, version });
     }
     const changedLanguage = prev?.languageId !== languageId;
+    const change = captureSelection(event, prev);
+    // Project the focused view's cursor for path-based language providers.
+    // An edit from its sibling still replaces the shared text and version.
+    if (prev && path === active && change.id !== activeEditor) {
+      Object.assign(event, cursor(prev), { tabId: prev.tabId });
+    }
     // Change listeners can call setDecorations (or edit) before the upstream
     // notification resolves. Their coordinates belong to this new snapshot.
     docs.set(path, event);
     if (changedLanguage && path === active) languageStatus.select(event);
     invalidateQueries();
     if (!prev) {
-      await focus(event.active ? path : active, {
+      await focus(event.active ? change.id : activeEditor, {
         addedDocuments: [{
           uri, versionId: version, lines: text.split(/\r\n|\r|\n/), EOL: eol(event.crlf),
           languageId, isDirty: dirty, encoding: event.encoding,
@@ -340,8 +415,8 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         await ext.ExtHostDocuments.$acceptDirtyStateChanged(uri, dirty);
       }
       await updateEditorOptions(event, prev);
-      await acceptSelection(event, prev);
-      if (event.active) await focus(path);
+      await notifySelection(change);
+      if (event.active) await focus(change.id);
     }
     if (changedLanguage) {
       if (!languages.has(languageId)) {
@@ -355,13 +430,14 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     }
   }
 
-  async function open(resource, show = false, options) {
+  async function openFile(resource, show, options) {
     const path = filePath(resource);
     const column = targetColumn(options?.position);
     const preview = typeof options?.pinned === 'boolean' ? !options.pinned : undefined;
     const existing = docs.get(path);
     const encoding = options?.encoding;
     const decode = encoding !== undefined && existing?.encoding !== encoding;
+    let tabId;
     if (decode && existing?.dirty) {
       throw new Error('Cannot re-open a dirty text document with different encoding. Save it first.');
     }
@@ -378,12 +454,53 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       // A successful native reopen publishes its decoded snapshot before
       // acknowledging. Never resolve the API call with a stale cached model.
       const reply = await request(event);
+      if (typeof reply.value === 'string') tabId = reply.value;
       const opened = docs.get(path);
       if (!reply.ok || !opened || (decode && (opened === existing || !matchesEncoding(encoding, opened.encoding)))) {
         throw new Error('Cannot open ' + path + (decode ? ' as ' + encoding : ''));
       }
     }
-    return path;
+    return { path, tabId, column };
+  }
+
+  async function open(resource, show = false, options) {
+    return (await openFile(resource, show, options)).path;
+  }
+
+  async function showTextDocument(resource, opts) {
+    if (resource.scheme !== 'file') return virtual.show(resource, opts);
+    const { path, tabId, column } = await openFile(resource, true, opts);
+    // The returned tab may be unfocused. Never redirect a stale open
+    // response to a different view of the same resource.
+    const candidates = [...visible.keys()].filter(id => fileTarget(id)?.path === path);
+    let id;
+    if (tabId) {
+      id = candidates.find(id => fileViews.get(id)?.tabId === tabId);
+      if (id) fileViews.get(id).targeted = true;
+    } else if (candidates.length === 1) {
+      [id] = candidates;
+    } else if (column >= 0) {
+      id = candidates.find(id => visible.get(id) === column);
+    } else if (column === -2 && opts?.preserveFocus) {
+      const beside = candidates.filter(id => id !== activeEditor);
+      if (beside.length === 1) [id] = beside;
+    } else if (active === path) {
+      id = activeEditor;
+    }
+    if (!id) return;
+    const range = opts?.selection;
+    if (range) send({
+      type: 'selection', ...fileTarget(id),
+      anchor: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
+      activePosition: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
+    });
+    return id;
+  }
+
+  function editEditor(id, version, edits, opts) {
+    if (virtualEditor(id)) return edit(id, version, edits, opts);
+    const target = fileTarget(id);
+    return target ? edit(target.path, version, edits, { ...opts, tabId: target.tabId }) : false;
   }
 
   async function edit(path, version, edits, opts = {}) {
@@ -404,6 +521,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     if (text === doc.text && !tabstops && (crlf === undefined || crlf === doc.crlf)) return true;
     const result = await request({
       type: 'edit', path, version, text, crlf, tabstops, selection: opts.selection, saveSession: participant?.session,
+      tabId: opts.tabId ?? (path === active && (tabstops || opts.selection) ? fileTarget(activeEditor)?.tabId : undefined),
     }, participant?.token);
     if (participant) {
       if (result.ok) participant.edited(text, crlf);
@@ -415,11 +533,12 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   async function insertSnippet(options) {
     const doc = docs.get(active);
     if (!doc) return;
+    const editor = activeEditor;
     const { path, version, text, languageId } = doc;
     const before = selections(doc);
     const current = () => {
       const next = docs.get(active);
-      if (next?.path !== path || next.version !== version || next.text !== text || next.languageId !== languageId) return false;
+      if (editor !== activeEditor || next?.path !== path || next.version !== version || next.text !== text || next.languageId !== languageId) return false;
       return sameSelections(before, selections(next));
     };
     let template = options?.snippet;
@@ -444,7 +563,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     if (typeof template !== 'string') return;
     // Range normalizes reversed selections. Never apply an old picker choice
     // to a newer selection, even if the file version is unchanged.
-    return edit(path, version, before.map(s => ({
+    return editEditor(editor, version, before.map(s => ({
       reversed: s.positionLineNumber < s.selectionStartLineNumber ||
         (s.positionLineNumber === s.selectionStartLineNumber && s.positionColumn < s.selectionStartColumn),
       range: new Range(s.selectionStartLineNumber, s.selectionStartColumn, s.positionLineNumber, s.positionColumn), template,
@@ -534,7 +653,8 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       const tabstops = path === active ? result.tabstops : undefined;
       if (result.text !== source || tabstops || (result.crlf !== undefined && result.crlf !== doc?.crlf)) {
         const selection = path === guard?.path ? { before: guard.before, after: guard.before } : undefined;
-        changes.push({ path, version, original: disk?.original, encoding: disk?.encoding, text: result.text, crlf: result.crlf, tabstops, selection });
+        const tabId = path === active && (tabstops || selection) ? fileTarget(activeEditor)?.tabId : undefined;
+        changes.push({ path, tabId, version, original: disk?.original, encoding: disk?.encoding, text: result.text, crlf: result.crlf, tabstops, selection });
       }
     }
     if (guard && !guard.current()) return false;
@@ -603,7 +723,10 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       blur: () => focus(null),
       async close({ path }) {
         saves.cancel({ path });
-        if (docs.delete(path)) await focus(path === active ? null : active, { removedDocuments: [URI.file(path)] });
+        if (docs.delete(path)) {
+          for (const view of fileViews.values()) if (view.path === path) view.cursor = undefined;
+          await focus(path === active ? null : activeEditor, { removedDocuments: [URI.file(path)] });
+        }
       },
       async save({ path }) {
         const doc = docs.get(path);
@@ -640,40 +763,32 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       },
       MainThreadTextEditors: {
         ...decorations.services,
-        $trySetOptions(path, options) {
-          const doc = docs.get(path);
-          if (doc && visible.has(path)) send({ type: 'editorOptions', path, version: doc.version, options });
+        $trySetOptions(id, options) {
+          const target = fileTarget(id);
+          if (target) send({ type: 'editorOptions', ...target, version: docs.get(target.path).version, options });
         },
-        $tryApplyEdits: edit,
-        $tryInsertSnippet(path, version, template, ranges, options) {
-          return edit(path, version, ranges.map(range => ({ range, template, keepWhitespace: options?.keepWhitespace })));
+        $tryApplyEdits: editEditor,
+        $tryInsertSnippet(id, version, template, ranges, options) {
+          return editEditor(id, version, ranges.map(range => ({ range, template, keepWhitespace: options?.keepWhitespace })));
         },
-        async $tryShowTextDocument(resource, opts) {
-          if (resource.scheme !== 'file') return virtual.show(resource, opts);
-          const path = await open(resource, true, opts);
-          const range = opts?.selection;
-          if (range) send({
-            type: 'selection', path,
-            anchor: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
-            activePosition: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
-          });
-          return path;
-        },
-        $tryRevealRange(path, range, kind) {
-          const doc = virtualEditor(path);
-          if (!visible.has(path) || (!docs.has(path) && !doc)) return;
+        $tryShowTextDocument: showTextDocument,
+        $tryRevealRange(id, range, kind) {
+          const doc = virtualEditor(id);
+          const target = fileTarget(id);
+          if (!visible.has(id) || (!target && !doc)) return;
           send({
-            ...(doc ? { type: 'virtualReveal', uri: doc.uri.toString() } : { type: 'revealRange', path }), kind,
+            ...(doc ? { type: 'virtualReveal', uri: doc.uri.toString() } : { type: 'revealRange', ...target }), kind,
             start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
             end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
           });
         },
-        $trySetSelections(path, [first, ...others]) {
-          const doc = docs.get(path) ?? virtualEditor(path);
-          if (!doc || !visible.has(path) || !first) return;
+        $trySetSelections(id, [first, ...others]) {
+          const target = fileTarget(id);
+          const doc = target ? docs.get(target.path) : virtualEditor(id);
+          if (!doc || !visible.has(id) || !first) return;
           const [anchor, activePosition] = endpoints(first);
           send({
-            ...(doc.uri ? { type: 'virtualSelection', uri: doc.uri.toString(), model: doc.model } : { type: 'selection', path }),
+            ...(doc.uri ? { type: 'virtualSelection', uri: doc.uri.toString(), model: doc.model } : { type: 'selection', ...target }),
             version: doc.version, anchor, activePosition, secondary: others.map(endpoints),
           });
         },

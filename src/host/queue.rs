@@ -33,6 +33,7 @@ impl Pending {
         if let Some(last) = self.messages.back_mut()
             && let Some(path) = event.get("path").and_then(Value::as_str)
             && last.get("path").and_then(Value::as_str) == Some(path)
+            && last.get("tabId") == event.get("tabId")
         {
             match (last["type"].as_str(), event["type"].as_str()) {
                 (Some("document"), Some("selection")) => {
@@ -187,6 +188,35 @@ mod tests {
         last["anchor"] = json!(0);
         last["activePosition"] = json!(2000);
         assert_eq!(drain(events), vec![last]);
+    }
+
+    #[test]
+    fn split_editors_keep_independent_cursor_updates() {
+        let mut first = doc("/a", 1);
+        first["tabId"] = json!("text:1");
+        let cursor = |view, at| json!({"type":"selection","path":"/a","tabId":view,"anchor":0,"activePosition":at});
+        let mut second = doc("/a", 1);
+        second["tabId"] = json!("text:2");
+        let events = drain(vec![
+            first.clone(),
+            cursor("text:2", 1),
+            cursor("text:2", 2),
+            cursor("text:1", 3),
+            second.clone(),
+            first.clone(),
+            doc("/a", 1),
+        ]);
+        assert_eq!(
+            events,
+            [
+                first.clone(),
+                cursor("text:2", 2),
+                cursor("text:1", 3),
+                second,
+                first,
+                doc("/a", 1)
+            ]
+        );
     }
 
     #[test]

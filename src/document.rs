@@ -57,6 +57,10 @@ mod eol;
 pub use eol::EolHistory;
 
 impl Document {
+    pub fn tab_id(&self) -> String {
+        format!("text:{}", self.editor.entity_id().as_u64())
+    }
+
     pub fn format(&self) -> TextEncoding {
         self.output_encoding.unwrap_or_else(|| self.saved.format())
     }
@@ -74,7 +78,7 @@ impl Document {
 
     pub fn snapshot(&self, active: bool) -> serde_json::Value {
         serde_json::json!({
-            "type":"document","path":self.path,"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
+            "type":"document","path":self.path,"tabId":self.tab_id(),"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
             "dirty":self.dirty(),"crlf":self.crlf,"text":self.wire_text(),"active":active,
             "encoding":self.format().id(), "indentation":self.indent,"lineNumbers":self.line_numbers as u8,
             "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
@@ -100,7 +104,7 @@ impl Document {
     }
 
     pub fn selection_event(&self) -> serde_json::Value {
-        serde_json::json!({"type":"selection","path":self.path,"version":self.version,
+        serde_json::json!({"type":"selection","path":self.path,"tabId":self.tab_id(),"version":self.version,
             "anchor":self.selection.0, "activePosition":self.selection.1, "secondary":self.secondary})
     }
 
