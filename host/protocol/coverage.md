@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 347/564 | 345/473 | 20 |
+| MainContext | 350/564 | 348/473 | 20 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -53,4 +53,4 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadTunnelService | 0/11 | $closeTunnel, $getTunnels, $hasTunnelProvider, $onFoundNewCandidates, $openTunnel, $registerPortsAttributesProvider, $setCandidateFilter, $setCandidatePortSource, $setRemoteTunnelService, $setTunnelProvider, $unregisterPortsAttributesProvider |  |
 | MainThreadUriOpeners | 0/2 | $registerUriOpener, $unregisterUriOpener |  |
 | MainThreadWindow | 3/3 |  | $asExternalUri (identity) |
-| MainThreadWorkspace | 9/21 | $getWorkspaceFolderLocations, $lookupAuthorization, $lookupKerberosAuthorization, $registerCanonicalUriProvider, $registerEditSessionIdentityProvider, $requestResourceTrust, $resolveDecoding, $resolveEncoding, $unregisterCanonicalUriProvider, $unregisterEditSessionIdentityProvider, $updateWorkspaceFolders, $validateDetectedEncoding | $isResourceTrusted (constant), $loadCertificates (constant), $requestWorkspaceTrust (constant), $resolveProxy (constant) |
+| MainThreadWorkspace | 12/21 | $getWorkspaceFolderLocations, $lookupAuthorization, $lookupKerberosAuthorization, $registerCanonicalUriProvider, $registerEditSessionIdentityProvider, $requestResourceTrust, $unregisterCanonicalUriProvider, $unregisterEditSessionIdentityProvider, $updateWorkspaceFolders | $isResourceTrusted (constant), $loadCertificates (constant), $requestWorkspaceTrust (constant), $resolveProxy (constant) |

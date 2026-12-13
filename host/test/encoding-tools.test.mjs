@@ -134,3 +134,54 @@ test('the host accepts every supported native codec for closed files', () => {
   }
   assert.equal(decodeText(Buffer.from('🍎'), 'utf16be', 'utf8').text, '🍎');
 });
+
+test('workspace codecs round-trip BOM, non-Unicode, empty and invalid inputs through the extension API', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const items = [
+    ['utf8', '🌱', [240, 159, 140, 177]],
+    ['utf8bom', '', [239, 187, 191]],
+    ['utf16le', '語', [255, 254, 158, 138]],
+    ['utf16be', '語', [254, 255, 138, 158]],
+    ['shiftjis', '東京', [147, 140, 139, 158]],
+    ['windows1252', '€', [128]],
+    ['no-such-codec', 'é', [195, 169]],
+  ];
+  run(h, { operation: 'codec', items: [
+    ...items.flatMap(([encoding, text, bytes]) => [{ encoding, text }, { encoding, bytes }]),
+    { bytes: [0, 0, 0, 1, 2, 0, 3] },
+  ] });
+  const results = await h.message();
+  assert.match(results.pop().error, /binary/i);
+  assert.deepEqual(results, items.flatMap(([, text, bytes]) => [bytes, text]));
+  await h.stop();
+});
+
+test('workspace codecs respect per-folder settings, live language, explicit options and detection', async t => {
+  const p = project(t);
+  const other = join(p.dir, 'other');
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify([
+    { path: p.root, name: 'First' }, { path: other, name: 'Second' },
+  ]) };
+  settings(p.root, { 'files.encoding': 'windows1252', '[javascript]': { 'files.encoding': 'shiftjis' } });
+  settings(other, { 'files.encoding': 'utf8bom', 'files.autoGuessEncoding': true,
+    'files.candidateGuessEncodings': ['windows1252'] });
+  const path = join(p.root, 'note.txt');
+  const peer = join(other, 'note.txt');
+  const h = await launch(t, p, fixture);
+  run(h, { operation: 'codec', items: [
+    { path, text: '€' }, { path: p.path, text: '東京' }, { path: peer, text: 'x' },
+    { path, bytes: [254, 255, 138, 158] }, { path, bytes: [239, 187, 191, 97], encoding: 'utf8' },
+    { path, bytes: [254, 255, 138, 158], encoding: 'iso88591' },
+    { path: join(p.root, '.vscode', 'tasks.json'), text: '€', encoding: 'utf16le' },
+    { path: join(other, 'project.code-workspace'), text: 'x' },
+    { path: peer, bytes: [67, 97, 102, 233, 32, 128] },
+  ] });
+  assert.deepEqual(await h.message(), [[128], [147, 140, 139, 158], [239, 187, 191, 120],
+    '語', 'a', 'þÿ\u008a\u009e', [226, 130, 172], [120], 'Café €']);
+  h.send({ type: 'document', path: p.path, version: 1, text: '', explicitLanguage: true,
+    languageId: 'plaintext', active: true, encoding: 'utf8', dirty: false });
+  run(h, { operation: 'codec', items: [{ path: p.path, text: '€' }] });
+  assert.deepEqual(await h.message(), [[128]]);
+  await h.stop();
+});

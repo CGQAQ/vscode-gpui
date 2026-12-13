@@ -32,6 +32,7 @@ import { setup } from './extensions.mjs';
 import { createLocalization } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
+import { workspaceEncodings } from './workspace-encodings.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { transformPlaceholders } from './snippet-transforms.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
@@ -473,6 +474,7 @@ const services = {
   },
   MainThreadWorkspace: {
     ...search.methods,
+    ...workspaceEncodings({ init, docs, configuration }),
     ...workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report }),
     $isResourceTrusted: () => true,
     $requestWorkspaceTrust: () => true,

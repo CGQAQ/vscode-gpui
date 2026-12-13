@@ -65,6 +65,8 @@ The [shared provider adapter](builtin/language.cjs) runs a separate worker for e
 
 [Local file encodings](../docs/file-encoding.md) support explicit `workspace.openTextDocument` decoding, `TextDocument.encoding` changes and the `workbench.action.editor.changeEncoding` picker. Save dirty documents before requesting a different decoder.
 
+[Workspace byte conversion](src/workspace-encodings.mjs) supports `workspace.encode` and `workspace.decode` with the pinned Code OSS codecs. Explicit encodings take priority over detection and resource settings. Settings files and workspace definitions always use UTF-8. Decoding honors `files.autoGuessEncoding` and `files.candidateGuessEncodings`. The API works on in-memory content and never saves the supplied URI.
+
 [Line endings](../docs/editor-eol.md) stay in sync between the status bar, TextDocument.eol, editor edits and workspace edits, including on single-line files.
 
 The native editor implements `editor.action.jumpToBracket`, `editor.action.selectToBracket` and `editor.action.removeBrackets` for local and provider documents. Pass `{ "selectBrackets": false }` to select only the contents. Navigation works on read-only providers. A language-specific `editor.language.brackets` setting overrides the latest `languages.setLanguageConfiguration` bracket registration, declarative language configuration and built-in defaults, in that order. Empty arrays disable matching. The editor accepts up to 64 pairs with tokens up to 128 bytes long and tracks up to 65,536 nested openings. Matching uses the outer language and skips strings and comments using Tree-sitter when available, falling back to delimiter rules if parsing exceeds 20 ms.

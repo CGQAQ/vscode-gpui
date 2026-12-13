@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.238.0
+
+Resolve workspace text encoding and decoding through the Code OSS codecs. Respect file and language settings, byte order marks, explicit encoding requests and automatic detection with configured candidates.
+
 ## 0.237.0
 
 Connect both syntax token queries to the editor’s Tree-sitter grammars and theme colors. Report UTF-16 token ranges and font styles, notify extensions of palette changes, and reject stale document results.

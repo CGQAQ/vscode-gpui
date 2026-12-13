@@ -2,6 +2,17 @@ const v = require('vscode');
 exports.activate = context => {
   context.subscriptions.push(v.commands.registerCommand('test.encodingTools', async options => {
     const { operation, paths, replacement, pattern, include, encoding, move } = options;
+    if (operation === 'codec') {
+      const results = [];
+      for (const { path, encoding, text, bytes } of options.items) {
+        const args = { uri: path && v.Uri.file(path), encoding };
+        try {
+          results.push(bytes ? await v.workspace.decode(Uint8Array.from(bytes), args)
+            : [...await v.workspace.encode(text, args)]);
+        } catch (error) { results.push({ error: error.message }); }
+      }
+      return v.window.showInformationMessage(JSON.stringify(results));
+    }
     if (operation === 'diff') {
       if (options.checkRejection) {
         const edit = new v.WorkspaceEdit();

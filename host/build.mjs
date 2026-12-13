@@ -60,6 +60,11 @@ await build({
   plugins: [{
     name: 'native-workbench-adapters',
     setup(context) {
+      // The desktop AMD loader assumes a VS Code installation layout. Only
+      // redirect the two codecs used by the pinned text encoding service.
+      context.onResolve({ filter: /\/amdX\.js$/ }, ({ importer }) => {
+        if (importer.endsWith('encoding.ts')) return { path: resolve('src/codec-loader.mjs') };
+      });
       context.onResolve({ filter: /^\.\/extHostExtensionService\.js$/ }, ({ importer }) => {
         if (importer.endsWith('extHost.node.services.ts')) return { path: resolve('src/browser.mjs') };
       });
