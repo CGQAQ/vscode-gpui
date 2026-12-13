@@ -208,6 +208,14 @@ Point `"$schema"` at a local JSON file, or add an association to `.vscode/settin
 
 Press **Control+Space** inside the object to complete a property. Hover over its name for the description. For a separate schema, replace the `schema` object with `"url": "./config.schema.json"`. Schema files must be regular JSON or JSONC files in the same workspace folder. Network downloads are disabled. To turn off the built-in provider, set `"codeGPUI.json.enabled": false` and reopen the folder.
 
+## CSS, SCSS and Less
+
+Open a saved `.css`, `.scss` or `.less` file in a trusted workspace. Type `dis` inside a rule and press **Control+Space** to complete `display`. Accept the property to see value suggestions. Hover over a property for documentation or use **Quick Fix** on a misspelling.
+
+Use **Go to Definition**, **Find All References** and **Rename Symbol** on a local CSS custom property, SCSS variable or Less variable. The built-in service works within the current file. It leaves imports and URLs unresolved, so it does not load external stylesheets or run a compiler. SCSS and Less use the CSS syntax highlighter.
+
+**Format Document** and **Format Selection** honor indentation and language settings. For example, set `"scss.format.braceStyle": "expand"` to move opening braces to their own lines. Use `"css.lint.unknownProperties": "error"` to report unknown CSS properties as errors. To turn off the bundled service for all three languages, set `"codeGPUI.css.enabled": false` and reopen the folder.
+
 ## Drop files into an editor
 
 Drag files from Explorer or the system file manager into a text editor to open them. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. Choose a matching extension action or insert the paths at the pointer. Workspace files also offer a relative path. Press **Escape** to cancel.

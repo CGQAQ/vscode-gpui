@@ -176,7 +176,7 @@ try {
 }
 
 // A clean workspace with just the packaged language service, no supplied extensions.
-async function checkBuiltIn(languageId, filename, text, triggerCharacter) {
+async function checkBuiltIn(languageId, filename, text, expected, triggerCharacter) {
   const folder = mkdtempSync(join(tmpdir(), 'gpui-language-'));
   const path = join(folder, filename);
   if (languageId === 'json') {
@@ -190,6 +190,7 @@ async function checkBuiltIn(languageId, filename, text, triggerCharacter) {
     '--experimental-vm-modules', join(contents, 'Resources/host/dist/host.mjs'), folder,
   ], {
     cwd: folder, env: { HOME: folder, PATH: '', CODE_GPUI_BUILTIN_TYPESCRIPT: '1', CODE_GPUI_BUILTIN_JSON: '1',
+      CODE_GPUI_BUILTIN_CSS: '1',
       CODE_GPUI_DATA_DIR: join(folder, 'state') },
     stdio: ['pipe', 'pipe', 'inherit'], timeout: 20000,
   });
@@ -205,7 +206,7 @@ async function checkBuiltIn(languageId, filename, text, triggerCharacter) {
         send({ ...document, path, text, languageId, anchor: position, activePosition: position });
         send({ type: 'complete', path, version: 1, position, session: 1, triggerCharacter, automatic: !!triggerCharacter });
       } else if (msg.type === 'completions') {
-        assert.ok(msg.items.some(item => item.label === 'enabled'));
+        assert.ok(msg.items.some(item => item.label === expected));
         completed = true;
         service.stdin.end();
       }
@@ -219,5 +220,6 @@ async function checkBuiltIn(languageId, filename, text, triggerCharacter) {
   }
 }
 
-await checkBuiltIn('typescript', 'example.ts', 'const api = { enabled: true }; api.', '.');
-await checkBuiltIn('json', 'config.json', '{"$schema":"./local.json", "en');
+await checkBuiltIn('typescript', 'example.ts', 'const api = { enabled: true }; api.', 'enabled', '.');
+await checkBuiltIn('json', 'config.json', '{"$schema":"./local.json", "en', 'enabled');
+await checkBuiltIn('css', 'style.css', '.card { display: gri', 'grid');

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.178.0
+
+Bundle CSS, SCSS and Less language services with diagnostics, completions, colors, formatting, quick fixes, symbols and same-file navigation and rename.
+
 ## 0.177.0
 
 Show extension quick fixes in the terminal toolbar and picker after Bash or Zsh commands. Support insertion, confirmed execution, HTTPS links and extension commands.

@@ -821,7 +821,9 @@ pub(super) fn mode_name(id: &str) -> String {
         "typescriptreact" => "TypeScript React".into(),
         "cpp" => "C++".into(),
         "shellscript" => "Shell Script".into(),
-        "json" | "jsonc" | "css" | "html" | "toml" | "yaml" | "sql" | "xml" => id.to_uppercase(),
+        "json" | "jsonc" | "css" | "scss" | "html" | "toml" | "yaml" | "sql" | "xml" => {
+            id.to_uppercase()
+        }
         _ => {
             let mut chars = id.chars();
             chars
@@ -839,7 +841,7 @@ impl Workbench {
         }
         let mut modes = self.modes.clone();
         if modes.is_empty() {
-            modes = "plaintext javascript typescript javascriptreact typescriptreact json jsonc rust toml python markdown css html yaml shellscript go c cpp java ruby sql xml swift"
+            modes = "plaintext javascript typescript javascriptreact typescriptreact json jsonc rust toml python markdown css scss less html yaml shellscript go c cpp java ruby sql xml swift"
                 .split_whitespace().map(str::to_owned).collect();
         }
         modes.sort();

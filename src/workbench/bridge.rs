@@ -89,6 +89,7 @@ impl Workbench {
         host::BuiltinLanguages {
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE"),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
+            css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE"),
         }
     }
 
@@ -101,6 +102,7 @@ impl Workbench {
                         builtins.typescript
                     }
                     "json" | "jsonc" => builtins.json,
+                    "css" | "scss" | "less" => builtins.css,
                     _ => false,
                 }
         })

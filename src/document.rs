@@ -272,6 +272,8 @@ pub fn language(path: &Path) -> &'static str {
         "jsx" => "javascriptreact",
         "js" | "mjs" | "cjs" => "javascript",
         "css" => "css",
+        "scss" => "scss",
+        "less" => "less",
         "html" | "htm" => "html",
         "sh" | "zsh" | "bash" => "shellscript",
         "go" => "go",
@@ -292,6 +294,7 @@ pub fn grammar(lang: &str) -> &str {
         "typescriptreact" => "tsx",
         "javascriptreact" => "javascript",
         "jsonc" => "json",
+        "scss" | "less" => "css",
         "shellscript" => "bash",
         other => other,
     }
@@ -300,6 +303,18 @@ pub fn grammar(lang: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stylesheet_languages_keep_distinct_ids_and_share_syntax_highlighting() {
+        for (file, id) in [
+            ("app.css", "css"),
+            ("_base.scss", "scss"),
+            ("theme.LESS", "less"),
+        ] {
+            assert_eq!(language(Path::new(file)), id);
+            assert_eq!(grammar(id), "css");
+        }
+    }
+
     #[test]
     fn utf16_positions_roundtrip() {
         let text = Rope::from("one\nλ😀!\n");

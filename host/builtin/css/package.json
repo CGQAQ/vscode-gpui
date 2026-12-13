@@ -1,0 +1,61 @@
+{
+  "name": "css-language-features",
+  "publisher": "gpui",
+  "displayName": "CSS Language Features",
+  "description": "Local IntelliSense, validation and formatting for CSS, SCSS and Less.",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onLanguage:css", "onLanguage:scss", "onLanguage:less"],
+  "contributes": {
+    "languages": [
+      { "id": "css", "extensions": [".css"] },
+      { "id": "scss", "extensions": [".scss"] },
+      { "id": "less", "extensions": [".less"] }
+    ],
+    "configuration": {
+      "scope": "resource",
+      "properties": {
+        "css.validate": {"type": "boolean", "default": true},
+        "css.lint": {"type": "object", "default": {}},
+        "css.completion.triggerPropertyValueCompletion": {"type": "boolean", "default": true},
+        "css.completion.completePropertyWithSemicolon": {"type": "boolean", "default": true},
+        "css.hover.documentation": {"type": "boolean", "default": true},
+        "css.hover.references": {"type": "boolean", "default": true},
+        "css.format.enable": {"type": "boolean", "default": true},
+        "css.format.newlineBetweenSelectors": {"type": "boolean", "default": true},
+        "css.format.newlineBetweenRules": {"type": "boolean", "default": true},
+        "css.format.spaceAroundSelectorSeparator": {"type": "boolean", "default": false},
+        "css.format.braceStyle": {"type": "string", "default": "collapse"},
+        "css.format.preserveNewLines": {"type": "boolean", "default": true},
+        "css.format.maxPreserveNewLines": {"type": ["number", "null"], "default": null},
+        "scss.validate": {"type": "boolean", "default": true},
+        "scss.lint": {"type": "object", "default": {}},
+        "scss.completion.triggerPropertyValueCompletion": {"type": "boolean", "default": true},
+        "scss.completion.completePropertyWithSemicolon": {"type": "boolean", "default": true},
+        "scss.hover.documentation": {"type": "boolean", "default": true},
+        "scss.hover.references": {"type": "boolean", "default": true},
+        "scss.format.enable": {"type": "boolean", "default": true},
+        "scss.format.newlineBetweenSelectors": {"type": "boolean", "default": true},
+        "scss.format.newlineBetweenRules": {"type": "boolean", "default": true},
+        "scss.format.spaceAroundSelectorSeparator": {"type": "boolean", "default": false},
+        "scss.format.braceStyle": {"type": "string", "default": "collapse"},
+        "scss.format.preserveNewLines": {"type": "boolean", "default": true},
+        "scss.format.maxPreserveNewLines": {"type": ["number", "null"], "default": null},
+        "less.validate": {"type": "boolean", "default": true},
+        "less.lint": {"type": "object", "default": {}},
+        "less.completion.triggerPropertyValueCompletion": {"type": "boolean", "default": true},
+        "less.completion.completePropertyWithSemicolon": {"type": "boolean", "default": true},
+        "less.hover.documentation": {"type": "boolean", "default": true},
+        "less.hover.references": {"type": "boolean", "default": true},
+        "less.format.enable": {"type": "boolean", "default": true},
+        "less.format.newlineBetweenSelectors": {"type": "boolean", "default": true},
+        "less.format.newlineBetweenRules": {"type": "boolean", "default": true},
+        "less.format.spaceAroundSelectorSeparator": {"type": "boolean", "default": false},
+        "less.format.braceStyle": {"type": "string", "default": "collapse"},
+        "less.format.preserveNewLines": {"type": "boolean", "default": true},
+        "less.format.maxPreserveNewLines": {"type": ["number", "null"], "default": null}
+      }
+    }
+  }
+}

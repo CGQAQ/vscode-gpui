@@ -209,7 +209,8 @@ pub(crate) fn run(cx: &mut App) {
         return;
     }
     let builtin = std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some()
-        || std::env::var_os("CODE_GPUI_JSON_PROBE").is_some();
+        || std::env::var_os("CODE_GPUI_JSON_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_CSS_PROBE").is_some();
     if !builtin {
         let vsix = project.path().join("inspector.vsix");
         sample_archive(&vsix);
@@ -5248,6 +5249,57 @@ async fn exercise(
             .unwrap();
         eprintln!(
             "Verified multi-root layout, nested dividers, tab drag, pins and closing saved editors."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CSS_PROBE").is_some() {
+        let path = root.join("style.scss");
+        let source = "$tone: #ff6633;\n.card { color: $tone; display: gri; }";
+        fs::write(&path, source).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.host.is_none());
+                let caret = Pos {
+                    line: 1,
+                    character: ".card { color: $tone; display: gri".len(),
+                };
+                assert!(app.open_file(&path, Some(caret), w, cx));
+                assert!(app.host.is_some());
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Extension host started")));
+        key(cx, "ctrl-space");
+        wait_for!(|app: &Workbench, _: &App| app
+            .completion
+            .menu()
+            .is_some_and(|m| m.items.first().is_some_and(|item| item.label == "grid")));
+        draw(cx, "scss-completion");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text.contains("display: grid;")));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("format"), w, cx))
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text.contains("\n    display: grid;")));
+        key(cx, "cmd-shift-o");
+        wait_for!(|app: &Workbench, _: &App| matches!(
+            app.picker,
+            Some(Picker::DocumentSymbols { .. })
+        ) && app
+            .choices
+            .iter()
+            .any(|row| row.title == "$tone")
+            && app.choices.iter().any(|row| row.title == ".card"));
+        draw(cx, "scss-symbols");
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        eprintln!(
+            "Verified automatic SCSS activation, local color and rule symbols, value completion and formatting."
         );
         return;
     }

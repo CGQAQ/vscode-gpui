@@ -1,11 +1,10 @@
 // Each job has a fresh schema registry and workspace boundary. Reusing the
 // worker amortizes module loading without caching stale or cross-folder data.
-import { parentPort } from 'node:worker_threads';
+import { serve } from '../worker.mjs';
 import { constants, closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ClientCapabilities, CompletionItemKind, getLanguageService } from 'vscode-json-languageservice';
-import { TextDocument } from 'vscode-languageserver-textdocument';
 
 const kinds = Object.fromEntries(Object.entries(CompletionItemKind).map(([key, value]) => [value, key]));
 const limit = 512 * 1024;
@@ -81,9 +80,8 @@ function schemaOptions({ root, folders, opened, schemas }, dependencies) {
   return service;
 }
 
-async function execute(job, dependencies) {
-  const { uri, languageId, version, text, method, params } = job;
-  const doc = TextDocument.create(uri, languageId, version, text);
+serve(async (doc, job, dependencies) => {
+  const { languageId, method, params } = job;
   const service = schemaOptions(job, dependencies);
   if (method === 'format') return service.format(doc, params.range, params.options);
   if (method === 'fold') return service.getFoldingRanges(doc, { rangeLimit: 5000 });
@@ -105,15 +103,5 @@ async function execute(job, dependencies) {
     }
     case 'colors': return service.findDocumentColors(doc, parsed, { resultLimit: 1000 });
     case 'presentations': return service.getColorPresentations(doc, parsed, params.color, params.range);
-  }
-}
-
-parentPort.on('message', async job => {
-  const dependencies = new Set();
-  try {
-    const result = await execute(job, dependencies);
-    parentPort.postMessage({ result, dependencies });
-  } catch {
-    parentPort.postMessage({ dependencies });
   }
 });

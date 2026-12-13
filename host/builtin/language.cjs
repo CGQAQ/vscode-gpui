@@ -1,0 +1,229 @@
+const { Worker } = require('node:worker_threads');
+
+// Use the extension's own VS Code API instance. The workers only receive
+// structured snapshots and never load an extension or a workspace module.
+const position = ({ line, character }) => ({ line, character });
+const span = range => ({ start: position(range.start), end: position(range.end) });
+
+function snapshot(doc, method, params, options) {
+  const text = doc.getText();
+  if (text.length > 2 * 1024 * 1024) return;
+  return {
+    method, params, text, uri: doc.uri.toString(), version: doc.version, languageId: doc.languageId,
+    ...options.snapshot(doc, method),
+  };
+}
+
+// One bounded worker per extension serializes requests. Build snapshots
+// when dequeued and discard responses for closed, changed or cancelled jobs.
+function client(context, options) {
+  const jobs = [];
+  let current, worker, timer, disposed = false;
+  function finish(message) {
+    clearTimeout(timer);
+    const job = current;
+    current = undefined;
+    job?.resolve(job.valid() ? message : undefined);
+    pump();
+  }
+  function reset(instance) {
+    if (worker !== instance) return;
+    worker = undefined;
+    void instance.terminate();
+    finish();
+  }
+  function pump() {
+    if (current || disposed) return;
+    while (jobs.length) {
+      current = jobs.shift();
+      if (!current.valid()) {
+        current.resolve();
+        current = undefined;
+        continue;
+      }
+      try {
+        const data = current.snapshot();
+        if (!data) return finish();
+        if (!worker) {
+          const instance = worker = new Worker(options.workerPath, {
+            resourceLimits: { maxOldGenerationSizeMb: 128 },
+          });
+          instance.on('message', result => { if (worker === instance) finish(result); });
+          instance.on('error', () => reset(instance));
+          instance.on('exit', () => reset(instance));
+          instance.unref();
+        }
+        timer = setTimeout(reset, 3000, worker);
+        worker.postMessage(data);
+      } catch { finish(); }
+      return;
+    }
+  }
+  context.subscriptions.push({ dispose() {
+    disposed = true;
+    if (worker) reset(worker);
+    for (const job of jobs.splice(0)) job.resolve();
+  } });
+  return function request(doc, method, params, token) {
+    const { version, languageId } = doc;
+    if (disposed || jobs.length >= 128) return Promise.resolve();
+    return new Promise(resolve => {
+      jobs.push({
+        resolve, snapshot: () => snapshot(doc, method, params, options),
+        valid: () => !doc.isClosed && doc.version === version && doc.languageId === languageId && !token?.isCancellationRequested,
+      });
+      pump();
+    });
+  };
+}
+
+function validate(v, context, options, request, range) {
+  const { languages, watch } = options;
+  const diagnostics = v.languages.createDiagnosticCollection(languages[0]);
+  const dependencies = new Map(), timers = new Map();
+  let dependencyRevision = 0;
+  function schedule(doc) {
+    if (doc.isClosed || doc.uri.scheme !== 'file' || !languages.includes(doc.languageId)) return;
+    clearTimeout(timers.get(doc));
+    const timer = setTimeout(async () => {
+      const revision = dependencyRevision;
+      const response = options.validate(doc) && await request(doc, 'validate');
+      if (timers.get(doc) !== timer || doc.isClosed) return;
+      // A schema can change during the first request, before we know which
+      // files to watch. Recheck the snapshot before publishing diagnostics.
+      if (revision !== dependencyRevision && response?.dependencies.size) return schedule(doc);
+      timers.delete(doc);
+      dependencies.set(doc, response?.dependencies ?? new Set());
+      diagnostics.set(doc.uri, (response?.result ?? []).map(item => {
+        const d = new v.Diagnostic(range(item.range), item.message, (item.severity ?? 1) - 1);
+        d.source = doc.languageId;
+        d.code = item.code;
+        return d;
+      }));
+    }, 100);
+    timers.set(doc, timer);
+  }
+  function changed(uri) {
+    if (!watch || uri.scheme !== 'file' || !watch.matches(uri.fsPath)) return;
+    dependencyRevision++;
+    for (const [doc, files] of dependencies) if (files.has(uri.fsPath)) schedule(doc);
+  }
+  function update(doc) { changed(doc.uri); schedule(doc); }
+  if (watch) {
+    const watcher = v.workspace.createFileSystemWatcher(watch.glob);
+    context.subscriptions.push(watcher, watcher.onDidChange(changed), watcher.onDidCreate(changed), watcher.onDidDelete(changed));
+  }
+  context.subscriptions.push(
+    diagnostics,
+    v.workspace.onDidOpenTextDocument(update),
+    v.workspace.onDidChangeTextDocument(event => update(event.document)),
+    v.workspace.onDidChangeConfiguration(event => {
+      if (languages.some(id => event.affectsConfiguration(id))) v.workspace.textDocuments.forEach(schedule);
+    }),
+    v.workspace.onDidCloseTextDocument(doc => {
+      clearTimeout(timers.get(doc));
+      timers.delete(doc);
+      if (dependencies.delete(doc)) diagnostics.delete(doc.uri);
+      changed(doc.uri);
+    }),
+    { dispose() { for (const timer of timers.values()) clearTimeout(timer); timers.clear(); } },
+  );
+  v.workspace.textDocuments.forEach(schedule);
+}
+
+module.exports = function registerLanguage(v, context, options) {
+  const selector = options.languages.map(language => ({ scheme: 'file', language }));
+  const range = ({ start, end }) => new v.Range(start.line, start.character, end.line, end.character);
+  const edit = item => v.TextEdit.replace(range(item.range), item.newText);
+  const request = client(context, options);
+  validate(v, context, options, request, range);
+  const query = async (...args) => (await request(...args))?.result;
+
+  function completion(data) {
+    const item = new v.CompletionItem(data.label, v.CompletionItemKind[data.kind]);
+    const text = data.textEdit?.newText ?? data.insertText ?? data.label;
+    item.insertText = data.insertTextFormat === 2 ? new v.SnippetString(text) : text;
+    if (data.textEdit?.range) item.range = range(data.textEdit.range);
+    if (data.suggest) item.command = { command: 'editor.action.triggerSuggest', title: 'Suggest' };
+    item.sortText = data.sortText;
+    item.filterText = data.filterText;
+    item.detail = data.detail;
+    item.documentation = data.documentation?.kind === 'markdown'
+      ? new v.MarkdownString(data.documentation.value) : data.documentation?.value ?? data.documentation;
+    return item;
+  }
+  function symbol(item) {
+    const result = new v.DocumentSymbol(item.name || '""', item.detail ?? '', item.kind - 1,
+      range(item.range), range(item.selectionRange));
+    result.children = item.children?.map(symbol) ?? [];
+    return result;
+  }
+  function selection(item) {
+    return new v.SelectionRange(range(item.range), item.parent && selection(item.parent));
+  }
+
+  async function format(doc, selected, formatting, token) {
+    const extras = options.format(doc);
+    if (!extras) return;
+    const edits = await query(doc, 'format', {
+      range: selected && span(selected),
+      options: { ...extras, tabSize: formatting.tabSize, insertSpaces: formatting.insertSpaces },
+    }, token);
+    return edits?.map(edit);
+  }
+  context.subscriptions.push(
+    v.languages.registerCompletionItemProvider(selector, {
+      async provideCompletionItems(doc, pos, token) {
+        const items = await query(doc, 'complete', { position: position(pos) }, token);
+        return items?.map(completion);
+      },
+    }, ...options.triggers),
+    v.languages.registerHoverProvider(selector, {
+      async provideHover(doc, pos, token) {
+        const item = await query(doc, 'hover', { position: position(pos) }, token);
+        if (!item) return;
+        const contents = item.contents?.kind === 'markdown'
+          ? new v.MarkdownString(item.contents.value) : item.contents;
+        return new v.Hover(contents, item.range && range(item.range));
+      },
+    }),
+    v.languages.registerDocumentSymbolProvider(selector, {
+      async provideDocumentSymbols(doc, token) {
+        return (await query(doc, 'symbols', {}, token))?.map(symbol);
+      },
+    }),
+    v.languages.registerDocumentFormattingEditProvider(selector, {
+      provideDocumentFormattingEdits: (doc, options, token) => format(doc, undefined, options, token),
+    }),
+    v.languages.registerDocumentRangeFormattingEditProvider(selector, {
+      provideDocumentRangeFormattingEdits: format,
+    }),
+    v.languages.registerFoldingRangeProvider(selector, {
+      async provideFoldingRanges(doc, _context, token) {
+        const items = await query(doc, 'fold', {}, token);
+        return items?.map(item => new v.FoldingRange(item.startLine, item.endLine,
+          item.kind === 'comment' ? v.FoldingRangeKind.Comment : item.kind === 'region' ? v.FoldingRangeKind.Region : undefined));
+      },
+    }),
+    v.languages.registerSelectionRangeProvider(selector, {
+      async provideSelectionRanges(doc, positions, token) {
+        return (await query(doc, 'selection', { positions: positions.map(position) }, token))?.map(selection);
+      },
+    }),
+    v.languages.registerColorProvider(selector, {
+      async provideDocumentColors(doc, token) {
+        const items = await query(doc, 'colors', {}, token);
+        return items?.map(({ range: r, color: c }) => new v.ColorInformation(range(r), new v.Color(c.red, c.green, c.blue, c.alpha)));
+      },
+      async provideColorPresentations({ red, green, blue, alpha }, { document: doc, range: r }, token) {
+        const items = await query(doc, 'presentations', { color: { red, green, blue, alpha }, range: span(r) }, token);
+        return items?.map(data => {
+          const item = new v.ColorPresentation(data.label);
+          if (data.textEdit) item.textEdit = edit(data.textEdit);
+          return item;
+        });
+      },
+    }),
+  );
+  return { selector, query, range, position, span, edit };
+};
