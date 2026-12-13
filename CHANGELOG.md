@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.175.0
+
+Bundle JSON and JSONC language features with diagnostics, completions, hovers, document symbols, formatting, folding and color previews. Resolve local and inline schemas offline.
+
 ## 0.174.0
 
 Expose Timeline title, inline and context actions from extensions. Support multiple selections, scoped command arguments and refresh-safe menu dispatch.

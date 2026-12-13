@@ -3,6 +3,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { TextEdit, TextReplacement } from 'vs/editor/common/core/edits/textEdit.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { EditPositions } from './text-edits.mjs';
+import { containingFolder } from './workspace.mjs';
 
 const documentCommand = '_executeFormatDocumentProvider';
 const rangeCommand = '_executeFormatRangeProvider';
@@ -37,7 +38,7 @@ function currentLine(doc, line) {
   return new Range(line, 1, line, length + 1);
 }
 
-export function createFormatting({ ext, docs, active, activate, providers, edit, options, send, request, configuration }) {
+export function createFormatting({ ext, docs, active, activate, providers, edit, options, send, request, configuration, folders }) {
   const features = ext.ExtHostLanguageFeatures;
   const documents = new Map();
   const ranges = new Map();
@@ -108,10 +109,13 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
       if (!selectionOnly) throw new Error('No formatter registered for ' + doc.languageId);
       return send({ type: 'message', level: 'info', text: 'No selection formatter registered for ' + doc.languageId });
     }
+    const { defaults, userLocal, workspace } = configuration;
+    const folder = configuration.folders.length && containingFolder(folders, doc.path);
+    const scoped = folder ? configuration.folders[folder.index][1] : undefined;
+    const settings = defaults.merge(userLocal, workspace, ...(scoped ? [scoped] : [])).override(doc.languageId);
     let handle = handles[0];
     if (handles.length > 1) {
-      const { defaults, userLocal, workspace } = configuration;
-      const preferred = defaults.merge(userLocal, workspace).override(doc.languageId).getValue('editor.defaultFormatter');
+      const preferred = settings.getValue('editor.defaultFormatter');
       handle = handles.find(h => owners.get(h) === preferred?.toLowerCase?.());
       if (handle === undefined) {
         const items = handles.map((h, index) => ({
@@ -127,7 +131,11 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
       }
     }
     const range = before?.isEmpty() ? currentLine(doc, before.startLineNumber) : before;
-    const edits = await provide(handle, doc, range, undefined, selectionOnly);
+    const size = settings.getValue('editor.tabSize');
+    const edits = await provide(handle, doc, range, {
+      tabSize: Number.isInteger(size) && size > 0 && size <= 256 ? size : options.tabSize,
+      insertSpaces: settings.getValue('editor.insertSpaces') !== false,
+    }, selectionOnly);
     if (!edits?.length || !owners.has(handle)) return;
     check();
     const mapped = before && mapSelection(docs.get(path), before, edits);

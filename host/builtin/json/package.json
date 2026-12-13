@@ -1,0 +1,29 @@
+{
+  "name": "json-language-features",
+  "publisher": "gpui",
+  "displayName": "JSON Language Features",
+  "description": "Local validation, schemas, IntelliSense and formatting for JSON and JSON with Comments.",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onLanguage:json", "onLanguage:jsonc"],
+  "contributes": {
+    "languages": [
+      { "id": "json", "extensions": [".json"] },
+      {
+        "id": "jsonc", "extensions": [".jsonc", ".code-workspace"],
+        "filenames": ["tsconfig.json", "jsconfig.json"],
+        "filenamePatterns": ["tsconfig.*.json", "jsconfig.*.json", "**/.vscode/*.json"]
+      }
+    ],
+    "configuration": {
+      "scope": "resource",
+      "properties": {
+        "json.schemas": { "type": "array", "default": [] },
+        "json.validate.enable": { "type": "boolean", "default": true },
+        "json.format.enable": { "type": "boolean", "default": true },
+        "json.format.keepLines": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}

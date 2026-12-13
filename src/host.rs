@@ -1179,6 +1179,11 @@ pub enum Event {
     Stopped,
 }
 
+pub struct BuiltinLanguages {
+    pub typescript: bool,
+    pub json: bool,
+}
+
 pub struct Host {
     child: Arc<Mutex<Child>>,
     pub sender: queue::Sender,
@@ -1192,7 +1197,7 @@ impl Host {
         workspace: &crate::workspace::Workspace,
         extensions: &[PathBuf],
         disabled: &crate::installed::enablement::Disabled,
-        builtin_typescript: bool,
+        builtins: BuiltinLanguages,
         focused: bool,
         active: bool,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
@@ -1226,7 +1231,11 @@ impl Host {
         );
         command.env(
             "CODE_GPUI_BUILTIN_TYPESCRIPT",
-            if builtin_typescript { "1" } else { "0" },
+            if builtins.typescript { "1" } else { "0" },
+        );
+        command.env(
+            "CODE_GPUI_BUILTIN_JSON",
+            if builtins.json { "1" } else { "0" },
         );
         let root = &workspace.root;
         command

@@ -184,6 +184,28 @@ With a JS or TS file open in the folder, rename or move a file or directory in E
 
 To use a different provider, set `"codeGPUI.typescript.enabled": false` in settings and reopen the folder. `--disable-extensions` also disables this service.
 
+## JSON and JSON with Comments
+
+Open a saved JSON or JSONC file in a trusted workspace to get diagnostics, **Format Document**, **Format Selection** and **Go to Symbol in Editor**. JSONC permits comments and trailing commas. Workspace settings, `tsconfig.json` and `jsconfig.json` use this mode automatically.
+
+Point `"$schema"` at a local JSON file, or add an association to `.vscode/settings.json`. For example, this setting enables suggestions and type checks in `config.json`.
+
+```json
+{
+  "json.schemas": [{
+    "fileMatch": ["config.json"],
+    "schema": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true, "description": "Run locally." }
+      }
+    }
+  }]
+}
+```
+
+Press **Control+Space** inside the object to complete a property. Hover over its name for the description. For a separate schema, replace the `schema` object with `"url": "./config.schema.json"`. Schema files must be regular JSON or JSONC files in the same workspace folder. Network downloads are disabled. To turn off the built-in provider, set `"codeGPUI.json.enabled": false` and reopen the folder.
+
 ## Drop files into an editor
 
 Drag files from Explorer or the system file manager into a text editor to open them. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. Choose a matching extension action or insert the paths at the pointer. Workspace files also offer a relative path. Press **Escape** to cancel.

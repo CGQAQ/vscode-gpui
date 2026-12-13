@@ -162,16 +162,17 @@ function loadExtension(root) {
 }
 
 export function setup(workspace, roots, report) {
-  const builtin = process.env.CODE_GPUI_BUILTIN_TYPESCRIPT === '1'
-    ? resolve(import.meta.dirname, '../builtin/typescript') : undefined;
-  if (builtin) roots = [builtin, ...roots];
+  const builtins = [];
+  if (process.env.CODE_GPUI_BUILTIN_TYPESCRIPT === '1') builtins.push(resolve(import.meta.dirname, '../builtin/typescript'));
+  if (process.env.CODE_GPUI_BUILTIN_JSON === '1') builtins.push(resolve(import.meta.dirname, '../builtin/json'));
+  roots = [...builtins, ...roots];
   const candidates = [];
   const activationEvents = Object.create(null);
   for (const [index, root] of roots.entries()) {
     try {
       const item = loadExtension(root);
-      item.rootIndex = index - (builtin ? 1 : 0);
-      item.description.isBuiltin = root === builtin;
+      item.rootIndex = index - builtins.length;
+      item.description.isBuiltin = index < builtins.length;
       const key = item.info.id.toLowerCase();
       if (activationEvents[key]) throw new Error('Duplicate extension ' + key);
       activationEvents[key] = item.events;

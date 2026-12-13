@@ -27,11 +27,15 @@ npm run test:upstream --prefix host
 
 It checks both desktop and web Hello World samples, completion suggestions, Cat Coding webview messages and Calico Colors view activation plus editor edits. This test exercises the host protocol. Rendering and resource loading require a native webview.
 
-## Bundled language service
+## Bundled language services
 
 Explorer file operations wait up to two seconds for pending language activation. The bundled service uses TypeScript’s file rename edits inside one active workspace project. For unconfigured projects it temporarily includes closed importers within the project discovery limits, skipping common build folders. The service skips an update if an edit would create a new file or if the compiler’s copy differs from the current text. Explorer asks for review even with the language setting set to `"always"`.
 
 The workbench enables [JavaScript and TypeScript](builtin/typescript) on the Node host with `CODE_GPUI_BUILTIN_TYPESCRIPT=1`. The service loads TypeScript 5.9.3 from the app, uses open buffers before disk files and limits module resolution to the workspace and the compiler libraries. It reads one root config per workspace folder, isolates nested roots, creates projects on demand and skips workspace SDKs, build tools and plugins. Project discovery scans at most 5,000 entries and includes up to 512 roots or 16 MiB of source. Open files and their imports are handled independently. Auto-import and quick fixes apply single-file text edits. Compound projects are unsupported.
+
+The workbench sets `CODE_GPUI_BUILTIN_JSON=1` for [JSON and JSONC](builtin/json) in trusted workspaces unless `codeGPUI.json.enabled` is false or extensions are disabled. The built-in extension loads the same `vscode-json-languageservice` (6.0.0-next.5) and `vscode-languageserver-textdocument` (1.0.16) versions as the pinned Code OSS JSON server. It provides schema diagnostics, completions, hovers, symbols, formatting, folding, selection ranges and colors. Settings include `json.schemas`, `json.validate.enable`, `json.format.enable` and `json.format.keepLines`.
+
+Each worker request has a three-second limit and a fresh schema registry. Analysis covers documents up to 2,097,152 UTF-16 code units and the first 128 schema associations. The service prioritizes open schemas, with up to 4 MiB of open schema text per request. A request can read up to 16 local JSON or JSONC schema files of at most 512 KiB each. Remote downloads, symlinks, hard links, hidden paths outside `.vscode` and references crossing workspace roots are disabled.
 
 ## Compatibility
 

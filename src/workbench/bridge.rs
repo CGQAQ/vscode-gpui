@@ -74,30 +74,36 @@ impl Workbench {
         true
     }
 
-    fn builtin_typescript(&self) -> bool {
-        // The full smoke suite supplies its own JS providers with deterministic choices.
-        #[cfg(feature = "smoke")]
-        if std::env::args_os()
-            .nth(1)
-            .is_some_and(|arg| arg == "--smoke-test")
-            && std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_none()
-        {
-            return false;
+    fn builtin_languages(&self) -> host::BuiltinLanguages {
+        // The full smoke suite supplies its own deterministic providers.
+        let smoke = cfg!(feature = "smoke")
+            && std::env::args_os()
+                .nth(1)
+                .is_some_and(|arg| arg == "--smoke-test");
+        let enabled = |setting: &str, probe: &str| {
+            self.trust.trusted
+                && !self.disable_extensions
+                && (!smoke || std::env::var_os(probe).is_some())
+                && self.settings.get(setting, "") != false
+        };
+        host::BuiltinLanguages {
+            typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE"),
+            json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
         }
-        self.trust.trusted
-            && !self.disable_extensions
-            && self.settings.get("codeGPUI.typescript.enabled", "") != false
     }
 
     pub(super) fn has_script_tabs(&self) -> bool {
-        self.builtin_typescript()
-            && self.tabs.iter().filter_map(Tab::doc).any(|doc| {
-                doc.path.is_some()
-                    && matches!(
-                        doc.language(),
-                        "javascript" | "javascriptreact" | "typescript" | "typescriptreact"
-                    )
-            })
+        let builtins = self.builtin_languages();
+        self.tabs.iter().filter_map(Tab::doc).any(|doc| {
+            doc.path.is_some()
+                && match doc.language() {
+                    "javascript" | "javascriptreact" | "typescript" | "typescriptreact" => {
+                        builtins.typescript
+                    }
+                    "json" | "jsonc" => builtins.json,
+                    _ => false,
+                }
+        })
     }
 
     pub(super) fn start_script_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -139,7 +145,7 @@ impl Workbench {
             &self.workspace,
             &paths,
             &disabled,
-            self.builtin_typescript(),
+            self.builtin_languages(),
             window.is_window_active(),
             self.activity.active(),
         ) {

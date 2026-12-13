@@ -176,16 +176,20 @@ try {
 }
 
 // A clean workspace with just the packaged language service, no supplied extensions.
-async function checkTypeScript() {
-  const folder = mkdtempSync(join(tmpdir(), 'gpui-typescript-'));
-  const path = join(folder, 'example.ts');
-  const text = 'const api = { enabled: true }; api.';
+async function checkBuiltIn(languageId, filename, text, triggerCharacter) {
+  const folder = mkdtempSync(join(tmpdir(), 'gpui-language-'));
+  const path = join(folder, filename);
+  if (languageId === 'json') {
+    writeFileSync(join(folder, 'local.json'), JSON.stringify({
+      type: 'object', properties: { enabled: { type: 'boolean' } },
+    }));
+  }
   const position = { line: 0, character: text.length };
   writeFileSync(path, text);
   const service = spawn(join(contents, 'MacOS/node'), [
     '--experimental-vm-modules', join(contents, 'Resources/host/dist/host.mjs'), folder,
   ], {
-    cwd: folder, env: { HOME: folder, PATH: '', CODE_GPUI_BUILTIN_TYPESCRIPT: '1',
+    cwd: folder, env: { HOME: folder, PATH: '', CODE_GPUI_BUILTIN_TYPESCRIPT: '1', CODE_GPUI_BUILTIN_JSON: '1',
       CODE_GPUI_DATA_DIR: join(folder, 'state') },
     stdio: ['pipe', 'pipe', 'inherit'], timeout: 20000,
   });
@@ -198,8 +202,8 @@ async function checkTypeScript() {
       if (msg.type === 'message' && msg.level === 'error') throw new Error(msg.text);
       if (msg.type === 'ready') {
         assert.deepEqual(msg.extensions, []);
-        send({ ...document, path, text, languageId: 'typescript', anchor: position, activePosition: position });
-        send({ type: 'complete', path, version: 1, position, session: 1, triggerCharacter: '.', automatic: true });
+        send({ ...document, path, text, languageId, anchor: position, activePosition: position });
+        send({ type: 'complete', path, version: 1, position, session: 1, triggerCharacter, automatic: !!triggerCharacter });
       } else if (msg.type === 'completions') {
         assert.ok(msg.items.some(item => item.label === 'enabled'));
         completed = true;
@@ -208,11 +212,12 @@ async function checkTypeScript() {
     }
     assert.equal((await exited)[0], 0);
     assert.ok(completed);
-    console.log('Bundled TypeScript verified member completion in a clean profile.');
+    console.log('Bundled ' + languageId + ' verified completion in a clean profile.');
   } finally {
     if (service.exitCode === null) service.kill();
     rmSync(folder, { force: true, recursive: true });
   }
 }
 
-await checkTypeScript();
+await checkBuiltIn('typescript', 'example.ts', 'const api = { enabled: true }; api.', '.');
+await checkBuiltIn('json', 'config.json', '{"$schema":"./local.json", "en');

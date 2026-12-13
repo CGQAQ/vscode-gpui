@@ -156,7 +156,7 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
   let visible = new Map();
   const decorations = createDecorations({ docs, send, visible: path => visible.has(path) });
   const formatting = createFormatting({
-    ext, docs, active: () => active, activate, providers, edit, options, send, request, configuration,
+    ext, docs, active: () => active, activate, providers, edit, options, send, request, configuration, folders,
   });
   const workspaceSymbols = createWorkspaceSymbols({ ext, activate, send });
   const context = { ext, docs, active: () => active, activate, providers, send, configuration };

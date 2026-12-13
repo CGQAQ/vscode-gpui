@@ -208,8 +208,9 @@ pub(crate) fn run(cx: &mut App) {
         claude::run(project, root, path.into(), cx);
         return;
     }
-    let typescript = std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some();
-    if !typescript {
+    let builtin = std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_JSON_PROBE").is_some();
+    if !builtin {
         let vsix = project.path().join("inspector.vsix");
         sample_archive(&vsix);
         let installed = crate::installed::for_workspace(&root).unwrap();
@@ -259,7 +260,7 @@ pub(crate) fn run(cx: &mut App) {
                 .join("host/test/notebook-renderer-inheritance"),
         ],
     };
-    if typescript {
+    if builtin {
         launch.extensions.clear();
     }
     if std::env::var_os("CODE_GPUI_TIMELINE_MENUS_PROBE").is_some() {
@@ -5143,6 +5144,63 @@ async fn exercise(
             .unwrap();
         eprintln!(
             "Verified multi-root layout, nested dividers, tab drag, pins and closing saved editors."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_JSON_PROBE").is_some() {
+        let path = root.join("config.json");
+        let source = r#"{"$schema":"./local.json", "en"}"#;
+        fs::write(&path, source).unwrap();
+        fs::write(root.join("local.json"),
+            r#"{"type":"object","properties":{"enabled":{"type":"boolean","default":true,"description":"Run locally"}}}"#).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.host.is_none());
+                assert!(app.open_file(
+                    &path,
+                    Some(Pos {
+                        line: 0,
+                        character: source.len() - 2
+                    }),
+                    w,
+                    cx
+                ));
+                assert!(app.host.is_some());
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Extension host started")));
+        key(cx, "ctrl-space");
+        wait_for!(|app: &Workbench, _: &App| app
+            .completion
+            .menu()
+            .is_some_and(|m| m.items.first().is_some_and(|item| item.label == "enabled")));
+        draw(cx, "json-completion");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text.contains(r#""enabled": true"#)));
+        key(cx, "escape");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("format"), w, cx))
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text.contains("\n    \"enabled\": true")));
+        key(cx, "cmd-shift-o");
+        wait_for!(|app: &Workbench, _: &App| matches!(
+            app.picker,
+            Some(Picker::DocumentSymbols { .. })
+        ) && app
+            .choices
+            .iter()
+            .any(|row| row.title == "enabled"));
+        draw(cx, "json-symbols");
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        eprintln!(
+            "Verified bundled JSON schema completion, formatting and symbol navigation without installed extensions."
         );
         return;
     }
