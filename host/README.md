@@ -149,6 +149,8 @@ Extensions with the `debugVisualization` proposal can contribute [debug visualiz
 
 [Notebook kernels](src/notebook-kernels.mjs) track controller affinity per document. The toolbar shows discovery and execution state, offers kernel sources and interrupt actions, and opens a variable picker for controllers with a variable provider. Changing a provider or closing the notebook cancels stale picker requests.
 
+The `workspaceTrust` proposal checks [local resource trust](src/workspace-trust.mjs) against approved workspace roots and the workspace file. Requests for other existing files and directories use a native confirmation. Approval lasts for the current host session. These responses communicate trust to extensions. They do not sandbox extension code or grant workspace trust in Restricted Mode.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

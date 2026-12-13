@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.254.0
+
+Scope resource trust to the opened workspace and explicit session grants. Check canonical file identities before approval, notify extensions about new grants and reject changed targets.
+
 ## 0.253.0
 
 Publish primary workspace folder locations on demand for single-folder and named multi-root projects, preserving folder identity and root labels.

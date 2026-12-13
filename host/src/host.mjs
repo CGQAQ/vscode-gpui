@@ -35,6 +35,7 @@ import { setup } from './extensions.mjs';
 import { createExtensionRuntime } from './extension-runtime.mjs';
 import { createLocalization } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
+import { workspaceTrust } from './workspace-trust.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { workspaceEncodings } from './workspace-encodings.mjs';
 import { createDocuments, filePath } from './documents.mjs';
@@ -515,8 +516,7 @@ const services = {
     },
     ...workspaceEncodings({ init, docs, configuration }),
     ...workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report }),
-    $isResourceTrusted: () => true,
-    $requestWorkspaceTrust: () => true,
+    ...await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage }),
     $resolveProxy: () => undefined,
     $loadCertificates: () => [],
   },
