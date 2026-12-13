@@ -966,7 +966,10 @@ impl Workbench {
                     self.command(&Cmd(centered::TOGGLE), window, cx);
                     self.reply(request_id, true, Value::Null);
                 } else {
-                    self.reply(request_id, false, json!("Unknown layout command."));
+                    match self.zen_command(&id, window, cx) {
+                        Ok(()) => self.reply(request_id, true, Value::Null),
+                        Err(e) => self.reply(request_id, false, json!(format!("{e:#}"))),
+                    }
                 }
             }
             Event::RenderWhitespace { request_id, id } => match self.set_whitespace(&id, cx) {

@@ -375,7 +375,7 @@ impl Workbench {
     fn activities(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let mut rail = col()
-            .w(px(48.))
+            .w(px(self.activity_width()))
             .flex_shrink_0()
             .border_r_1()
             .bg(rgb(colors.activity))
@@ -1153,27 +1153,43 @@ impl Workbench {
         }
     }
 
-    fn tabs_view(&self, group: usize, width: f32, focus: u16, cx: &mut Context<Self>) -> Div {
+    fn tabs_view(
+        &self,
+        group: usize,
+        width: f32,
+        focus: u16,
+        single: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let colors = theme::palette(cx);
         let mut tabs = row()
             .id(("tabs", group))
-            .track_scroll(self.groups.scroll(group))
             .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
                 app.drop_tab(drag, group, app.groups.indices(group).len(), w, cx);
             }))
             .h_full()
             .flex_1()
             .min_w_0()
-            .overflow_x_scroll();
+            .when(single, |s| s.overflow_hidden())
+            .when(!single, |s| {
+                s.track_scroll(self.groups.scroll(group))
+                    .overflow_x_scroll()
+            });
         let focused = self.groups.focused() == group;
         let mut counts = std::collections::HashMap::new();
-        for &ix in self.groups.indices(group) {
-            let tab = &self.tabs[ix];
-            if tab.path().is_some() {
-                *counts.entry(tab.title()).or_insert(0) += 1;
+        if !single {
+            for &ix in self.groups.indices(group) {
+                let tab = &self.tabs[ix];
+                if tab.path().is_some() {
+                    *counts.entry(tab.title()).or_insert(0) += 1;
+                }
             }
         }
         for (slot, &ix) in self.groups.indices(group).iter().enumerate() {
+            let active = self.groups.selected(group) == Some(ix);
+            if single && !active {
+                continue;
+            }
             let tab = &self.tabs[ix];
             let pinned = slot < self.groups.pinned_count(group);
             let subtitle = tab
@@ -1182,7 +1198,6 @@ impl Workbench {
                 .and_then(Path::parent)
                 .map(|path| self.workspace.project.relative(path))
                 .filter(|p| !p.as_os_str().is_empty());
-            let active = self.groups.selected(group) == Some(ix);
             let glyph = self.tab_icon(tab, cx);
             let dirty = tab.dirty();
             tabs = tabs.child(
@@ -1191,21 +1206,28 @@ impl Workbench {
                     .group("editor-tab")
                     .relative()
                     .h_full()
-                    .flex_shrink_0()
+                    .when(single, |s| s.flex_1().min_w_0().overflow_hidden())
+                    .when(!single, |s| {
+                        s.flex_shrink_0()
+                            .border_r_1()
+                            .border_color(rgb(colors.border))
+                    })
                     .pl(px(10.))
                     .pr(px(5.))
                     .gap(px(6.))
                     .cursor_pointer()
                     .text_size(px(13.))
-                    .text_color(rgb(if active { colors.tab_text } else { colors.dim }))
+                    .text_color(rgb(if active && (!single || focused) {
+                        colors.tab_text
+                    } else {
+                        colors.dim
+                    }))
                     .bg(rgb(if active {
                         colors.tab
                     } else {
                         colors.inactive_tab
                     }))
-                    .border_r_1()
-                    .border_color(rgb(colors.border))
-                    .when(active, |s| {
+                    .when(active && !single, |s| {
                         s.child(
                             div()
                                 .absolute()
@@ -1224,7 +1246,19 @@ impl Workbench {
                     .child(glyph)
                     .child(
                         div()
-                            .max_w(px(240.))
+                            .id(("tab-label", ix))
+                            .when(!single, |s| s.max_w(px(240.)))
+                            .when(single, |s| {
+                                s.min_w_0().on_click(cx.listener(
+                                    move |app, event: &gpui::ClickEvent, w, cx| {
+                                        if event.click_count() == 1 {
+                                            cx.stop_propagation();
+                                            app.activate(ix, true, w, cx);
+                                            app.quick_open("", w, cx);
+                                        }
+                                    },
+                                ))
+                            })
                             .when(self.groups.preview(group) == Some(ix), |s| s.italic())
                             .truncate()
                             .child(tab.title().to_owned()),
@@ -1242,10 +1276,12 @@ impl Workbench {
                                 .child(path.to_string_lossy().into_owned()),
                         )
                     })
+                    .when(single, |s| s.child(spacer()))
                     .child(
                         row()
                             .id(("close", ix))
                             .size(px(20.))
+                            .flex_shrink_0()
                             .justify_center()
                             .rounded(px(4.))
                             .when(!active && !dirty && !pinned, |s| {
@@ -1328,7 +1364,7 @@ impl Workbench {
         row()
             .h(px(35.))
             .flex_shrink_0()
-            .bg(rgb(colors.chrome))
+            .bg(rgb(if single { colors.tab } else { colors.chrome }))
             .child(tabs)
             .child(
                 tools.child(
@@ -1356,7 +1392,7 @@ impl Workbench {
         } else {
             0.
         };
-        let left = 48.
+        let left = self.activity_width()
             + if self.sidebar_visible {
                 self.sidebar_width
             } else {
@@ -1370,7 +1406,7 @@ impl Workbench {
         let size = window.viewport_size();
         let extent = [
             f32::from(size.width) - left - right,
-            f32::from(size.height) - 35. - 22. - panel,
+            f32::from(size.height) - 35. - self.status_height() - panel,
         ];
         let content = |x, width, cx: &mut Context<Self>| {
             if !self.groups.split() {
@@ -1560,6 +1596,7 @@ impl Workbench {
 
     fn group_view(&self, group: usize, width: f32, focus: u16, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
+        let tabs = self.zen_tabs();
         let mut area = col()
             .flex_1()
             .min_h_0()
@@ -1579,40 +1616,46 @@ impl Workbench {
                     .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
                         app.drop_tab(drag, group, 0, w, cx);
                     }))
-                    .child(
-                        row()
-                            .h(px(35.))
-                            .bg(rgb(colors.chrome))
-                            .px(px(5.))
-                            .child(spacer())
-                            .child(
-                                tool_button(("empty-new", group), "New Text File", cx)
-                                    .child(icon(
-                                        self.product_icons.get("add", icons::ADD),
-                                        16.,
-                                        colors.text,
-                                    ))
-                                    .on_click(cx.listener(move |app, _, w, cx| {
-                                        app.new_in_group(group, w, cx)
-                                    })),
-                            )
-                            .child(
-                                tool_button(("empty-close", group), "Close Editor Group", cx)
-                                    .child(icon(
-                                        self.product_icons.get("close", icons::CLOSE),
-                                        16.,
-                                        colors.text,
-                                    ))
-                                    .on_click(cx.listener(move |app, _, _, cx| {
-                                        app.close_empty_group(group, cx)
-                                    })),
-                            ),
-                    ),
+                    .when(tabs != "none", |s| {
+                        s.child(
+                            row()
+                                .h(px(35.))
+                                .bg(rgb(colors.chrome))
+                                .px(px(5.))
+                                .child(spacer())
+                                .child(
+                                    tool_button(("empty-new", group), "New Text File", cx)
+                                        .child(icon(
+                                            self.product_icons.get("add", icons::ADD),
+                                            16.,
+                                            colors.text,
+                                        ))
+                                        .on_click(cx.listener(move |app, _, w, cx| {
+                                            app.new_in_group(group, w, cx)
+                                        })),
+                                )
+                                .child(
+                                    tool_button(("empty-close", group), "Close Editor Group", cx)
+                                        .child(icon(
+                                            self.product_icons.get("close", icons::CLOSE),
+                                            16.,
+                                            colors.text,
+                                        ))
+                                        .on_click(cx.listener(move |app, _, _, cx| {
+                                            app.close_empty_group(group, cx)
+                                        })),
+                                ),
+                        )
+                    }),
             );
         };
-        area = area.child(self.tabs_view(group, width, focus, cx));
+        if tabs != "none" {
+            area = area.child(self.tabs_view(group, width, focus, tabs == "single", cx));
+        }
         match tab {
-            Tab::Diff(editor, _) => area.child(editor.render(cx)),
+            Tab::Diff(editor, _) => {
+                area.child(editor.render(self.zen_option("hideLineNumbers"), cx))
+            }
             Tab::Virtual(doc) => area
                 .child(
                     row()
@@ -2303,7 +2346,7 @@ impl Workbench {
                 .to_string()
         };
         let mut status = row()
-            .h(px(22.))
+            .h(px(self.status_height()))
             .flex_shrink_0()
             .text_size(px(12.))
             .gap(px(13.))
@@ -2873,11 +2916,13 @@ impl Render for Workbench {
         self.sync_timeline_context(window);
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
-        let minimum = (57. + self.groups.layout.minimum()[1]).max(215.);
+        let activity_width = self.activity_width();
+        let status_height = self.status_height();
+        let minimum = 35. + status_height + self.groups.layout.minimum()[1].max(158.);
         self.bottom_height = self
             .bottom_height
             .min((f32::from(size.height) - minimum).max(95.));
-        let available = f32::from(size.width) - 48.;
+        let available = f32::from(size.width) - activity_width;
         let right_min = if self.secondary.visible { 260. } else { 0. };
         self.sidebar_width = self
             .sidebar_width
@@ -2981,12 +3026,14 @@ impl Render for Workbench {
                             ));
                         }
                         Resize::Primary => {
-                            this.sidebar_width = (f32::from(e.position.x) - 48.).max(155.)
+                            this.sidebar_width =
+                                (f32::from(e.position.x) - this.activity_width()).max(155.)
                         }
                         Resize::Bottom => {
                             this.bottom_height =
-                                (f32::from(window.viewport_size().height - e.position.y) - 22.)
-                                    .max(95.)
+                                (f32::from(window.viewport_size().height - e.position.y)
+                                    - this.status_height())
+                                .max(95.)
                         }
                         Resize::Divider {
                             gap,
@@ -3022,7 +3069,7 @@ impl Render for Workbench {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .child(self.activities(cx))
+                    .when(activity_width > 0., |s| s.child(self.activities(cx)))
                     .when(self.sidebar_visible, |s| s.child(self.sidebar(cx)))
                     .child(
                         col()
@@ -3036,7 +3083,7 @@ impl Render for Workbench {
                         s.child(self.secondary_sidebar(cx))
                     }),
             )
-            .child(self.status_bar(cx))
+            .when(status_height > 0., |s| s.child(self.status_bar(cx)))
             .when(self.debug_toolbar_location() == Toolbar::Floating, |s| {
                 s.child(self.debug_toolbar(
                     Toolbar::Floating,
@@ -3050,7 +3097,7 @@ impl Render for Workbench {
                     row()
                         .id("toast")
                         .absolute()
-                        .bottom(px(33.))
+                        .bottom(px(status_height + 11.))
                         .right(px(12.))
                         .w(px(380.))
                         .gap(px(10.))

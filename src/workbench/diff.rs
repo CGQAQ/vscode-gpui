@@ -99,13 +99,13 @@ impl DiffEditor {
         self.state.navigate(next);
     }
 
-    pub(super) fn render(&self, cx: &mut Context<Workbench>) -> Div {
+    pub(super) fn render(&self, hide_line_numbers: bool, cx: &mut Context<Workbench>) -> Div {
         let colors = theme::palette(cx);
         let state = &self.state;
         let model = &state.model;
         let layout = state.layout();
         let key = Rc::as_ptr(state) as usize;
-        let style = Style {
+        let mut style = Style {
             colors,
             layout,
             x: state.horizontal.get(),
@@ -118,10 +118,15 @@ impl DiffEditor {
             } else {
                 0xb42318
             },
-            gutter: px(
-                12. + 8. * (model.old.len().max(model.new.len()).max(100).ilog10() + 1) as f32
-            ),
+            gutter: if hide_line_numbers {
+                px(0.)
+            } else {
+                px(12. + 8. * (model.old.len().max(model.new.len()).max(100).ilog10() + 1) as f32)
+            },
         };
+        // Changing the gutter can expose more text without resizing the list.
+        style.x = style.x.min(style.max_x(state));
+        state.horizontal.set(style.x);
         let mut header = row()
             .h(px(30.))
             .flex_shrink_0()
@@ -370,6 +375,9 @@ impl Style {
     }
 
     fn number(&self, number: Option<usize>) -> Div {
+        if self.gutter == px(0.) {
+            return div();
+        }
         div()
             .w(self.gutter)
             .flex_shrink_0()

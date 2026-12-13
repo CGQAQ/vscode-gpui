@@ -354,6 +354,7 @@ fn main() -> Result<()> {
                         "Toggle Centered Layout",
                         "workbench.action.toggleCenteredLayout",
                     ),
+                    item("Toggle Zen Mode", "workbench.action.toggleZenMode"),
                     item("Word Wrap", "wrap"),
                     MenuItem::submenu(Menu::new("Render Whitespace").items([
                         item("None", "editor.action.renderWhitespace.none"),

@@ -350,6 +350,14 @@ Click **Spaces** or **Tab Size** in the status bar to change how the current fil
 
 The editor detects indentation when opening a file. Set `editor.detectIndentation` to false to use your configured defaults. **Detect Indentation from Content** runs detection again on the current buffer.
 
+## Write in Zen Mode
+
+Choose **View → Toggle Zen Mode**, or press **⌘K** then **Z** on macOS or **Ctrl+K** then **Z** on Windows. Use the same command to return, or press **Escape** twice in the text editor. The first Escape dismisses open pickers and notifications before the exit shortcut takes effect.
+
+Zen Mode hides the sidebars and bottom panel and focuses the editor. By default it centers the editor, enters fullscreen, hides both bars and line numbers, and sends non-error notifications to Output. Prompts and errors still appear. Exiting restores the previous layout and leaves a window that was already fullscreen in fullscreen.
+
+Search Settings for **Zen Mode** to change these options. Choose multiple tabs, just the active tab in each group, or no tabs. Turn off **Zen Mode · Full Screen** to stay in a window, or **Zen Mode · Restore** to start outside Zen Mode next time.
+
 ## Center the editor
 
 Choose **View → Toggle Centered Layout** to give your editor margins. Drag either edge to resize both sides, hold **Option** on macOS or **Alt** on Windows to adjust one side, and double-click an edge to reset. The workspace remembers the layout and sizing. Sidebars and the bottom panel keep their own sizes.

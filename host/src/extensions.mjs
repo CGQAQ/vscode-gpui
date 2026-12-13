@@ -258,6 +258,14 @@ export function setup(workspace, roots, report) {
   defaults['workbench.productIconTheme'] = 'Default';
   defaults['workbench.editor.centeredLayoutAutoResize'] = true;
   defaults['workbench.editor.centeredLayoutFixedWidth'] = false;
+  defaults['zenMode.fullScreen'] = true;
+  defaults['zenMode.centerLayout'] = true;
+  defaults['zenMode.showTabs'] = 'multiple';
+  defaults['zenMode.hideStatusBar'] = true;
+  defaults['zenMode.hideActivityBar'] = true;
+  defaults['zenMode.hideLineNumbers'] = true;
+  defaults['zenMode.restore'] = true;
+  defaults['zenMode.silentNotifications'] = true;
   defaults['editor.comments.insertSpace'] = true;
   defaults['editor.comments.ignoreEmptyLines'] = true;
   defaults['editor.detectIndentation'] = true;

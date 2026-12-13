@@ -400,6 +400,9 @@ impl Workbench {
             Picker::Commands => {
                 let diff = matches!(self.tabs.get(self.active), Some(Tab::Diff(..)));
                 for (i, (id, title, key)) in COMMANDS.iter().enumerate() {
+                    if zen::command(id) && *id != zen::TOGGLE && !self.zen_active() {
+                        continue;
+                    }
                     if let Some(action) = hierarchy::command(id)
                         && !self
                             .hierarchy
@@ -853,9 +856,14 @@ impl Workbench {
                 .update(cx, |input, cx| input.clean(window, cx));
         } else if key == "escape" && self.toast.is_some() {
             self.toast = None
+        } else if self.zen_escape(event, window, cx) {
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
         } else {
             return;
         }
+        self.zen.escape = None;
         window.prevent_default();
         cx.stop_propagation();
         cx.notify();

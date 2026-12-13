@@ -103,6 +103,8 @@ struct Snapshot {
     primary_width: f32,
     #[serde(default)]
     centered: centered::Mode,
+    #[serde(default)]
+    zen: bool,
     secondary_width: f32,
     panel_height: f32,
     wrap: bool,
@@ -376,9 +378,16 @@ impl Workbench {
                 .iter()
                 .map(|watch| watch.name.clone())
                 .collect(),
-            sidebar: self.sidebar_visible,
+            sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
             primary_width: self.sidebar_width,
-            centered: self.centered,
+            centered: centered::Mode {
+                enabled: self
+                    .zen
+                    .before
+                    .map_or(self.centered.enabled, |s| s.centered),
+                ..self.centered
+            },
+            zen: self.zen_option("restore"),
             secondary_width: self.secondary.width,
             panel_height: self.bottom_height,
             wrap: self.wrap,
@@ -538,7 +547,11 @@ impl Workbench {
             }
         };
         if let Some(previous) = previous {
+            let zen = previous.zen && self.settings.get("zenMode.restore", "") != false;
             self.restore_session(previous, w, cx);
+            if zen {
+                self.set_zen(true, w, cx);
+            }
         }
         let store = Arc::new(store);
         self.session = Some(store.clone());
@@ -687,6 +700,15 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         .unwrap()
         .join("session-test");
     fs::create_dir(&root).unwrap();
+    let zen_test = std::env::var_os("CODE_GPUI_ZEN_PROBE").is_some();
+    if zen_test {
+        fs::create_dir(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/settings.json"),
+            r#"{"zenMode.fullScreen":false}"#,
+        )
+        .unwrap();
+    }
     let closed = root.join("closed.txt");
     fs::write(&closed, "restore from disk").unwrap();
     let file = root.join("session.txt");
@@ -741,6 +763,12 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             app.changed(ix, w, cx);
         }
         app.change_eol(0, false, w, cx);
+        if zen_test {
+            assert_eq!(app.settings.get("zenMode.fullScreen", ""), false);
+            app.set_zen(true, w, cx);
+            assert!(app.snapshot_session(false).zen);
+            assert!(app.snapshot_session(false).sidebar);
+        }
         app.finish_session(false).unwrap();
         app.session.take();
     });
@@ -748,6 +776,13 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     fs::write(&file, "external").unwrap();
     let second = cx.new(|cx| Workbench::new(launch(), w, cx));
     second.update(cx, |app, cx| {
+        if zen_test {
+            assert!(app.zen_active() && !app.sidebar_visible);
+            app.set_preference(true, "zenMode.restore", json!(false), cx);
+            assert!(!app.snapshot_session(false).zen);
+            app.set_zen(false, w, cx);
+            assert!(app.sidebar_visible && app.centered.enabled);
+        }
         assert!(app.groups.len() == 3 && app.active == 2);
         assert_eq!(app.tabs[2].doc().unwrap().text.as_ref(), "third draft");
         let groups::Layout::Split { children, .. } = &app.groups.layout else {
@@ -968,6 +1003,7 @@ mod tests {
             sidebar: true,
             primary_width: 280.,
             centered: Default::default(),
+            zen: false,
             secondary_width: 390.,
             panel_height: 100.,
             wrap: true,

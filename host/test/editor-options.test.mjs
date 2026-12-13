@@ -63,6 +63,42 @@ test('extensions discover centered layout, read its settings and await the nativ
   await h.stop();
 });
 
+test('extensions read Zen Mode settings and await its layout and tab commands', async t => {
+  const h = await run(t, project(t), async () => {
+    const settings = () => v.workspace.getConfiguration('zenMode');
+    const defaults = v.workspace.getConfiguration().get('zenMode');
+    await settings().update('hideLineNumbers', false);
+    await settings().update('showTabs', 'single');
+    const configured = [settings().get('hideLineNumbers'), settings().get('showTabs')];
+    const commands = (await v.commands.getCommands(true)).filter(id =>
+      id.startsWith('workbench.action.zen') || id === 'workbench.action.exitZenMode' || id === 'workbench.action.toggleZenMode').sort();
+    await v.window.showInformationMessage(JSON.stringify({ defaults, configured, commands }));
+    const results = [];
+    for (const id of commands) {
+      try { results.push((await v.commands.executeCommand(id)) === undefined); }
+      catch (error) { results.push(error.message); }
+    }
+    await v.window.showInformationMessage(JSON.stringify(results));
+  });
+  const defaults = {
+    fullScreen: true, centerLayout: true, showTabs: 'multiple', hideStatusBar: true,
+    hideActivityBar: true, hideLineNumbers: true, restore: true, silentNotifications: true,
+  };
+  const commands = [
+    'workbench.action.exitZenMode', 'workbench.action.toggleZenMode', 'workbench.action.zenHideEditorTabs',
+    'workbench.action.zenShowEditorTab', 'workbench.action.zenShowMultipleEditorTabs',
+  ];
+  assert.deepEqual(await h.message(), { defaults, configured: [false, 'single'], commands });
+  for (const id of commands) {
+    const request = await h.next('layoutCommand');
+    assert.equal(request.id, id);
+    if (id === 'workbench.action.zenHideEditorTabs') h.result(request, 'Settings are read-only', false);
+    else h.result(request, null);
+  }
+  assert.deepEqual(await h.message(), [true, true, 'Settings are read-only', true, true]);
+  await h.stop();
+});
+
 test('whitespace commands await native settings writes and propagate failed updates', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('editor');

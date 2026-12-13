@@ -113,12 +113,18 @@ impl Contributions {
         let owner = cx.weak_entity();
         let handle = window.window_handle();
         let subscription = cx.intercept_keystrokes(move |event, window, cx| {
-            if window.window_handle() != handle
-                || event.input_preference == gpui::InputPreference::CharacterInput
-            {
+            if window.window_handle() != handle {
                 return;
             }
             let _ = owner.update(cx, |wb, cx| {
+                // Text input (including IME input) breaks an Escape sequence
+                // even though it bypasses command and extension keybindings.
+                if event.keystroke.key != "escape" {
+                    wb.zen.escape = None;
+                }
+                if event.input_preference == gpui::InputPreference::CharacterInput {
+                    return;
+                }
                 if wb.chat_key(&event.keystroke, window, cx)
                     || wb.console_key(&event.keystroke, window, cx)
                     // Tab accepts a visible suggestion or advances a snippet
@@ -131,6 +137,7 @@ impl Contributions {
                     || wb.console_cycle_key(&event.keystroke, window, cx)
                     || wb.terminal_key(&event.keystroke, window, cx)
                 {
+                    wb.zen.escape = None;
                     window.prevent_default();
                     cx.stop_propagation();
                 }

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.210.0
+
+Add Zen Mode with restorable sidebars, panels, centering and native fullscreen ownership. Change tabs, line numbers, bars and notification visibility while editing, exit with two Escapes and run the layout commands from extensions.
+
 ## 0.209.0
 
 Toggle Centered Layout from View, the Command Palette or extensions. Drag either margin, hold Alt to move one side or double-click to reset. Save sizing with the workspace and automatically reclaim space for editor columns and side-by-side diffs.

@@ -568,7 +568,13 @@ impl Workbench {
     pub(super) fn chat_view(&self, cx: &mut Context<Self>) -> Div {
         let c = theme::palette(cx);
         let chat = &self.chat;
+        let composer = !chat.models.is_empty() || !chat.current.turns.is_empty();
+        // open_chat focuses this handle even while no input is mounted.
+        // Keep the workbench key path live until the composer takes over.
         let mut body = col()
+            .when(!composer, |body| {
+                body.track_focus(&chat.input.focus_handle(cx))
+            })
             .size_full()
             .text_size(px(13.))
             .text_color(rgb(c.sidebar_text));
@@ -671,9 +677,6 @@ impl Workbench {
             )
         })
         .when_some(chat.menu, |s, menu| s.child(self.chat_choices(menu, cx)))
-        .when(
-            !chat.models.is_empty() || !chat.current.turns.is_empty(),
-            |s| s.child(self.chat_composer(cx)),
-        )
+        .when(composer, |s| s.child(self.chat_composer(cx)))
     }
 }

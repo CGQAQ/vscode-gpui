@@ -342,7 +342,7 @@ impl Workbench {
                 .toolbar_position
                 .unwrap_or(((width - bar_width) / 2., 36.));
             let x = x.clamp(0., (width - bar_width).max(0.));
-            let y = y.clamp(0., (height - 55.).max(0.));
+            let y = y.clamp(0., (height - self.status_height() - 33.).max(0.));
             bar = bar
                 .absolute()
                 .top(px(y))

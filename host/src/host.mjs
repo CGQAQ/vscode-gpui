@@ -213,7 +213,10 @@ const editorPickers = new Set([
   'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup',
 ]);
 const editorZoom = new Set(['editor.action.fontZoomIn', 'editor.action.fontZoomOut', 'editor.action.fontZoomReset']);
-const layoutCommands = new Set(['workbench.action.toggleCenteredLayout']);
+const layoutCommands = new Set([
+  'workbench.action.toggleCenteredLayout', 'workbench.action.toggleZenMode', 'workbench.action.exitZenMode',
+  'workbench.action.zenHideEditorTabs', 'workbench.action.zenShowEditorTab', 'workbench.action.zenShowMultipleEditorTabs',
+]);
 const whitespaceCommands = new Set([
   'editor.action.toggleRenderWhitespace',
   ...['none', 'boundary', 'selection', 'trailing', 'all'].map(mode => 'editor.action.renderWhitespace.' + mode),

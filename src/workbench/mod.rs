@@ -7,6 +7,7 @@ mod custom;
 mod debug;
 #[cfg(feature = "smoke")]
 mod debug_smoke;
+mod zen;
 pub(crate) use debug::EditorAssets;
 mod blame;
 pub(crate) mod decorations;
@@ -564,6 +565,15 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
     ("panel", "View: Toggle Panel", "cmd-j"),
     (centered::TOGGLE, "View: Toggle Centered Layout", ""),
+    (zen::TOGGLE, "View: Toggle Zen Mode", "cmd-k z"),
+    (zen::EXIT, "View: Exit Zen Mode", ""),
+    (zen::HIDE, "View: Hide Editor Tabs in Zen Mode", ""),
+    (zen::SINGLE, "View: Show Single Editor Tab in Zen Mode", ""),
+    (
+        zen::MULTIPLE,
+        "View: Show Multiple Editor Tabs in Zen Mode",
+        "",
+    ),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
     (
         "editor.action.toggleRenderWhitespace",
@@ -1035,6 +1045,7 @@ pub struct Workbench {
     sidebar_visible: bool,
     sidebar_width: f32,
     centered: centered::Mode,
+    zen: zen::State,
     expanded: bool,
     bottom: Bottom,
     bottom_visible: bool,
@@ -1173,6 +1184,7 @@ impl Workbench {
             sidebar_visible: true,
             sidebar_width: 252.,
             centered: Default::default(),
+            zen: Default::default(),
             expanded: true,
             bottom: Bottom::Terminal,
             bottom_visible: false,
@@ -1268,6 +1280,7 @@ impl Workbench {
                 ),
             }
         }
+        Self::observe_zen(window, cx);
         this.start_session(window, cx);
         this.record_recent(recent::Entry::project(&this.workspace.project), cx);
         if this.trust.trusted
@@ -1312,6 +1325,10 @@ impl Workbench {
     fn message(&mut self, level: &str, text: impl Into<String>, cx: &mut Context<Self>) {
         let text = text.into();
         self.log(text.clone());
+        if level != "error" && self.zen_option("silentNotifications") {
+            cx.notify();
+            return;
+        }
         self.toast = Some((level.to_string(), text));
         self.toast_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(6)).await;
@@ -1618,6 +1635,11 @@ impl Workbench {
                         format!("Could not change whitespace rendering. {error:#}"),
                         cx,
                     );
+                }
+            }
+            id if zen::command(id) => {
+                if let Err(e) = self.zen_command(id, window, cx) {
+                    self.message("error", format!("Could not change Zen Mode. {e:#}"), cx);
                 }
             }
             centered::TOGGLE => {

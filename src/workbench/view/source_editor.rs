@@ -31,9 +31,13 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let metrics = self.metrics(path, language);
-        let mode = local
-            .map(|doc| doc.line_numbers)
-            .unwrap_or_else(|| self.settings.line_numbers(path, language));
+        let mode = if self.zen_option("hideLineNumbers") {
+            LineNumbers::Off
+        } else {
+            local
+                .map(|doc| doc.line_numbers)
+                .unwrap_or_else(|| self.settings.line_numbers(path, language))
+        };
         let folding =
             local.is_none() || self.settings.at(path, "editor.folding", language) != false;
         let colors = theme::palette(cx);
