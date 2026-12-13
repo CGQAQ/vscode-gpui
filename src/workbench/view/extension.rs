@@ -212,6 +212,7 @@ impl Workbench {
             .secondary
             .views
             .iter()
+            .chain(self.view_locations.promoted())
             .find(|v| v.extension_id.eq_ignore_ascii_case(&item.id))
         {
             let id = view.view_id.clone();

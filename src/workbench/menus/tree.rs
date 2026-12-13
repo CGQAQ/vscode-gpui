@@ -42,15 +42,11 @@ impl TreeTarget {
 }
 
 impl Workbench {
-    fn current_tree(&self) -> Option<&host::Tree> {
-        let Sidebar::Tree(ix) = self.sidebar else {
-            return None;
-        };
-        self.sidebar_visible.then_some(&self.trees.get(ix)?.0)
-    }
-
     pub(in crate::workbench) fn tree_menu(&self, target: &TreeTarget) -> NativeMenu {
-        let Some((actions, _)) = self.current_tree().and_then(|tree| target.resolve(tree)) else {
+        let Some((actions, _)) = self
+            .visible_tree(&target.id)
+            .and_then(|tree| target.resolve(tree))
+        else {
             return NativeMenu::new();
         };
         Contributions::build_menu(&actions.context, 1, &|item, id| {
@@ -73,7 +69,7 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
-        let Some(tree) = self.current_tree() else {
+        let Some(tree) = self.visible_tree(&action.target.id) else {
             return;
         };
         if let Some((_, handle)) = action.target.resolve(tree) {

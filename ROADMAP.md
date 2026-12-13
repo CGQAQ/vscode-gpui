@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.309.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.310.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Move extension views between side bars, restore their positions and reset the layout.
+**Next up** · Load contributed TextMate grammars and injections. Verify removal and theme changes.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.309.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.310.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Side bar layout** — Move extension views between side bars, restore their positions and reset the layout.
-2. **Language grammars** — Load contributed TextMate grammars and injections. Verify removal and theme changes.
-3. **Merge decisions** — Keep or delete a conflicted file and choose an executable mode separately from its contents.
+1. **Language grammars** — Load contributed TextMate grammars and injections. Verify removal and theme changes.
+2. **Merge decisions** — Keep or delete a conflicted file and choose an executable mode separately from its contents.
+3. **Extension versions** — Choose another release, review downgrades and retain the working installation if an update fails.
 
 ## Recent milestones
 
+- [x] **0.310** · [Move extension trees and webviews](README.md#move-an-extension-view) between side bars, retain the live view and restore the workspace layout on reopen.
 - [x] **0.309** · [Filter coverage by test](README.md#filter-coverage-by-test) for a run or the active file. Show the selected test’s statement hits and restore aggregate coverage with **All Tests**.
 - [x] **0.308** · [Merge three local files](README.md#merge-files-from-the-shell) into a reviewed result. Return success to `--wait` only after writing the result and leave the Git index alone.
 - [x] **0.307** · [Move a live terminal](README.md#use-a-terminal-in-an-editor) between the editor and panel, open a shell beside the current group and preserve input and scrollback.
@@ -143,7 +144,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 | Area | Work remaining | How to verify |
 | --- | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | Move views and panels, detach editors, persist layouts and reset them. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
+| [Layout and windows](src/workbench/view.rs) | Move built-in views and panels, detach editors and restore window layouts. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
 | [Editor and navigation](src/workbench) | Check Sticky Scroll and the minimap with diagnostics and edits on both desktops. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Verify transfers, excludes and replacement previews on Windows. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Broaden merge support to delete, rename and file-mode conflicts. Verify SSH and HTTPS transfers. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |

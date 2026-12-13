@@ -23,6 +23,7 @@ pub(super) enum Picker {
     Indent(indentation::Menu),
     TerminalFolder(terminals::Destination),
     TerminalProfile(Box<terminals::profiles::Menu>),
+    ViewLocation(Box<view_locations::Menu>),
     DebugConsoles(Vec<(String, String, String)>),
     TaskRuns(tasks::Menu),
     TaskConfig(Box<tasks::Config>),
@@ -103,6 +104,7 @@ impl Picker {
             Self::Indent(menu) => menu.prompt(),
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalProfile(menu) => menu.prompt(),
+            Self::ViewLocation(menu) => menu.prompt(),
             Self::TerminalFolder(_) => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
             Self::TaskRuns(menu) => menu.prompt(),
@@ -445,6 +447,7 @@ impl Workbench {
                 }
             }
             Picker::TerminalProfile(menu) => menu.choices(add),
+            Picker::ViewLocation(menu) => menu.choices(add),
             Picker::TerminalFolder(_) => {
                 let project = &self.workspace.project;
                 for i in terminals::shell_folders(project, self.active_path()) {
@@ -802,6 +805,7 @@ impl Workbench {
                 }
             }
             Picker::TerminalProfile(menu) => menu.submit(item, self, window, cx),
+            Picker::ViewLocation(menu) => menu.submit(item, self, window, cx),
             Picker::TerminalFolder(destination) => {
                 if let Some(index) = item {
                     self.create_shell(index, destination, window, cx);

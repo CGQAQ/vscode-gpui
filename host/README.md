@@ -527,7 +527,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `selection` | `path, tabId?, anchor, activePosition` requests the native selection |
 | `pick` | `requestId, title?, placeholder?, initialValue?, items?, canPickMany?`. Return the selected numeric handle, an array of checked handles for a multi-select picker, or a string when items are absent. Cancel with `ok: false` |
 | `tree`, `treeMenus` | Tree snapshots include an array of selected handles in `selection`, a `token` and `actions` tables. Table zero belongs to the header. Each row’s `menu` selects its table. A menu update with the same token preserves the rows. |
-| `secondaryViews` | `views` lists available secondary webviews with `viewId, title, extensionId, actions?`. Each action has `id, title` and an optional `icon` containing a single Codicon character |
+| `secondaryViews` | `views` and `primary` list available extension views by default side, with `viewId, title, extensionId, tree?, actions?`. `declared` identifies contributions independently of visibility. Workspace placement is applied in the native client. |
 | `secondaryBar` | `visible?` sets visibility or toggles the secondary side bar when omitted |
 | `modalMessage` | `requestId, level, text, detail?, buttons`. Each button has `handle, label, isCloseAffordance`. Return its original handle or `ok: false` for dismissal. |
 | `clipboard`, `fileDialog` | `requestId, operation` asks for a clipboard read or write, or a native path selection |

@@ -410,7 +410,9 @@ pub struct Contribution {
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SecondaryView {
+pub struct ViewContribution {
+    #[serde(default)]
+    pub tree: bool,
     pub view_id: String,
     pub extension_id: String,
     pub title: String,
@@ -1212,7 +1214,14 @@ pub enum Event {
         saved_as: Option<String>,
     },
     SecondaryViews {
-        views: Vec<SecondaryView>,
+        views: Vec<ViewContribution>,
+        #[serde(default)]
+        primary: Vec<ViewContribution>,
+        #[serde(default)]
+        declared: Vec<String>,
+    },
+    ViewOpenFailed {
+        view_id: String,
     },
     SecondaryBar {
         visible: Option<bool>,

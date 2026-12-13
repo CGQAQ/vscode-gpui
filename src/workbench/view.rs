@@ -496,7 +496,11 @@ impl Workbench {
             .views
             .iter()
             .enumerate()
-            .filter(|(_, view)| view.secondary.is_none())
+            .filter(|(_, view)| {
+                view.view_id
+                    .as_deref()
+                    .is_some_and(|id| self.view_locations.in_primary(id))
+            })
             .map(|(ix, view)| {
                 (
                     Sidebar::Contributed(ix),
@@ -505,15 +509,20 @@ impl Workbench {
                     view.badge.as_ref().map(|badge| badge.value),
                 )
             });
-        let trees = self.trees.iter().enumerate().map(|(ix, (tree, _))| {
-            (
-                Sidebar::Tree(ix),
-                tree.title.clone(),
-                self.product_icons
-                    .get("folder-opened", icons::FOLDER_OPENED),
-                None,
-            )
-        });
+        let trees = self
+            .trees
+            .iter()
+            .enumerate()
+            .filter(|(_, (tree, _))| self.view_locations.in_primary(&tree.id))
+            .map(|(ix, (tree, _))| {
+                (
+                    Sidebar::Tree(ix),
+                    tree.title.clone(),
+                    self.product_icons
+                        .get("folder-opened", icons::FOLDER_OPENED),
+                    None,
+                )
+            });
         let hierarchy = self.hierarchy.as_ref().map(|view| {
             (
                 Sidebar::Hierarchy,
@@ -582,6 +591,35 @@ impl Workbench {
                     })),
             );
         }
+        // A moved contribution may not have a live provider yet after
+        // restarting the window. Keep its activity entry available on demand.
+        for view in self
+            .view_locations
+            .promoted()
+            .filter(|v| self.loaded_view(&v.view_id).is_none())
+        {
+            let id = view.view_id.clone();
+            let title = view.title.clone();
+            let glyph = if view.tree {
+                self.product_icons
+                    .get("folder-opened", icons::FOLDER_OPENED)
+            } else {
+                self.product_icons.get("preview", icons::PREVIEW)
+            };
+            rail = rail.child(
+                row()
+                    .id(SharedString::from(format!("moved-view-{id}")))
+                    .w_full()
+                    .h(px(48.))
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(icon(glyph, 24., colors.activity_dim))
+                    .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                    .on_click(
+                        cx.listener(move |app, _, w, cx| app.present_view(&id, false, w, cx)),
+                    ),
+            );
+        }
         rail.child(spacer()).child(
             row()
                 .id("manage")
@@ -626,6 +664,12 @@ impl Workbench {
         };
         col()
             .track_focus(&self.parts.primary)
+            .capture_any_mouse_down(cx.listener(|app, _, w, cx| {
+                app.note_view_focus(false);
+                if matches!(app.sidebar, Sidebar::Tree(_)) {
+                    w.focus(&app.parts.primary, cx);
+                }
+            }))
             .w(px(self.sidebar_width))
             .flex_shrink_0()
             .min_h_0()
@@ -654,6 +698,9 @@ impl Workbench {
                         )
                     })
                     .child(spacer())
+                    .when_some(self.view_id(self.sidebar), |s, id| {
+                        s.child(self.view_header_actions(id, false, cx))
+                    })
                     .map(|s| match self.sidebar {
                         Sidebar::Tree(ix) => {
                             s.children(self.tree_buttons(&self.trees[ix].0, None, cx))

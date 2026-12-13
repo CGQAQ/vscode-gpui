@@ -1,0 +1,178 @@
+//! Run in a disposable workspace with a local page and two tree providers.
+use super::*;
+use gpui::AsyncApp;
+
+pub(in crate::workbench) fn launch(root: &Path, file: &Path) -> Launch {
+    Launch::from_args([
+        root.to_owned().into_os_string(),
+        file.to_owned().into_os_string(),
+        "--extension".into(),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("host/test/move-views-fixture")
+            .into_os_string(),
+    ])
+    .unwrap()
+}
+
+async fn wait(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    target: &str,
+    condition: impl Fn(&Workbench) -> bool,
+) {
+    for _ in 0..240 {
+        if view.read_with(cx, |app, _| condition(app)) {
+            return;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(40))
+            .await;
+    }
+    panic!("Timed out waiting for {target}");
+}
+
+fn two_trees(app: &Workbench) -> bool {
+    app.view_id(app.sidebar) == Some("move.other")
+        && app.sidebar_visible
+        && app.secondary.visible
+        && app.secondary.selected.as_deref() == Some("move.tree")
+        && app.secondary_tree().is_some()
+        && app.trees.len() == 2
+        && app.trees.iter().all(|(tree, _)| !tree.rows.is_empty())
+}
+
+pub(in crate::workbench) async fn exercise(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+) {
+    let open = |cx: &mut AsyncApp, id: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+            .unwrap();
+    };
+    let select = |cx: &mut AsyncApp, title: &str| {
+        let steps = view.read_with(cx, |app, _| {
+            assert!(matches!(app.picker, Some(Picker::ViewLocation(_))));
+            app.choices
+                .iter()
+                .position(|item| item.title == title)
+                .expect(title)
+        });
+        for _ in 0..steps {
+            key(cx, "down");
+        }
+        key(cx, "enter");
+    };
+    let execute = |cx: &mut AsyncApp, id: &str| view.read_with(cx, |app, _| app.execute(id));
+    let has = |app: &Workbench, n| {
+        app.output
+            .iter()
+            .any(|line| line.contains(&format!("Page counter {n}")))
+    };
+
+    wait(view, cx, "view catalog", |app| {
+        app.view_locations.contribution("move.page").is_some()
+    })
+    .await;
+    execute(cx, "move.page.focus");
+    wait(view, cx, "ready webview", |app| has(app, 0)).await;
+    let handle = view.read_with(cx, |app, _| app.secondary_pane().unwrap().id.clone());
+    execute(cx, "move.mutate");
+    wait(view, cx, "first message", |app| has(app, 1)).await;
+
+    open(cx, MOVE);
+    select(cx, "Live Page");
+    key(cx, "escape");
+    view.read_with(cx, |app, _| {
+        assert!(app.secondary.visible && app.view_locations.moved.is_empty())
+    });
+    open(cx, MOVE);
+    select(cx, "Live Page");
+    select(cx, "Primary Side Bar");
+    draw(cx, "moved-webview-primary");
+    view.downgrade()
+        .update_in(cx, |app, _w, _cx| {
+            assert_eq!(app.view_id(app.sidebar), Some("move.page"));
+            assert!(!app.secondary.visible);
+            assert_eq!(app.views.len(), 1);
+            assert_eq!(app.views[0].id, handle);
+            #[cfg(any(target_os = "macos", windows))]
+            assert!(app.views[0].panel.focus_handle(_cx).is_focused(_w));
+        })
+        .unwrap();
+    execute(cx, "move.mutate");
+    wait(view, cx, "retained webview state", |app| has(app, 2)).await;
+    open(cx, FOCUSED);
+    select(cx, "Secondary Side Bar");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.secondary_pane().unwrap().id, handle)
+    });
+    execute(cx, "move.mutate");
+    wait(view, cx, "returned webview state", |app| has(app, 3)).await;
+
+    execute(cx, "move.tree.focus");
+    wait(view, cx, "primary tree", |app| {
+        app.view_id(app.sidebar) == Some("move.tree")
+    })
+    .await;
+    open(cx, MOVE);
+    select(cx, "Files");
+    select(cx, "Secondary Side Bar");
+    view.downgrade()
+        .update_in(cx, |app, w, _| {
+            assert!(app.parts.secondary.is_focused(w));
+            assert_eq!(app.secondary.selected.as_deref(), Some("move.tree"));
+        })
+        .unwrap();
+    execute(cx, "move.other.focus");
+    wait(view, cx, "both visible trees", two_trees).await;
+    draw(cx, "moved-trees");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let tree = app.visible_tree("move.tree").unwrap();
+            let action = menus::TreeCommand {
+                target: menus::TreeTarget::new(tree, None),
+                id: "move.treeAction".into(),
+            };
+            app.run_tree_menu(&action, w, cx);
+        })
+        .unwrap();
+    wait(view, cx, "secondary title action", |app| {
+        app.output
+            .iter()
+            .any(|line| line.contains("Tree action true"))
+    })
+    .await;
+    let saved = view
+        .downgrade()
+        .update_in(cx, |app, w, cx| {
+            let saved = app.snapshot_views();
+            assert_eq!(saved.moved.len(), 1);
+            assert_eq!(saved.primary, saved.last);
+            assert!(app.start_host(w, cx));
+            saved
+        })
+        .unwrap();
+    wait(view, cx, "restored providers", two_trees).await;
+    view.read_with(cx, |app, _| assert_eq!(app.snapshot_views(), saved));
+    open(cx, RESET);
+    view.read_with(cx, |app, _| {
+        assert!(app.view_locations.moved.is_empty());
+        assert!(!app.secondary.visible);
+        assert_eq!(app.view_id(app.sidebar), Some("move.other"));
+        assert!(app.view_locations.in_primary("move.tree"));
+    });
+    open(cx, MOVE);
+    select(cx, "Files");
+    select(cx, "Secondary Side Bar");
+    execute(cx, "move.remove");
+    wait(view, cx, "disposed secondary tree", |app| {
+        app.loaded_view("move.tree").is_none() && !app.secondary.visible
+    })
+    .await;
+    println!(
+        "Verified keyboard view placement, webview state, simultaneous trees, restart, reset and disposal."
+    );
+}

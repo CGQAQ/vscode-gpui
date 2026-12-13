@@ -1,0 +1,35 @@
+{
+  "publisher": "fixture",
+  "name": "move-views",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "extension.cjs",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "move.left", "title": "Left" }],
+      "secondarySidebar": [{ "id": "move.right", "title": "Right" }]
+    },
+    "views": {
+      "move.left": [
+        { "id": "move.tree", "name": "Files" },
+        { "id": "move.other", "name": "Other" }
+      ],
+      "move.right": [
+        { "type": "webview", "id": "move.page", "name": "Live Page", "when": "!fixture.hidePage" },
+        { "id": "move.hidden", "name": "Hidden", "when": "fixture.hidePage" }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        { "command": "move.treeAction", "group": "navigation", "when": "view == move.tree" }
+      ]
+    },
+    "commands": [
+      { "command": "move.treeAction", "title": "Check side", "icon": "$(check)" },
+      { "command": "move.inspect", "title": "Inspect visibility" },
+      { "command": "move.hide", "title": "Hide page" },
+      { "command": "move.mutate", "title": "Update page" },
+      { "command": "move.remove", "title": "Dispose tree" }
+    ]
+  }
+}

@@ -123,6 +123,8 @@ struct Snapshot {
     centered: centered::Mode,
     #[serde(default)]
     zen: bool,
+    #[serde(default)]
+    view_locations: view_locations::Snapshot,
     secondary_width: f32,
     panel_height: f32,
     wrap: bool,
@@ -473,6 +475,7 @@ impl Workbench {
                 ..self.centered
             },
             zen: self.zen_option("restore"),
+            view_locations: self.snapshot_views(),
             secondary_width: self.secondary.width,
             panel_height: self.bottom_height,
             wrap: self.wrap,
@@ -548,6 +551,7 @@ impl Workbench {
         self.centered = state.centered;
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
+        self.restore_views(state.view_locations);
         self.bottom_height = state.panel_height.clamp(80., 1200.);
         // Older snapshots stored one divider. Build the full grid first so
         // files reopen in their original columns, including after empty ones.
@@ -1412,9 +1416,29 @@ mod tests {
             centered: Default::default(),
             zen: false,
             secondary_width: 390.,
+            view_locations: Default::default(),
             panel_height: 100.,
             wrap: true,
         }
+    }
+
+    #[test]
+    fn view_placement_survives_session_recovery_and_legacy_sessions_open() {
+        let mut snap = dirty_snapshot();
+        let mut legacy = serde_json::to_value(&snap).unwrap();
+        legacy.as_object_mut().unwrap().remove("view_locations");
+        assert!(serde_json::from_value::<Snapshot>(legacy).unwrap() == snap);
+        let view = json!({"owner":"demo.extension","id":"files","tree":true});
+        snap.view_locations = serde_json::from_value(json!({
+            "moved":[{"key":view, "side":"Secondary"}],
+            "primary":null,"secondary":view,"secondary_open":true,"last":view,
+        }))
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = Store::open(dir.path()).unwrap();
+        store.write(&snap, false).unwrap();
+        drop(store);
+        assert!(Store::open(dir.path()).unwrap().1.unwrap() == snap);
     }
 
     #[test]

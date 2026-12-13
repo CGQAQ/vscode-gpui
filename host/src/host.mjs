@@ -385,6 +385,29 @@ function editorLayout(layout) {
   return visit(layout, 0);
 }
 
+async function openView(view) {
+  // A provider may itself request focus from inside its activation callback.
+  if (!ui.panels.registered(view.viewId)) await activate('onView:' + view.viewId);
+  // Activation may change context keys. Don't resurrect a hidden provider.
+  if (menus.findView(view.viewId + '.focus') !== view) throw new Error('View changed: ' + view.viewId);
+  return view.tree ? trees.show(view.viewId) : ui.showView(view);
+}
+
+// Native moves and session recovery must never fall through to an arbitrary
+// extension command if its view was removed or replaced by another provider.
+async function showContributedView({ viewId, extensionId, tree }) {
+  try {
+    const view = menus.findView(viewId + '.focus');
+    if (!view || view.viewId !== viewId || view.extensionId !== extensionId || view.tree !== tree) {
+      throw new Error('View changed: ' + viewId);
+    }
+    await openView(view);
+  } catch (error) {
+    send({ type: 'viewOpenFailed', viewId });
+    throw error;
+  }
+}
+
 async function execute(id, args = [], current) {
   if (id === checkManaged) return;
   // Only explicit native requests can begin or control microphone sessions.
@@ -502,11 +525,7 @@ async function execute(id, args = [], current) {
   if (id === '_resolveNotebookContentProvider') return notebooks.contentProviders();
   if (docs.api.has(id)) return docs.runApi(id, args);
   const view = menus.findView(id);
-  if (view) {
-    // A provider may itself request focus from inside its activation callback.
-    if (!ui.panels.registered(view.viewId)) await activate('onView:' + view.viewId);
-    return view.tree ? trees.show(view.viewId) : ui.showView(view);
-  }
+  if (view) return openView(view);
   if (id === 'workbench.action.files.save') {
     const editor = custom.focused();
     return editor?.model ? editor.model.run('save') : docs.save(editor?.path);
@@ -743,9 +762,10 @@ const events = {
     await diff.sync(event);
     await notebooks.syncEditors(event);
   },
+  showContributedView(event) { dispatch(showContributedView(event)); },
   treeAction(event) { dispatch(trees.act(event)); },
   panelFocus(event) {
-    dispatch(trees.focus(event.tree));
+    dispatch(trees.focus(event.tree, event.secondaryTree));
     return ui.events.panelFocus(event);
   },
   scm(event) { dispatch(scm.action(event)); },

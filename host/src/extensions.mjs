@@ -363,7 +363,7 @@ export async function setup(workspace, roots, report) {
   for (const view of views.values()) {
     const container = locations.get(view.container);
     view.containerWhen = container?.when;
-    if (container?.location === 'secondarySidebar' && !view.tree) view.secondary = true;
+    if (container?.location === 'secondarySidebar') view.secondary = true;
   }
   registerModes(allExtensions, settings.configuration, languages, report);
 

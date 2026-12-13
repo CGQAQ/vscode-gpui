@@ -190,7 +190,9 @@ export function createPanels({ ext, send, workspace, extensions = [] }) {
     const states = {};
     for (const [handle, panel] of panels) {
       if (panel.viewId) {
-        const visible = handle === (panel.secondary ? secondary : sidebar);
+        // A manifest only specifies the initial side. Both handles refer to
+        // live webview views, including instances relocated by the user.
+        const visible = handle === sidebar || handle === secondary;
         await ext.ExtHostWebviewViews.$onDidChangeWebviewViewVisibility(handle, visible);
       } else {
         const active = handle === id;

@@ -254,7 +254,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       const visible = entries.length ? entries.reduce((m, entry) => m | mask(entry.when), 0) : 0xffffffff;
       palette[id] = (visible & enabled(id)) >>> 0;
     }
-    const secondary = [];
+    const secondary = [], primary = [];
     visibleViews.clear();
     for (const [id, view] of views) {
       const { viewId, title, extensionId } = view;
@@ -262,22 +262,29 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       palette[id] = (palette[id] & visible) >>> 0;
       if (!visible) continue;
       visibleViews.add(view);
-      if (!view.secondary) continue;
+      // Native placement can differ from the manifest without changing
+      // the provider or the context keys controlling view availability.
+      const bucket = view.secondary ? secondary : primary;
+      if (view.tree) {
+        bucket.push({ viewId, title, extensionId, tree: true });
+        continue;
+      }
       const actions = (menus.get('view/title') ?? [])
         .filter(entry => entry?.command && commands.has(entry.command) && parseGroup(entry.group).group === 'navigation'
           && (mask(entry.when, viewId) & mask(enablement.get(entry.command), viewId) & visible))
         .map(entry => ({ id: entry.command, title: commands.get(entry.command),
           ...viewActions.get(entry.command), ...parseGroup(entry.group) }))
         .sort(compare).map(({ id, title, icon, iconId }) => ({ id, title, icon, iconId }));
-      secondary.push({ viewId, title, extensionId, actions: actions.length ? actions : undefined });
+      bucket.push({ viewId, title, extensionId, actions: actions.length ? actions : undefined });
     }
     treeChanged?.();
     timelineChanged?.();
     commentsChanged?.();
-    const serialized = JSON.stringify(secondary);
+    const serialized = JSON.stringify([secondary, primary]);
     if (publishedViews !== serialized) {
       publishedViews = serialized;
-      send({ type: 'secondaryViews', views: secondary });
+      const declared = Array.from(views.values(), view => view.viewId);
+      send({ type: 'secondaryViews', views: secondary, primary, declared });
     }
     currentTitle = build('editor/title');
     if (book) {

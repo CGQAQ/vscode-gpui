@@ -331,6 +331,10 @@ impl Workbench {
             self.bottom = Bottom::Problems;
         }
         self.sync_diagnostics(cx);
+        self.restore_views(self.snapshot_views());
+        if matches!(self.picker, Some(Picker::ViewLocation(_))) {
+            self.dismiss(window, cx);
+        }
         if matches!(self.sidebar, Sidebar::Contributed(_) | Sidebar::Tree(_)) {
             self.sidebar = Sidebar::Extensions;
         }
@@ -536,7 +540,7 @@ impl Workbench {
                     self.trees.len() - 1
                 };
                 if show {
-                    self.show_side(Sidebar::Tree(ix), window, cx);
+                    self.reveal_extension_view(Sidebar::Tree(ix), false, window, cx);
                 }
                 let (tree, scroll) = &self.trees[ix];
                 if let Some(handle) = reveal
@@ -553,6 +557,7 @@ impl Workbench {
             Event::DisposeTree { id } => {
                 if let Some(ix) = self.trees.iter().position(|(tree, _)| tree.id == id) {
                     self.trees.remove(ix);
+                    self.forget_view(&id, window, cx);
                     if let Sidebar::Tree(active) = self.sidebar {
                         if active == ix {
                             self.sidebar = Sidebar::Extensions;
@@ -560,6 +565,7 @@ impl Workbench {
                             self.sidebar = Sidebar::Tree(active - 1);
                         }
                     }
+                    self.sync_panels();
                 }
             }
             Event::Secret {
@@ -1302,7 +1308,15 @@ impl Workbench {
                     }
                 }
             }
-            Event::SecondaryViews { views } => self.secondary_views(views, window, cx),
+            Event::SecondaryViews { views, primary, declared } => {
+                self.publish_views(primary, views, declared, window, cx);
+            }
+            Event::ViewOpenFailed { view_id } => {
+                self.view_locations.pending.remove(&view_id);
+                if self.view_locations.opening_primary.as_ref() == Some(&view_id) {
+                    self.view_locations.opening_primary = None;
+                }
+            }
             Event::SecondaryBar { visible } => {
                 self.set_secondary(visible.unwrap_or(!self.secondary.visible), window, cx)
             }
@@ -1406,18 +1420,26 @@ impl Workbench {
                     )?;
                     Self::watch_panel_activity(&panel, cx);
                     #[cfg(target_os = "macos")]
-                    if secondary {
+                    if secondary || view_id.is_some() {
                         panel.native().reserve_action::<Cmd>();
                     }
                     // A click in the browser can bypass GPUI's mouse listeners.
                     #[cfg(any(target_os = "macos", windows))]
-                    let focus_subscription = (cfg!(windows) || view_id.is_none()).then(|| {
+                    let focus_subscription = Some({
                         let panel_id = id.clone();
+                        let close_picker = cfg!(windows) || view_id.is_none();
                         let focus = panel.focus_handle(cx);
                         cx.on_focus(&panel.focus_handle(cx), window, move |app, w, cx| {
-                            if app.picker.is_some() {
+                            if !focus.is_focused(w) {
+                                return;
+                            }
+                            if close_picker && app.picker.is_some() {
                                 app.dismiss(w, cx);
                                 w.focus(&focus, cx);
+                            }
+                            if let Some(view) = app.views.iter().find(|v| v.id == panel_id) {
+                                let secondary = view.view_id == app.secondary.selected;
+                                app.note_view_focus(secondary);
                             }
                             if let Some(ix) = app.panel_index(&panel_id)
                                 && app.active != ix
@@ -1433,7 +1455,7 @@ impl Workbench {
                     let pane = WebPane {
                         #[cfg(any(target_os = "macos", windows))]
                         _focus_subscription: focus_subscription,
-                        secondary: view_id.clone().filter(|_| secondary),
+                        view_id: view_id.clone(),
                         serializer,
                         restoring: restored_from.is_some(),
                         view_type,
@@ -1493,10 +1515,8 @@ impl Workbench {
             Event::Dispose { id } => {
                 if let Some(ix) = self.views.iter().position(|v| v.id == id) {
                     let view = self.views.remove(ix);
-                    if view.secondary.is_some() && self.secondary.selected == view.secondary {
-                        self.secondary.selected = None;
-                        self.secondary.visible = false;
-                        self.focus_editor(window, cx);
+                    if let Some(id) = &view.view_id {
+                        self.forget_view(id, window, cx);
                     }
                     if let Sidebar::Contributed(active) = self.sidebar {
                         self.sidebar = if active == ix {
@@ -1519,6 +1539,9 @@ impl Workbench {
     }
 
     pub(super) fn sync_panels(&self) {
+        if self.view_locations.batching {
+            return;
+        }
         let id = self
             .tabs
             .get(self.active)
@@ -1557,7 +1580,8 @@ impl Workbench {
             .map(|v| &v.id);
         self.send(json!({
             "type":"panelFocus","id":id,"editors":editors,"columns":columns,
-            "sidebar":side,"tree":tree,"secondary":secondary
+            "sidebar":side,"tree":tree,"secondary":secondary,
+            "secondaryTree":self.secondary_tree().filter(|_|self.secondary.visible).map(|ix|&self.trees[ix].0.id)
         }));
     }
 

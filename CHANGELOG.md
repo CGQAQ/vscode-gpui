@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.310.0
+
+Move extension trees and webviews between side bars, persist workspace placement and selection, and restore or reset the layout. Keep live webviews and independent tree visibility through moves.
+
 ## 0.309.0
 
 Filter test coverage by a single test across the report or from the active editor. Request details from the owning provider and clear stale filters on rerun or disposal.

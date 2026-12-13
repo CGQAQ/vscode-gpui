@@ -92,6 +92,7 @@ mod timeline;
 mod trust;
 mod typography;
 mod view;
+mod view_locations;
 mod virtual_editor;
 mod wait;
 
@@ -654,6 +655,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-b",
     ),
     ("secondary", "View: Toggle Secondary Side Bar", "cmd-alt-b"),
+    (view_locations::MOVE, "View: Move View", ""),
+    (view_locations::FOCUSED, "View: Move Focused View", ""),
+    (view_locations::RESET, "View: Reset View Locations", ""),
     ("explorer.file", "Explorer: New File…", ""),
     ("explorer.folder", "Explorer: New Folder…", ""),
     ("explorer.cut", "Explorer: Cut", ""),
@@ -1567,7 +1571,7 @@ enum Resize {
 struct WebPane {
     #[cfg(any(target_os = "macos", windows))]
     _focus_subscription: Option<gpui::Subscription>,
-    secondary: Option<String>,
+    view_id: Option<String>,
     serializer: Option<String>,
     restoring: bool,
     view_type: Option<String>,
@@ -1691,6 +1695,7 @@ pub struct Workbench {
     bottom_visible: bool,
     bottom_height: f32,
     secondary: secondary::Secondary,
+    view_locations: view_locations::Locations,
     resizing: Option<Resize>,
     tasks: tasks::Tasks,
     terminals: terminals::Terminals,
@@ -1854,6 +1859,7 @@ impl Workbench {
             bottom_visible: false,
             bottom_height: 245.,
             secondary: Default::default(),
+            view_locations: Default::default(),
             resizing: None,
             tasks: Default::default(),
             terminals: Default::default(),
@@ -2040,8 +2046,21 @@ impl Workbench {
     }
 
     fn show_side(&mut self, side: Sidebar, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(side, Sidebar::Contributed(_) | Sidebar::Tree(_))
+            && !self
+                .view_id(side)
+                .is_some_and(|id| self.view_locations.in_primary(id))
+        {
+            return;
+        }
+        self.view_locations.opening_primary = None;
+        self.view_locations.deferred_primary = None;
         self.sidebar = side;
         self.sidebar_visible = true;
+        self.note_view_focus(false);
+        if matches!(side, Sidebar::Tree(_)) {
+            window.focus(&self.parts.primary, cx);
+        }
         self.sync_panels();
         #[cfg(any(target_os = "macos", windows))]
         if let Sidebar::Contributed(ix) = side {
@@ -2349,8 +2368,14 @@ impl Workbench {
                 }
             }
             "secondary" => self.set_secondary(!self.secondary.visible, window, cx),
+            view_locations::MOVE | view_locations::FOCUSED | view_locations::RESET => {
+                self.view_location_command(cmd.0, window, cx)
+            }
             "sidebar" => {
                 self.sidebar_visible = !self.sidebar_visible;
+                if self.sidebar_visible && self.view_locations.deferred_primary.is_some() {
+                    self.resume_views(window, cx);
+                }
                 self.sync_panels();
                 self.focus_editor(window, cx);
             }

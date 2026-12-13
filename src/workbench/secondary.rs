@@ -1,14 +1,13 @@
-//! Secondary webview containers are independent of the primary sidebar and editor.
+//! The panel object and tree scroll state are shared across sidebar placements.
 use super::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 pub(super) struct Secondary {
     pub visible: bool,
     pub width: f32,
-    pub views: Vec<host::SecondaryView>,
+    pub views: Vec<host::ViewContribution>,
     pub icons: HashMap<char, Vec<u8>>,
     pub selected: Option<String>,
-    pending: HashSet<String>,
 }
 
 impl Default for Secondary {
@@ -19,7 +18,6 @@ impl Default for Secondary {
             views: Vec::new(),
             icons: HashMap::new(),
             selected: None,
-            pending: HashSet::new(),
         }
     }
 }
@@ -32,7 +30,7 @@ impl Workbench {
     pub(super) fn secondary_view(&self, id: &str) -> Option<&WebPane> {
         self.views
             .iter()
-            .find(|view| view.secondary.as_deref() == Some(id))
+            .find(|view| view.view_id.as_deref() == Some(id))
     }
 
     pub(super) fn secondary_badge_count(&self) -> u64 {
@@ -44,34 +42,9 @@ impl Workbench {
             .fold(0, u64::saturating_add)
     }
 
-    pub(super) fn secondary_views(
-        &mut self,
-        views: Vec<host::SecondaryView>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        for glyph in views.iter().flat_map(|v| &v.actions).filter_map(|a| a.icon) {
-            if let std::collections::hash_map::Entry::Vacant(entry) =
-                self.secondary.icons.entry(glyph)
-                && let Some(svg) = icons::codicon(glyph)
-            {
-                entry.insert(svg);
-            }
-        }
-        self.secondary.views = views;
-        if let Some(id) = &self.secondary.selected
-            && !self.secondary.views.iter().any(|v| &v.view_id == id)
-        {
-            self.secondary.selected = None;
-            self.sync_panels();
-        }
-        // A contribution may arrive after the user has opened an empty bar.
-        if self.secondary.visible
-            && self.secondary.selected.is_none()
-            && !self.secondary.views.is_empty()
-        {
-            self.set_secondary(true, w, cx);
-        }
+    pub(super) fn secondary_tree(&self) -> Option<usize> {
+        let id = self.secondary.selected.as_deref()?;
+        self.trees.iter().position(|(tree, _)| tree.id == id)
     }
 
     pub(super) fn set_secondary(&mut self, visible: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -95,13 +68,45 @@ impl Workbench {
     }
 
     pub(super) fn open_secondary(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        self.secondary.visible = true;
-        self.secondary.selected = Some(id.to_owned());
-        if self.secondary_pane().is_none() {
-            self.secondary.pending.insert(id.to_owned());
-            self.execute(&format!("{id}.focus"));
+        self.present_view(id, false, w, cx);
+    }
+
+    pub(super) fn present_view(
+        &mut self,
+        id: &str,
+        preserve: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.view_locations.contribution(id).is_none() || !self.require_trust(cx) {
+            return;
         }
-        self.focus_secondary(w, cx);
+        let opening = self
+            .view_locations
+            .pending
+            .insert(id.to_owned(), preserve)
+            .is_none();
+        if self.view_locations.secondary(id) {
+            self.secondary.visible = true;
+            self.secondary.selected = Some(id.to_owned());
+        } else {
+            self.sidebar_visible = true;
+            self.view_locations.deferred_primary = None;
+            self.view_locations.opening_primary = Some(id.to_owned());
+        }
+        if let Some(side) = self.loaded_view(id) {
+            self.reveal_extension_view(side, preserve, w, cx);
+            return;
+        }
+        if opening && let Some(view) = self.view_locations.contribution(id) {
+            self.send(json!({
+                "type": "showContributedView", "viewId": id,
+                "extensionId": view.extension_id, "tree": view.tree,
+            }));
+        }
+        if self.view_locations.secondary(id) && !preserve {
+            self.focus_secondary(w, cx);
+        }
         self.sync_panels();
         cx.notify();
     }
@@ -118,28 +123,51 @@ impl Workbench {
     pub(super) fn reveal_view(
         &mut self,
         ix: usize,
-        preserve_focus: bool,
+        preserve: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = self.views[ix].secondary.clone() {
-            // A slow provider should not displace a more recent user selection.
-            if self.secondary.pending.remove(&id)
-                && (!self.secondary.visible || self.secondary.selected.as_ref() != Some(&id))
-            {
-                self.sync_panels();
-                return;
-            }
-            if !preserve_focus {
-                return self.open_secondary(&id, w, cx);
-            }
+        self.reveal_extension_view(Sidebar::Contributed(ix), preserve, w, cx);
+    }
+
+    pub(super) fn reveal_extension_view(
+        &mut self,
+        side: Sidebar,
+        mut preserve: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self.view_id(side).map(str::to_owned) else {
+            return;
+        };
+        let secondary = self.view_locations.secondary(&id);
+        let expected = if secondary {
+            self.secondary.visible && self.secondary.selected.as_ref() == Some(&id)
+        } else {
+            self.sidebar_visible && self.view_locations.opening_primary.as_ref() == Some(&id)
+        };
+        // A provider may resolve after a context change, dismissal, another
+        // selection or a move. Keep it loaded without taking the user's focus.
+        let pending = self.view_locations.pending.remove(&id);
+        if !self.view_locations.available(&id) || (pending.is_some() && !expected) {
+            self.sync_panels();
+            return;
+        }
+        preserve |= pending.unwrap_or(false);
+        if secondary {
             self.secondary.visible = true;
             self.secondary.selected = Some(id);
-        } else if !preserve_focus {
-            return self.show_side(Sidebar::Contributed(ix), w, cx);
+            if !preserve {
+                self.note_view_focus(true);
+                self.focus_secondary(w, cx);
+            }
+        } else if !preserve {
+            return self.show_side(side, w, cx);
         } else {
-            self.sidebar = Sidebar::Contributed(ix);
+            self.sidebar = side;
             self.sidebar_visible = true;
+            self.view_locations.deferred_primary = None;
+            self.view_locations.opening_primary = None;
         }
         self.sync_panels();
         cx.notify();

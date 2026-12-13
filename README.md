@@ -135,6 +135,12 @@ Press **⌥⌘B** or choose **View → Toggle Secondary Side Bar** to hide or sh
 
 Claude Code may ask you to trust the folder and sign in. Review the folder before granting access. Testing with Claude Code 2.1.346 covered startup through the sign-in screen. Authenticated conversations remain unverified.
 
+### Move an extension view
+
+Use **View: Move View** to choose an extension tree or webview and its destination. Use the header arrow or **View: Move Focused View** for the active view. A live webview keeps its state when it moves. Both side bars can show trees at the same time.
+
+The workspace remembers placement and the selected views. **View: Reset View Locations** restores the default side. These controls move individual views declared by extensions. Built-in views and whole containers keep their locations.
+
 ## Run tests
 
 Open Testing to discover profiles. With multiple profiles available, run **Test: Select Default Profile**, choose Run, Debug or Coverage, then use **Space** to select one or more profiles and **Enter** to save. The workspace remembers your choices. **Test: Configure Test Profiles** opens the selected provider’s configuration when available. Rerunning a previous run uses its original profiles.

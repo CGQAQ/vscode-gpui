@@ -20,7 +20,7 @@ pub(super) fn command(id: &str) -> bool {
 pub(super) struct Before {
     pub sidebar: bool,
     pub centered: bool,
-    secondary: bool,
+    pub secondary: bool,
     bottom: bool,
 }
 
@@ -116,6 +116,7 @@ impl Workbench {
             self.secondary.visible = saved.secondary;
             self.bottom_visible = saved.bottom;
             self.centered.enabled = saved.centered;
+            self.resume_views(w, cx);
         } else {
             self.zen.before = Some(Before {
                 sidebar: self.sidebar_visible,

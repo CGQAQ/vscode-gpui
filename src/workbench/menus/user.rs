@@ -450,6 +450,9 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.terminal.killViewOrEditor" => "workbench.action.terminal.kill",
         "workbench.action.terminal.toggleTerminal" => "terminal",
         "workbench.action.toggleSidebarVisibility" => "sidebar",
+        view_locations::MOVE => view_locations::MOVE,
+        view_locations::FOCUSED => view_locations::FOCUSED,
+        view_locations::RESET => view_locations::RESET,
         "editor.action.smartSelect.expand" | "editor.action.smartSelect.grow" => "expandSelection",
         "editor.action.smartSelect.shrink" => "shrinkSelection",
         "editor.action.wordHighlight.next" => "navigate.next",
@@ -592,6 +595,18 @@ mod tests {
                 .map(|v| Rule::parse(v, MAC).unwrap())
                 .collect(),
         )
+    }
+
+    #[test]
+    fn view_placement_shortcuts_resolve_to_native_commands() {
+        for id in [
+            view_locations::MOVE,
+            view_locations::FOCUSED,
+            view_locations::RESET,
+        ] {
+            assert_eq!(alias(id), Some(id));
+            assert!(COMMANDS.iter().any(|(command, _, _)| *command == id));
+        }
     }
 
     #[test]

@@ -170,14 +170,9 @@ pub(super) fn target<T: InteractiveElement>(
         .drag_over::<TreeDrag>(move |s, _, _, _| s.bg(rgb(background)))
         .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| s.bg(rgb(background)))
         .on_drop(cx.listener(move |app, drag: &gpui::ExternalPaths, _, cx| {
-            let Sidebar::Tree(ix) = app.sidebar else {
-                return;
-            };
-            if !app.sidebar_visible
-                || app
-                    .trees
-                    .get(ix)
-                    .is_none_or(|(tree, _)| tree.id != file_id || tree.version != version)
+            if app
+                .visible_tree(&file_id)
+                .is_none_or(|tree| tree.version != version)
                 || !app.require_trust(cx)
             {
                 return;

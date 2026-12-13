@@ -25,6 +25,12 @@ impl Workbench {
             let loaded = self.secondary_view(&id);
             let label = loaded
                 .map(|v| v.title.as_str())
+                .or_else(|| {
+                    self.trees
+                        .iter()
+                        .find(|(t, _)| t.id == id)
+                        .map(|(t, _)| t.title.as_str())
+                })
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&view.title);
             let mut tooltip = format!("{label} · {}", view.extension_id);
@@ -72,61 +78,13 @@ impl Workbench {
                     .on_click(cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx))),
             );
         }
-        let mut actions = row().gap(px(2.)).flex_shrink_0();
-        if let Some(view) = bar
-            .views
-            .iter()
-            .find(|v| Some(&v.view_id) == bar.selected.as_ref())
-        {
-            let mut overflow = Vec::new();
-            let mut visible = 0;
-            for action in &view.actions {
-                // Keep the tab readable in narrow sidebars. Newer Codicons
-                // and extension-specific artwork may have no bundled glyph.
-                let Some(svg) = action
-                    .icon
-                    .filter(|_| visible < 3)
-                    .and_then(|ch| bar.icons.get(&ch))
-                else {
-                    overflow.push((action.title.clone(), action.id.clone()));
-                    continue;
-                };
-                visible += 1;
-                let id = action.id.clone();
-                actions = actions.child(
-                    tool_button(
-                        SharedString::from(format!("view-action-{id}")),
-                        action.title.clone(),
-                        cx,
-                    )
-                    .child(icon(
-                        self.product_icons
-                            .get(action.icon_id.as_deref().unwrap_or_default(), svg),
-                        16.,
-                        colors.text,
-                    ))
-                    .on_click(cx.listener(move |app, _, _, _| app.execute(&id))),
-                );
-            }
-            if !overflow.is_empty() {
-                actions = actions.child(
-                    tool_button("secondary-more", "More Actions", cx)
-                        .child(icon(
-                            self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                            16.,
-                            colors.text,
-                        ))
-                        .on_click(move |_, w, cx| {
-                            let mut menu = NativeMenu::new();
-                            for (title, id) in &overflow {
-                                menu = menu.menu(title.clone(), Box::new(ViewAction(id.clone())));
-                            }
-                            menu.show(w.mouse_position(), w, cx);
-                        }),
-                );
-            }
-        }
+        let actions = bar
+            .selected
+            .as_deref()
+            .map(|id| self.view_header_actions(id, true, cx))
+            .unwrap_or_else(row);
         let header = row()
+            .id("secondary-view-header")
             .h(px(35.))
             .flex_shrink_0()
             .pl(px(14.))
@@ -149,6 +107,8 @@ impl Workbench {
         let mut body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
         if let Some(pane) = pane {
             body = body.child(pane.panel.element());
+        } else if let Some(ix) = self.secondary_tree() {
+            body = body.flex().flex_col().child(self.extension_tree(ix, cx));
         } else if let Some(id) = &bar.selected {
             let id = id.clone();
             body = body.child(
@@ -180,6 +140,12 @@ impl Workbench {
         row()
             .items_stretch()
             .track_focus(&self.parts.secondary)
+            .capture_any_mouse_down(cx.listener(|app, _, w, cx| {
+                app.note_view_focus(true);
+                if app.secondary_tree().is_some() {
+                    w.focus(&app.parts.secondary, cx);
+                }
+            }))
             .w(px(bar.width))
             .flex_shrink_0()
             .min_h_0()
@@ -200,5 +166,107 @@ impl Workbench {
                     ),
             )
             .child(col().flex_1().min_w_0().min_h_0().child(header).child(body))
+    }
+
+    pub(super) fn view_header_actions(
+        &self,
+        id: &str,
+        secondary: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = theme::palette(cx);
+        let bar = &self.secondary;
+        let mut actions = row().gap(px(2.)).flex_shrink_0();
+        if let Some(choice) = self.view_move_choice(id) {
+            let (label, role, glyph) = if secondary {
+                (
+                    "Move View to Primary Side Bar",
+                    "arrow-left",
+                    icons::ARROW_LEFT,
+                )
+            } else {
+                (
+                    "Move View to Secondary Side Bar",
+                    "arrow-right",
+                    icons::ARROW_RIGHT,
+                )
+            };
+            actions = actions.child(
+                tool_button(SharedString::from(format!("move-view-{id}")), label, cx)
+                    .child(icon(self.product_icons.get(role, glyph), 16., colors.text))
+                    .on_click(cx.listener(move |app, _, w, cx| choice.relocate(app, w, cx))),
+            );
+        }
+        if secondary && let Some(ix) = self.secondary_tree() {
+            let tree = &self.trees[ix].0;
+            let tree_id = tree.id.clone();
+            actions = actions.children(self.tree_buttons(tree, None, cx)).child(
+                tool_button("secondary-refresh", "Refresh", cx)
+                    .child(icon(
+                        self.product_icons.get("refresh", icons::REFRESH),
+                        16.,
+                        colors.text,
+                    ))
+                    .on_click(cx.listener(move |app, _, _, _| {
+                        if app.secondary.selected.as_ref() == Some(&tree_id) {
+                            app.send(json!({"type":"treeAction","action":"refresh","id":tree_id}));
+                        }
+                    })),
+            );
+        }
+        if let Some(view) = self.view_locations.contribution(id) {
+            let mut overflow = Vec::new();
+            let mut visible = 0;
+            for action in &view.actions {
+                // Keep the tab readable in narrow sidebars. Newer Codicons
+                // and extension-specific artwork may have no bundled glyph.
+                let Some(svg) = action
+                    .icon
+                    .filter(|_| visible < 3)
+                    .and_then(|ch| bar.icons.get(&ch))
+                else {
+                    overflow.push((action.title.clone(), action.id.clone()));
+                    continue;
+                };
+                visible += 1;
+                let id = action.id.clone();
+                actions = actions.child(
+                    tool_button(
+                        SharedString::from(format!("view-action-{}-{id}", view.view_id)),
+                        action.title.clone(),
+                        cx,
+                    )
+                    .child(icon(
+                        self.product_icons
+                            .get(action.icon_id.as_deref().unwrap_or_default(), svg),
+                        16.,
+                        colors.text,
+                    ))
+                    .on_click(cx.listener(move |app, _, _, _| app.execute(&id))),
+                );
+            }
+            if !overflow.is_empty() {
+                actions = actions.child(
+                    tool_button(
+                        SharedString::from(format!("more-actions-{}", view.view_id)),
+                        "More Actions",
+                        cx,
+                    )
+                    .child(icon(
+                        self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                        16.,
+                        colors.text,
+                    ))
+                    .on_click(move |_, w, cx| {
+                        let mut menu = NativeMenu::new();
+                        for (title, id) in &overflow {
+                            menu = menu.menu(title.clone(), Box::new(ViewAction(id.clone())));
+                        }
+                        menu.show(w.mouse_position(), w, cx);
+                    }),
+                );
+            }
+        }
+        actions
     }
 }

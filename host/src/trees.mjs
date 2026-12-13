@@ -10,7 +10,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
   const api = ext.ExtHostTreeViews;
   const trees = new Map();
   const drags = treeDrags(api, trees, dispatch, folders);
-  let visible, generation = 0;
+  let visible = new Set(), generation = 0;
 
   function get(id) {
     const tree = trees.get(id);
@@ -36,7 +36,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     const revision = ++tree.revision;
     const rows = [];
     const items = new Map();
-    const menu = treeMenus(tree, menus, send, () => visible === tree.id);
+    const menu = treeMenus(tree, menus, send, () => visible.has(tree.id));
     async function walk(parent, depth) {
       if (depth > 64) return;
       const result = await api.$getChildren(tree.id, parent ? [parent] : undefined);
@@ -63,14 +63,18 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     await select(tree, restoreSelection(tree, reveal, options));
     if (revision === tree.revision) publish(tree, show, reveal);
   }
-  async function focus(id) {
-    if (id === visible) return;
+  async function focus(...ids) {
     const previous = visible;
-    visible = id;
-    trees.get(previous)?.menu?.refresh();
-    trees.get(id)?.menu?.refresh();
-    if (previous && trees.has(previous)) await api.$setVisible(previous, false);
-    if (id && trees.has(id)) await api.$setVisible(id, true);
+    visible = new Set(ids.filter(id => trees.has(id)));
+    const changes = [];
+    // Publish the new set before callbacks or context-key reevaluations.
+    // Swapping the same two trees between the bars is not a hide/reveal.
+    for (const id of new Set([...previous, ...visible])) {
+      if (previous.has(id) === visible.has(id) || !trees.has(id)) continue;
+      trees.get(id).menu?.refresh();
+      changes.push(api.$setVisible(id, visible.has(id)));
+    }
+    await Promise.all(changes);
   }
   async function show(id, info, options) {
     const tree = get(id);
@@ -79,7 +83,9 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     if (handle && options?.expand) tree.expanded.set(handle, true);
     tree.opened = true;
     publish(tree, true);
-    await focus(id);
+    // Until GPUI reports its authoritative layout, opening a tree does not
+    // imply that a visible tree on the other side has been replaced.
+    await focus(...visible, id);
     await rebuild(tree, false, handle, options);
   }
   async function runMenu(event) {
@@ -145,7 +151,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
       },
       $disposeTree(id) {
         if (trees.has(id)) drags.invalidate(trees.get(id), true);
-        if (visible === id) visible = undefined;
+        visible.delete(id);
         if (trees.get(id)?.opened) send({ type: 'disposeTree', id });
         trees.delete(id);
       },
