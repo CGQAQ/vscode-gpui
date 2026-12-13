@@ -36,6 +36,13 @@ exports.activate = context => {
     })),
     commands.registerCommand('tabs.closeGroup', async index =>
       report(await window.tabGroups.close(window.tabGroups.all[index], true))),
+    // The pinned host declares the RPC but doesn't expose TabGroups.move.
+    commands.registerCommand('tabs.move', async (...args) => {
+      try {
+        await globalThis.testProxy.$moveTab(...args);
+        return report(window.tabGroups.all.map(group => group.tabs.map(tab => tab.label)));
+      } catch (error) { return report(error.message); }
+    }),
     commands.registerCommand('tabs.show', async (name, viewColumn, preserveFocus, preview, command) => {
       const uri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, name);
       if (command) {

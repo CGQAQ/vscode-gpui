@@ -84,6 +84,45 @@ test('Editor kinds map to upstream webview, custom, notebook, diff and unknown t
   await h.stop();
 });
 
+test('tab moves resolve a stable id, wait for GPUI and report the tab that actually moved', async t => {
+  const p = project(t);
+  p.preload = './test/proxy-probe.mjs';
+  p.env = { CODE_GPUI_TEST_PROXY: 'MainThreadEditorTabs' };
+  const h = await launch(t, p, fixture);
+  const move = (...args) => h.send({ type: 'command', id: 'tabs.move', args });
+  const tabs = ['A', 'B', 'C'].map(id => ({ id, title: id, kind: 'text' }));
+  sync(h, 1, ...tabs);
+  const before = await inspect(h);
+  move('A', -1, -1);
+  const reorder = await h.next('moveTab');
+  assert.deepEqual(reorder, { type: 'moveTab', tabId: 'A', index: -1, column: -1,
+    preserveFocus: false, requestId: reorder.requestId });
+  h.send({ type: 'tabs', tabs, active: 1, groups: [{ id: 1, active: 1, indices: [1, 2, 0] }], movedTab: 'A' });
+  h.result(reorder);
+  assert.deepEqual(await h.message(), [['B', 'C', 'A']]);
+  const after = await inspect(h);
+  assert.deepEqual(after.events, [['changed', before.tabs[0][0], 'A']]);
+  assert.equal(after.active, 'B');
+  move('C', 0, -2, true);
+  const split = await h.next('moveTab');
+  assert.deepEqual(split, { type: 'moveTab', tabId: 'C', index: 0, column: -2,
+    preserveFocus: true, requestId: split.requestId });
+  h.send({ type: 'tabs', tabs, active: 1, groups: [
+    { id: 1, active: 1, indices: [1, 0] }, { id: 2, active: 2, indices: [2] },
+  ] });
+  h.result(split);
+  assert.deepEqual(await h.message(), [['B', 'A'], ['C']]);
+  move('C', 0, 0);
+  h.result(await h.next('moveTab'), null, false);
+  assert.match(await h.message(), /Could not move editor tab C/);
+  move('missing', 0, 0);
+  assert.match(await h.message(), /Unknown editor tab missing/);
+  move('B', 0.5, 1);
+  assert.match(await h.message(), /Invalid tab index/);
+  assert.ok(!h.pendingTypes().includes('moveTab'));
+  await h.stop();
+});
+
 test('Closing tabs or the editor group waits for the native decision and snapshot', async t => {
   const h = await launch(t, project(t), fixture, resolve('test/secondary-fixture'));
   const page = { kind: 'extension', title: 'Details', id: 'details' };

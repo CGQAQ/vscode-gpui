@@ -432,6 +432,10 @@ impl Workbench {
     }
 
     pub(super) fn sync_tabs(&mut self) {
+        self.sync_moved_tabs(None);
+    }
+
+    pub(super) fn sync_moved_tabs(&mut self, moved: Option<&str>) {
         self.groups.sync(self.tabs.len(), self.active);
         // Native shortcuts also work without a running extension host.
         self.cursor_goals.retain(|id, _| {
@@ -446,7 +450,7 @@ impl Workbench {
         } else {
             self.active as i64
         };
-        let snapshot = json!({"type":"tabs","active":active,"focused":self.groups.focused(),"tabs":tabs,"groups":self.groups.snapshot()});
+        let mut snapshot = json!({"type":"tabs","active":active,"focused":self.groups.focused(),"tabs":tabs,"groups":self.groups.snapshot()});
         if self.last_tabs.as_ref() != Some(&snapshot) {
             // Reopening a hidden view creates a fresh TextEditor even if
             // the viewport, document version and tab ID are unchanged.
@@ -459,8 +463,11 @@ impl Workbench {
             for document in new_diff_documents(&self.tabs, self.last_tabs.as_ref()) {
                 host.send(document);
             }
-            host.send(snapshot.clone());
-            self.last_tabs = Some(snapshot);
+            self.last_tabs = Some(snapshot.clone());
+            if let Some(id) = moved {
+                snapshot["movedTab"] = id.into();
+            }
+            host.send(snapshot);
         }
     }
 

@@ -949,6 +949,13 @@ pub enum Event {
         end: Pos,
         kind: u8,
     },
+    MoveTab {
+        request_id: u64,
+        tab_id: String,
+        index: i64,
+        column: i32,
+        preserve_focus: bool,
+    },
     CloseTabs {
         request_id: u64,
         ids: Vec<String>,

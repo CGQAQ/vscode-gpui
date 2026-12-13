@@ -409,6 +409,64 @@ mod tests {
     }
 
     #[test]
+    fn moving_a_background_tab_preserves_selection_and_recent_history() {
+        let mut g = Groups::default();
+        g.sync(4, 1);
+        g.set_pinned(0, true);
+        g.preview_tab(3);
+        let history = g.recent_editors(0).to_vec();
+        g.move_tab(3, 0, 0, None, false);
+        assert_eq!(g.indices(0), [3, 0, 1, 2]);
+        assert!(g.is_pinned(3) && !g.is_preview(3));
+        g.move_tab(0, 0, usize::MAX, None, false);
+        assert_eq!(g.indices(0), [3, 1, 2, 0]);
+        assert!(!g.is_pinned(0));
+        assert_eq!(g.selected(0), Some(1));
+        assert_eq!(g.recent_editors(0), history);
+    }
+
+    #[test]
+    fn tab_rpc_distinguishes_active_sparse_and_fresh_beside_columns() {
+        let mut g = Groups::default();
+        g.sync(4, 0);
+        assert_eq!(g.tab_destination(2, false), Some(2));
+        g.move_tab(1, 2, 0, None, true);
+        assert!(g.indices(1).is_empty());
+        assert_eq!(g.selected(2), Some(1));
+        assert_eq!(g.tab_destination(-1, true), Some(0));
+        assert_eq!(g.tab_destination(-2, true), Some(3));
+        assert_eq!(g.layout.neighbor(2, true), Some(3));
+        g.set_pinned(0, true);
+        g.move_tab(0, 3, usize::MAX, None, true);
+        assert!(g.is_pinned(0));
+        assert_eq!(g.selected(3), Some(0));
+        assert_eq!(g.selected(g.focused()), Some(3));
+        g.move_tab(1, 3, 0, None, false);
+        assert_eq!(g.focused(), 2);
+        assert_eq!(g.indices(2), [1, 0]);
+        assert_eq!(g.pinned_count(2), 2);
+        assert_eq!(g.selected(2), Some(1));
+        assert_eq!(g.tab_destination(i32::MAX, true), Some(3));
+        assert_eq!(g.layout.neighbor(2, false), Some(3));
+    }
+
+    #[test]
+    fn moving_a_linked_tab_reuses_the_destination_view_before_removing_the_source() {
+        let mut g = Groups::default();
+        g.sync(4, 3);
+        g.place_column(0, 1, false);
+        g.place_column(1, 1, false);
+        g.sync(4, 3);
+        g.set_pinned(3, true);
+        g.move_tab(3, 1, 0, Some(1), true);
+        assert_eq!(g.removed(3), 2);
+        assert_eq!(g.focused(), 0);
+        assert_eq!(g.indices(1), [1, 0]);
+        assert_eq!(g.selected(1), Some(1));
+        assert!(g.is_pinned(1));
+    }
+
+    #[test]
     fn command_slots_adopt_the_target_pin_state_only_within_a_group() {
         let mut g = Groups::default();
         g.sync(5, 1);

@@ -26,6 +26,21 @@ struct Pane {
 }
 
 impl Pane {
+    // Explicit positions name the final index. Only the moved editor changes
+    // sticky state, and moving a background editor never changes activation.
+    fn reorder(&mut self, position: usize, slot: usize) {
+        let destination = slot.min(self.indices.len() - 1);
+        if position == destination {
+            return;
+        }
+        let selected = self.indices[self.selected];
+        let ix = self.indices[position];
+        let pinned = destination < self.pinned;
+        self.remove(position);
+        self.insert(ix, destination, pinned);
+        self.selected = self.indices.iter().position(|&i| i == selected).unwrap();
+    }
+
     fn insert(&mut self, ix: usize, slot: usize, pinned: bool) -> usize {
         let slot = if pinned {
             slot.min(self.pinned)
@@ -693,13 +708,69 @@ impl Groups {
             return self.insert_at(ix, target, slot.min(self.indices(target).len()));
         }
         let pane = &mut self.panes[target];
-        let destination = slot.min(pane.indices.len() - 1);
-        if destination != pane.selected {
-            let pinned = destination < pane.pinned;
-            pane.remove(pane.selected);
-            pane.selected = pane.insert(ix, destination, pinned);
-        }
+        pane.reorder(pane.selected, slot);
         true
+    }
+
+    // The tab RPC appends a fresh pane for Beside, even if a neighbor
+    // exists. Explicit columns through Nine first materialize any gaps.
+    pub(super) fn tab_destination(&mut self, column: i32, down: bool) -> Option<usize> {
+        let (target, stacked) = match column {
+            -1 => return Some(self.focused),
+            0.. if (column as usize) < self.len() => return Some(column as usize),
+            0..=8 => (column as usize, down),
+            _ => (self.len(), column == -2 && down),
+        };
+        if target >= 64 {
+            return None;
+        }
+        while self.len() <= target {
+            self.insert_pane(self.len() - 1, stacked, Pane::default());
+        }
+        Some(target)
+    }
+
+    // The caller discards the redundant source view after reusing a sibling
+    // in the destination. This keeps the writable document and undo intact.
+    pub(super) fn move_tab(
+        &mut self,
+        ix: usize,
+        target: usize,
+        slot: usize,
+        sibling: Option<usize>,
+        preserve_focus: bool,
+    ) {
+        let (from, pos) = self.locate(ix).unwrap();
+        if from == target {
+            let pane = &mut self.panes[from];
+            pane.reorder(pos, slot);
+            if pane.indices[pane.selected] == ix {
+                pane.scroll.scroll_to_item(pane.selected);
+            }
+            return;
+        }
+        let pinned = pos < self.panes[from].pinned || slot < self.panes[target].pinned;
+        let inserted = if let Some(other) = sibling {
+            let (_, position) = self.locate(other).unwrap();
+            self.panes[target].reorder(position, slot);
+            self.keep(other);
+            if pinned {
+                self.set_pinned(other, true);
+            }
+            self.locate(other).unwrap().1
+        } else {
+            self.take_tab(from, pos);
+            let pane = &mut self.panes[target];
+            pane.insert(ix, slot.min(pane.indices.len()), pinned)
+        };
+        self.panes[target].activate(inserted);
+        self.panes[target].scroll.scroll_to_item(inserted);
+        if !preserve_focus {
+            self.select_group(target);
+        }
+        if sibling.is_none() {
+            self.close_after_departure(from, preserve_focus);
+        }
     }
 
     // Slots are gaps in the strip before the source tab is removed.

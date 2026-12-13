@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.239.0
+
+Move editor tabs through MainThreadEditorTabs, including background tabs and linked file views. Preserve pinning, focus and tab identity when reordering or moving across editor groups.
+
 ## 0.238.0
 
 Resolve workspace text encoding and decoding through the Code OSS codecs. Respect file and language settings, byte order marks, explicit encoding requests and automatic detection with configured candidates.

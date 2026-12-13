@@ -1416,6 +1416,38 @@ pub(super) async fn tab_moves(
     command(cx, "new");
     key(cx, "q");
     let ix = view.read_with(cx, |a, _| a.active);
+    // Code - OSS 1.150 has no public TabGroups.move. Drive the native
+    // receiver directly and check its snapshots via the real extension.
+    let (file, draft) = view.read_with(cx, |a, _| (a.tabs[0].tab_id(), a.tabs[ix].tab_id()));
+    let move_tab = |cx: &mut AsyncApp, id: &str, slot, column, preserve| {
+        view.downgrade()
+            .update_in(cx, |a, w, cx| a.move_tab(id, slot, column, preserve, w, cx))
+            .unwrap()
+    };
+    assert!(!move_tab(cx, "closed", 0, 8, false));
+    assert!(move_tab(cx, &file, -1, 0, false));
+    let order = run_test(view, cx, "test.layoutFocus", json!([])).await;
+    assert_eq!(order["groups"], json!([["Untitled-1", "notes.txt"]]));
+    view.read_with(cx, |a, _| assert_eq!(a.active, ix));
+    assert!(move_tab(cx, &draft, 99, -2, true));
+    let side = run_test(view, cx, "test.layoutFocus", json!([])).await;
+    assert_eq!(side["groups"], json!([["notes.txt"], ["Untitled-1"]]));
+    assert_eq!(side["focused"], 1);
+    assert!(side["editor"].as_str().unwrap().ends_with("notes.txt"));
+    assert!(move_tab(cx, &draft, 1, 0, false));
+    // Merging the split back into its original group must not duplicate
+    // the draft or lose the undo history tested below.
+    command(cx, "workbench.action.splitEditorRight");
+    let linked = view.read_with(cx, |a, _| a.tabs[a.active].tab_id());
+    assert_ne!(draft, linked);
+    assert!(move_tab(cx, &linked, 1, 0, false));
+    view.read_with(cx, |a, _| {
+        assert_eq!(a.active, ix);
+        assert_eq!(a.groups.len(), 1);
+        assert_eq!(a.tabs.len(), 2);
+        assert_eq!(a.tabs[ix].tab_id(), draft);
+        assert!(a.tabs[ix].dirty());
+    });
     let moved = run_test(
         view,
         cx,

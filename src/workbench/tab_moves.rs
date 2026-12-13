@@ -71,6 +71,74 @@ fn tab_slot(to: &str, value: i32, current: usize, count: usize) -> usize {
 }
 
 impl Workbench {
+    pub(super) fn move_tab(
+        &mut self,
+        tab_id: &str,
+        index: i64,
+        column: i32,
+        preserve_focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // A close can race the host's last snapshot. Look up the live tab
+        // before creating panes, never substitute the currently active one.
+        let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == tab_id) else {
+            return false;
+        };
+        let Some(source) = self.groups.group_of(ix) else {
+            return false;
+        };
+        let down = self
+            .settings
+            .get("workbench.editor.openSideBySideDirection", "")
+            == "down";
+        let Some(target) = self.groups.tab_destination(column, down) else {
+            return false;
+        };
+        let slot = usize::try_from(index).unwrap_or(usize::MAX);
+        if target == source && self.groups.indices(source).get(slot) == Some(&ix) {
+            return true;
+        }
+        let sibling = self.model_index(ix).and_then(|model| {
+            self.groups
+                .indices(target)
+                .iter()
+                .copied()
+                .find(|&other| other != ix && self.model_index(other) == Some(model))
+        });
+        let previous = self.tabs.get(self.active).map(Tab::tab_id);
+        self.keep_preview(ix, cx);
+        self.groups
+            .move_tab(ix, target, slot, sibling, preserve_focus);
+        if sibling.is_some() {
+            self.discard_tab(ix, w, cx);
+        }
+        self.resizing = None;
+        let focused = self.groups.focused();
+        let active = self.groups.selected(focused).unwrap_or(NO_EDITOR);
+        if target == source
+            || (preserve_focus && previous == self.tabs.get(active).map(Tab::tab_id))
+        {
+            // The tabs vector may have shrunk while focus stayed put.
+            self.active = active;
+            self.sync_panels();
+        } else {
+            let focus = w.focused(cx).filter(|_| {
+                preserve_focus
+                    && (self.parts.primary.contains_focused(w, cx)
+                        || self.parts.secondary.contains_focused(w, cx)
+                        || self.parts.panel.contains_focused(w, cx))
+            });
+            self.activate(active, false, w, cx);
+            if let Some(focus) = focus {
+                w.focus(&focus, cx);
+            }
+        }
+        self.sync_moved_tabs((target == source).then_some(tab_id));
+        cx.notify();
+        true
+    }
+
     // Resolve a group before moving the tab. Inserting a group before the
     // source can renumber both panes, but never changes the global tab index.
     fn move_destination(&mut self, to: &str, value: i32, w: &Window) -> Option<usize> {

@@ -437,6 +437,10 @@ impl Workbench {
                 end,
                 kind,
             } => self.reveal_range(&path, tab_id.as_deref(), start, end, kind, cx),
+            Event::MoveTab { request_id, tab_id, index, column, preserve_focus } => {
+                let moved = self.move_tab(&tab_id, index, column, preserve_focus, window, cx);
+                self.reply(request_id, moved, Value::Null);
+            }
             Event::CloseTabs {
                 request_id,
                 ids,

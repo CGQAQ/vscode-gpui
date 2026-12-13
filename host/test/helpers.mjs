@@ -28,8 +28,9 @@ export function project(t) {
   return { dir, root, path, hosts };
 }
 
-export async function launch(t, { dir, root, hosts, env }, ...extensions) {
+export async function launch(t, { dir, root, hosts, env, preload }, ...extensions) {
   const observe = process.env.CODE_GPUI_PROTOCOL_TRACE ? ['--import', './protocol/observe.mjs'] : [];
+  if (preload) observe.push('--import', preload);
   const child = spawn(process.execPath, [...observe, '--experimental-vm-modules', 'dist/host.mjs', root, ...extensions], {
     env: { ...process.env, ...env, CODE_GPUI_DATA_DIR: join(dir, 'state') },
   });

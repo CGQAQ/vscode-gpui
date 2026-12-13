@@ -73,8 +73,18 @@ export function createTabs({ ext, request }) {
   const apply = (groupId, kind, index, tabDto, oldIndex) =>
     api.$acceptTabOperation({ groupId, kind, index, tabDto, oldIndex });
 
-  async function update({ groupId, tabs: current }, next) {
+  async function update({ groupId, tabs: current }, next, movedTab) {
     const hasActive = next.some(tab => tab.isActive);
+    // A move toward the end otherwise looks like every intervening tab
+    // moved toward the front. Notify observers about the requested tab.
+    if (movedTab) {
+      const from = current.findIndex(tab => tab.id === movedTab);
+      const to = next.findIndex(tab => tab.id === movedTab);
+      if (from >= 0 && to >= 0 && to < current.length && from !== to) {
+        current.splice(to, 0, current.splice(from, 1)[0]);
+        await apply(groupId, Op.TAB_MOVE, to, current[to], from);
+      }
+    }
     for (const [i, tab] of next.entries()) {
       if (current[i]?.id !== tab.id) {
         const oldIndex = current.findIndex(old => old.id === tab.id);
@@ -113,7 +123,7 @@ export function createTabs({ ext, request }) {
       groups = next.map((group, i) => ({ ...group, tabs: groups[i]?.tabs ?? [] }));
       await api.$acceptEditorTabModel(groups);
     }
-    for (const [i, group] of groups.entries()) await update(group, next[i].tabs);
+    for (const [i, group] of groups.entries()) await update(group, next[i].tabs, event.movedTab);
     if (!groups[focused.viewColumn].isActive) {
       for (const group of groups) group.isActive = group.groupId === focused.groupId;
       await api.$acceptTabGroupUpdate(groups[focused.viewColumn]);
@@ -132,6 +142,19 @@ export function createTabs({ ext, request }) {
     initialize: () => api.$acceptEditorTabModel(groups),
     sync,
     service: {
+      async $moveTab(tabId, index, viewColumn, preserveFocus) {
+        if (!groups.some(group => group.tabs.some(tab => tab.id === tabId))) {
+          throw new Error('Unknown editor tab ' + tabId);
+        }
+        if (!Number.isSafeInteger(index) || !Number.isSafeInteger(viewColumn)) {
+          throw new Error('Invalid tab index or view column');
+        }
+        // Moves use a final zero-based index, not a gap before removing the
+        // source. Resolve the destination and clamp against the live strip.
+        const reply = await request({ type: 'moveTab', tabId, index,
+          column: targetColumn(viewColumn) ?? -1, preserveFocus: !!preserveFocus });
+        if (!reply.ok) throw new Error('Could not move editor tab ' + tabId);
+      },
       $closeTab: close,
       $closeGroup(ids, preserveFocus) {
         if (ids.some(id => !groups.some(group => group.groupId === id))) return false;
