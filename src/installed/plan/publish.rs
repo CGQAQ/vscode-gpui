@@ -48,23 +48,31 @@ impl Plan {
                 "{id} {version} was rejected by the extension host. Check Output."
             );
         }
-        // Keep backups outside the scanned root, on the same filesystem.
-        // A single replacement is the last operation and needs no backup.
+        // Cache publication is the last operation. Keep every replaced file
+        // recoverable on the same filesystem until the cache index commits.
+        let history = offline::History::prepare(&self)?;
         let mut backups = BTreeMap::new();
-        let recovery = if self.previous.len() > 1 {
+        let recovery = if !self.previous.is_empty() {
             let recovery = tempfile::Builder::new()
                 .prefix(".rollback-")
                 .tempdir_in(&self.dir)?;
             for id in self.previous.keys() {
                 let path = self.path(id);
                 let backup = recovery.path().join(format!("{id}.vsix"));
-                fs::hard_link(&path, &backup).with_context(|| {
-                    format!("Cannot prepare rollback for {id}. Update extensions individually.")
-                })?;
-                ensure!(
-                    stamp(&backup)? == self.originals[&path],
-                    "Changed extension {id}"
-                );
+                if fs::hard_link(&path, &backup).is_ok() {
+                    ensure!(
+                        stamp(&backup)? == self.originals[&path],
+                        "Changed extension {id}"
+                    );
+                } else {
+                    // Some filesystems do not support hard links.
+                    let mut copy = File::create_new(&backup)?;
+                    ensure!(
+                        profiles::digest(&path, &mut copy)? == self.previous_hashes[id],
+                        "Changed extension {id}"
+                    );
+                    copy.sync_all()?;
+                }
                 backups.insert(id.clone(), backup);
             }
             Some(recovery)
@@ -111,7 +119,10 @@ impl Plan {
                     });
                 }
             }
-            Ok(())
+            if let Some(guard) = &self.offline {
+                guard.check_published(&self.dir)?;
+            }
+            history.publish(recovery.as_ref().map(|dir| dir.path()))
         })();
         if let Err(error) = result {
             let mut failed = Vec::new();

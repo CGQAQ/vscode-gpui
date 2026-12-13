@@ -54,26 +54,45 @@ fn signature(bytes: &[u8]) -> Result<[u8; 64]> {
     Ok(signature)
 }
 
-pub(super) fn verify(public_key_pem: &[u8], sigzip: &[u8], vsix: &Path) -> Result<()> {
-    let key = public_key(public_key_pem)?;
-    let signature = signature(sigzip)?;
-    let mut file = File::open(vsix)?;
-    let metadata = file.metadata()?;
-    ensure!(
-        metadata.is_file() && metadata.len() <= crate::vsix::MAX_ARCHIVE,
-        "Invalid VSIX size or file type"
-    );
-    // ring needs the whole message for Ed25519. Allocate one bounded buffer,
-    // and reject a file that changed length while we were reading it.
-    let mut bytes = vec![0; metadata.len() as usize];
-    file.read_exact(&mut bytes)?;
-    ensure!(
-        file.read(&mut [0])? == 0,
-        "VSIX changed during verification"
-    );
-    UnparsedPublicKey::new(&ED25519, key)
-        .verify(&bytes, &signature)
-        .map_err(|_| anyhow::anyhow!("Open VSX signature verification failed"))
+// Retain only the public key and detached Ed25519 signature. The original
+// sigzip, URL, authorization headers and download metadata are never cached.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Proof {
+    key: [u8; 32],
+    signature: Vec<u8>,
+}
+
+pub(super) fn verify(public_key_pem: &[u8], sigzip: &[u8], vsix: &Path) -> Result<Proof> {
+    let proof = Proof {
+        key: public_key(public_key_pem)?,
+        signature: signature(sigzip)?.to_vec(),
+    };
+    proof.verify(vsix)?;
+    Ok(proof)
+}
+
+impl Proof {
+    pub(crate) fn verify(&self, vsix: &Path) -> Result<()> {
+        ensure!(self.signature.len() == 64, "Invalid Ed25519 signature");
+        let mut file = File::open(vsix)?;
+        let metadata = file.metadata()?;
+        ensure!(
+            metadata.is_file() && metadata.len() <= crate::vsix::MAX_ARCHIVE,
+            "Invalid VSIX size or file type"
+        );
+        // ring needs the whole message for Ed25519. Allocate one bounded buffer,
+        // and reject a file that changed length while we were reading it.
+        let mut bytes = vec![0; metadata.len() as usize];
+        file.read_exact(&mut bytes)?;
+        ensure!(
+            file.read(&mut [0])? == 0,
+            "VSIX changed during verification"
+        );
+        UnparsedPublicKey::new(&ED25519, self.key)
+            .verify(&bytes, &self.signature)
+            .map_err(|_| anyhow::anyhow!("Open VSX signature verification failed"))
+    }
 }
 
 #[cfg(test)]

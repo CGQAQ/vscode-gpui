@@ -23,6 +23,7 @@ pub struct Staged {
     pub version: String,
     dependencies: Vec<String>,
     members: serde_json::Value,
+    pub(crate) origin: plan::offline::Origin,
 }
 
 #[derive(Deserialize)]
@@ -142,6 +143,7 @@ pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
     );
     let id = format!("{}.{}", manifest.publisher, manifest.name).to_ascii_lowercase();
     Ok(Staged {
+        origin: plan::offline::Origin::Local,
         file,
         id,
         version: manifest.version,

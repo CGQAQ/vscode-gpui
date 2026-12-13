@@ -7,6 +7,7 @@ pub(super) enum Picker {
     Recent,
     LocalHistory(Vec<local_history::Entry>),
     Versions(Box<installs::VersionMenu>),
+    Rollback(Box<installs::RollbackMenu>),
     ExtensionProfiles(Vec<String>),
     NewExtensionProfile(bool),
     Transfer(Box<explorer::Review>),
@@ -131,6 +132,7 @@ impl Picker {
             Self::Transfer(review) => review.prompt(),
             Self::LocalHistory(_) => "Search local history by file or date to compare and restore",
             Self::Versions(menu) => &menu.prompt,
+            Self::Rollback(menu) => &menu.prompt,
             Self::ExtensionProfiles(_) => "Select an extension profile for this workspace",
             Self::NewExtensionProfile(_) => "Enter a new extension profile name",
             Self::Recent => "Search recently opened files, folders and workspaces",
@@ -353,6 +355,7 @@ impl Workbench {
             Picker::Editors(editors) => editors.choices(self, add),
             Picker::Transfer(review) => review.choices(&self.workspace, add),
             Picker::Versions(menu) => menu.choices(add),
+            Picker::Rollback(menu) => menu.choices(add),
             Picker::ExtensionProfiles(names) => {
                 let active = self.gallery.profile.name();
                 add(
@@ -793,6 +796,7 @@ impl Workbench {
                     Picker::DocumentSymbols { .. }
                         | Picker::WorkspaceSymbols { .. }
                         | Picker::Versions(_)
+                        | Picker::Rollback(_)
                 )
             )
         {
@@ -811,6 +815,11 @@ impl Workbench {
                 }
             }
             Picker::Transfer(review) => self.choose_transfer(review, item, window, cx),
+            Picker::Rollback(menu) => {
+                if let Some(index) = item {
+                    menu.choose(self, index, window, cx);
+                }
+            }
             Picker::Versions(menu) => {
                 if let Some(index) = item {
                     menu.choose(self, index, query.to_string(), window, cx);

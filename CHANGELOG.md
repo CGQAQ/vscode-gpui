@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.318.0
+
+Restore a previously replaced extension from a bounded local cache. Verify archive contents and installed dependencies, handle cancellation and reject changed selections without contacting the registry.
+
 ## 0.317.0
 
 Choose a named extension profile or restore workspace-only packages. Verify approved contents before each launch and require new approval for changes made in another workspace.

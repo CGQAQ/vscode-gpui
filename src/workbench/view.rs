@@ -3129,6 +3129,7 @@ impl Workbench {
                 Picker::Versions(menu) if menu.loading() => {
                     "Loading compatible versions from Open VSX…"
                 }
+                Picker::Rollback(menu) if menu.loading() => "Checking offline versions…",
                 Picker::DocumentSymbols { items: None, .. } => "Loading document symbols…",
                 Picker::DocumentSymbols {
                     items: Some(items), ..

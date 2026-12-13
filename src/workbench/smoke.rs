@@ -439,6 +439,11 @@ pub(crate) fn run(cx: &mut App) {
         modal::install(cx);
         extension_profiles::setup(&root);
     }
+    if std::env::var_os("CODE_GPUI_OFFLINE_ROLLBACK_PROBE").is_some() {
+        launch.extensions.clear();
+        modal::install(cx);
+        offline_rollback::setup(&root);
+    }
     if std::env::var_os("CODE_GPUI_EDITOR_ACTIONS_PROBE").is_some() {
         launch.extensions = vec![
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-actions-fixture"),
@@ -1161,6 +1166,8 @@ mod layout_probe;
 mod minimap_probe;
 #[path = "smoke/multi_highlight.rs"]
 mod multi_highlight_probe;
+#[path = "smoke/offline_rollback.rs"]
+mod offline_rollback;
 #[path = "smoke/panel_icon.rs"]
 mod panel_icon_probe;
 #[path = "smoke/ports.rs"]
@@ -1519,6 +1526,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_PROFILES_PROBE").is_some() {
         extension_profiles::exercise(&view, &root, cx, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_OFFLINE_ROLLBACK_PROBE").is_some() {
+        offline_rollback::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_SETTINGS_PROBE").is_some() {

@@ -97,7 +97,8 @@ fn shared_requirements_are_downloaded_once_and_all_roots_are_host_tested() -> Re
     assert_eq!(details::manifest(&fixture.installed[1])?.version, "3.0.0");
     assert_eq!(fs::read(&fixture.installed[2])?, fixture.before[2]);
     assert_eq!(enablement::read(&fixture.dir)?, fixture.disabled);
-    assert_eq!(fs::read_dir(&fixture.dir)?.count(), 6);
+    // The private version cache is published only on success.
+    assert_eq!(fs::read_dir(&fixture.dir)?.count(), 7);
     Ok(())
 }
 

@@ -89,9 +89,17 @@ A profile shares installed VSIX packages and enablement. Session extensions, tru
 
 In a trusted workspace, open the extension’s details and choose **Install Another Version…**. Type a version to filter the list, or select **Load More Versions…**. The picker checks platform and VS Code engine compatibility. It labels pre-releases and identifies native or universal packages.
 
-To roll back, select an older release and confirm **Downgrade for Workspace**. The release must still be available on Open VSX. Code GPUI checks the selected version and verifies the package before replacing the installed copy. A failed download or registration leaves the existing copy in place. Disabled extensions stay disabled.
+To roll back through Open VSX, select an older release and confirm **Downgrade for Workspace**. If the release has disappeared from Open VSX, check [cached versions](#restore-an-extension-offline). Code GPUI checks the selected version and verifies the package before replacing the installed copy. A failed download or registration leaves the existing copy in place. Disabled extensions stay disabled.
 
 This action does not pin a version. The regular update command and local VSIX replacement still require a newer version.
+
+### Restore an extension offline
+
+Open an installed extension’s details and choose **Restore Cached Version…**. Select a previous version and review the source, hashes, dependencies and disabled status before confirming. Code GPUI checks the package in the selected profile without contacting a registry. Required dependencies must already be installed. Restoring preserves enablement and skips optional pack members.
+
+The cache holds replaced VSIX files and verification records. Signed Open VSX packages are checked with the public key saved at download time. An offline check cannot tell whether that key has since changed. Archives without a receipt have an unknown source.
+
+Each installation keeps up to three earlier versions per extension, with a total limit of 24 archives and 512 MiB. Older entries expire first. Uninstalling removes that extension’s history. New profiles start without cached versions, even when created from existing extensions.
 
 ### Update all extensions
 

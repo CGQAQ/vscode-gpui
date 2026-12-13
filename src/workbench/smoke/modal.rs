@@ -135,6 +135,27 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                 assert_eq!(buttons[1], PromptButton::new(action));
                 n % 2
             }
+            (None, n) if std::env::var_os("CODE_GPUI_OFFLINE_ROLLBACK_PROBE").is_some() => {
+                let (expected, action) = match n {
+                    0 | 1 => (
+                        "Downgrade code-gpui.workbench-extension from 0.3.0 to 0.2.0 offline?",
+                        "Downgrade for Workspace",
+                    ),
+                    2 => (
+                        "Update code-gpui.workbench-extension from 0.2.0 to 0.3.0 offline?",
+                        "Update for Workspace",
+                    ),
+                    _ => panic!("Unexpected offline prompt {text}"),
+                };
+                assert_eq!(text, expected);
+                let message = detail.unwrap();
+                assert!(message.contains("Local VSIX · No verified signature"));
+                assert!(message.contains("Verified SHA-256: "));
+                assert!(message.contains("No required dependencies."));
+                assert!(buttons[0].is_cancel());
+                assert_eq!(buttons[1], PromptButton::new(action));
+                usize::from(n > 0)
+            }
             (None, n) if std::env::var_os("CODE_GPUI_EXTENSION_PROFILES_PROBE").is_some() => {
                 assert!(buttons[0].is_cancel());
                 let expected = match n {

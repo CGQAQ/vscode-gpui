@@ -24,7 +24,7 @@ pub(super) struct Package {
 #[serde(deny_unknown_fields)]
 pub struct Snapshot {
     pub(super) packages: BTreeMap<String, Package>,
-    disabled: Disabled,
+    pub(super) disabled: Disabled,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,7 +43,7 @@ fn parent(workspace: &Path) -> Result<&Path> {
         .context("Missing private profile directory")
 }
 
-fn folder(path: &Path) -> Result<bool> {
+pub(super) fn folder(path: &Path) -> Result<bool> {
     let meta = match path.symlink_metadata() {
         Ok(meta) => meta,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -174,7 +174,7 @@ fn record(path: &Path) -> Result<(String, String)> {
 }
 
 impl Snapshot {
-    fn capture(dir: &Path) -> Result<Self> {
+    pub(super) fn capture(dir: &Path) -> Result<Self> {
         folder(dir)?;
         let mut packages = BTreeMap::new();
         for path in list(dir)? {

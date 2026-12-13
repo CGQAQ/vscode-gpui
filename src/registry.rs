@@ -4,6 +4,7 @@ pub mod changelog;
 pub mod details;
 mod http;
 mod signature;
+pub(crate) use signature::Proof;
 pub mod versions;
 #[cfg(feature = "smoke")]
 pub(crate) use http::mock_requests;
@@ -296,7 +297,7 @@ fn download_release(
     let body =
         http::get(&files.download, vsix::MAX_ARCHIVE)?.context("Extension download unavailable")?;
     let file = receive(body, &digest, dir)?;
-    let verification = match (files.signature, files.public_key) {
+    let (verification, proof) = match (files.signature, files.public_key) {
         (Some(signature), Some(key)) => {
             ensure!(
                 key.starts_with("https://open-vsx.org/api/-/public-key/"),
@@ -305,14 +306,18 @@ fn download_release(
             let key = http::bytes(&key, 4096)?.context("Missing Open VSX public key")?;
             let signature = http::bytes(&signature, signature::MAX_SIGZIP)?
                 .context("Missing Open VSX signature")?;
-            signature::verify(&key, &signature, file.path())
+            let proof = signature::verify(&key, &signature, file.path())
                 .context("Invalid Open VSX signature")?;
-            "Registry signature and SHA-256 verified."
+            ("Registry signature and SHA-256 verified.", Some(proof))
         }
-        (None, None) => "Unsigned package. Only the SHA-256 checksum was verified.",
+        (None, None) => (
+            "Unsigned package. Only the SHA-256 checksum was verified.",
+            None,
+        ),
         _ => bail!("Incomplete signing information from Open VSX"),
     };
-    let package = inspect_download(item, file)?;
+    let mut package = inspect_download(item, file)?;
+    package.origin = installed::plan::offline::Origin::OpenVsx(proof);
     let channel = if release.pre_release
         || semver::Version::parse(&item.version).is_ok_and(|v| !v.pre.is_empty())
     {

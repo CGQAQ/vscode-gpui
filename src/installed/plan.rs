@@ -1,5 +1,6 @@
 //! Verified archives remain temporary until the user approves the whole set
 //! and the new host reports its loaded package IDs and versions.
+pub mod offline;
 mod publish;
 use super::*;
 use crate::document::Stamp;
@@ -96,6 +97,8 @@ pub struct Plan {
     graph: BTreeMap<String, Vec<String>>,
     required: BTreeMap<String, String>,
     previous: BTreeMap<String, String>,
+    previous_hashes: BTreeMap<String, String>,
+    offline: Option<offline::Guard>,
     bytes: u64,
 }
 
@@ -127,6 +130,8 @@ impl Plan {
             graph: Default::default(),
             required: Default::default(),
             previous: Default::default(),
+            previous_hashes: Default::default(),
+            offline: None,
             bytes: 0,
         };
         plan.check()?;
@@ -159,6 +164,8 @@ impl Plan {
                 package.id
             );
             self.previous.insert(package.id.clone(), current.version);
+            let hash = profiles::digest(&self.path(&package.id), io::sink())?;
+            self.previous_hashes.insert(package.id.clone(), hash);
         }
         self.add(package, source)
     }
@@ -254,6 +261,9 @@ impl Plan {
     }
 
     fn check(&self) -> Result<()> {
+        if let Some(guard) = &self.offline {
+            guard.check(&self.dir)?;
+        }
         ensure!(
             enablement::read(&self.dir)? == self.disabled,
             "Extension preferences changed. Reopen the workspace and try again."
@@ -485,6 +495,9 @@ impl Plan {
     }
 
     pub fn summary(&self) -> String {
+        if let Some(guard) = &self.offline {
+            return guard.summary(self);
+        }
         self.packages
             .iter()
             .map(|p| {

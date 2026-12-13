@@ -6,6 +6,8 @@ use crate::{
 use anyhow::{Context as _, Result, ensure};
 use std::collections::BTreeSet;
 mod profiles;
+mod rollback;
+pub(super) use rollback::RollbackMenu;
 mod versions;
 pub(super) use profiles::PROFILES;
 pub(super) use versions::VersionMenu;
@@ -244,7 +246,9 @@ impl Workbench {
                     });
                     return Ok(None);
                 };
-                loop {
+                // An offline restore has already verified its closed set of
+                // installed requirements. It never offers registry downloads.
+                while plan.offline_trial().is_none() {
                     // Settle required dependencies first. The next offer may
                     // contain members of a pack we just downloaded.
                     let optional = missing.is_empty();
@@ -289,7 +293,15 @@ impl Workbench {
                         .await?;
                 }
                 let root = plan.root();
-                let (title, verb) = if plan.update_count() > 1 {
+                let (title, verb) = if plan.offline_trial().is_some() {
+                    let version = plan.previous().context("Missing installed version")?;
+                    let verb = if installed::plan::newer(version, &root.version) {
+                        "Downgrade"
+                    } else {
+                        "Update"
+                    };
+                    (format!("{verb} {} from {version} to {} offline?", root.id, root.version), verb)
+                } else if plan.update_count() > 1 {
                     let count = plan.update_count();
                     let title = if named {
                         format!("Update {count} extensions in {scope}?")
@@ -357,8 +369,12 @@ impl Workbench {
         // Keep the installed list unchanged until the host reports the expected set.
         let paths = plan.testing_paths()?;
         let next = plan.candidate(&self.workspace.project.profile()?, &self.gallery.profile)?;
+        if let (Some(trial), Some(approved)) = (plan.offline_trial(), next.approved()) {
+            ensure!(trial == approved, "Offline extension approval changed");
+        }
         let old = std::mem::replace(&mut self.installed, paths);
-        let started = self.start_verified_host(next.approved(), w, cx);
+        let trial = plan.offline_trial().or_else(|| next.approved());
+        let started = self.start_verified_host(trial, w, cx);
         self.installed = old;
         if !started {
             return Ok(());
@@ -397,6 +413,7 @@ impl Workbench {
         };
         self.gallery.installing = None;
         let updates = pending.plan.update_count();
+        let fallback = pending.plan.offline_prior().cloned();
         let refresh = match self.tabs.get(self.active) {
             Some(Tab::Extension(page)) => pending
                 .plan
@@ -455,7 +472,9 @@ impl Workbench {
                 false
             }
             Err(error) => {
-                let restarted = self.start_host(w, cx);
+                // An invalidated offline restore must never restart the host
+                // against an unreviewed replacement in a workspace-only set.
+                let restarted = self.start_verified_host(fallback.as_ref(), w, cx);
                 if !restarted {
                     self.host_task = None;
                     self.clear_host(w, cx);
@@ -648,6 +667,13 @@ impl Workbench {
                 }
                 app.installed.retain(|p| p != &path);
                 if let Some(id) = path.file_stem().and_then(|s| s.to_str()) {
+                    if let Err(error) = installed::plan::offline::forget(dir, id) {
+                        app.message(
+                            "warn",
+                            format!("Cannot clear offline versions for {id}. {error:#}"),
+                            cx,
+                        );
+                    }
                     let next = app.gallery.profile.without(id, &app.gallery.disabled);
                     if let Err(error) = app.gallery.profile.replace(&workspace, &next) {
                         app.gallery.review_profile = true;

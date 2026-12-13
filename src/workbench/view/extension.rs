@@ -242,6 +242,23 @@ impl Workbench {
                         app.extension_versions(listing.clone(), local, w, cx);
                     })),
             );
+            if self.is_installed(&item.id)
+                && !self.gallery.review_profile
+                && self
+                    .local_info(&item.id)
+                    .is_some_and(|e| e.root >= self.extension_paths.len())
+            {
+                let extension = item.id.clone();
+                controls = controls.child(
+                    action("Restore Cached Version…", colors)
+                        .tooltip(|w, cx| Tooltip::new(
+                            "Review previously replaced VSIX files in this installation without contacting a registry"
+                        ).build(w, cx))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            app.rollback_extension(&extension, local, w, cx);
+                        })),
+                );
+            }
         }
         controls = controls.child(
             div()
