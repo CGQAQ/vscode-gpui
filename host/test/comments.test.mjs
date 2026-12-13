@@ -126,3 +126,49 @@ test('a provider editor is targeted by full URI, model and version', async t => 
   assert.equal((await h.message()).text, '# Hello 😀\r\nWorld');
   await h.stop();
 });
+
+test('declared and runtime bracket pairs compose independently of comment settings and support an empty override', async t => {
+  const { h, run } = await setup(t);
+  const pairs = [['{{', '}}'], ['begin', 'end']];
+  assert.deepEqual(h.ready.brackets, { [languageId]: pairs });
+  const update = async (action, arg, expected) => {
+    run(action, arg);
+    assert.deepEqual(await h.next('languageBrackets'), { type: 'languageBrackets', languageId, brackets: expected });
+    await h.message();
+  };
+  run('brackets', [['', ']']]);
+  await h.message();
+  await update('brackets', [['<', '>']], [['<', '>']]);
+  run('register', { lineComment: '##' });
+  assert.equal((await h.next('languageComments')).comments.line, '##');
+  await h.message();
+  await update('brackets', [], []);
+  await update('dispose', 3, [['<', '>']]);
+  await update('dispose', 1, pairs);
+  run('snippet');
+  const edit = await h.next('edit');
+  assert.ok(edit.text.startsWith('## '));
+  h.result(edit, null, false);
+  await h.message();
+  await h.stop();
+});
+
+test('extensions can navigate and select brackets with live document versions and UTF-16 selection replies', async t => {
+  const { h, run, doc } = await setup(t);
+  const ids = ['jumpToBracket', 'selectToBracket', 'removeBrackets'].map(n => 'editor.action.' + n);
+  run('commands', ids);
+  assert.deepEqual((await h.message()).sort(), [...ids].sort());
+  for (const [index, command] of ids.entries()) {
+    run(command, { selectBrackets: false });
+    const request = await h.next('editorCommand');
+    assert.equal(request.command, command);
+    assert.equal(request.version, doc.version);
+    assert.equal(request.path, doc.path);
+    assert.equal(request.excludeBrackets, index === 1 || undefined);
+    h.send({ type: 'selection', path: doc.path, version: doc.version,
+      anchor: { line: 0, character: 4 }, activePosition: { line: 0, character: 2 } });
+    h.result(request);
+    assert.deepEqual((await h.message()).selected, ['😀']);
+  }
+  await h.stop();
+});

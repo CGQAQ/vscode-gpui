@@ -279,6 +279,7 @@ fn main() -> Result<()> {
                     MenuItem::separator(),
                     item("Toggle Line Comment", "editor.action.commentLine"),
                     item("Toggle Block Comment", "editor.action.blockComment"),
+                    item("Remove Brackets", "editor.action.removeBrackets"),
                     MenuItem::separator(),
                     item("Show Hover", "hover"),
                     item("Rename Symbol", "renameSymbol"),
@@ -290,6 +291,7 @@ fn main() -> Result<()> {
                 Menu::new("Selection").items([
                     item("Expand Selection", "expandSelection"),
                     item("Shrink Selection", "shrinkSelection"),
+                    item("Select to Bracket", "editor.action.selectToBracket"),
                     MenuItem::separator(),
                     item("Add Cursor Above", "editor.action.insertCursorAbove"),
                     item("Add Cursor Below", "editor.action.insertCursorBelow"),
@@ -385,6 +387,7 @@ fn main() -> Result<()> {
                 Menu::new("Go").items([
                     item("Go to File…", "quick"),
                     item("Go to Line…", "line"),
+                    item("Go to Bracket", "editor.action.jumpToBracket"),
                     item("Go to Symbol in Editor…", "gotoSymbol"),
                     item("Go to Symbol in Workspace…", "showAllSymbols"),
                     item("Go to Definition", "definition"),

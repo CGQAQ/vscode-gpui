@@ -1,5 +1,6 @@
 {
   // A prefix in column one, even on indented lines.
+  "brackets": [["{{", "}}"], ["begin", "end"]],
   "comments": {
     "lineComment": { "comment": "!!", "noIndent": true },
     "blockComment": ["<*", "*>"],

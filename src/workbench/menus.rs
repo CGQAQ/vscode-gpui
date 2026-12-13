@@ -850,6 +850,18 @@ impl Workbench {
                     && let Some(action) = user::input_action(&id)
                 {
                     window.dispatch_action(action, cx);
+                } else if id == "editor.action.selectToBracket" {
+                    let exclude_brackets =
+                        arg.as_ref().is_some_and(|v| v["selectBrackets"] == false);
+                    self.line_command(
+                        &id,
+                        line_commands::Options {
+                            exclude_brackets,
+                            ..Default::default()
+                        },
+                        window,
+                        cx,
+                    );
                 } else if custom.is_some()
                     && let Some(&(native, _, _)) = COMMANDS.iter().find(|e| e.0 == id)
                 {

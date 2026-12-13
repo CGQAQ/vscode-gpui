@@ -520,6 +520,12 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_BRACKETS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/comments-fixture")];
+        fs::write(&file, "a(😀)\r\nb[cd]").unwrap();
+        fs::write(root.join("sample.demo-comments"), "{{β😀}}").unwrap();
+    }
     if std::env::var_os("CODE_GPUI_COMMENTS_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/comments-fixture")];
@@ -5174,6 +5180,70 @@ async fn exercise(
         });
         println!(
             "Verified multi-file snippets, transformed variables, linked edits, Tab and unsaved buffers."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_BRACKETS_PROBE").is_some() {
+        wait_for!(|a: &Workbench, _: &App| a.bracket_pairs.contains_key("gpui-comments"));
+        let editor = view.update(cx, |a, cx| {
+            let editor = a.tabs[a.active].doc().unwrap().editor.clone();
+            editor.update(cx, |s, cx| {
+                s.set_selections(vec![(9..9, false), (1..1, false)], cx)
+            });
+            editor
+        });
+        key(cx, "cmd-shift-\\");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).selections()
+            == vec![(12..12, false), (6..6, false)]);
+        view.downgrade()
+            .update_in(cx, |a, w, cx| {
+                a.command(&Cmd("editor.action.selectToBracket"), w, cx)
+            })
+            .unwrap();
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).selections()
+            == vec![(9..13, true), (1..7, true)]);
+        draw(cx, "editor-brackets");
+        key(cx, "cmd-alt-backspace");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "a😀\nbcd");
+        view.read_with(cx, |_, cx| {
+            assert_eq!(
+                editor.read(cx).selections(),
+                vec![(7..9, true), (1..5, true)]
+            )
+        });
+        key(cx, "cmd-z");
+        wait_for!(
+            |a: &Workbench, cx: &App| editor.read(cx).value().as_str() == "a(😀)\nb[cd]"
+                && !a.tabs[a.active].dirty()
+        );
+        key(cx, "cmd-shift-z");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "a😀\nbcd");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "a(😀)\r\nb[cd]");
+        view.downgrade()
+            .update_in(cx, |a, w, cx| {
+                assert!(a.open_file(&root.join("sample.demo-comments"), None, w, cx));
+            })
+            .unwrap();
+        wait_for!(
+            |a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().language() == "gpui-comments"
+        );
+        view.read_with(cx, |a, _| {
+            a.send(json!({"type":"command","id":"test.comments","args":[
+                "editor.action.selectToBracket", {"selectBrackets":false}
+            ]}))
+        });
+        wait_for!(|a: &Workbench, _: &App| a
+            .output
+            .iter()
+            .any(|s| s.contains(r#""selected":["β😀"]"#)));
+        view.read_with(cx, |a, _| {
+            let doc = a.tabs[a.active].doc().unwrap();
+            assert_eq!(doc.selection.0.character, 2);
+            assert_eq!(doc.selection.1.character, 5);
+            assert!(!doc.dirty());
+        });
+        println!(
+            "Verified bracket jumps, reversed multi-cursor selections, undo, redo and extension-defined UTF-16 selections."
         );
         return;
     }

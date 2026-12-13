@@ -10,7 +10,13 @@ fn all_transforms_are_in_the_palette_and_host() {
         .iter()
         .filter(|(id, _, _)| is_command(id))
         .collect();
-    assert_eq!(ids.len(), 28);
+    assert_eq!(ids.len(), 31);
+    assert_eq!(
+        ids.iter()
+            .filter(|(id, _, _)| brackets::Action::parse(id).is_some())
+            .count(),
+        3
+    );
     let host = include_str!("../../../host/src/host.mjs");
     for (id, _, _) in ids {
         assert!(host.contains(&format!("'{id}'")), "{id}");

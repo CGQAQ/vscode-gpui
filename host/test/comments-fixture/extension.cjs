@@ -5,8 +5,9 @@ exports.activate = context => {
   context.subscriptions.push(v.commands.registerCommand('test.comments', async (action, arg) => {
     const editor = v.window.activeTextEditor;
     const doc = editor.document;
-    if (action === 'register') {
-      const item = v.languages.setLanguageConfiguration(doc.languageId, { comments: arg });
+    if (action === 'register' || action === 'brackets') {
+      const item = v.languages.setLanguageConfiguration(doc.languageId,
+        action === 'brackets' ? { brackets: arg } : { comments: arg });
       registrations.push(item);
       context.subscriptions.push(item);
     } else if (action === 'dispose') {
@@ -17,7 +18,7 @@ exports.activate = context => {
       const available = await v.commands.getCommands();
       return v.window.showInformationMessage(JSON.stringify(available.filter(id => arg.includes(id))));
     } else {
-      await v.commands.executeCommand(action);
+      await v.commands.executeCommand(action, arg);
     }
     await v.window.showInformationMessage(JSON.stringify({
       text: doc.getText(), version: doc.version, languageId: doc.languageId,

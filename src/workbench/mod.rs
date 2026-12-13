@@ -191,6 +191,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.action.insertCursorAbove", "Add Cursor Above", ""),
     ("editor.action.insertCursorBelow", "Add Cursor Below", ""),
     ("removeSecondaryCursors", "Remove Secondary Cursors", ""),
+    (
+        "editor.action.jumpToBracket",
+        "Go to Bracket",
+        "cmd-shift-\\",
+    ),
+    ("editor.action.selectToBracket", "Select to Bracket", ""),
+    (
+        "editor.action.removeBrackets",
+        "Remove Brackets",
+        "cmd-alt-backspace",
+    ),
     ("editor.action.commentLine", "Toggle Line Comment", "cmd-/"),
     (
         "editor.action.addCommentLine",
@@ -1021,6 +1032,7 @@ pub struct Workbench {
     builtin_commands: Vec<host::Contribution>,
     modes: Vec<String>,
     comment_syntax: BTreeMap<String, host::CommentSyntax>,
+    bracket_pairs: BTreeMap<String, Vec<[String; 2]>>,
     problems: Vec<host::Problem>,
     status: Vec<StatusItem>,
     language_status: view::language_status::LanguageStatus,
@@ -1155,6 +1167,7 @@ impl Workbench {
             builtin_commands: vec![],
             modes: Default::default(),
             comment_syntax: Default::default(),
+            bracket_pairs: Default::default(),
             problems: vec![],
             status: Default::default(),
             language_status: view::language_status::LanguageStatus::load(),
@@ -1313,7 +1326,7 @@ impl Workbench {
         }
         match cmd.0 {
             id if line_commands::is_command(id) => {
-                self.line_command(id, false, window, cx);
+                self.line_command(id, Default::default(), window, cx);
             }
             id if multi_cursor::is_command(id) => {
                 self.multi_cursor(id, window, cx);

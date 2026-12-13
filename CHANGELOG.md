@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.194.0
+
+Add Go to Bracket, Select to Bracket and Remove Brackets with multi-cursor editing, undo, language settings and extension-provided delimiters.
+
 ## 0.193.0
 
 Support classic and module workers created from Blob URLs in browser extensions, with immediate URL revocation, nested workers and local module imports.

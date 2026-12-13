@@ -778,6 +778,12 @@ pub enum Event {
         languages: Vec<String>,
         #[serde(default)]
         comments: std::collections::BTreeMap<String, CommentSyntax>,
+        #[serde(default)]
+        brackets: std::collections::BTreeMap<String, Vec<[String; 2]>>,
+    },
+    LanguageBrackets {
+        language_id: String,
+        brackets: Option<Vec<[String; 2]>>,
     },
     LanguageComments {
         language_id: String,
@@ -1123,6 +1129,8 @@ pub enum Event {
     EditorCommand {
         #[serde(default)]
         auto_save: bool,
+        #[serde(default)]
+        exclude_brackets: bool,
         path: Option<PathBuf>,
         uri: Option<String>,
         model: Option<u64>,

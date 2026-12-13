@@ -276,6 +276,12 @@ Numbered fields can also transform individual copies when you leave the field. F
 
 With a matching language extension loaded, type a trigger such as `(` in a saved file, or press **⇧⌘Space** to run **Trigger Parameter Hints**. The popup highlights the current argument and shows its documentation. Use **↑** and **↓** or the arrow buttons to cycle overloads. The popup updates as you edit arguments and move the caret. If a suggestion list is also open, **Escape** closes it first. Press **Escape** again to close the hint.
 
+## Navigate and edit brackets
+
+Place the cursor next to a bracket and press **Cmd+Shift+\\** on macOS or **Ctrl+Shift+\\** on Windows to jump to its partner. Inside a pair, this command goes to the closing bracket. Run **Select to Bracket** from the Command Palette to select a pair and its contents.
+
+Press **Cmd+Option+Backspace** on macOS or **Ctrl+Alt+Backspace** on Windows to remove the pair and keep its contents. These commands work at multiple cursors. One undo restores all removed pairs.
+
 ## Edit lines and selections
 
 Press **Cmd+/** on macOS or **Ctrl+/** on Windows and Linux to [toggle comments](docs/editor-comments.md) on selected lines. Use **Edit → Toggle Block Comment** to wrap just the selected text.

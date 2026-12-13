@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.193.0"
+version = "0.194.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1148,6 +1148,7 @@ dependencies = [
  "sha2 0.10.9",
  "svgtypes",
  "tempfile",
+ "tree-sitter",
  "ttf-parser",
  "unicode-segmentation",
  "ureq",

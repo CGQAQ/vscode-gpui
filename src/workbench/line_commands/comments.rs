@@ -6,7 +6,7 @@ use host::CommentSyntax;
 use std::sync::LazyLock;
 
 // Also used for the extension host's LINE_COMMENT and BLOCK_COMMENT_* variables.
-static BUILTINS: LazyLock<BTreeMap<String, CommentSyntax>> = LazyLock::new(|| {
+pub(super) static BUILTINS: LazyLock<BTreeMap<String, CommentSyntax>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../host/src/comment-syntax.json"))
         .expect("valid built-in comment definitions")
 });
@@ -252,7 +252,7 @@ enum Edge {
 
 // Walk edits and cursor endpoints together. This uses space proportional to
 // the selection count, without building a second edit list for every line.
-struct Output<'a> {
+pub(super) struct Output<'a> {
     source: &'a str,
     text: String,
     consumed: usize,
@@ -261,7 +261,7 @@ struct Output<'a> {
 }
 
 impl<'a> Output<'a> {
-    fn new(source: &'a str, selections: &Ranges) -> Self {
+    pub(super) fn new(source: &'a str, selections: &Ranges) -> Self {
         let mut points = Vec::with_capacity(2 * selections.len());
         for (index, (r, _)) in selections.iter().enumerate() {
             if r.is_empty() {
@@ -283,7 +283,7 @@ impl<'a> Output<'a> {
 
     // Text to the left of a caret belongs in 'before'. A closing delimiter
     // goes in 'after', so selections still cover the original content.
-    fn replace(&mut self, range: Range<usize>, before: &str, after: &str) -> Option<()> {
+    pub(super) fn replace(&mut self, range: Range<usize>, before: &str, after: &str) -> Option<()> {
         let unchanged = self.source.get(self.consumed..range.start)?;
         let cursor = self.text.len() + unchanged.len() + before.len();
         if cursor + after.len() > 16 * 1024 * 1024 {
@@ -346,7 +346,7 @@ impl<'a> Output<'a> {
         self.replace(end..span.end, "", "")
     }
 
-    fn finish(mut self) -> Option<(String, Ranges)> {
+    pub(super) fn finish(mut self) -> Option<(String, Ranges)> {
         let end = self.source.len();
         self.replace(end..end, "", "")?;
         for (r, reversed) in &mut self.selections {

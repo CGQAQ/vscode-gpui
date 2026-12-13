@@ -67,9 +67,18 @@ impl Op {
     }
 }
 pub(crate) fn is_command(id: &str) -> bool {
-    Op::parse(id).is_some() || comments::Action::parse(id).is_some()
+    Op::parse(id).is_some()
+        || comments::Action::parse(id).is_some()
+        || brackets::Action::parse(id).is_some()
 }
 
+#[derive(Default)]
+pub(super) struct Options {
+    pub auto_save: bool,
+    pub exclude_brackets: bool,
+}
+
+mod brackets;
 mod case;
 mod comments;
 #[cfg(test)]
@@ -79,22 +88,26 @@ impl Workbench {
     pub(super) fn line_command(
         &mut self,
         id: &str,
-        auto_save: bool,
+        options: Options,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let bracket = brackets::Action::parse(id);
+        let navigation = bracket.is_some_and(|action| action != brackets::Action::Remove);
         let (editor, text) = match self.tabs.get(self.active) {
             Some(Tab::Doc(doc)) => (&doc.editor, &doc.text),
-            Some(Tab::Virtual(doc)) if doc.writable => (&doc.editor, &doc.text),
+            Some(Tab::Virtual(doc)) if doc.writable || navigation => (&doc.editor, &doc.text),
             _ => return false,
         };
         let state = editor.read(cx);
-        if !state.is_editable() || state.is_composing() || state.value() != *text {
+        if (!navigation && !state.is_editable()) || state.is_composing() || state.value() != *text {
             return false;
         }
         let selections = state.selections();
         let result = if let Some(op) = Op::parse(id) {
-            transform(text, &selections, op, auto_save)
+            transform(text, &selections, op, options.auto_save)
+        } else if let Some(action) = bracket {
+            action.apply(self, text, &selections, options.exclude_brackets)
         } else {
             comments::Action::parse(id).and_then(|action| action.apply(self, text, &selections))
         };
@@ -107,6 +120,15 @@ impl Workbench {
                 let scroll = state.scroll_y_f64();
                 state.replace_all(next, w, cx);
                 state.set_scroll_y_f64(scroll, cx);
+            }
+            if navigation && let Some((primary, _)) = ranges.first() {
+                for offset in [primary.start, primary.end] {
+                    let pos = Pos::at(state.text(), offset);
+                    state.unfold_at(
+                        lsp_types::Position::new(pos.line as u32, pos.character as u32),
+                        cx,
+                    );
+                }
             }
             state.set_selections(ranges, cx);
         });

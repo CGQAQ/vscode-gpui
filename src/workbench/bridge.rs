@@ -277,6 +277,7 @@ impl Workbench {
         self.gallery.inactive.clear();
         self.modes.clear();
         self.comment_syntax.clear();
+        self.bracket_pairs.clear();
         self.contributions.set(None, cx);
         self.contributed_themes.clear();
         self.refresh_color_themes(None, cx);
@@ -581,7 +582,15 @@ impl Workbench {
                     self.comment_syntax.remove(&language_id);
                 }
             }
+            Event::LanguageBrackets { language_id, brackets } => {
+                if let Some(pairs) = brackets {
+                    self.bracket_pairs.insert(language_id, pairs);
+                } else {
+                    self.bracket_pairs.remove(&language_id);
+                }
+            }
             Event::Ready {
+                brackets,
                 comments,
                 icons,
                 extensions,
@@ -600,6 +609,7 @@ impl Workbench {
                 self.register_icons(icons, cx);
                 self.modes = languages;
                 self.comment_syntax = comments;
+                self.bracket_pairs = brackets;
                 if self.sidebar_visible && self.sidebar == Sidebar::Git {
                     self.send(json!({"type":"scm", "op":"open"}));
                 }
@@ -671,7 +681,7 @@ impl Workbench {
                 let ok = current && self.indent_command(&command,window,cx);
                 self.reply(request_id,ok,Value::Null);
             }
-            Event::EditorCommand { auto_save, path, uri, model, version, command, request_id } => {
+            Event::EditorCommand { auto_save, exclude_brackets, path, uri, model, version, command, request_id } => {
                 let current = match self.tabs.get(self.active) {
                     Some(Tab::Doc(doc)) => doc.path.is_some() && doc.path == path
                         && doc.version == version && doc.editor.read(cx).value() == doc.text,
@@ -680,7 +690,7 @@ impl Workbench {
                     _ => false,
                 };
                 let ok = current && if super::line_commands::is_command(&command) {
-                    self.line_command(&command, auto_save, window, cx)
+                    self.line_command(&command, super::line_commands::Options { auto_save, exclude_brackets }, window, cx)
                 } else {
                     self.multi_cursor(&command, window, cx)
                 };
