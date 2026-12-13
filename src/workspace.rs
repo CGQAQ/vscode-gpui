@@ -6,6 +6,7 @@ mod project;
 pub mod resource;
 pub use project::{FolderChange, Project};
 pub mod search;
+pub mod transfer;
 
 use ignore::WalkBuilder;
 use std::{
@@ -140,6 +141,12 @@ impl Workspace {
 
     /// Preserve expanded descendants across a rename, or forget a trashed subtree.
     pub fn remap(&mut self, old: &Path, new: Option<&Path>) {
+        self.remap_expansion(old, new);
+        self.refresh();
+    }
+
+    // A batch remaps all expanded subtrees before rereading the tree once.
+    pub fn remap_expansion(&mut self, old: &Path, new: Option<&Path>) {
         self.expanded = self
             .expanded
             .drain()
@@ -149,7 +156,6 @@ impl Workspace {
                 Err(_) => Some(path),
             })
             .collect();
-        self.refresh();
     }
 
     pub fn toggle(&mut self, path: &Path) {

@@ -286,6 +286,7 @@ impl Workbench {
             self.picker,
             Some(
                 Picker::Files
+                    | Picker::Transfer(_)
                     | Picker::TerminalFolder(_)
                     | Picker::Repositories(_)
                     | Picker::Branches { .. }
@@ -295,7 +296,8 @@ impl Workbench {
         }
         self.close_history(w, cx);
         self.quick_files.clear();
-        self.explorer.selected = None;
+        self.explorer.selection.single(None);
+        self.explorer.clipboard = None;
         self.expanded = true;
         self.tree_scroll = Default::default();
         self.watch_project_settings(cx);

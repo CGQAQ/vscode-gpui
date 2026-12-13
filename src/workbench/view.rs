@@ -904,6 +904,9 @@ impl Workbench {
             .child(
                 row()
                     .id("root")
+                    .when(!self.workspace.project.multi(), |s| {
+                        file_drop::folder_target(s, self.workspace.root.clone(), cx)
+                    })
                     .track_focus(&self.explorer.focus)
                     .key_context("Explorer")
                     .h(px(22.))
@@ -944,12 +947,31 @@ impl Workbench {
                         }),
                     )
                     .on_click(cx.listener(|this, _, w, cx| {
-                        this.explorer.selected = None;
+                        this.explorer.selection.single(None);
                         w.focus(&this.explorer.focus, cx);
                         this.expanded = !this.expanded;
                         cx.notify();
                     })),
             )
+            .when(self.explorer.copying(), |s| {
+                s.child(
+                    row()
+                        .id("cancel-explorer-copy")
+                        .h(px(22.))
+                        .px(px(12.))
+                        .flex_shrink_0()
+                        .child(label("Copying files…"))
+                        .child(spacer())
+                        .child(label("Cancel").text_color(rgb(colors.link)))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|app, _, _, cx| {
+                            if app.explorer.copying() {
+                                app.explorer.cancel_pending();
+                                app.message("info", "Copy canceled.", cx);
+                            }
+                        })),
+                )
+            })
             .when(self.expanded, |s| {
                 s.child(
                     uniform_list(
@@ -1004,7 +1026,14 @@ impl Workbench {
                                     let path = entry.path.clone();
                                     let dir = entry.is_dir;
                                     let resource = path.clone();
-                                    let selected = this.explorer.selected.as_ref() == Some(&path);
+                                    let selected = this.explorer.selection.contains(&path);
+                                    let cursor =
+                                        this.explorer.selection.cursor.as_ref() == Some(&path);
+                                    let cut = this
+                                        .explorer
+                                        .clipboard
+                                        .as_ref()
+                                        .is_some_and(|clip| clip.cut(&path));
                                     let status = this
                                         .git
                                         .changes
@@ -1018,14 +1047,18 @@ impl Workbench {
                                         _ => colors.sidebar_text,
                                     };
                                     list_row(ix, selected, colors)
-                                        .when(!dir, |s| {
-                                            s.on_drag(
-                                                file_drop::FileDrag {
-                                                    owner: cx.entity_id(),
-                                                    path: path.clone(),
-                                                },
-                                                |item, _, _, cx| cx.new(|_| item.clone()),
-                                            )
+                                        .when(cut, |s| s.opacity(0.55))
+                                        .when(
+                                            cursor
+                                                && (!selected
+                                                    || this.explorer.selection.multiple()),
+                                            |s| s.border_1().border_color(rgb(colors.accent)),
+                                        )
+                                        .when(dir, |s| {
+                                            file_drop::folder_target(s, path.clone(), cx)
+                                        })
+                                        .when(!this.workspace.project.is_root(&path), |s| {
+                                            file_drop::source(s, path.clone(), cx)
                                         })
                                         .pl(px(10. + 12. * entry.depth as f32))
                                         .text_color(rgb(color))
@@ -1088,13 +1121,29 @@ impl Workbench {
                                         )
                                         .on_click(cx.listener(
                                             move |this, event: &gpui::ClickEvent, window, cx| {
-                                                if dir {
-                                                    this.explorer.selected = Some(path.clone());
-                                                    window.focus(&this.explorer.focus, cx);
+                                                let mods = event.modifiers();
+                                                let toggle = mods.secondary(cx);
+                                                if this
+                                                    .workspace
+                                                    .rows()
+                                                    .get(actual)
+                                                    .is_none_or(|r| r.path != path)
+                                                {
+                                                    return;
+                                                }
+                                                this.explorer.selection.select(
+                                                    &this.workspace,
+                                                    actual,
+                                                    toggle,
+                                                    mods.shift,
+                                                );
+                                                window.focus(&this.explorer.focus, cx);
+                                                if toggle || mods.shift {
+                                                    cx.notify();
+                                                } else if dir {
                                                     this.workspace.toggle(&path);
                                                     cx.notify()
                                                 } else if event.click_count() == 1 {
-                                                    window.focus(&this.explorer.focus, cx);
                                                     this.preview_file(&path, None, window, cx);
                                                 } else {
                                                     this.open_file(&path, None, window, cx);
@@ -1985,13 +2034,11 @@ impl Workbench {
                         .on_drag_move(file_drop::external_move)
                         .on_drop(
                             cx.listener(move |app, drag: &file_drop::FileDrag, window, cx| {
-                                if drag.owner == cx.entity_id() {
-                                    app.file_drop(
-                                        target,
-                                        std::slice::from_ref(&drag.path),
-                                        window,
-                                        cx,
-                                    );
+                                if drag.owner == cx.entity_id()
+                                    && file_drop::valid_paths(drag.paths())
+                                    && drag.paths().iter().all(|path| !path.is_dir())
+                                {
+                                    app.file_drop(target, drag.paths(), window, cx);
                                 }
                             }),
                         )

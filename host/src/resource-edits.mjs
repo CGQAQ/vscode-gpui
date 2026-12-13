@@ -180,7 +180,7 @@ async function participate(operations, context, original = []) {
 export async function prepareExplorer(event, context) {
   const { session } = event;
   try {
-    const plan = await participate([event], { ...context, session });
+    const plan = await participate(event.operations ?? [event], { ...context, session });
     context.send({ type: 'fileOperationReady', session, changes: plan === false ? undefined : plan?.changes ?? [] });
   } catch (error) {
     context.send({ type: 'fileOperationReady', session, error: error.message });

@@ -341,6 +341,14 @@ Use **F2** to rename the selected file or folder. Open text buffers, including u
 
 An extension can suggest changes such as updating imports when you rename a file. Choose **Inspect Proposed Edits…** to see the locations and replacement text. Return to the review to apply the edits, continue without them or cancel the file operation. Accepted edits open in text tabs.
 
+### Copy or move a selection
+
+Use **⌘-click** on macOS or **Ctrl-click** on Windows to toggle individual rows. Shift-click or use Shift with Up or Down for a range. Use **⌘A** or **Ctrl+A** to select all visible entries and **⌘Space** or **Ctrl+Space** to toggle the focused row where the OS permits.
+
+Choose **Cut** or **Copy**, select the destination folder in this window and choose **Paste**. The usual X, C and V shortcuts work with ⌘ or Ctrl. Dragging onto a folder moves the selection. Hold Option on macOS or Ctrl on Windows while dropping to copy. Review the proposed names before committing. Existing files keep their names and conflicting items get new names. Select a row to skip it or include it again. Escape cancels.
+
+Moves preserve unsaved text edits and require a shared filesystem. Copies use saved contents. Select up to 128 top-level items. Selecting a folder includes its children. Copying is limited to 10,000 entries, 1 GiB and 128 levels. Workspace roots, the open workspace configuration, linked paths and some open editor types are protected.
+
 ### See who changed a line
 
 In a trusted workspace, place the caret on a tracked line. The status bar shows its author and age. Click the author or run **Git: View Commit for Current Line** to open the original file diff, even after a rename. Changes in your buffer show **Not Committed Yet**. Staged lines show **Not Committed Yet (Staged)**.

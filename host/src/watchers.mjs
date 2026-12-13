@@ -25,8 +25,12 @@ function fileEvent({ operation, path, newPath }) {
 }
 
 export function fileOperation(ext, event) {
-  const [kind, pair] = fileEvent(event);
-  return ext.ExtHostFileSystemEventService.$onDidRunFileOperation(kind, [pair]);
+  // Explorer batches are homogeneous. Preserve one change event per user
+  // action, including exact URI pairs for listeners interested in moves.
+  const files = (event.operations ?? [event]).map(fileEvent);
+  const kind = files[0][0];
+  if (files.some(([type]) => type !== kind)) throw new Error('Mixed file operation batch');
+  return ext.ExtHostFileSystemEventService.$onDidRunFileOperation(kind, files.map(([, pair]) => pair));
 }
 
 // Keep the participant asynchronous. A listener may itself request information

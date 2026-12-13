@@ -6,6 +6,7 @@ pub(super) enum Picker {
     Editors(editor_switch::Editors),
     Recent,
     LocalHistory(Vec<local_history::Entry>),
+    Transfer(Box<explorer::Review>),
     Repositories(Vec<usize>),
     Branches {
         list: Option<source_control::Branches>,
@@ -112,6 +113,7 @@ impl Picker {
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name",
             Self::Editors(editors) => editors.prompt(),
+            Self::Transfer(review) => review.prompt(),
             Self::LocalHistory(_) => "Search local history by file or date to compare and restore",
             Self::Recent => "Search recently opened files, folders and workspaces",
             Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
@@ -223,6 +225,11 @@ impl Workbench {
     }
     pub(super) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.picker.take() {
+            Some(Picker::Transfer(_)) => {
+                window.focus(&self.explorer.focus, cx);
+                cx.notify();
+                return;
+            }
             Some(Picker::Encoding(menu)) => menu.reply(self, false),
             Some(Picker::Eol(menu)) => menu.reply(self, false),
             Some(Picker::Extension {
@@ -312,6 +319,7 @@ impl Workbench {
             Picker::Eol(menu) => menu.choices(add),
             Picker::Indent(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
+            Picker::Transfer(review) => review.choices(&self.workspace, add),
             Picker::LocalHistory(entries) => {
                 for (index, entry) in entries.iter().enumerate() {
                     let path = self.workspace.project.relative(&entry.path);
@@ -672,6 +680,7 @@ impl Workbench {
                     self.activate(ix, true, window, cx);
                 }
             }
+            Picker::Transfer(review) => self.choose_transfer(review, item, window, cx),
             Picker::LocalHistory(entries) => {
                 if let Some(entry) = item.and_then(|index| entries.get(index)) {
                     self.preview_history(entry.clone(), window, cx);

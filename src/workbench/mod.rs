@@ -559,6 +559,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("secondary", "View: Toggle Secondary Side Bar", "cmd-alt-b"),
     ("explorer.file", "Explorer: New File…", ""),
     ("explorer.folder", "Explorer: New Folder…", ""),
+    ("explorer.cut", "Explorer: Cut", ""),
+    ("explorer.copy", "Explorer: Copy", ""),
+    ("explorer.paste", "Explorer: Paste…", ""),
+    ("explorer.selectAll", "Explorer: Select All", ""),
     ("explorer.rename", "Explorer: Rename…", ""),
     (
         "explorer.trash",

@@ -608,6 +608,13 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.explorer.selection.contains(&path) {
+            self.explorer.selection.single(Some(path.clone()));
+        } else {
+            self.explorer.selection.cursor = Some(path.clone());
+        }
+        window.focus(&self.explorer.focus, cx);
+        cx.notify();
         self.contributions.tab = None;
         self.contributions.sequence += 1;
         let id = self.contributions.sequence;
@@ -693,6 +700,15 @@ impl Workbench {
                     Box::new(ExplorerAction::Timeline(path.clone())),
                 );
         }
+        menu = menu.separator();
+        if !self.workspace.project.is_root(&path) {
+            menu = menu
+                .menu("Cut", Box::new(Cmd("explorer.cut")))
+                .menu("Copy", Box::new(Cmd("explorer.copy")));
+        }
+        if self.explorer.clipboard.is_some() {
+            menu = menu.menu("Paste…", Box::new(Cmd("explorer.paste")));
+        }
         menu = menu.menu("Copy Path", Box::new(ExplorerAction::Copy(path.clone())));
         if !relative.as_os_str().is_empty() {
             menu = menu.menu(
@@ -722,7 +738,7 @@ impl Workbench {
                 Box::new(ExplorerAction::RemoveFolder(path.clone())),
             );
         }
-        if !self.workspace.project.is_root(&path) {
+        if !self.workspace.project.is_root(&path) && !self.explorer.selection.multiple() {
             menu = menu
                 .separator()
                 .menu(

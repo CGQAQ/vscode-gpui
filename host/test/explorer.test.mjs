@@ -92,3 +92,60 @@ test('Raw watchers stay independent and folder rename listeners see the retarget
   });
   await h.stop();
 });
+
+test('Explorer dispatches one will/did pair for each selected batch and supports canceling edits', async t => {
+  const p = project(t);
+  const files = [p.path, join(p.root, 'two.js')];
+  const target = join(p.root, 'target folder');
+  writeFileSync(files[1], 'second');
+  mkdirSync(target);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    publisher: 'local', name: 'explorer-batch', version: '1.0.0', engines: { vscode: '^1.90.0' },
+    main: 'test.cjs', contributes: { commands: [{ command: 'test.listen', title: 'Listen' }] },
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), `
+    const { workspace, window, commands, WorkspaceEdit, Position } = require('vscode');
+    exports.activate = context => commands.registerCommand('test.listen', () => {
+      const report = value => window.showInformationMessage(JSON.stringify(value));
+      const moved = e => e.files.map(f => [f.oldUri.fsPath, f.newUri.fsPath]);
+      const created = e => e.files.map(uri => uri.fsPath);
+      context.subscriptions.push(
+        workspace.onWillCreateFiles(e => report(['will copy', created(e)])),
+        workspace.onDidCreateFiles(e => report(['did copy', created(e)])),
+        workspace.onWillRenameFiles(e => {
+          report(['will move', moved(e)]);
+          const edit = new WorkspaceEdit();
+          edit.insert(e.files[1].oldUri, new Position(0, 0), 'hello ');
+          e.waitUntil(Promise.resolve(edit));
+        }),
+        workspace.onDidRenameFiles(e => report(['did move', moved(e)])),
+      );
+      return report('listening');
+    });
+  `);
+  const h = await launch(t, p, p.dir);
+  h.command('test.listen');
+  assert.equal(await h.message(), 'listening');
+  const copies = files.map((_, i) => join(target, 'copy ' + i + '.js'));
+  const operations = copies.map(path => ({ operation: 'create', path }));
+  h.send({ type: 'prepareFileOperation', operations, session: 1 });
+  assert.deepEqual(await h.message(), ['will copy', copies]);
+  assert.deepEqual((await h.next('fileOperationReady')).changes, []);
+  for (const path of copies) writeFileSync(path, 'copy');
+  h.send({ type: 'fileOperation', operations });
+  assert.deepEqual(await h.message(), ['did copy', copies]);
+  const moves = files.map((path, i) => ({ operation: 'rename', path, newPath: join(target, i + '.js') }));
+  const pairs = moves.map(x => [x.path, x.newPath]);
+  for (const session of [2, 3]) {
+    h.send({ type: 'prepareFileOperation', operations: moves, session });
+    assert.deepEqual(await h.message(), ['will move', pairs]);
+    assert.equal((await h.next('fileOperationReview')).session, session);
+    h.result(await h.next('pick'), session === 2 ? 2 : 1);
+    assert.deepEqual((await h.next('fileOperationReady')).changes,
+      session === 2 ? undefined : [{ path: files[1], original: 'second', text: 'hello second' }]);
+  }
+  for (const pair of pairs) renameSync(...pair);
+  h.send({ type: 'fileOperation', operations: moves });
+  assert.deepEqual(await h.message(), ['did move', pairs]);
+  await h.stop();
+});

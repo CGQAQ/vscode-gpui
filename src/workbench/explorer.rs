@@ -2,7 +2,10 @@
 //! when a filesystem rename changes one or more document URIs.
 use super::*;
 use anyhow::{Context as _, Result, ensure};
-use workspace::operations;
+use workspace::{operations, transfer};
+mod selection;
+mod transfers;
+pub(super) use transfers::Review;
 
 const BIN: &str = if cfg!(windows) {
     "Recycle Bin"
@@ -18,7 +21,9 @@ pub(super) const MOVE_TO_TRASH: &str = if cfg!(windows) {
 pub(super) struct Explorer {
     pub focus: FocusHandle,
     pub input: Entity<InputState>,
-    pub selected: Option<PathBuf>,
+    pub selection: selection::Selection,
+    pub clipboard: Option<transfer::Selection>,
+    copying: Option<transfers::CopyWork>,
     pub edit: Option<Edit>,
     trashing: Option<PathBuf>,
     sequence: u64,
@@ -43,12 +48,14 @@ enum Kind {
     Create,
     Rename { to: PathBuf, stamp: document::Stamp },
     Delete(document::Stamp),
+    Transfer(Box<transfer::Plan>),
 }
 
 impl Operation {
     fn event(&self) -> Value {
         let mut event = json!({"type":"fileOperation", "path":self.path,"folder":self.folder});
         event["operation"] = match &self.kind {
+            Kind::Transfer(plan) => return transfers::event(plan),
             Kind::Create => json!("create"),
             Kind::Rename { to, .. } => {
                 event["newPath"] = json!(to);
@@ -62,7 +69,10 @@ impl Operation {
 
 impl Explorer {
     pub(super) fn busy(&self) -> bool {
-        self.pending.is_some() || self.trashing.is_some() || self.edit.is_some()
+        self.pending.is_some()
+            || self.copying.is_some()
+            || self.trashing.is_some()
+            || self.edit.is_some()
     }
 
     #[cfg(feature = "smoke")]
@@ -72,6 +82,11 @@ impl Explorer {
 
     pub(super) fn cancel_pending(&mut self) {
         self.pending = None;
+        self.copying = None;
+    }
+
+    pub(super) fn copying(&self) -> bool {
+        self.copying.is_some()
     }
 
     pub(super) fn review(&mut self, session: u64) {
@@ -120,7 +135,9 @@ impl Explorer {
         Self {
             input,
             focus: cx.focus_handle(),
-            selected: None,
+            selection: Default::default(),
+            clipboard: None,
+            copying: None,
             edit: None,
             trashing: None,
             sequence: 0,
@@ -142,16 +159,53 @@ impl Workbench {
         let root = &self.workspace.root;
         let selected = self
             .explorer
-            .selected
+            .selection
+            .cursor
             .as_ref()
             .filter(|path| self.workspace.rows().iter().any(|e| e.path == **path))
             .unwrap_or(root);
         let path = selected.clone();
         match command {
+            "explorer.cut" | "explorer.copy" => {
+                self.capture_transfer(command == "explorer.cut", w, cx)
+            }
+            "explorer.paste" => {
+                let destination = self.explorer.selection.cursor.as_ref();
+                let row = self
+                    .workspace
+                    .rows()
+                    .iter()
+                    .find(|entry| Some(&entry.path) == destination);
+                let parent = match row {
+                    Some(entry) if entry.is_dir => &entry.path,
+                    Some(entry) => entry.path.parent().unwrap_or(root),
+                    None if !self.workspace.project.multi()
+                        && destination.is_none_or(|p| p == root) =>
+                    {
+                        root
+                    }
+                    None => {
+                        return self.message("info", "Select a destination in Explorer first.", cx);
+                    }
+                };
+                self.paste_into(parent.to_owned(), w, cx);
+            }
+            "explorer.selectAll" => {
+                self.expanded = true;
+                self.explorer.selection.all(&self.workspace);
+                w.focus(&self.explorer.focus, cx);
+                cx.notify();
+            }
+            "explorer.rename" | "explorer.trash"
+                if self.explorer.selection.multiple()
+                    || !self.explorer.selection.contains(selected) =>
+            {
+                self.message("info", "Select a single file or folder first.", cx)
+            }
             "explorer.collapse" => {
                 self.explorer.edit = None;
                 self.workspace.collapse_all();
-                self.explorer.selected = None;
+                self.explorer.selection.single(None);
                 w.focus(&self.explorer.focus, cx);
                 cx.notify();
             }
@@ -187,7 +241,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.explorer.pending.is_some() {
+        if self.explorer.pending.is_some() || self.explorer.copying.is_some() {
             return self.message("info", "Finish the pending file operation first.", cx);
         }
         if self.explorer.trashing.is_some() {
@@ -264,13 +318,45 @@ impl Workbench {
         if !self.explorer.focus.is_focused(w) {
             return false;
         }
+        let mods = event.keystroke.modifiers;
+        let toggle = mods.secondary(cx);
+        if toggle && !mods.shift && !mods.alt {
+            let command = match key {
+                "x" => Some("explorer.cut"),
+                "c" => Some("explorer.copy"),
+                "v" => Some("explorer.paste"),
+                "a" => Some("explorer.selectAll"),
+                _ => None,
+            };
+            if let Some(command) = command {
+                self.explorer_command(command, w, cx);
+                return true;
+            }
+        }
         let rows = self.workspace.rows();
         let current = rows
             .iter()
-            .position(|row| Some(&row.path) == self.explorer.selected.as_ref());
+            .position(|row| Some(&row.path) == self.explorer.selection.cursor.as_ref());
         match key {
+            "escape" if self.explorer.copying.is_some() || self.explorer.pending.is_some() => {
+                self.explorer.cancel_pending();
+                self.message("info", "File operation canceled.", cx);
+            }
+            "escape" if self.explorer.clipboard.take().is_some() => {}
+            "escape" if self.explorer.selection.multiple() => {
+                self.explorer
+                    .selection
+                    .single(self.explorer.selection.cursor.clone());
+            }
             "escape" => self.focus_editor(w, cx),
-            "up" | "down" | "right" | "left" | "enter" | "space" => {
+            "space" if toggle || mods.control => {
+                if let Some(ix) = current {
+                    self.explorer
+                        .selection
+                        .select(&self.workspace, ix, true, mods.shift);
+                }
+            }
+            "up" | "down" | "right" | "left" | "enter" | "space" | "home" | "end" => {
                 let mut next = current;
                 if !self.expanded {
                     if matches!(key, "right" | "enter" | "down") {
@@ -278,11 +364,17 @@ impl Workbench {
                     }
                     return true;
                 }
-                if let Some(i) = current {
+                if key == "home" || key == "end" {
+                    next = if key == "home" {
+                        Some(0)
+                    } else {
+                        rows.len().checked_sub(1)
+                    };
+                } else if let Some(i) = current {
                     let row = &rows[i];
                     let path = row.path.clone();
                     match key {
-                        "up" => next = i.checked_sub(1),
+                        "up" => next = Some(i.saturating_sub(1)),
                         "down" if i + 1 < rows.len() => next = Some(i + 1),
                         "right" | "left" if row.is_dir && (key == "right") != row.expanded => {
                             self.workspace.toggle(&path)
@@ -314,11 +406,18 @@ impl Workbench {
                 } else if !rows.is_empty() {
                     next = Some(0);
                 }
-                self.explorer.selected = next
-                    .and_then(|ix| self.workspace.rows().get(ix))
-                    .map(|row| row.path.clone());
                 if let Some(ix) = next {
+                    if toggle && !mods.shift {
+                        self.explorer.selection.cursor =
+                            self.workspace.rows().get(ix).map(|r| r.path.clone());
+                    } else {
+                        self.explorer
+                            .selection
+                            .select(&self.workspace, ix, toggle, mods.shift);
+                    }
                     self.tree_scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+                } else {
+                    self.explorer.selection.single(None);
                 }
             }
             _ => return false,
@@ -385,6 +484,7 @@ impl Workbench {
         );
         let path = &op.path;
         let destination = match &op.kind {
+            Kind::Transfer(plan) => return self.validate_transfer(plan),
             Kind::Create => path,
             Kind::Rename { to, stamp } => {
                 self.check_entry(path, false)?;
@@ -429,7 +529,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         ensure!(
-            self.explorer.pending.is_none(),
+            self.explorer.pending.is_none() && self.explorer.copying.is_none(),
             "Another file operation is in progress"
         );
         self.validate_operation(&operation)?;
@@ -508,6 +608,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if let Kind::Transfer(plan) = op.kind {
+            return self.start_transfer(plan, changes, w, cx);
+        }
         let path = &op.path;
         let root = &self
             .workspace
@@ -525,6 +628,7 @@ impl Workbench {
             .stage_changes(changes, None, cx)
             .context("A document changed. File operation canceled.")?;
         let new = match &op.kind {
+            Kind::Transfer(_) => unreachable!(),
             Kind::Create => {
                 operations::create(
                     root,
@@ -584,7 +688,7 @@ impl Workbench {
                             );
                         }
                         app.send(op.event());
-                        app.explorer.selected = None;
+                        app.explorer.selection.single(None);
                         app.refresh_git(cx);
                         cx.notify();
                     });
@@ -596,7 +700,7 @@ impl Workbench {
         self.apply_changes(staged, w, cx);
         self.send(op.event());
         self.explorer.edit = None;
-        self.explorer.selected = Some(new.clone());
+        self.explorer.selection.single(Some(new.clone()));
         if matches!(op.kind, Kind::Create) && !op.folder {
             self.open_file(&new, None, w, cx);
         } else {
@@ -648,7 +752,7 @@ impl Workbench {
     }
 
     pub(super) fn ask_trash(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
-        if self.explorer.trashing.is_some() || self.explorer.pending.is_some() {
+        if self.explorer.busy() {
             return;
         }
         if let Err(err) = self.check_entry(&path, true) {
@@ -717,6 +821,17 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.workspace.remap(old, new);
+        self.remap_entry_state(old, new, w, cx);
+        self.finish_remap(w, cx);
+    }
+
+    fn remap_entry_state(
+        &mut self,
+        old: &Path,
+        new: Option<&Path>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(new) = new {
             let mut moved = Vec::new();
             for (ix, tab) in self.tabs.iter_mut().enumerate() {
@@ -747,7 +862,9 @@ impl Workbench {
             }
             // Follow-up workspace edits can target a specific view before
             // the next frame, so publish the new path to every split now.
-            self.sync_linked(w, cx);
+            if !moved.is_empty() {
+                self.sync_linked(w, cx);
+            }
             for (ix, old_path) in moved {
                 self.moved_save(&old_path, ix, w, cx);
             }
@@ -789,7 +906,6 @@ impl Workbench {
         });
         self.history_index = self.history_index.min(self.history.len().saturating_sub(1));
         self.problems.retain(|p| !p.path.starts_with(old));
-        self.refresh_problems();
         if self
             .debug
             .points
@@ -809,6 +925,10 @@ impl Workbench {
             });
             self.send(json!({"type":"debug","action":"sync","points":self.debug.points}));
         }
+    }
+
+    fn finish_remap(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_problems();
         self.sync_debug_markers(cx);
         self.sync_diagnostics(cx);
         self.title(w);

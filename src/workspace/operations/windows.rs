@@ -155,8 +155,20 @@ pub fn rename(root: &Path, path: &Path, name: &str) -> Result<PathBuf> {
 }
 
 pub(in crate::workspace) fn move_file(root: &Path, path: &Path, destination: &Path) -> Result<()> {
+    move_between(root, path, root, destination)
+}
+
+pub(in crate::workspace) fn move_between(
+    root: &Path,
+    path: &Path,
+    target_root: &Path,
+    destination: &Path,
+) -> Result<()> {
     let _handles = entry(root, path)?;
-    let _target = directory(root, destination.parent().context("Missing parent folder")?)?;
+    let _target = directory(
+        target_root,
+        destination.parent().context("Missing parent folder")?,
+    )?;
     validate_name(
         destination
             .file_name()
@@ -172,6 +184,16 @@ pub(in crate::workspace) fn move_file(root: &Path, path: &Path, destination: &Pa
             &HSTRING::from(destination),
             MOVE_FILE_FLAGS(0),
         )?;
+    }
+    Ok(())
+}
+
+pub(in crate::workspace) fn remove_staged(root: &Path, path: &Path, folder: bool) -> Result<()> {
+    let _handles = entry(root, path)?;
+    if folder {
+        fs::remove_dir(path)?;
+    } else {
+        fs::remove_file(path)?;
     }
     Ok(())
 }

@@ -3,13 +3,47 @@
 use super::*;
 use gpui_kit::component::input::InputHitArea;
 
-#[derive(Clone)]
 pub(super) struct FileDrag {
     pub owner: gpui::EntityId,
-    pub path: PathBuf,
+    paths: std::cell::OnceCell<Vec<PathBuf>>,
 }
 
-impl Render for FileDrag {
+impl FileDrag {
+    pub fn paths(&self) -> &[PathBuf] {
+        self.paths.get().map_or(&[], Vec::as_slice)
+    }
+}
+
+struct Preview(String);
+
+// Resolve the selected paths once, at drag start. Rendering a scrolled tree
+// must not walk all rows or clone thousands of selected paths every frame.
+pub(super) fn source(row: Stateful<Div>, path: PathBuf, cx: &Context<Workbench>) -> Stateful<Div> {
+    let entity = cx.weak_entity();
+    let drag = FileDrag {
+        owner: cx.entity_id(),
+        paths: Default::default(),
+    };
+    row.on_drag(drag, move |item, _, _, cx| {
+        let paths = item.paths.get_or_init(|| {
+            if let Some(view) = entity.upgrade() {
+                let app = view.read(cx);
+                if app.explorer.selection.contains(&path) {
+                    return app.explorer.selection.visible(&app.workspace);
+                }
+            }
+            vec![path.clone()]
+        });
+        let label = if paths.len() == 1 {
+            name(&paths[0])
+        } else {
+            format!("{} items", paths.len())
+        };
+        cx.new(|_| Preview(label))
+    })
+}
+
+impl Render for Preview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
         div()
@@ -21,9 +55,31 @@ impl Render for FileDrag {
             .bg(rgb(colors.tab))
             .text_color(rgb(colors.tab_text))
             .text_size(px(12.))
-            .child(div().truncate().child(name(&self.path)))
-            .child(label("Hold Shift to insert").text_color(rgb(colors.dim)))
+            .child(div().truncate().child(self.0.clone()))
+            .child(
+                label(if cfg!(target_os = "macos") {
+                    "Option to copy · Shift to insert"
+                } else {
+                    "Ctrl to copy · Shift to insert"
+                })
+                .text_color(rgb(colors.dim)),
+            )
     }
+}
+
+pub(super) fn folder_target(
+    row: Stateful<Div>,
+    folder: PathBuf,
+    cx: &Context<Workbench>,
+) -> Stateful<Div> {
+    let accent = theme::palette(cx).accent;
+    let owner = cx.entity_id();
+    row.drag_over::<FileDrag>(move |s, _, _, _| s.border_1().border_color(rgb(accent)))
+        .on_drop(cx.listener(move |app, drag: &FileDrag, window, cx| {
+            if drag.owner == owner {
+                app.drop_into(drag.paths(), &folder, window, cx);
+            }
+        }))
 }
 
 // Only native, JSON-representable paths may cross the extension host pipe.

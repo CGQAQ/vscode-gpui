@@ -7,7 +7,7 @@ pub(crate) use windows::open_config;
 #[cfg(windows)]
 pub use windows::{create, rename, trash};
 #[cfg(windows)]
-pub(super) use windows::{create_file, move_file};
+pub(super) use windows::{create_file, move_between, move_file, remove_staged};
 
 #[cfg(unix)]
 use anyhow::Context;
@@ -124,13 +124,33 @@ pub(crate) fn open_config(_: &Path, _: &Path) -> Result<std::fs::File> {
 
 #[cfg(unix)]
 pub fn create(root: &Path, parent: &Path, name: &str, folder: bool) -> Result<PathBuf> {
+    create_with_mode(root, parent, name, folder, 0o777)
+}
+
+// Temporary and copied folders are private from the instant they appear.
+// Unpublished bytes must never inherit a more permissive destination mode.
+pub(super) fn private_folder(root: &Path, parent: &Path, name: &str) -> Result<PathBuf> {
+    #[cfg(unix)]
+    return create_with_mode(root, parent, name, true, 0o700);
+    #[cfg(windows)]
+    return create(root, parent, name, true);
+}
+
+#[cfg(unix)]
+fn create_with_mode(
+    root: &Path,
+    parent: &Path,
+    name: &str,
+    folder: bool,
+    mode: libc::mode_t,
+) -> Result<PathBuf> {
     validate_name(name)?;
     let dir = directory(root, parent)?;
     let leaf = CString::new(name)?;
     if folder {
         // SAFETY: the directory and leaf are valid for the call. mkdirat
         // fails if anything (including a dangling link) occupies the name.
-        if unsafe { libc::mkdirat(dir.as_raw_fd(), leaf.as_ptr(), 0o777) } < 0 {
+        if unsafe { libc::mkdirat(dir.as_raw_fd(), leaf.as_ptr(), mode) } < 0 {
             return Err(io::Error::last_os_error().into());
         }
     } else {
@@ -163,9 +183,30 @@ pub fn rename(root: &Path, path: &Path, name: &str) -> Result<PathBuf> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn remove_staged(root: &Path, path: &Path, folder: bool) -> Result<()> {
+    let (parent, leaf) = entry(root, path)?;
+    let flags = if folder { libc::AT_REMOVEDIR } else { 0 };
+    // SAFETY: the pinned directory and NUL-terminated name outlive the call.
+    if unsafe { libc::unlinkat(parent.as_raw_fd(), leaf.as_ptr(), flags) } != 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(super) fn move_file(root: &Path, path: &Path, destination: &Path) -> Result<()> {
+    move_between(root, path, root, destination)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn move_between(
+    root: &Path,
+    path: &Path,
+    target_root: &Path,
+    destination: &Path,
+) -> Result<()> {
     let (parent, source) = entry(root, path)?;
-    let (target, dest) = entry(root, destination)?;
+    let (target, dest) = entry(target_root, destination)?;
     let (from, to) = (parent.as_raw_fd(), target.as_raw_fd());
     // SAFETY: both parent descriptors and leaf names live through the call.
     // The kernel checks for collisions atomically.

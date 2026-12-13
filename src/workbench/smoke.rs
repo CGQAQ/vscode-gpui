@@ -216,6 +216,10 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_EXPLORER_SELECTION_PROBE").is_some() {
+        let launch = explorer_selection::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_STICKY_PROBE").is_some() {
         let launch = sticky_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1033,6 +1037,8 @@ mod cli_probe;
 mod custom_navigation_probe;
 #[path = "smoke/edit_sequence.rs"]
 mod edit_sequence_probe;
+#[path = "smoke/explorer_selection.rs"]
+mod explorer_selection;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
 #[path = "smoke/history.rs"]
@@ -1365,6 +1371,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_EXPLORER_SELECTION_PROBE").is_some() {
+        explorer_selection::exercise(&view, cx, &root, draw, key, modified_click, drag).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_STICKY_PROBE").is_some() {
         sticky_probe::exercise(&view, cx, draw, key, click).await;
         return;
@@ -9034,8 +9044,10 @@ async fn exercise(
                 .any(|s| s == "Explorer rename draft -> work")
     );
     key(cx, "down");
-    wait_for!(|a: &Workbench, _: &App| a.explorer.selected.as_deref()
-        == Some(root.join("work/plan").as_path()));
+    wait_for!(
+        |a: &Workbench, _: &App| a.explorer.selection.cursor.as_deref()
+            == Some(root.join("work/plan").as_path())
+    );
     key(cx, "f2");
     wait_for!(|a: &Workbench, _: &App| a
         .explorer

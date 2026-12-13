@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.291.0
+
+Add Explorer multi-selection, Cut, Copy, Paste and folder drops across workspace roots. Review conflicts before writing, publish without overwriting existing names and send extensions a single batch of file events. Preserve unsaved text buffers during moves.
+
 ## 0.290.0
 
 Add per-pane Sticky Scroll for text editors. Follow document symbols, folding ranges and indentation, navigate by keyboard or mouse, and discard stale results when editors or providers change.
