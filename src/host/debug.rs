@@ -138,6 +138,10 @@ pub struct Variable {
     pub name: String,
     pub value: String,
     pub reference: i64,
+    /// Picker handle for an ordinary variable with visualizer contributions.
+    pub visualizer: Option<i64>,
+    /// Tree node handle. These rows belong to a provider, not the adapter.
+    pub visualization: Option<i64>,
     #[serde(default)]
     pub editable: bool,
     #[serde(default)]

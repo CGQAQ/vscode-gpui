@@ -55,6 +55,7 @@ export class Session {
   #localSources = new Map();
   #capabilities = {};
   #variables = new Map();
+  #scopes = new Set();
   #watches = new Map();
 
   // Adapter references and frame IDs can be reused at the very next stop.
@@ -88,8 +89,9 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, visualizers, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
     this.api = api;
+    this.visualizers = visualizers;
     this.handle = handle;
     this.scope = scope;
     this.publish = publish;
@@ -172,6 +174,7 @@ export class Session {
   // A background adapter can pause, resume and hit breakpoints without
   // changing the extension host's active stack item or the selected editor.
   blur() {
+    this.visualizers.clear(this);
     this.setInlineFrame(undefined);
     this.#hover?.cancel();
     this.cancelCompletions();
@@ -356,6 +359,8 @@ export class Session {
   }
 
   #invalidateFrame() {
+    this.visualizers.clear(this);
+    this.#scopes.clear();
     this.setInlineFrame(undefined);
     this.#scopeLoad = undefined;
     this.#hover?.cancel();
@@ -561,6 +566,7 @@ export class Session {
   async #loadScopes(id, epoch) {
     const { scopes = [] } = await this.request('scopes', { frameId: id });
     if (epoch !== this.#epoch) return;
+    for (const scope of scopes) this.#scopes.add(scope.variablesReference);
     this.publish({ kind: 'variables', parent: 0, items: scopes.map(scope => ({
       name: scope.name, value: '', reference: scope.variablesReference,
     })) });
@@ -621,6 +627,8 @@ export class Session {
       name: v.name, value: String(v.value), reference: v.variablesReference || 0,
       editable: !!this.#variableRequest(reference, v),
     }));
+    if (this.focused()) this.visualizers.decorate(this, reference, items, visible, this.#thread,
+      this.#scopes.has(reference), this.#capabilities.supportsReadMemoryRequest);
     this.publish({ kind: 'variables', parent: reference, items });
   }
 

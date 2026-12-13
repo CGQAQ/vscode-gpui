@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.248.0
+
+Inspect paused variables through extension-provided debugger visualizations. Choose a command or expand and edit a lazy tree, reset to the original variable and release stale trees on resume or provider disposal.
+
 ## 0.247.0
 
 Use notebook controller affinity and discovery progress when picking a kernel. Run kernel source actions, interrupt execution, and inspect variables and their children from the notebook toolbar.

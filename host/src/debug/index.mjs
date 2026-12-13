@@ -10,6 +10,7 @@ import { exceptionFilters } from './exceptions.mjs';
 import { cursorLocation } from './cursor.mjs';
 import { Session } from './session.mjs';
 import { debugSources } from './source.mjs';
+import { debugVisualizers } from './visualizers.mjs';
 
 export function createDebug({ ext, init, configuration, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask, menus }) {
   const api = ext.ExtHostDebugService;
@@ -20,6 +21,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const sources = debugSources({ docs, send, request, init, sessions });
   const adapters = new Map();
   const extensions = init.extensions.allExtensions;
+  const visualizers = debugVisualizers({ api, extensions, menus, request, activate, dispatch, send, report });
   const contributions = extensions.flatMap(item => item.contributes?.debuggers || []);
   const types = new Set(), factories = new Map();
   // $startDASession invokes the selected factory in the Node host, including
@@ -361,7 +363,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     return reviews.start(event, async (group, launches) => {
       const members = launches.map(launch => {
         const session = new Session({
-          api, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
+          api, visualizers, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
           focused: () => active === session,
           setInlineFrame: frame => {
             if (active === session) docs.inlayHints.setInlineFrame(frame);
@@ -519,7 +521,12 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         return active.chooseTarget(event, request, send, target);
       }
       case 'stepIntoTarget': return active?.chooseTarget(event, request, send);
-      case 'variables': return active?.variables(event.id, event.context);
+      case 'variables':
+        if (event.id > 0) return active?.variables(event.id, event.context);
+        return visualizers.children(event);
+      case 'visualize': return visualizers.choose(event);
+      case 'editVisualization': return visualizers.edit(event);
+      case 'resetVisualization': return visualizers.reset(event);
       case 'watch': return active?.watch(event);
       case 'setValue': return active?.setValue(event);
       case 'loadedSources':
@@ -591,6 +598,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     hover: (...args) => active?.hover(...args),
     shutdown() { reviews.shutdown(); return stop(); },
     service: {
+      ...visualizers.service,
       $registerDebugTypes(debugTypes) {
         types.clear();
         for (const type of debugTypes) types.add(type);

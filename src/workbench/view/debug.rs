@@ -1052,7 +1052,7 @@ impl Workbench {
                 return;
             }
             let id = item.reference;
-            let expandable = id > 0;
+            let expandable = id > 0 || (id < 0 && item.visualization == Some(id));
             let expanded = expandable && self.debug.variables.contains_key(&id);
             let index = rows.len() + offset;
             let tip = if item.value.is_empty() {
@@ -1083,8 +1083,8 @@ impl Workbench {
                                 colors.sidebar_text,
                             ))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if this.debug.variables.remove(&id).is_none() {
-                                    this.send(json!({"type":"debug","action":"variables","id":id,"sessionId":this.debug.session_id,"context":this.debug.context}));
+                                if !this.debug.replace_variables(id, None) {
+                                    this.variable_action("variables", id);
                                 }
                                 cx.notify()
                             }))
@@ -1106,6 +1106,41 @@ impl Workbench {
                             .child(item.value.clone()),
                     )
                     .child(spacer())
+                    .when_some(item.visualizer, |s, handle| {
+                        s.child(
+                            tool_button(("visualize", index), "Visualize Variable…", cx)
+                                .size(px(17.))
+                                .invisible()
+                                .group_hover("debug-value", |s| s.visible())
+                                .child(icon(icons::PREVIEW, 15., colors.sidebar_text))
+                                .on_click(cx.listener(move |app, _, _, cx| {
+                                    cx.stop_propagation();
+                                    app.variable_action("visualize", handle);
+                                })),
+                        )
+                    })
+                    .when_some(
+                        item.visualization.filter(|_| parent.is_some_and(|p| p > 0)),
+                        |s, handle| {
+                            s.child(
+                                tool_button(
+                                    ("reset-visualization", index),
+                                    "Show Original Variable",
+                                    cx,
+                                )
+                                .size(px(17.))
+                                .invisible()
+                                .group_hover("debug-value", |s| s.visible())
+                                .child(icon(icons::ARROW_LEFT, 15., colors.sidebar_text))
+                                .on_click(cx.listener(
+                                    move |app, _, _, cx| {
+                                        cx.stop_propagation();
+                                        app.variable_action("resetVisualization", handle);
+                                    },
+                                )),
+                            )
+                        },
+                    )
                     .when_some(self.debug.data_target(parent, item), |s, target| {
                         let action = target.clone();
                         s.on_mouse_down(MouseButton::Right, move |event, w, cx| {
@@ -1126,6 +1161,7 @@ impl Workbench {
                     })
                     .when(item.editable, |s| {
                         let name = item.name.clone();
+                        let visualization = item.visualization;
                         s.child(
                             tool_button(("set-value", index), "Set Value…", cx)
                                 .size(px(17.))
@@ -1134,7 +1170,11 @@ impl Workbench {
                                 .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
                                 .on_click(cx.listener(move |app, _, w, cx| {
                                     cx.stop_propagation();
-                                    app.edit_debug_value(parent, &name, w, cx);
+                                    if let Some(handle) = visualization {
+                                        app.variable_action("editVisualization", handle);
+                                    } else {
+                                        app.edit_debug_value(parent, &name, w, cx);
+                                    }
                                 })),
                         )
                     })

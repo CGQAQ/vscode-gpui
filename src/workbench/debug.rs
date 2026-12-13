@@ -103,6 +103,27 @@ impl LineDecorationProvider for Markers {
 }
 
 impl Debugger {
+    // Visualizations use negative references. Replacing one row or closing
+    // its parent must also release any expanded descendants of that tree.
+    pub(super) fn replace_variables(&mut self, parent: i64, items: Option<Vec<Variable>>) -> bool {
+        let previous = self.variables.remove(&parent);
+        if let Some(previous) = &previous {
+            for item in previous {
+                if item.reference < 0
+                    && !items.as_ref().is_some_and(|items| {
+                        items.iter().any(|other| other.reference == item.reference)
+                    })
+                {
+                    self.replace_variables(item.reference, None);
+                }
+            }
+        }
+        if let Some(items) = items {
+            self.variables.insert(parent, items);
+        }
+        previous.is_some()
+    }
+
     // The F5 binding continues a paused frame. An explicit Start command
     // always opens the launch picker, including when another program is paused.
     fn route<'a>(&self, action: &'a str) -> Option<&'a str> {
@@ -265,6 +286,13 @@ impl Debugger {
 }
 
 impl Workbench {
+    pub(super) fn variable_action(&self, action: &str, id: i64) {
+        self.send(json!({
+            "type": "debug", "action": action, "id": id,
+            "sessionId": self.debug.session_id, "context": self.debug.context,
+        }));
+    }
+
     pub(super) fn sync_debug_markers(&self, cx: &mut Context<Self>) {
         for tab in &self.tabs {
             if let Some(doc) = tab.doc() {
@@ -513,7 +541,7 @@ impl Workbench {
                 return;
             }
             Update::Variables { parent, items } => {
-                self.debug.variables.insert(parent, items);
+                self.debug.replace_variables(parent, Some(items));
                 return;
             }
             Update::Output {

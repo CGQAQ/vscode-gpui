@@ -1,0 +1,14 @@
+{
+  "name": "debug-visualizer",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["debugVisualization"],
+  "main": "./extension.cjs",
+  "contributes": {
+    "debugVisualizers": [
+      { "id": "numbers", "when": "debugType == counter && variableType == number && variableName == count && !variableIsReadonly && !canViewMemory" },
+      { "id": "skip", "when": "variableName == other || variableEvaluateNamePresent" }
+    ]
+  }
+}

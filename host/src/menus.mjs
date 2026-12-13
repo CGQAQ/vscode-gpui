@@ -376,6 +376,11 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     taskEnabled(when) {
       return !when || !!(workbenchContext && expression(when)?.evaluate(workbenchContext));
     },
+    debugVisualizerEnabled(when, values) {
+      return !!expression(when)?.evaluate({
+        getValue: key => Object.hasOwn(values, key) ? values[key] : workbenchContext?.getValue(key),
+      });
+    },
     setDebugContext(debugState, stepBackSupported) {
       if (debugState === debug.debugState && stepBackSupported === debug.stepBackSupported) return;
       debug = { inDebugMode: debugState !== 'inactive', debugState, stepBackSupported };

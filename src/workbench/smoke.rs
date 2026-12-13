@@ -401,11 +401,17 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_VISUALIZER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_PARALLEL_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_CONSOLES_PROBE").is_some()
     {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug")];
+        if std::env::var_os("CODE_GPUI_DEBUG_VISUALIZER_PROBE").is_some() {
+            launch
+                .extensions
+                .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/debug-visualizer"));
+        }
     }
     if std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_FRAME_CONTROL_PROBE").is_some()
@@ -3950,6 +3956,7 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_VISUALIZER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_PARALLEL_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_CONSOLES_PROBE").is_some()
     {
@@ -3978,6 +3985,65 @@ async fn exercise(
             .iter()
             .any(|item| item.title == "Debug Counter"));
         key(cx, "enter");
+        if std::env::var_os("CODE_GPUI_DEBUG_VISUALIZER_PROBE").is_some() {
+            wait_for!(|app: &Workbench, _: &App| app
+                .debug
+                .variables
+                .get(&1)
+                .and_then(|items| items.first())
+                .is_some_and(|v| v.visualizer.is_some()));
+            view.read_with(cx, |app, _| {
+                app.variable_action("visualize", app.debug.variables[&1][0].visualizer.unwrap())
+            });
+            wait_for!(|app: &Workbench, _: &App| app
+                .choices
+                .first()
+                .is_some_and(|c| c.title == "Digit tree"));
+            key(cx, "enter");
+            wait_for!(
+                |app: &Workbench, _: &App| app.debug.variables[&1][0].name == "Digits of count"
+            );
+            let handle = view.read_with(cx, |app, _| {
+                app.debug.variables[&1][0].visualization.unwrap()
+            });
+            view.read_with(cx, |app, _| app.variable_action("variables", handle));
+            wait_for!(|app: &Workbench, _: &App| app
+                .debug
+                .variables
+                .get(&handle)
+                .and_then(|items| items.first())
+                .and_then(|decimal| app.debug.variables.get(&decimal.reference))
+                .and_then(|items| items.first())
+                .is_some_and(|units| units.editable && units.name == "Units"));
+            let parent = view.read_with(cx, |app, _| app.debug.variables[&handle][0].reference);
+            view.read_with(cx, |app, _| {
+                app.variable_action(
+                    "editVisualization",
+                    app.debug.variables[&parent][0].visualization.unwrap(),
+                )
+            });
+            wait_for!(|app: &Workbench, cx: &App| app.picker.is_some()
+                && app.query.read(cx).value().as_ref() == "0");
+            key(cx, "cmd-a");
+            key(cx, "9");
+            key(cx, "enter");
+            wait_for!(|app: &Workbench, _: &App| app.debug.variables[&parent][0].value == "9");
+            draw(cx, "debug-visualization");
+            view.read_with(cx, |app, _| {
+                app.variable_action("resetVisualization", handle)
+            });
+            wait_for!(
+                |app: &Workbench, _: &App| app.debug.variables[&1][0].name == "count"
+                    && app.debug.variables[&1][0].value == "0"
+                    && app.debug.variables.keys().all(|id| *id >= 0)
+            );
+            key(cx, "shift-f5");
+            wait_for!(|app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle);
+            println!(
+                "Verified visualizer picker, tree expansion, editing and restoration of the original debug variable."
+            );
+            return;
+        }
         if std::env::var_os("CODE_GPUI_DEBUG_CONSOLES_PROBE").is_some() {
             let command = |cx: &mut gpui::AsyncApp, id: &'static str| {
                 view.downgrade()

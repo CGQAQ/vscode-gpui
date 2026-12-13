@@ -119,7 +119,10 @@ impl Debugger {
     ) -> Option<DataTarget> {
         // Scopes use parent zero. A Watch root has no parent and can only
         // be resolved by expression after a successful frame evaluation.
-        if parent.is_some_and(|id| id <= 0) || (parent.is_none() && !item.evaluated) {
+        if item.visualization.is_some()
+            || parent.is_some_and(|id| id <= 0)
+            || (parent.is_none() && !item.evaluated)
+        {
             return None;
         }
         if self.supports_data && self.status == Status::Paused {
@@ -231,6 +234,9 @@ mod tests {
         debug.supports_data = true;
         assert!(debug.data_target(Some(0), &item).is_none());
         assert!(debug.data_target(Some(1), &item).is_some());
+        item.visualization = Some(-1);
+        assert!(debug.data_target(Some(1), &item).is_none());
+        item.visualization = None;
         assert!(debug.data_target(None, &item).is_none());
         item.evaluated = true;
         assert!(debug.data_target(None, &item).is_some());

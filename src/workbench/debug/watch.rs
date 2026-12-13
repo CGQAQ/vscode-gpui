@@ -212,8 +212,8 @@ mod tests {
             value: "7".into(),
             reference: 5,
             editable: true,
-            failed: false,
             evaluated: true,
+            ..Default::default()
         };
         debug.accept_watch("old".into(), result());
         assert_eq!(debug.watches[0].reference, 0);

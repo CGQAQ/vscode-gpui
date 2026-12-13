@@ -158,6 +158,9 @@ async function loadExtension(root, language) {
   for (const debuggerType of many(contributes.debuggers)) {
     if (debuggerType?.type) events.add('onDebugResolve:' + debuggerType.type);
   }
+  for (const visualizer of many(contributes.debugVisualizers)) {
+    if (visualizer?.id) events.add('onDebugVisualizer:' + visualizer.id);
+  }
   const views = new Map();
   for (const [container, entries] of Object.entries(contributes.views ?? {})) {
     for (const view of many(entries)) {
