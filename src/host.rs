@@ -603,6 +603,12 @@ pub enum OutputChannel {
         extension: String,
         language: Option<String>,
         level: Option<usize>,
+        #[serde(default)]
+        hidden: bool,
+    },
+    Visibility {
+        id: String,
+        visible: bool,
     },
     Dispose {
         id: String,

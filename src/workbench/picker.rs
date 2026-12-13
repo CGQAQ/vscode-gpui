@@ -475,7 +475,7 @@ impl Workbench {
                         ""
                     };
                     if let Some(key) = id {
-                        if let Some(ch) = self.channels.items.get(key) {
+                        if let Some(ch) = self.channels.listed(key) {
                             add(i, &ch.label, &format!("{mark}{}", ch.extension));
                         }
                     } else {
@@ -484,13 +484,10 @@ impl Workbench {
                 }
             }
             Picker::LogLevel(id) => {
-                let active = self
-                    .channels
-                    .items
-                    .get(id)
-                    .and_then(|channel| channel.level);
-                for (ix, level) in output::LEVELS.iter().enumerate() {
-                    add(ix, level, if active == Some(ix) { "✓" } else { "" });
+                if let Some(ch) = self.channels.listed(id) {
+                    for (ix, level) in output::LEVELS.iter().enumerate() {
+                        add(ix, level, if ch.level == Some(ix) { "✓" } else { "" });
+                    }
                 }
             }
             Picker::Themes => {
@@ -752,7 +749,7 @@ impl Workbench {
             }
             Picker::LogLevel(id) => {
                 if let Some(level) = item
-                    && self.channels.items.contains_key(&id)
+                    && self.channels.listed(&id).is_some()
                 {
                     self.send(json!({"type":"outputLevel","id":id,"level":level}));
                     self.show_bottom(Bottom::Output, window, cx);

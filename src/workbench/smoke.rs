@@ -2548,6 +2548,26 @@ async fn exercise(
         view.read_with(cx, |app, cx| {
             assert!(body(app, cx).contains("[trace] Enabled"))
         });
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let id = app.channels.selected.clone().unwrap();
+                let visibility = |visible| host::OutputChannel::Visibility {
+                    id: id.clone(),
+                    visible,
+                };
+                app.command(&Cmd("workbench.action.showOutputChannels"), w, cx);
+                app.channel_event(visibility(false), w, cx);
+                assert!(app.channels.selected.is_none());
+                assert!(!app.choices.iter().any(|c| c.title == "Diagnostics"));
+                app.dismiss(w, cx);
+                app.choose_output(Some(id.clone()), true, w, cx);
+                assert!(app.channels.selected.is_none());
+                app.channel_event(visibility(true), w, cx);
+                assert!(app.channels.selected.is_none());
+                app.choose_output(Some(id), false, w, cx);
+                assert!(body(app, cx).contains("[trace] Enabled"));
+            })
+            .unwrap();
         invoke(cx, 2, json!([["hide"]]));
         wait_for!(|app: &Workbench, _: &App| !app.bottom_visible);
         invoke(cx, 0, json!([["show"]]));

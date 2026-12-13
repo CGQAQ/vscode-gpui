@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 356/564 | 354/473 | 15 |
+| MainContext | 356/564 | 354/473 | 12 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -30,7 +30,6 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadEmbeddings | 0/3 | $computeEmbeddings, $registerEmbeddingProvider, $unregisterEmbeddingProvider |  |
 | MainThreadGitExtension | 0/1 | $onDidChangeRepository |  |
 | MainThreadLabelService | 0/2 | $registerResourceLabelFormatter, $unregisterResourceLabelFormatter |  |
-| MainThreadLogger | 6/6 |  | $flush (empty), $registerLogger (empty), $setVisibility (empty) |
 | MainThreadManagedSockets | 0/5 | $onDidManagedSocketClose, $onDidManagedSocketEnd, $onDidManagedSocketHaveData, $registerSocketFactory, $unregisterSocketFactory |  |
 | MainThreadMcp | 0/9 | $checkMcpServerAllowed, $deleteMcpCollection, $getTokenForProviderId, $getTokenFromServerMetadata, $logMcpAuthSetup, $onDidChangeState, $onDidPublishLog, $onDidReceiveMessage, $upsertMcpCollection |  |
 | MainThreadNotebookDocuments | 2/3 | $tryCreateNotebook |  |

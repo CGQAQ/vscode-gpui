@@ -11,10 +11,12 @@ registerHooks({
     const loaded = next(url, context);
     if (url !== bundle.href) return loaded;
     const source = Buffer.from(loaded.source).toString();
-    const marker = actor === 'MainThreadExtensionService'
+    const marker = actor === 'MainThreadLogger'
+      ? source.match(/this\._proxy = \w+\.getProxy\(MainContext\.MainThreadLogger\);/)?.[0]
+      : actor === 'MainThreadExtensionService'
       ? 'this._mainThreadExtensionsProxy = this._extHostContext.getProxy(MainContext.MainThreadExtensionService);'
       : 'this._proxy = extHostRpc.getProxy(MainContext.' + actor + ');';
-    if (source.split(marker).length !== 2) throw new Error('Review the bundled ' + actor + ' proxy');
+    if (!marker || source.split(marker).length !== 2) throw new Error('Review the bundled ' + actor + ' proxy');
     return { ...loaded, source: source.replace(marker, 'globalThis.testProxy = ' + marker) };
   },
 });

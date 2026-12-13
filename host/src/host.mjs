@@ -58,6 +58,9 @@ const write = process.stdout.write.bind(process.stdout);
 const stderr = process.stderr.write.bind(process.stderr);
 process.stdout.write = stderr;
 const send = message => write(JSON.stringify(message) + '\n');
+// Complete after previously queued frames have left Node's stream buffer.
+// An empty write adds no JSON frame and never emits an extra redraw.
+const flushOutput = () => new Promise((resolve, reject) => write('', error => error ? reject(error) : resolve()));
 const log = text => stderr(String(text) + '\n');
 function report(error) {
   const text = error?.message ?? String(error);
@@ -112,7 +115,7 @@ const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEd
   closeTab: id => tabs.service.$closeTab([id], false),
   saveAsPrompt: target => ui.saveAsPrompt(target),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
-const ui = createUI({ ext, request, send, log, workspace, execute, dispatch, extensions: init.extensions.allExtensions });
+const ui = createUI({ ext, request, send, flushOutput, log, workspace, execute, dispatch, extensions: init.extensions.allExtensions });
 const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report, ui });
 const languageModelTools = createLanguageModelTools({ ext, activate, extensions: init.extensions.allExtensions, ui, report });
 const fileDecorations = createFileDecorations({ ext, send, report });

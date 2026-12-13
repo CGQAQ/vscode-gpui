@@ -13,6 +13,7 @@ pub(super) struct Channel {
     pub extension: String,
     language: Option<String>,
     pub level: Option<usize>,
+    hidden: bool,
     chunks: VecDeque<(u64, String)>,
     bytes: usize,
     minimum: u64,
@@ -69,8 +70,12 @@ pub(super) struct Channels {
     pub locked: bool,
 }
 impl Channels {
+    pub fn listed(&self, id: &str) -> Option<&Channel> {
+        self.items.get(id).filter(|ch| !ch.hidden)
+    }
+
     pub fn active(&self) -> Option<&Channel> {
-        self.items.get(self.selected.as_ref()?)
+        self.listed(self.selected.as_ref()?)
     }
     pub fn label(&self) -> &str {
         self.active().map_or("Code GPUI", |channel| &channel.label)
@@ -87,7 +92,7 @@ impl Workbench {
     ) {
         if id
             .as_ref()
-            .is_some_and(|key| !self.channels.items.contains_key(key))
+            .is_some_and(|key| self.channels.listed(key).is_none())
         {
             return;
         }
@@ -171,7 +176,13 @@ impl Workbench {
         match id {
             "workbench.action.showOutputChannels" => {
                 let mut entries = vec![None];
-                entries.extend(self.channels.items.keys().cloned().map(Some));
+                entries.extend(
+                    self.channels
+                        .items
+                        .iter()
+                        .filter(|(_, c)| !c.hidden)
+                        .map(|(id, _)| Some(id.clone())),
+                );
                 self.pick(Picker::OutputChannels(entries), window, cx);
             }
             "workbench.output.action.clearOutput" => {
@@ -204,6 +215,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let membership_changed = matches!(
+            event,
+            OutputChannel::Visibility { .. } | OutputChannel::Dispose { .. }
+        );
         match event {
             OutputChannel::Register {
                 id,
@@ -211,6 +226,7 @@ impl Workbench {
                 extension,
                 language,
                 level,
+                hidden,
             } => {
                 self.channels.items.insert(
                     id,
@@ -219,6 +235,7 @@ impl Workbench {
                         extension,
                         language,
                         level,
+                        hidden,
                         ..Default::default()
                     },
                 );
@@ -242,9 +259,22 @@ impl Workbench {
                     }
                 }
             }
-            OutputChannel::Dispose { id } => {
-                self.channels.items.remove(&id);
-                if self.channels.selected.as_ref() == Some(&id) {
+            OutputChannel::Visibility { id, visible: true } => {
+                if let Some(channel) = self.channels.items.get_mut(&id) {
+                    channel.hidden = false;
+                }
+            }
+            OutputChannel::Visibility {
+                ref id,
+                visible: false,
+            }
+            | OutputChannel::Dispose { ref id } => {
+                if matches!(event, OutputChannel::Dispose { .. }) {
+                    self.channels.items.remove(id);
+                } else if let Some(channel) = self.channels.items.get_mut(id) {
+                    channel.hidden = true;
+                }
+                if self.channels.selected.as_ref() == Some(id) {
                     let focused = self
                         .channels
                         .editor
@@ -275,6 +305,14 @@ impl Workbench {
             OutputChannel::ClearActive => {
                 self.output_command("workbench.output.action.clearOutput", window, cx)
             }
+        }
+        if membership_changed
+            && matches!(
+                self.picker,
+                Some(Picker::OutputChannels(_) | Picker::LogLevel(_))
+            )
+        {
+            self.filter(cx);
         }
     }
     pub(super) fn append_output(&mut self, id: String, offset: u64, text: String) {

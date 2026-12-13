@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.244.0
+
+Register extension loggers by full resource URI, flush queued output in order and preserve hidden log history. Remove hidden channels from the output picker and guard stale selection and log-level actions.
+
 ## 0.243.0
 
 Track extension activation, origin, timings and failures in Extension Info and the Running Extensions command. Show local startup marks and resolve browser entry points through the pinned URI mapper before checking the package boundary.

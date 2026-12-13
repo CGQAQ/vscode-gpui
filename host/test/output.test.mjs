@@ -3,8 +3,13 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
-async function setup(t) {
-  const h = await launch(t, project(t), resolve('test/output-fixture'));
+async function setup(t, logger = false) {
+  const p = project(t);
+  if (logger) {
+    p.preload = './test/proxy-probe.mjs';
+    p.env = { CODE_GPUI_TEST_PROXY: 'MainThreadLogger' };
+  }
+  const h = await launch(t, p, resolve('test/output-fixture'));
   const invoke = (index, ...calls) => h.send({ type: 'command', id: 'test.output', args: [index, calls] });
   const event = () => h.next('outputChannel');
   const append = () => h.next('channelAppend');
@@ -15,6 +20,36 @@ async function setup(t) {
   const [build, tools, diagnostics] = ['Build', 'Tools', 'Diagnostics'].map(label => registered.find(item => item.label === label));
   return { h, invoke, event, append, build, tools, diagnostics };
 }
+
+test('registered loggers retain offsets and history across visibility changes and duplicate registration', async t => {
+  const { h, invoke, event, append } = await setup(t, true);
+  const a = 'mem://first/output.log';
+  const b = 'mem://second/output.log';
+  const attrs = { id: 'a', name: 'Test Log', extensionId: 'test.output', hidden: true, logLevel: 2 };
+  invoke('logger',
+    ['register', a, attrs], ['register', b, { id: 'b', logLevel: 0 }],
+    ['log', a, [[1, 'ignored'], [2, '中']]], ['flush', a], ['flush', a],
+    ['log', b, [[5, 'off']]], ['visible', a, true], ['visible', a, true],
+    ['register', a, attrs], ['log', a, [[3, '🙂']]], ['flush', a],
+    ['dispose', b], ['dispose', b], ['visible', b, true], ['dispose', a]);
+  assert.equal(await h.message(), 'delivered');
+  assert.deepEqual(await event(), { type: 'outputChannel', op: 'register', id: 'a', label: 'Test Log',
+    extension: 'test.output', language: 'log', level: 2, hidden: true });
+  const second = await event();
+  assert.deepEqual([second.id, second.label, second.level], ['b', 'b', 0]);
+  for (const visible of [true, false]) {
+    assert.deepEqual(await event(), { type: 'outputChannel', op: 'visibility', id: 'a', visible });
+  }
+  const first = await append();
+  assert.match(first.text, /\[debug\] 中\n$/);
+  assert.equal(first.offset, 0);
+  const next = await append();
+  assert.match(next.text, /\[info\] 🙂\n$/);
+  assert.equal(next.offset, 3);
+  for (const id of ['b', 'a']) assert.deepEqual(await event(), { type: 'outputChannel', op: 'dispose', id });
+  assert.ok(!h.pendingTypes().some(type => ['outputChannel', 'channelAppend'].includes(type)));
+  await h.stop();
+});
 
 test('output channel offsets cover raw UTF-8 fragments, replace, clear, reveal and hide', async t => {
   const { h, invoke, event, append, build, tools } = await setup(t);
