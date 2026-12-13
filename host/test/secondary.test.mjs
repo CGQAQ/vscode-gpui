@@ -84,6 +84,25 @@ test('Secondary manifests, extension focus commands, toolbar actions and context
   await h.stop();
 });
 
+test('WebviewView.show respects preserveFocus and a replacement provider owns the next view', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command('test.secondary.focus');
+  const { id } = await h.next('panel');
+  for (const preserveFocus of [true, false]) {
+    h.send({ type: 'command', id: 'test.showSecondary', args: [preserveFocus] });
+    assert.deepEqual(await h.next('reveal'), { type: 'reveal', id, preserveFocus });
+  }
+  h.send({ type: 'dispose', id });
+  h.command('test.replaceSecondary');
+  assert.equal((await h.next('message')).text, 'Replaced');
+  h.command('test.secondary.focus');
+  const replacement = await h.next('panel');
+  assert.notEqual(replacement.id, id);
+  assert.equal(replacement.preserveFocus, true);
+  assert.equal(replacement.html, '<p>Replacement</p>');
+  await h.stop();
+});
+
 test('Webview view title, description and badge snapshots update without reloading the page', async t => {
   const h = await launch(t, project(t), fixture);
   h.command('test.secondary.focus');

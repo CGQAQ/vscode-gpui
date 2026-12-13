@@ -4,6 +4,7 @@ import { posix } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { targetColumn } from './tabs.mjs';
 import { decodeText, openEncoding } from './text-encoding.mjs';
+import { providerWatchers } from './watchers.mjs';
 import { providerFiles } from './provider-files.mjs';
 import { consumerFiles } from './consumer-files.mjs';
 import { detectMode } from './modes.mjs';
@@ -30,6 +31,8 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
   let resolveDebugSource;
   const listeners = new Set();
   const lookup = (map, scheme) => [...map].find(([, value]) => value === scheme)?.[0];
+  const handleFor = scheme => lookup(fileSystems, scheme);
+  const watchers = providerWatchers({ ext, activate, handleFor, capabilities: files.capabilities });
   const providerInfo = (scheme, capabilities) =>
     ext.ExtHostFileSystemInfo.$acceptProviderInfos({ scheme }, capabilities);
 
@@ -446,6 +449,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
   return {
     open, read, adopt, show, showDebugSource, endDebugSession, edit, changed, write, save, revert,
     createDraft, syncDraftNames, setDraftLanguage, applyDrafts, saveDraft,
+    watch: watchers.watch,
     supports: scheme => lookup(providers, scheme) !== undefined || lookup(fileSystems, scheme) !== undefined,
     onChange(callback) {
       listeners.add(callback);
@@ -482,7 +486,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
         $onVirtualDocumentChange: update,
       },
       MainThreadFileSystem: {
-        ...consumerFiles({ ext, activate, applyEdits, handleFor: scheme => lookup(fileSystems, scheme), capabilities: files.capabilities }),
+        ...consumerFiles({ ext, activate, applyEdits, handleFor, capabilities: files.capabilities }),
         $ensureActivation(scheme) {
           if (scheme !== 'file' && lookup(fileSystems, scheme) === undefined) return activate('onFileSystem:' + scheme);
         },
@@ -490,14 +494,17 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
           if (scheme.toLowerCase() === 'file') throw new Error('The local file provider is reserved');
           fileSystems.set(handle, scheme);
           files.capabilities.set(handle, capabilities);
+          watchers.registered(handle, scheme);
           return providerInfo(scheme, capabilities);
         },
         $unregisterProvider(handle) {
           const scheme = fileSystems.get(handle);
+          watchers.unregistered(handle);
           files.capabilities.delete(handle);
           if (fileSystems.delete(handle)) return providerInfo(scheme, null);
         },
         async $onFileSystemChange(handle, events) {
+          watchers.changed(handle, events);
           for (const { resource, type } of events) {
             if (fileSystems.get(handle) !== resource.scheme || type === FileChangeType.DELETED) continue;
             const doc = documents.get(URI.revive(resource).toString());

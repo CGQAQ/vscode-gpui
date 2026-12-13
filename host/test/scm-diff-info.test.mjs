@@ -51,9 +51,11 @@ test('split text editors share comparisons with the gutter and keep independent 
     groups: ids.map((_, i) => ({ id: i + 1, active: i, indices: [i] })) });
   const edit = version => h.send({ type: 'document', path, version, active: true,
     text: 'Working Tree content\nchange ' + version + '\n', languageId: 'plaintext', dirty: true });
+  let disposed = false;
   const next = async kind => {
     for (;;) {
       const event = await h.message();
+      if (disposed) assert.notEqual(event.kind, 'observed');
       if (event.kind === kind) return event;
     }
   };
@@ -79,6 +81,10 @@ test('split text editors share comparisons with the gutter and keep independent 
   assert.equal(await editor(1), 2);
   h.command('compare.reads');
   assert.deepEqual((await next('reads')).reads, { 'Working Tree': 1, Staged: 1 });
+
+  h.command('fixture.stopObserving');
+  await next('disposed');
+  disposed = true;
 
   // Removing the original view moves the remaining editor to column 1.
   layout('right');

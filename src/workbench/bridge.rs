@@ -1398,7 +1398,7 @@ impl Workbench {
                         self.attach_custom(pane, custom,placement, window, cx);
                     } else if view_id.is_some() {
                         self.views.push(pane);
-                        self.reveal_view(self.views.len() - 1, window, cx);
+                        self.reveal_view(self.views.len() - 1, placement.preserve_focus, window, cx);
                     } else {
                         self.tabs.push(Tab::Web(Box::new(pane)));
                         self.place_tab(self.tabs.len() - 1, placement, false, window, cx);
@@ -1420,7 +1420,7 @@ impl Workbench {
             }
             Event::Reveal { id, placement } => {
                 if let Some(ix) = self.views.iter().position(|v| v.id == id) {
-                    self.reveal_view(ix, window, cx);
+                    self.reveal_view(ix, placement.preserve_focus, window, cx);
                 } else if let Some(ix) = self.panel_index(&id) {
                     self.place_tab(ix, placement, false, window, cx);
                 }

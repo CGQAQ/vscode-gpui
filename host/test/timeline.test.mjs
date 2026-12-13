@@ -70,6 +70,8 @@ test('URI filters, scoped changes and provider disposal preserve a workspace reg
   assert.equal((await next()).items[0].label, 'Whole workspace #3');
   cmd('workspace');
   assert.equal((await next()).items[0].label, 'Whole workspace #4');
+  cmd('disposeWorkspace');
+  assert.deepEqual((await next()).items, []);
   await h.stop();
 });
 

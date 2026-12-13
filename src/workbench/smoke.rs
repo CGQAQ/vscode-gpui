@@ -1450,8 +1450,25 @@ async fn exercise(
         key(cx, "cmd-alt-b");
         wait_for!(|a: &Workbench, _: &App| a.secondary.visible
             && a.secondary_pane().is_some_and(|p| p.id == id));
+        key(cx, "cmd-alt-b");
+        wait_for!(|a: &Workbench, _: &App| !a.secondary.visible);
+        let editor = view
+            .downgrade()
+            .update_in(cx, |app, w, cx| {
+                let focus = app.tabs[app.active].editor().unwrap().focus_handle(cx);
+                w.focus(&focus, cx);
+                app.send(json!({"type":"command","id":"test.showSecondary","args":[true]}));
+                focus
+            })
+            .unwrap();
+        wait_for!(|a: &Workbench, _: &App| a.secondary.visible
+            && a.secondary_pane().is_some_and(|p| p.id == id));
+        draw(cx, "secondary-preserve-focus");
+        handle
+            .update(cx, |_, w, _| assert!(editor.is_focused(w)))
+            .unwrap();
         println!(
-            "Verified newly enabled secondary webview, focus, messaging, hide and retained reveal."
+            "Verified secondary webview messaging, retained reveal and preservation of editor focus."
         );
         return;
     }

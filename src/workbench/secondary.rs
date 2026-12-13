@@ -115,7 +115,13 @@ impl Workbench {
         w.focus(&self.parts.secondary, cx);
     }
 
-    pub(super) fn reveal_view(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reveal_view(
+        &mut self,
+        ix: usize,
+        preserve_focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(id) = self.views[ix].secondary.clone() {
             // A slow provider should not displace a more recent user selection.
             if self.secondary.pending.remove(&id)
@@ -124,9 +130,18 @@ impl Workbench {
                 self.sync_panels();
                 return;
             }
-            self.open_secondary(&id, w, cx);
+            if !preserve_focus {
+                return self.open_secondary(&id, w, cx);
+            }
+            self.secondary.visible = true;
+            self.secondary.selected = Some(id);
+        } else if !preserve_focus {
+            return self.show_side(Sidebar::Contributed(ix), w, cx);
         } else {
-            self.show_side(Sidebar::Contributed(ix), w, cx);
+            self.sidebar = Sidebar::Contributed(ix);
+            self.sidebar_visible = true;
         }
+        self.sync_panels();
+        cx.notify();
     }
 }

@@ -20,5 +20,9 @@ exports.activate = context => {
       report({ kind: 'editor', column: event.textEditor.viewColumn,
         matches: info === event.diffInformation, entries: info?.map(summary) });
     }),
+    vscode.commands.registerCommand('fixture.stopObserving', () => {
+      observer.dispose();
+      report({ kind: 'disposed' });
+    }),
     vscode.commands.registerDiffInformationCommand('fixture.lineChanges', lines => report({ kind: 'lines', lines })));
 };

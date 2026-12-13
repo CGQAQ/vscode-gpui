@@ -3,7 +3,9 @@ import { statSync, watch, promises as fs } from 'node:fs';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { raceCancellation } from 'vs/base/common/async.js';
 import { URI } from 'vs/base/common/uri.js';
-import { FileOperation } from 'vs/platform/files/common/files.js';
+import { extUri, extUriIgnorePathCase } from 'vs/base/common/resources.js';
+import { FileChangeType, FileOperation, FileSystemProviderCapabilities } from 'vs/platform/files/common/files.js';
+import { parseWatcherPatterns } from 'vs/platform/files/common/watcher.js';
 import { containingFolder } from './workspace.mjs';
 
 // Only successful workbench actions produce workspace.onDid*Files. Raw
@@ -95,9 +97,72 @@ function poll(folder, recursive, onEvent, log) {
   return () => { closed = true; clearTimeout(timer); };
 }
 
+// A RelativePattern can point into an extension-provided filesystem. Keep
+// these watches scoped by URI and session. The upstream dispatcher matches
+// globs on fsPath alone, which cannot distinguish schemes or authorities.
+export function providerWatchers({ ext, activate, handleFor, capabilities }) {
+  const watches = new Map();
+  function bind(entry, handle) {
+    const { session, uri, options, log } = entry;
+    const ignoreCase = !(capabilities.get(handle) & FileSystemProviderCapabilities.PathCaseSensitive);
+    const resources = ignoreCase ? extUriIgnorePathCase : extUri;
+    const excludes = parseWatcherPatterns(uri.fsPath, options.excludes ?? [], ignoreCase);
+    const includes = parseWatcherPatterns(uri.fsPath, options.includes ?? [], ignoreCase);
+    entry.handle = handle;
+    entry.matches = child =>
+      (options.recursive ? resources.isEqualOrParent(child, uri)
+        : resources.isEqual(child, uri) || resources.isEqual(resources.dirname(child), uri))
+      && !excludes.some(match => match(child.fsPath))
+      && (!includes.length || includes.some(match => match(child.fsPath)));
+    ext.ExtHostFileSystem.$watch(handle, session, uri, options).catch(log);
+  }
+  function release(entry) {
+    if (entry.handle === undefined) return;
+    ext.ExtHostFileSystem.$unwatch(entry.handle, entry.session).catch(entry.log);
+    entry.handle = undefined;
+  }
+  return {
+    watch(session, uri, options, log) {
+      const entry = { session, uri, options, log };
+      watches.set(session, entry);
+      const handle = handleFor(uri.scheme);
+      if (handle === undefined) activate('onFileSystem:' + uri.scheme).catch(log);
+      else bind(entry, handle);
+      return () => {
+        watches.delete(session);
+        release(entry);
+      };
+    },
+    registered(handle, scheme) {
+      for (const entry of watches.values()) {
+        if (entry.handle === undefined && entry.uri.scheme === scheme) bind(entry, handle);
+      }
+    },
+    unregistered(handle) {
+      for (const entry of watches.values()) if (entry.handle === handle) release(entry);
+    },
+    changed(handle, events) {
+      for (const entry of watches.values()) {
+        if (entry.handle !== handle) continue;
+        const batch = { session: entry.session, created: [], changed: [], deleted: [] };
+        for (const { resource, type } of events) {
+          const child = URI.revive(resource);
+          if (!entry.matches(child)) continue;
+          if (type === FileChangeType.ADDED) batch.created.push(child);
+          if (type === FileChangeType.UPDATED) batch.changed.push(child);
+          if (type === FileChangeType.DELETED) batch.deleted.push(child);
+        }
+        if (batch.created.length || batch.changed.length || batch.deleted.length) {
+          ext.ExtHostFileSystemEventService.$onFileEvent(batch).catch(entry.log);
+        }
+      }
+    },
+  };
+}
+
 // String globs already subscribe to the workspace in ExtHostFileSystemEventService.
 // Watch outside folders separately and let the upstream dispatcher filter globs.
-export function createWatchers({ folders, ext, log }) {
+export function createWatchers({ folders, ext, log, virtual }) {
   const roots = new Map(), watches = new Map();
   function start(folder, recursive, session) {
     const started = Date.now();
@@ -152,6 +217,7 @@ export function createWatchers({ folders, ext, log }) {
     return () => { closed = true; clearTimeout(timer); stop(); };
   }
   function bindSession(session, entry) {
+    if (!entry.path) return; // Extension providers manage non-file sessions.
     if (containingFolder(folders, entry.path)) {
       entry.dispose?.();
       entry.dispose = undefined;
@@ -173,9 +239,9 @@ export function createWatchers({ folders, ext, log }) {
   const service = {
     $watch(_id, session, resource, options) {
       const uri = URI.revive(resource);
-      if (uri.scheme !== 'file') return;
-      const entry = { path: uri.fsPath, recursive: !!options.recursive };
       watches.get(session)?.dispose?.();
+      const entry = uri.scheme === 'file' ? { path: uri.fsPath, recursive: !!options.recursive }
+        : { dispose: virtual.watch(session, uri, options, log) };
       watches.set(session, entry);
       bindSession(session, entry);
     },

@@ -488,7 +488,7 @@ const search = createSearch({ workspace: init.workspace, configuration, docs, ex
 const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage });
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
-const watchers = createWatchers({ folders: init.workspace.folders, ext, log });
+const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual });
 const folderChanges = createWorkspaceFolders({
   workspace: init.workspace, ready: workspaceReady.promise, request, ext, trust,
   refresh() {

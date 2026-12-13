@@ -46,7 +46,7 @@ exports.activate = async context => {
   register('test.groups', () => window.showInformationMessage(JSON.stringify(
     window.tabGroups.all.map(group => [group.isActive, group.viewColumn, group.activeTab?.label]),
   )));
-  context.subscriptions.push(window.registerWebviewViewProvider('test.secondary', {
+  const registration = window.registerWebviewViewProvider('test.secondary', {
     resolveWebviewView(view) {
       activeView = view;
       view.onDidDispose(() => { activeView = undefined; });
@@ -74,6 +74,18 @@ exports.activate = async context => {
           api.postMessage({ type: 'ping' });
         </script>`;
     },
-  }, { webviewOptions: { retainContextWhenHidden: true } }));
+  }, { webviewOptions: { retainContextWhenHidden: true } });
+  context.subscriptions.push(registration);
+  register('test.showSecondary', preserveFocus => activeView.show(preserveFocus));
+  register('test.replaceSecondary', () => {
+    registration.dispose();
+    context.subscriptions.push(window.registerWebviewViewProvider('test.secondary', {
+      resolveWebviewView(view) {
+        view.show(true);
+        view.webview.html = '<p>Replacement</p>';
+      },
+    }));
+    window.showInformationMessage('Replaced');
+  });
   await execute('setContext', 'test.registered', true);
 };

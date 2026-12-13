@@ -57,6 +57,7 @@ exports.activate = context => {
   register('unrelated', () => changes.fire(v.Uri.joinPath(last, '..', 'other')));
   register('workspace', () => workspace.fire());
   register('dispose', () => files.dispose());
+  register('disposeWorkspace', () => all.dispose());
   register('many', () => { many = true; report('ready'); });
   register('diff', () => { diff = true; changes.fire(); });
   register('pin', () => v.commands.executeCommand('files.openTimeline', last));

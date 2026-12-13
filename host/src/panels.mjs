@@ -205,8 +205,12 @@ export function createPanels({ ext, send, workspace, extensions = [] }) {
   function reveal(id, showOptions) {
     const panel = panels.get(id);
     if (!panel) return;
+    // WebviewView.show takes a boolean, unlike WebviewPanel.reveal's options.
+    const viewOptions = panel.viewId && typeof showOptions === 'boolean' ? { preserveFocus: showOptions } : undefined;
     if (panel.published) {
-      send({ type: 'reveal', id, ...(!panel.viewId && placement(showOptions)) });
+      send({ type: 'reveal', id, ...(panel.viewId ? viewOptions : placement(showOptions)) });
+    } else if (viewOptions) {
+      panel.placement = viewOptions;
     } else if (showOptions && !panel.viewId) {
       // reveal() may arrive between createWebviewPanel and the first HTML.
       // Fold it into the initial publication so native never opens a second tab.

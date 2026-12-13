@@ -19,7 +19,7 @@ function fixture(p, name, activate, proposals, commands, contributes = {}) {
 function provider(context) {
   let created = 0, disposed = 0, title = 'Initial', kind = 'issue';
   const changes = new v.EventEmitter();
-  context.subscriptions.push(changes, v.window.registerLinkPresentationProvider('issues', {
+  const registration = v.window.registerLinkPresentationProvider('issues', {
     provideLinkPresentationWatcher(uri) {
       created++;
       return {
@@ -30,8 +30,10 @@ function provider(context) {
         dispose() { disposed++; },
       };
     },
-  }));
+  });
+  context.subscriptions.push(changes, registration);
   return {
+    unregister() { registration.dispose(); },
     update() { title = 'Updated'; changes.fire(); },
     mismatch() { kind = 'branch'; changes.fire(); },
     counts() { return [created, disposed]; },
@@ -101,6 +103,12 @@ function consumer(context) {
     listener.dispose();
     return data;
   });
+  command('links.unregister', () => {
+    const provider = extension().exports;
+    provider.unregister();
+    provider.unregister();
+    return provider.counts();
+  });
   command('links.mismatch', async () => {
     const next = once(second);
     extension().exports.mismatch();
@@ -113,7 +121,7 @@ function linkFixtures(p) {
   const rule = { id: 'issues', kind: 'issue', uriPattern: '^demo://SERVER/[0-9]+$', enablement: 'links.enabled' };
   return [
     fixture(p, 'consumer', consumer, ['linkPresentation'],
-      ['links.inspect', 'links.watch', 'links.change', 'links.disable', 'links.enable', 'links.replay', 'links.mismatch']),
+      ['links.inspect', 'links.watch', 'links.change', 'links.disable', 'links.enable', 'links.replay', 'links.mismatch', 'links.unregister']),
     fixture(p, 'provider', provider, ['linkPresentation'], [], {
       configuration: { properties: { 'links.enabled': { type: 'boolean', default: true } } },
       linkPresentationProviders: [
@@ -134,6 +142,7 @@ test('link rules drive lazy activation, shared live watchers, disposal and setti
   assert.deepEqual(await run('change'), ['Initial', 'Updated', 'Updated', true, [1, 0]]);
   assert.deepEqual(await run('disable'), [1, 0, true, [1, 1]]);
   assert.deepEqual(await run('enable'), [2, 'Updated', [2, 1]]);
+  assert.deepEqual(await run('unregister'), [2, 2]);
   await h.stop();
 });
 

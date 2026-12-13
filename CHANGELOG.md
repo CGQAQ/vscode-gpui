@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.268.0
+
+Preserve focus when revealing extension webviews, track local and virtual watchers through provider changes and handle chunked provider files. Verify cleanup of document, timeline, quick diff, link and custom editor subscriptions.
+
 ## 0.267.0
 
 Render extension editor insets between lines of source using native webviews. Reserve rows, clip to the editor, route messages to the correct split and dispose stale views.

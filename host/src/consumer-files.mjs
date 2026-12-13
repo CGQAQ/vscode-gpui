@@ -2,6 +2,7 @@
 // calls. These methods also handle the very first request for a lazy scheme,
 // before its provider exists in the extension host.
 import { lstat } from 'node:fs/promises';
+import { writeProviderFile } from './provider-files.mjs';
 import { extUri, extUriIgnorePathCase } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import {
@@ -146,12 +147,12 @@ export function consumerFiles({ ext, activate, applyEdits, handleFor, capabiliti
     }),
     $readFile: rpc(async uri => (await provider(uri)).call('$readFile', uri)),
     $writeFile: rpc(async (uri, bytes) => {
-      const { call, existing, paths, mkdirp } = await provider(uri, true);
+      const { call, caps, existing, paths, mkdirp } = await provider(uri, true);
       const stat = await existing(uri);
       if (stat?.type & FileType.Directory) fail(Code.FileIsADirectory, uri);
       writable(stat, uri);
       await mkdirp(paths.dirname(uri), true);
-      return call('$writeFile', uri, bytes, { create: true, overwrite: true });
+      return writeProviderFile(call, caps, uri, stat, bytes);
     }),
     $rename: rpc((...args) => transfer(false, ...args)),
     $copy: rpc((...args) => transfer(true, ...args)),
