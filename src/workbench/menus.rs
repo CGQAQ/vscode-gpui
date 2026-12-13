@@ -429,6 +429,7 @@ impl Workbench {
                 }
                 menu = menu
                     .menu("Toggle Word Wrap", Box::new(Cmd("wrap")))
+                    .menu("Toggle Minimap", Box::new(Cmd(minimap::TOGGLE)))
                     .menu("Toggle Sticky Scroll", Box::new(Cmd(sticky::TOGGLE)))
                     .menu("Fold", Box::new(Cmd("editor.fold")))
                     .menu("Unfold", Box::new(Cmd("editor.unfold")))

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.292.0
+
+Add a per-pane minimap for text editors. Support click, drag, wheel and keyboard toggling, display diagnostic and Git markers, and follow wrapping and folding. Expose the command and preferences to extensions.
+
 ## 0.291.0
 
 Add Explorer multi-selection, Cut, Copy, Paste and folder drops across workspace roots. Review conflicts before writing, publish without overwriting existing names and send extensions a single batch of file events. Preserve unsaved text buffers during moves.

@@ -166,6 +166,48 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false", "always"],
     },
     Setting {
+        key: "editor.minimap.enabled",
+        title: "Editor · Minimap",
+        help: "Show a miniature view of the document next to the editor.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.minimap.side",
+        title: "Editor · Minimap Side",
+        help: "Choose which side of the editor contains the minimap.",
+        values: &["right", "left"],
+    },
+    Setting {
+        key: "editor.minimap.size",
+        title: "Editor · Minimap Size",
+        help: "Scroll with the document, shrink long files to fit, or fill the available height.",
+        values: &["proportional", "fit", "fill"],
+    },
+    Setting {
+        key: "editor.minimap.showSlider",
+        title: "Editor · Minimap Slider",
+        help: "Show the draggable viewport when hovering or keep it visible.",
+        values: &["mouseover", "always"],
+    },
+    Setting {
+        key: "editor.minimap.renderCharacters",
+        title: "Editor · Minimap Characters",
+        help: "Draw miniature characters. Turn off to draw solid blocks.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.minimap.scale",
+        title: "Editor · Minimap Scale",
+        help: "Set the size of characters in the minimap.",
+        values: &["1", "2", "3"],
+    },
+    Setting {
+        key: "editor.minimap.maxColumn",
+        title: "Editor · Minimap Max Column",
+        help: "Limit the number of columns shown. Narrow panes use fewer columns.",
+        values: &["120", "60", "80", "100", "160", "200"],
+    },
+    Setting {
         key: "editor.renderWhitespace",
         title: "Editor · Render Whitespace",
         help: "Show spaces as dots and tabs as arrows. Boundary hides single spaces between words.",

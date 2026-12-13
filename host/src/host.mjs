@@ -331,7 +331,7 @@ const layoutCommands = new Set([
   ...['Single', 'TwoColumns', 'ThreeColumns', 'TwoRows', 'ThreeRows', 'TwoByTwoGrid', 'TwoColumnsBottom', 'TwoRowsRight']
     .map(name => 'workbench.action.editorLayout' + name),
 ]);
-const stickyCommands = new Set(['toggleStickyScroll', 'focusStickyScroll', 'selectNextStickyScrollLine',
+const editorViewCommands = new Set(['toggleMinimap', 'toggleStickyScroll', 'focusStickyScroll', 'selectNextStickyScrollLine',
   'selectPreviousStickyScrollLine', 'goToFocusedStickyScrollLine', 'selectEditor'].map(name => 'editor.action.' + name));
 const whitespaceCommands = new Set([
   'editor.action.toggleRenderWhitespace',
@@ -462,9 +462,9 @@ async function execute(id, args = [], current) {
   }
   if (editorPickers.has(id)) return send({ type: 'editorPicker', id });
   if (editorZoom.has(id)) return send({ type: 'editorZoom', id });
-  if (stickyCommands.has(id)) {
-    const { ok, value } = await request({ type: 'stickyCommand', id });
-    if (!ok) throw new Error(typeof value === 'string' ? value : 'Sticky Scroll unavailable.');
+  if (editorViewCommands.has(id)) {
+    const { ok, value } = await request({ type: 'editorViewCommand', id });
+    if (!ok) throw new Error(typeof value === 'string' ? value : 'Editor command unavailable.');
     return;
   }
   if (whitespaceCommands.has(id)) {
@@ -608,7 +608,7 @@ const services = {
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', 'workbench.action.terminal.triggerSuggest', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
-      ...indentationCommands, ...cursorCommands, ...movementCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands, ...stickyCommands,
+      ...indentationCommands, ...cursorCommands, ...movementCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands, ...editorViewCommands,
       ...foldingCommands, ...hierarchyCommands,
       'editor.action.linkedEditing', 'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',

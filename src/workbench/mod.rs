@@ -47,6 +47,7 @@ pub(crate) mod line_commands;
 mod linked;
 mod local_history;
 mod menus;
+mod minimap;
 mod multi_cursor;
 #[cfg(target_os = "macos")]
 mod negotiate;
@@ -814,6 +815,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
+    (minimap::TOGGLE, "View: Toggle Minimap", "cmd-k shift-m"),
     (sticky::TOGGLE, "View: Toggle Editor Sticky Scroll", ""),
     (sticky::FOCUS, "View: Focus Editor Sticky Scroll", ""),
     (
@@ -1386,6 +1388,7 @@ enum Bottom {
 
 #[derive(Clone, Copy)]
 enum Resize {
+    Minimap(minimap::Drag),
     Center(centered::Drag),
     DebugToolbar {
         offset_x: f32,
@@ -2202,6 +2205,11 @@ impl Workbench {
                 self.resizing = None;
                 self.centered.enabled = !self.centered.enabled;
                 self.focus_editor(window, cx);
+            }
+            minimap::TOGGLE => {
+                if let Err(error) = self.toggle_minimap(cx) {
+                    self.message("error", format!("Could not change minimap. {error:#}"), cx);
+                }
             }
             "wrap" => {
                 self.wrap = !self.wrap;

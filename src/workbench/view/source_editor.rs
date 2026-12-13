@@ -35,6 +35,19 @@ impl Workbench {
         readonly: bool,
         cx: &mut Context<Self>,
     ) -> Div {
+        let content = self.source_editor_content(state, path, language, local, readonly, cx);
+        self.with_minimap(state, path, language, local, content, cx)
+    }
+
+    fn source_editor_content(
+        &self,
+        state: &Entity<EditorState>,
+        path: Option<&Path>,
+        language: &str,
+        local: Option<&Document>,
+        readonly: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let metrics = self.metrics(path, language);
         let mode = if self.zen_option("hideLineNumbers") {
             LineNumbers::Off

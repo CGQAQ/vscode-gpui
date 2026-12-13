@@ -233,6 +233,11 @@ pub(crate) fn run(cx: &mut App) {
         .unwrap();
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MINIMAP_PROBE").is_some() {
+        let file = root.join("src/main.rs");
+        let launch = minimap_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PROBLEMS_PROBE").is_some() {
         let launch = problems_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1047,6 +1052,8 @@ mod history_probe;
 mod inset_probe;
 #[path = "smoke/layout.rs"]
 mod layout_probe;
+#[path = "smoke/minimap.rs"]
+mod minimap_probe;
 #[path = "smoke/multi_highlight.rs"]
 mod multi_highlight_probe;
 #[path = "smoke/panel_icon.rs"]
@@ -1381,6 +1388,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() {
         history_probe::exercise(&view, &file, cx, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MINIMAP_PROBE").is_some() {
+        minimap_probe::exercise(&view, cx, draw, key, click, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PROBLEMS_PROBE").is_some() {

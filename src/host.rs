@@ -1379,7 +1379,7 @@ pub enum Event {
         request_id: u64,
         id: String,
     },
-    StickyCommand {
+    EditorViewCommand {
         request_id: u64,
         id: String,
     },

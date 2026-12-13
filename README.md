@@ -511,6 +511,14 @@ Press **Cmd+/** on macOS or **Ctrl+/** on Windows and Linux to [toggle comments]
 
 Use the Selection menu or the Command Palette to [move, copy, sort and join lines, transform text or transpose characters](docs/line-commands.md).
 
+## Navigate with the minimap
+
+Text editors show a minimap on the right. Click to center a section, drag the shaded viewport or scroll over the strip. Each split scrolls independently. Run **View: Toggle Minimap** or press **⌘K Shift+M** on macOS or **Ctrl+K Shift+M** on Windows.
+
+Use `editor.minimap.enabled`, `editor.minimap.side` and `editor.minimap.size` to choose visibility, placement and sizing. Use `proportional` for a scrolling overview, `fit` to compress long files or `fill` to expand short files too. Set `editor.minimap.showSlider` to `always` to keep the viewport visible. Adjust `editor.minimap.scale`, `editor.minimap.maxColumn` or `editor.minimap.renderCharacters` to change the level of detail.
+
+The strip marks the selection, caret, diagnostics and Git changes. Set `scm.diffDecorations` to `minimap` to show changes there alone. Miniature characters are approximate. Compressed views sample rows. Tree-sitter coloring is available for supported files up to 512 KiB, with plain text elsewhere. Comparison editors and notebooks have separate layouts.
+
 ## Sticky Scroll
 
 When you scroll through a long block, the editor keeps the enclosing declarations at the top of the pane. Click one to jump to its start, Shift-click to visit its end or click the fold arrow to collapse it. Run **View: Focus Editor Sticky Scroll** and use Up and Down to select a header. Enter jumps to that line. Escape returns focus to the editor.

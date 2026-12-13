@@ -99,6 +99,33 @@ test('extensions read Zen Mode settings and await its layout and tab commands', 
   await h.stop();
 });
 
+test('minimap and sticky scroll expose editor defaults and await native commands', async t => {
+  const h = await run(t, project(t), async () => {
+    const config = v.workspace.getConfiguration('editor');
+    const defaults = ['minimap.enabled', 'minimap.side', 'minimap.maxColumn',
+      'stickyScroll.enabled', 'stickyScroll.defaultModel'].map(key => config.inspect(key).defaultValue);
+    const commands = (await v.commands.getCommands(true)).filter(id =>
+      id === 'editor.action.toggleMinimap' || id === 'editor.action.focusStickyScroll').sort();
+    await v.window.showInformationMessage(JSON.stringify({ defaults, commands }));
+    const results = [];
+    for (const id of commands) {
+      try { results.push((await v.commands.executeCommand(id)) === undefined); }
+      catch (error) { results.push(error.message); }
+    }
+    await v.window.showInformationMessage(JSON.stringify(results));
+  });
+  const commands = ['editor.action.focusStickyScroll', 'editor.action.toggleMinimap'];
+  assert.deepEqual(await h.message(), { defaults: [true, 'right', 120, true, 'outlineModel'], commands });
+  for (const id of commands) {
+    const request = await h.next('editorViewCommand');
+    assert.equal(request.id, id);
+    if (id === commands[0]) h.result(request, null);
+    else h.result(request, 'Settings are read-only', false);
+  }
+  assert.deepEqual(await h.message(), [true, 'Settings are read-only']);
+  await h.stop();
+});
+
 test('whitespace commands await native settings writes and propagate failed updates', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('editor');

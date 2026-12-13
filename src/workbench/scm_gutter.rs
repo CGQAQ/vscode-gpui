@@ -18,12 +18,14 @@ pub(super) struct Gutters {
 enum Mode {
     All,
     Gutter,
+    Minimap,
     Overview,
 }
 
 fn mode(value: &Value) -> Option<Mode> {
     match value.as_str() {
-        Some("none" | "minimap") => None,
+        Some("none") => None,
+        Some("minimap") => Some(Mode::Minimap),
         Some("gutter") => Some(Mode::Gutter),
         Some("overview") => Some(Mode::Overview),
         _ if value == false => None,
@@ -144,7 +146,7 @@ impl Session {
 
     fn paint(&mut self, themes: &[theme::ColorTheme], cx: &mut App) {
         self.dispose(cx);
-        if self.marks.is_empty() {
+        if self.marks.is_empty() || self.mode == Mode::Minimap {
             return;
         }
         let active = cx.global::<theme::Active>();
@@ -175,6 +177,23 @@ impl Session {
 }
 
 impl Gutters {
+    pub(super) fn minimap(&self, doc: &Document, cx: &App) -> Vec<(Range<usize>, u32)> {
+        self.visible
+            .iter()
+            .find(|s| matches!(s.mode, Mode::All | Mode::Minimap) && s.matches(doc))
+            .into_iter()
+            .flat_map(|s| s.marks.iter().take(1024))
+            .map(|m| {
+                let (name, fallback) = match m.kind {
+                    Kind::Added => ("minimapGutter.addedBackground", 0x2ea043ff),
+                    Kind::Modified => ("minimapGutter.modifiedBackground", 0x0078d4ff),
+                    Kind::Deleted => ("minimapGutter.deletedBackground", 0xf85149ff),
+                };
+                (m.rows.clone(), theme::ink(cx, name, fallback, fallback))
+            })
+            .collect()
+    }
+
     #[cfg(feature = "smoke")]
     pub(super) fn check_layers(&self, cx: &App, gutter: usize, overview: usize) -> bool {
         self.visible.iter().any(|s| {
@@ -422,6 +441,7 @@ mod tests {
         assert_eq!(mode(&json!("none")), None);
         assert_eq!(mode(&json!("gutter")), Some(Mode::Gutter));
         assert_eq!(mode(&json!("overview")), Some(Mode::Overview));
+        assert_eq!(mode(&json!("minimap")), Some(Mode::Minimap));
         assert_eq!(mode(&Value::Null), Some(Mode::All));
     }
 }

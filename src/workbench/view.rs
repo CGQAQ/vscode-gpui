@@ -3219,6 +3219,7 @@ impl Render for Workbench {
                         return;
                     }
                     match side {
+                        Resize::Minimap(drag) => minimap::drag(this, drag, e.position.y, cx),
                         Resize::Center(mut drag) => {
                             this.centered.state = drag.update(
                                 f32::from(e.position.x),
@@ -3278,7 +3279,10 @@ impl Render for Workbench {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    if matches!(this.resizing.take(), Some(Resize::Center(_))) {
+                    if matches!(
+                        this.resizing.take(),
+                        Some(Resize::Center(_) | Resize::Minimap(_))
+                    ) {
                         cx.notify();
                     }
                 }),

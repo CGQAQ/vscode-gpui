@@ -293,6 +293,9 @@ export async function setup(workspace, roots, report) {
   defaults['editor.stickyScroll.defaultModel'] = 'outlineModel';
   defaults['editor.stickyScroll.maxLineCount'] = 5;
   defaults['editor.stickyScroll.scrollWithEditor'] = true;
+  const minimap = { enabled: true, side: 'right', size: 'proportional', showSlider: 'mouseover',
+    renderCharacters: true, scale: 1, maxColumn: 120 };
+  for (const [key, value] of Object.entries(minimap)) defaults['editor.minimap.' + key] = value;
   defaults['editor.guides.highlightActiveIndentation'] = true;
   defaults['editor.lineHeight'] = 0;
   defaults['editor.lineNumbers'] = 'on';
@@ -312,6 +315,7 @@ export async function setup(workspace, roots, report) {
   defaults['debug.enableStatusBarColor'] = true;
   defaults['debug.console.closeOnEnd'] = false;
   const resourceKeys = new Set([
+    ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
     'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
     'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',
