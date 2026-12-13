@@ -6,7 +6,6 @@ use gpui_kit::{
     base::input::EditorLineNumberRenderer,
     component::{ActiveTheme, input::RopeExt},
 };
-use typography::Metrics;
 
 const GAP: f32 = 10.;
 // The fold affordance sits between the label and the text in gpui-base 0.13.
@@ -25,12 +24,16 @@ impl Workbench {
     pub(super) fn source_editor(
         &self,
         state: &Entity<EditorState>,
-        metrics: Metrics,
-        mode: LineNumbers,
-        folding: bool,
+        path: Option<&Path>,
+        language: &str,
+        local_numbers: Option<LineNumbers>,
         readonly: bool,
         cx: &mut Context<Self>,
     ) -> Div {
+        let metrics = self.metrics(path, language);
+        let mode = local_numbers.unwrap_or_else(|| self.settings.line_numbers(path, language));
+        let folding =
+            local_numbers.is_none() || self.settings.at(path, "editor.folding", language) != false;
         let colors = theme::palette(cx);
         let owner = cx.weak_entity();
         let gutter = GutterStyle::default()
@@ -67,7 +70,15 @@ impl Workbench {
             .text_size(px(metrics.font))
             .line_height(px(metrics.height))
             .gutter_style(built_in);
-        let content = div().relative().size_full().child(editor);
+        let content = div()
+            .relative()
+            .size_full()
+            .child(editor)
+            .child(guide_layer::layer(
+                state,
+                metrics.font,
+                self.settings.guides(path, language),
+            ));
         if matches!(mode, LineNumbers::On | LineNumbers::Off) {
             return content;
         }
@@ -98,22 +109,7 @@ impl Workbench {
                     let (width, gap) = gutter.measure_line_numbers(digits, &style, window);
                     let right =
                         viewport.left() + offset - gap - px(if folding { FOLD_COLUMN } else { 0. });
-                    let map = editor.display_map();
-                    let mut row = rows.start;
-                    while row < rows.end {
-                        let index = row;
-                        row += 1;
-                        // Skip folded spans instead of walking every hidden buffer line.
-                        if row < rows.end
-                            && map.is_buffer_line_hidden(row)
-                            && let Some(span) = map.buffer_line_to_display_row_range(index)
-                        {
-                            row = if span.end >= map.display_row_count() {
-                                rows.end
-                            } else {
-                                row.max(map.display_row_to_buffer_line(span.end))
-                            };
-                        }
+                    for index in guide_layer::visible_rows(editor, rows) {
                         let line = index + 1;
                         let Some(number) = label_for(mode, line, caret, last) else {
                             continue;

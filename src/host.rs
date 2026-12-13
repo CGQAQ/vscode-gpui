@@ -1163,6 +1163,10 @@ pub enum Event {
     },
     ShowAllSymbols,
     ReopenClosedEditor,
+    RenderWhitespace {
+        request_id: u64,
+        id: String,
+    },
     EditorZoom {
         id: String,
     },

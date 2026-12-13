@@ -3,6 +3,7 @@ mod debug;
 mod extension;
 mod file_drop;
 mod gallery;
+mod guide_layer;
 mod hierarchy_view;
 mod hints;
 mod inline_toolbar;
@@ -1595,9 +1596,9 @@ impl Workbench {
                         .key_context("CodeTextEditor")
                         .child(self.source_editor(
                             &doc.editor,
-                            self.metrics(None, &doc.language),
-                            self.settings.line_numbers(None, &doc.language),
-                            true,
+                            None,
+                            &doc.language,
+                            None,
                             !doc.writable,
                             cx,
                         )),
@@ -1685,20 +1686,14 @@ impl Workbench {
                         )
                         .capture_any_mouse_down(cx.listener(Self::editor_mouse_down))
                         .overflow_hidden()
-                        .child(
-                            self.source_editor(
-                                &doc.editor,
-                                self.metrics(doc.path.as_deref(), doc.language()),
-                                doc.line_numbers,
-                                self.settings.at(
-                                    doc.path.as_deref(),
-                                    "editor.folding",
-                                    doc.language(),
-                                ) != false,
-                                false,
-                                cx,
-                            ),
-                        )
+                        .child(self.source_editor(
+                            &doc.editor,
+                            doc.path.as_deref(),
+                            doc.language(),
+                            Some(doc.line_numbers),
+                            false,
+                            cx,
+                        ))
                         .children(self.lens_layer(doc, cx)),
                 )
             }

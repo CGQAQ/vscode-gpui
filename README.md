@@ -330,6 +330,12 @@ Set `editor.lineNumbers` to `on`, `off`, `relative`, or `interval`. Relative mod
 }
 ```
 
+## Show whitespace and column rulers
+
+Choose **View → Render Whitespace** to toggle marks for spaces and tabs. In Settings, **Render Whitespace** defaults to `selection` and follows every selection. Choose `all`, `none`, `trailing` for line endings, or `boundary` for tabs, indentation, repeated spaces and trailing spaces. Toggling updates the general workspace value if one exists, otherwise it changes the user setting. More specific folder and language overrides still apply.
+
+Add `"editor.rulers": [80, {"column": 120, "color": "#ff880080"}]` in settings.json to show two vertical guides. The first uses the theme’s `editorRuler.foreground`, and the second uses translucent orange. Set `editorWhitespace.foreground` to change the marker color. These are visual aids and leave the file untouched.
+
 ## Change indentation
 
 Click **Spaces** or **Tab Size** in the status bar to change how the current file is indented. Choose **Indent Using Spaces** or **Indent Using Tabs** and select a width. These options apply to the open document. **Convert Indentation to Spaces** and **Convert Indentation to Tabs** rewrite only leading whitespace as an undoable edit.

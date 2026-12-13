@@ -213,6 +213,10 @@ const editorPickers = new Set([
   'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup',
 ]);
 const editorZoom = new Set(['editor.action.fontZoomIn', 'editor.action.fontZoomOut', 'editor.action.fontZoomReset']);
+const whitespaceCommands = new Set([
+  'editor.action.toggleRenderWhitespace',
+  ...['none', 'boundary', 'selection', 'trailing', 'all'].map(mode => 'editor.action.renderWhitespace.' + mode),
+]);
 
 const terminalFind = new Set(['focusFind', 'findNext', 'findPrevious', 'hideFind',
   'toggleFindCaseSensitive', 'toggleFindWholeWord', 'toggleFindRegex'].map(op => 'workbench.action.terminal.' + op));
@@ -284,6 +288,11 @@ async function execute(id, args = [], current) {
   }
   if (editorPickers.has(id)) return send({ type: 'editorPicker', id });
   if (editorZoom.has(id)) return send({ type: 'editorZoom', id });
+  if (whitespaceCommands.has(id)) {
+    const { ok, value } = await request({ type: 'renderWhitespace', id });
+    if (!ok) throw new Error(typeof value === 'string' && value ? value : 'Could not update editor.renderWhitespace.');
+    return;
+  }
   if (id === 'workbench.action.reopenClosedEditor') return send({ type: 'reopenClosedEditor' });
   if (debug.commands.has(id)) return debug.commands.get(id)(...args);
   if (timelineCommands.has(id)) {
@@ -358,7 +367,8 @@ const services = {
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
-      ...indentationCommands, ...cursorCommands, ...editorPickers, ...editorZoom, ...foldingCommands, ...hierarchyCommands,
+      ...indentationCommands, ...cursorCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands,
+      ...foldingCommands, ...hierarchyCommands,
       'editor.action.linkedEditing', 'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
       ...lineCommands, 'tab', 'workbench.action.quickOpen',

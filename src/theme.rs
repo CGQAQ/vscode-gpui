@@ -98,7 +98,19 @@ pub fn named_color(cx: &App, name: &str, background: u32) -> Option<u32> {
 }
 
 // Keep alpha until the destination surface is known.
-fn rgba(value: &str) -> Option<u32> {
+pub(crate) fn ink(cx: &App, key: &str, dark: u32, light: u32) -> u32 {
+    let fallback = match cx.global::<Active>().kind.as_str() {
+        "light" | "hcLight" => light,
+        _ => dark,
+    };
+    cx.global::<WebTheme>().0["colors"]
+        .get(key)
+        .and_then(|value| value.as_str())
+        .and_then(rgba)
+        .unwrap_or(fallback)
+}
+
+pub(crate) fn rgba(value: &str) -> Option<u32> {
     let hex = value.strip_prefix('#')?;
     if !hex.as_bytes().iter().all(u8::is_ascii_hexdigit) {
         return None;

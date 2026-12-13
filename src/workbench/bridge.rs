@@ -961,6 +961,10 @@ impl Workbench {
             }
             Event::HierarchyCommand { id } => self.hierarchy_command(&id, window, cx),
             Event::ReopenClosedEditor => self.reopen_closed(window, cx),
+            Event::RenderWhitespace { request_id, id } => match self.set_whitespace(&id, cx) {
+                Ok(()) => self.reply(request_id,true,Value::Null),
+                Err(e) => self.reply(request_id,false,json!(format!("{e:#}"))),
+            },
             Event::EditorZoom { id } => self.zoom_editor(&id, cx),
             Event::EditorPicker { id } => {
                 self.editor_switch_command(&id, window, cx);

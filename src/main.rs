@@ -351,6 +351,13 @@ fn main() -> Result<()> {
                     item("Chat", "workbench.action.chat.open"),
                     item("Toggle Panel", "panel"),
                     item("Word Wrap", "wrap"),
+                    MenuItem::submenu(Menu::new("Render Whitespace").items([
+                        item("None", "editor.action.renderWhitespace.none"),
+                        item("Boundary", "editor.action.renderWhitespace.boundary"),
+                        item("Selection", "editor.action.renderWhitespace.selection"),
+                        item("Trailing", "editor.action.renderWhitespace.trailing"),
+                        item("All", "editor.action.renderWhitespace.all"),
+                    ])),
                     item("Increase Editor Font Size", "editor.action.fontZoomIn"),
                     item("Decrease Editor Font Size", "editor.action.fontZoomOut"),
                     item("Reset Editor Font Size", "editor.action.fontZoomReset"),

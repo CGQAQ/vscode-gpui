@@ -31,7 +31,39 @@ test('extensions discover and execute font zoom commands without modifying confi
   await h.stop();
 });
 
-test('editor typography updates honor resource and language scopes in a multi-root workspace', async t => {
+test('whitespace commands await native settings writes and propagate failed updates', async t => {
+  const h = await run(t, project(t), async () => {
+    const config = v.workspace.getConfiguration('editor');
+    const defaults = ['renderWhitespace', 'rulers'].map(name => config.inspect(name).defaultValue);
+    const commands = (await v.commands.getCommands(true)).filter(id =>
+      id.startsWith('editor.action.renderWhitespace.') || id === 'editor.action.toggleRenderWhitespace').sort();
+    await v.window.showInformationMessage(JSON.stringify({ defaults, commands }));
+    const results = await Promise.all(commands.map(async id => {
+      try { return (await v.commands.executeCommand(id)) === undefined; }
+      catch (error) { return error.message; }
+    }));
+    await v.window.showInformationMessage(JSON.stringify(results));
+  });
+  const commands = [
+    'editor.action.renderWhitespace.all', 'editor.action.renderWhitespace.boundary', 'editor.action.renderWhitespace.none',
+    'editor.action.renderWhitespace.selection', 'editor.action.renderWhitespace.trailing', 'editor.action.toggleRenderWhitespace',
+  ];
+  assert.deepEqual(await h.message(), { defaults: ['selection', []], commands });
+  const requests = new Map();
+  for (const _ of commands) {
+    const request = await h.next('renderWhitespace');
+    requests.set(request.id, request);
+  }
+  assert.deepEqual([...requests.keys()].sort(), commands);
+  assert.equal(new Set([...requests.values()].map(request => request.requestId)).size, commands.length);
+  h.result(requests.get(commands[5]), 'Settings are read-only', false);
+  h.result(requests.get(commands[4]), null, false);
+  for (const id of commands.slice(0, 4)) h.result(requests.get(id), null);
+  assert.deepEqual(await h.message(), [true, true, true, true, 'Could not update editor.renderWhitespace.', 'Settings are read-only']);
+  await h.stop();
+});
+
+test('editor display settings honor resource and language scopes in a multi-root workspace', async t => {
   const p = project(t);
   const second = join(p.dir, 'other');
   const file = join(p.dir, 'Team.code-workspace');
@@ -46,15 +78,22 @@ test('editor typography updates honor resource and language scopes in a multi-ro
     const language = { uri, languageId: 'javascript' };
     const config = scope => v.workspace.getConfiguration('editor', scope);
     await config(uri).update('fontSize', 16);
+    await config(uri).update('rulers', [80, { column: 100, color: '#888888' }]);
     await config(language).update('lineHeight', 1.5, undefined, true);
     await config(language).update('lineNumbers', 'relative', undefined, true);
-    const read = scope => ['fontSize', 'lineHeight', 'lineNumbers'].map(name => config(scope).get(name));
+    await config(language).update('renderWhitespace', 'trailing', undefined, true);
+    const read = scope => ['fontSize', 'lineHeight', 'lineNumbers', 'rulers', 'renderWhitespace']
+      .map(name => config(scope).get(name));
     await v.window.showInformationMessage(JSON.stringify([read(root.uri), read(uri), read(language)]));
   });
-  assert.deepEqual(await h.message(), [[14, 20, 'off'], [16, 20, 'off'], [16, 1.5, 'relative']]);
+  const rulers = [80, { column: 100, color: '#888888' }];
+  assert.deepEqual(await h.message(), [
+    [14, 20, 'off', [], 'selection'], [16, 20, 'off', rulers, 'selection'], [16, 1.5, 'relative', rulers, 'trailing'],
+  ]);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), workspace);
   assert.deepEqual(JSON.parse(readFileSync(join(second, '.vscode', 'settings.json'), 'utf8')), {
-    'editor.fontSize': 16, '[javascript]': { 'editor.lineHeight': 1.5, 'editor.lineNumbers': 'relative' },
+    'editor.fontSize': 16, 'editor.rulers': rulers,
+    '[javascript]': { 'editor.lineHeight': 1.5, 'editor.lineNumbers': 'relative', 'editor.renderWhitespace': 'trailing' },
   });
   await h.stop();
 });

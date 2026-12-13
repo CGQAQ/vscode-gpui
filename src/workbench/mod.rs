@@ -23,6 +23,7 @@ mod files;
 mod folding;
 mod gallery;
 mod groups;
+mod guides;
 mod hierarchy;
 mod highlights;
 mod icons;
@@ -562,6 +563,36 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
     ("panel", "View: Toggle Panel", "cmd-j"),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
+    (
+        "editor.action.toggleRenderWhitespace",
+        "View: Toggle Render Whitespace",
+        "",
+    ),
+    (
+        "editor.action.renderWhitespace.none",
+        "View: Set Render Whitespace to None",
+        "",
+    ),
+    (
+        "editor.action.renderWhitespace.boundary",
+        "View: Set Render Whitespace to Boundary",
+        "",
+    ),
+    (
+        "editor.action.renderWhitespace.selection",
+        "View: Set Render Whitespace to Selection",
+        "",
+    ),
+    (
+        "editor.action.renderWhitespace.trailing",
+        "View: Set Render Whitespace to Trailing",
+        "",
+    ),
+    (
+        "editor.action.renderWhitespace.all",
+        "View: Set Render Whitespace to All",
+        "",
+    ),
     ("editor.action.fontZoomIn", "Increase Editor Font Size", ""),
     ("editor.action.fontZoomOut", "Decrease Editor Font Size", ""),
     ("editor.action.fontZoomReset", "Reset Editor Font Size", ""),
@@ -1573,6 +1604,17 @@ impl Workbench {
             "editor.action.fontZoomIn"
             | "editor.action.fontZoomOut"
             | "editor.action.fontZoomReset" => self.zoom_editor(cmd.0, cx),
+            id if id == "editor.action.toggleRenderWhitespace"
+                || id.starts_with("editor.action.renderWhitespace.") =>
+            {
+                if let Err(error) = self.set_whitespace(id, cx) {
+                    self.message(
+                        "error",
+                        format!("Could not change whitespace rendering. {error:#}"),
+                        cx,
+                    );
+                }
+            }
             "wrap" => {
                 self.wrap = !self.wrap;
                 for editor in self.tabs.iter().filter_map(Tab::editor) {

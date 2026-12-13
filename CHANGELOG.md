@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.207.0
+
+Render spaces and tabs under all five whitespace modes in local and virtual text editors. Configure colored column rulers and theme overrides, toggle marks from View and run whitespace commands from extensions. Keep markers aligned with multiple selections, wrapping, zoom and scrolling.
+
 ## 0.206.0
 
 Configure editor font size, line height and absolute, relative, interval or hidden line numbers. Zoom text editors and notebook cells from View, the Command Palette or extensions. Synchronize local line-number changes through TextEditor.options and keep breakpoint clicks available when labels are hidden.

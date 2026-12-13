@@ -383,49 +383,57 @@ impl Workbench {
         value: Value,
         cx: &mut Context<Self>,
     ) {
-        if workspace && !self.require_trust(cx) {
-            return;
-        }
-        let result = (|| -> Result<()> {
-            let path = self.preference_path(if workspace {
-                "settings.workspace"
-            } else {
-                "settings.user"
-            })?;
-            if let Some(ix) = self.index(&workspace::canonicalize(&path).unwrap_or(path.clone())) {
-                ensure!(
-                    !self.tabs[ix].dirty(),
-                    "Save or revert your settings.json edits first."
-                );
-            }
-            let new = !path.try_exists()?;
-            let file = if new {
-                document::FileContents::default()
-            } else {
-                document::read(&path)?
-            };
-            let saved = workspace && self.workspace.project.file.is_some();
-            let next = if saved {
-                update_object(&file.text, "settings", &value, Some(key))?
-            } else {
-                updated(&file.text, key, &value)?
-            };
-            let mut snapshot = jsonc(&next)?;
-            if saved {
-                snapshot = snapshot["settings"].take();
-            }
-            document::save(&path, &next, &file, new)?;
-            if workspace {
-                self.settings.workspace = snapshot;
-            } else {
-                self.settings.user = snapshot;
-            }
-            self.apply_settings(cx);
-            Ok(())
-        })();
-        if let Err(e) = result {
+        if let Err(e) = self.write_preference(workspace, key, value, cx) {
             self.message("error", format!("Could not update preferences. {e:#}"), cx);
         }
+    }
+
+    pub(super) fn write_preference(
+        &mut self,
+        workspace: bool,
+        key: &str,
+        value: Value,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        ensure!(
+            !workspace || self.require_trust(cx),
+            "Workspace is in Restricted Mode."
+        );
+        let path = self.preference_path(if workspace {
+            "settings.workspace"
+        } else {
+            "settings.user"
+        })?;
+        if let Some(ix) = self.index(&workspace::canonicalize(&path).unwrap_or(path.clone())) {
+            ensure!(
+                !self.tabs[ix].dirty(),
+                "Save or revert your settings.json edits first."
+            );
+        }
+        let new = !path.try_exists()?;
+        let file = if new {
+            document::FileContents::default()
+        } else {
+            document::read(&path)?
+        };
+        let saved = workspace && self.workspace.project.file.is_some();
+        let next = if saved {
+            update_object(&file.text, "settings", &value, Some(key))?
+        } else {
+            updated(&file.text, key, &value)?
+        };
+        let mut snapshot = jsonc(&next)?;
+        if saved {
+            snapshot = snapshot["settings"].take();
+        }
+        document::save(&path, &next, &file, new)?;
+        if workspace {
+            self.settings.workspace = snapshot;
+        } else {
+            self.settings.user = snapshot;
+        }
+        self.apply_settings(cx);
+        Ok(())
     }
 }
 

@@ -1,0 +1,337 @@
+//! Non-interactive editor marks. Read geometry after the editor has laid out
+//! wrapped rows, inlays, lens spacers and folds for this frame.
+use super::*;
+use gpui::{App, Bounds, ContentMask, PathBuilder, Pixels, Point, canvas, fill, point, rgba, size};
+use gpui_kit::component::{ActiveTheme, input::Rope};
+use guides::{Guides, Whitespace};
+use std::ops::Range;
+
+pub(super) fn visible_rows(
+    editor: &EditorState,
+    mut rows: Range<usize>,
+) -> impl Iterator<Item = usize> + '_ {
+    let map = editor.display_map();
+    std::iter::from_fn(move || {
+        let index = rows.next()?;
+        // Jump directly across a folded span, even when it contains millions of lines.
+        if rows.start < rows.end
+            && map.is_buffer_line_hidden(rows.start)
+            && let Some(span) = map.buffer_line_to_display_row_range(index)
+        {
+            rows.start = if span.end >= map.display_row_count() {
+                rows.end
+            } else {
+                rows.start.max(map.display_row_to_buffer_line(span.end))
+            };
+        }
+        Some(index)
+    })
+}
+
+#[derive(Debug)]
+struct Mark {
+    center: Point<Pixels>,
+    tab: bool,
+}
+
+struct Layout {
+    clip: Bounds<Pixels>,
+    origin: Pixels,
+    cell: Pixels,
+    column: Pixels,
+    height: Pixels,
+}
+
+impl Layout {
+    fn new(editor: &EditorState, font: f32, window: &Window, cx: &App) -> Option<Self> {
+        let viewport = editor.input_bounds();
+        let offset = editor.text_origin_offset()?;
+        if offset >= viewport.size.width {
+            return None;
+        }
+        let system = window.text_system();
+        let face = system.resolve_font(&gpui::font(cx.theme().mono_font_family.clone()));
+        Some(Self {
+            clip: Bounds::from_corners(
+                viewport.origin + point(offset, px(0.)),
+                viewport.bottom_right(),
+            ),
+            origin: editor.text_bounds()?.left() + offset,
+            cell: system.layout_width(face, px(font), ' '),
+            column: system.layout_width(face, px(font), 'n'),
+            height: editor.line_height()?,
+        })
+    }
+
+    fn markers(&self, editor: &EditorState, mode: Whitespace) -> Vec<Mark> {
+        let mut marks = Vec::new();
+        if mode == Whitespace::None {
+            return marks;
+        }
+        let mut selections = Vec::new();
+        if mode == Whitespace::Selection {
+            selections = editor
+                .selections()
+                .into_iter()
+                .map(|(r, _)| r)
+                .filter(|r| !r.is_empty())
+                .collect();
+            if selections.is_empty() {
+                return marks;
+            }
+            selections.sort_by_key(|r| r.start);
+        }
+        let text = editor.text();
+        let map = editor.display_map();
+        let Some(visible) = editor.visible_row_range() else {
+            return marks;
+        };
+        for index in visible_rows(editor, visible) {
+            let Some(row) = editor.row_bounds(index) else {
+                continue;
+            };
+            let Some(wraps) = map.buffer_line_to_display_row_range(index) else {
+                continue;
+            };
+            let first = (f32::from(self.clip.top() - row.top()) / f32::from(self.height))
+                .floor()
+                .max(0.) as usize;
+            for visual in (wraps.start + first)..wraps.end {
+                let y = row.top() + self.height * (visual - wraps.start) as f32;
+                if y >= self.clip.bottom() {
+                    break;
+                }
+                let more = visual + 1 < wraps.end;
+                if mode == Whitespace::Trailing && more {
+                    continue;
+                }
+                let span = map.display_row_column_to_offset(visual, 0)
+                    ..map.display_row_column_to_offset(visual, text.len());
+                if span.is_empty() || span.end > text.len() {
+                    continue;
+                }
+                let center = y + self.height / 2.;
+                let mut scan = span.clone();
+                // A single unwrapped line can be very long. Bound the scan by
+                // the actual visible bytes, leaving room for partially shown cells.
+                if span.len() > 256 {
+                    let at = |x| editor.index_for_mouse_position(point(x, center)).0;
+                    scan.start = scan.start.max(at(self.clip.left()).saturating_sub(4));
+                    scan.end = scan.end.min(at(self.clip.right()).saturating_add(4));
+                }
+                if scan.is_empty() {
+                    continue;
+                }
+                if mode == Whitespace::Selection
+                    && !selections
+                        .iter()
+                        .any(|r| r.end > scan.start && r.start < scan.end)
+                {
+                    continue;
+                }
+                for index in spaces(text, span, scan, mode, &selections, more) {
+                    let tab = text.byte(index) == b'\t';
+                    let Some(bounds) = editor.range_to_bounds(&(index..index + 1)) else {
+                        continue;
+                    };
+                    let mut x = bounds.left() + self.cell / 2.;
+                    // A hint anchored to a space can be inside its caret range.
+                    // Locate the text cell on the correct side of that hint.
+                    if !tab
+                        && bounds.size.width > self.cell * 1.25
+                        && bounds.size.height <= self.height
+                        && editor
+                            .index_for_mouse_position(point(
+                                bounds.left() + self.cell * 0.8,
+                                center,
+                            ))
+                            .0
+                            <= index
+                    {
+                        x = bounds.right() - self.cell / 2.;
+                    }
+                    if x + self.cell / 2. > self.clip.left()
+                        && x - self.cell / 2. < self.clip.right()
+                    {
+                        marks.push(Mark {
+                            center: point(x, center),
+                            tab,
+                        });
+                    }
+                }
+            }
+        }
+        marks
+    }
+}
+
+// The scan is clipped horizontally, but boundaries and trailing runs belong
+// to the entire visual row, not the clipped substring.
+fn spaces<'a>(
+    text: &'a Rope,
+    span: Range<usize>,
+    scan: Range<usize>,
+    mode: Whitespace,
+    selections: &'a [Range<usize>],
+    more: bool,
+) -> impl Iterator<Item = usize> + 'a {
+    let blank = |c: &u8| matches!(*c, b' ' | b'\t');
+    let edges = matches!(mode, Whitespace::Trailing | Whitespace::Boundary);
+    let leading = if mode == Whitespace::Boundary {
+        text.bytes_at(span.start)
+            .take(span.len())
+            .take_while(blank)
+            .count()
+    } else {
+        0
+    };
+    let trailing = if edges {
+        text.bytes_at(span.end)
+            .reversed()
+            .take(span.len())
+            .take_while(blank)
+            .count()
+    } else {
+        0
+    };
+    let mut selected = selections.partition_point(|r| r.end <= scan.start);
+    text.bytes_at(scan.start)
+        .take(scan.len())
+        .enumerate()
+        .filter_map(move |(offset, b)| {
+            if !blank(&b) {
+                return None;
+            }
+            let i = scan.start + offset;
+            let show = match mode {
+                Whitespace::All => true,
+                Whitespace::None => false,
+                Whitespace::Selection => {
+                    while selections.get(selected).is_some_and(|r| r.end <= i) {
+                        selected += 1;
+                    }
+                    selections.get(selected).is_some_and(|r| r.contains(&i))
+                }
+                Whitespace::Trailing => !more && i >= span.end - trailing,
+                Whitespace::Boundary if b == b'\t' => true,
+                Whitespace::Boundary if more && i + 1 == span.end => {
+                    i > span.start && blank(&text.byte(i - 1))
+                }
+                Whitespace::Boundary => {
+                    i < span.start + leading
+                        || i >= span.end - trailing
+                        || text.byte(i - 1) == b' '
+                        || text.byte(i + 1) == b' '
+                }
+            };
+            show.then_some(i)
+        })
+}
+
+pub(super) fn layer(
+    state: &Entity<EditorState>,
+    font: f32,
+    guides: Guides,
+) -> impl IntoElement + use<> {
+    let state = state.clone();
+    canvas(
+        |_, _, _| (),
+        move |_, _, window, cx| {
+            let editor = state.read(cx);
+            let Some(layout) = Layout::new(editor, font, window, cx) else {
+                return;
+            };
+            let marks = layout.markers(editor, guides.whitespace);
+            if marks.is_empty() && guides.rulers.is_empty() {
+                return;
+            }
+            let color = rgba(theme::ink(
+                cx,
+                "editorWhitespace.foreground",
+                0xe3e4e229,
+                0x33333333,
+            ));
+            let ruler = theme::ink(cx, "editorRuler.foreground", 0x5a5a5aff, 0xd3d3d3ff);
+            let clip = layout.clip;
+            window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
+                for guide in &guides.rulers {
+                    let x = layout.origin + layout.column * guide.column as f32;
+                    if x >= clip.right() {
+                        break;
+                    }
+                    if x + px(1.) > clip.left() {
+                        window.paint_quad(fill(
+                            Bounds::new(point(x, clip.top()), size(px(1.), clip.size.height)),
+                            rgba(guide.color.unwrap_or(ruler)),
+                        ));
+                    }
+                }
+                let radius = (layout.cell / 7.).max(px(0.65));
+                let mut arrows = PathBuilder::stroke(radius);
+                let mut has_arrows = false;
+                for Mark { center, tab } in marks {
+                    if tab {
+                        let tip = center + point(layout.cell * 0.4, px(0.));
+                        let wing = layout.cell * 0.28;
+                        arrows.move_to(center - point(layout.cell * 0.43, px(0.)));
+                        arrows.line_to(tip);
+                        arrows.move_to(tip - point(wing, wing));
+                        arrows.line_to(tip);
+                        arrows.line_to(tip + point(-wing, wing));
+                        has_arrows = true;
+                    } else {
+                        let bounds = Bounds::new(
+                            center - point(radius, radius),
+                            size(radius * 2., radius * 2.),
+                        );
+                        window.paint_quad(fill(bounds, color).corner_radii(radius));
+                    }
+                }
+                if has_arrows && let Ok(path) = arrows.build() {
+                    window.paint_path(path, color);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn visible_whitespace_preserves_byte_offsets_and_selection_boundaries() {
+        let t = Rope::from("  x y  z\t🔵  ");
+        let scan = |mode| {
+            spaces(&t, 0..t.len(), 0..t.len(), mode, &[1..3, 6..14], false).collect::<Vec<_>>()
+        };
+        assert_eq!(scan(Whitespace::All), [0, 1, 3, 5, 6, 8, 13, 14]);
+        assert_eq!(scan(Whitespace::Selection), [1, 6, 8, 13]);
+        assert_eq!(scan(Whitespace::Trailing), [13, 14]);
+        assert_eq!(scan(Whitespace::Boundary), [0, 1, 5, 6, 8, 13, 14]);
+        assert!(scan(Whitespace::None).is_empty());
+        assert_eq!(
+            spaces(&t, 0..t.len(), 3..7, Whitespace::Boundary, &[], false).collect::<Vec<_>>(),
+            [5, 6]
+        );
+    }
+
+    #[test]
+    fn soft_wrapping_does_not_invent_trailing_whitespace() {
+        let t = Rope::from("foo bar   ");
+        assert_eq!(
+            spaces(&t, 0..4, 0..4, Whitespace::Boundary, &[], true).count(),
+            0
+        );
+        assert_eq!(
+            spaces(&t, 4..9, 4..9, Whitespace::Trailing, &[], true).count(),
+            0
+        );
+        assert_eq!(
+            spaces(&t, 9..10, 9..10, Whitespace::Trailing, &[], false).count(),
+            1
+        );
+    }
+}

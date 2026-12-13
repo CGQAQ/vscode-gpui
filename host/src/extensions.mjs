@@ -262,6 +262,8 @@ export function setup(workspace, roots, report) {
   defaults['editor.fontSize'] = 13;
   defaults['editor.lineHeight'] = 0;
   defaults['editor.lineNumbers'] = 'on';
+  defaults['editor.renderWhitespace'] = 'selection';
+  defaults['editor.rulers'] = [];
   defaults['editor.tabSize'] = 4;
   defaults['editor.insertSpaces'] = true;
   defaults['debug.inlineValues'] = 'auto';
@@ -272,7 +274,7 @@ export function setup(workspace, roots, report) {
   defaults['debug.enableStatusBarColor'] = true;
   defaults['debug.console.closeOnEnd'] = false;
   const resourceKeys = new Set([
-    'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers',
+    'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',
     'editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines',
   ]);
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',
