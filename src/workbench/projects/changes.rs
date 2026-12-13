@@ -289,6 +289,7 @@ impl Workbench {
                     | Picker::Transfer(_)
                     | Picker::TerminalFolder(_)
                     | Picker::Repositories(_)
+                    | Picker::GitStashes(_)
                     | Picker::Branches { .. }
             )
         ) {

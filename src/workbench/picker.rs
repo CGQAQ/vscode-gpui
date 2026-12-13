@@ -8,6 +8,7 @@ pub(super) enum Picker {
     LocalHistory(Vec<local_history::Entry>),
     Transfer(Box<explorer::Review>),
     Repositories(Vec<usize>),
+    GitStashes(Box<source_control::GitPlan>),
     Branches {
         list: Option<source_control::Branches>,
         _load: Task<()>,
@@ -108,6 +109,7 @@ impl Picker {
             } => "Select Product Icon Theme",
             Self::IconThemes { .. } => "Select File Icon Theme",
             Self::Repositories(_) => "Select a Git repository",
+            Self::GitStashes(_) => "Select a stash to apply and keep",
             Self::Branches { .. } => "Select a local branch to switch to",
             Self::NewBranch(_) => "Enter a new branch name",
             Self::Commands => "Type the name of a command to run",
@@ -329,6 +331,11 @@ impl Workbench {
             Picker::Recent => {
                 for (index, entry) in cx.global::<recent::List>().0.iter().enumerate() {
                     add(index, &entry.label(), &entry.detail());
+                }
+            }
+            Picker::GitStashes(plan) => {
+                for (index, (oid, message)) in plan.stashes.iter().enumerate() {
+                    add(index, &format!("stash@{{{index}}}  {message}"), &oid[..10]);
                 }
             }
             Picker::Repositories(candidates) => {
@@ -811,6 +818,11 @@ impl Workbench {
                     } else {
                         self.open_file(&path, None, window, cx);
                     }
+                }
+            }
+            Picker::GitStashes(plan) => {
+                if let Some(index) = item {
+                    self.approve_git_action(*plan, index, window, cx);
                 }
             }
             Picker::Repositories(_) => {

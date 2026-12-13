@@ -533,6 +533,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("git.selectRepository", "Git: Select Repository…", ""),
+    ("git.fetch", "Git: Fetch…", ""),
+    ("git.pull", "Git: Pull (Fast-Forward Only)…", ""),
+    ("git.push", "Git: Push…", ""),
+    ("git.stash", "Git: Stash…", ""),
+    (
+        "git.stashIncludeUntracked",
+        "Git: Stash (Include Untracked)…",
+        "",
+    ),
+    ("git.stashApply", "Git: Apply Stash…", ""),
     ("git.checkout", "Git: Checkout to…", ""),
     ("git.branch", "Git: Create Branch…", ""),
     (

@@ -647,7 +647,15 @@ Click the branch in the status bar or run **Git: Checkout to…** to see local b
 
 Press **⌃⇧G** to open Source Control. Click an entry under **Staged Changes** to compare HEAD with the Git index. Under **Changes**, the comparison shows the index against the working file, including unsaved text when the file is open. A partially staged file appears in both sections. Use the open-file icon on a row to edit the file. Click a row again to refresh its comparison.
 
-Use **+** to stage the saved file and **−** to unstage it without changing its contents on disk. For conflicts, review your resolution before confirming the staging request. Code GPUI skips submodules, treats renames as an addition and a deletion, and rejects staging through symlinks or with Git filters. Enter a message above the staged changes and press **⌘Enter** or click **Commit**. Confirm the repository and branch before proceeding. Git can run configured hooks and signing tools. Only staged content is committed. A failed commit leaves the message available to correct and retry. Push and discard remain available through your shell.
+Use **+** to stage the saved file and **−** to unstage it without changing its contents on disk. For conflicts, review your resolution before confirming the staging request. Code GPUI skips submodules, treats renames as an addition and a deletion, and rejects staging through symlinks or with Git filters. Enter a message above the staged changes and press **⌘Enter** or click **Commit**. Confirm the repository and branch before proceeding. Git can run configured hooks and signing tools. Only staged content is committed. A failed commit leaves the message available to correct and retry.
+
+### Sync a branch or save work in a stash
+
+Choose the repository in Source Control. Open the **…** menu or use the Command Palette. Review the exact worktree, branch and remote before confirming. **Git: Fetch** advances the tracking reference for the current branch. **Git: Pull (Fast-Forward Only)** also updates a clean local checkout if the branches have not diverged. **Git: Push** publishes one branch without force or tags. These commands use the configured upstream or the current branch at `origin`.
+
+Supported destinations are absolute local repository paths, anonymous HTTPS and SSH as `git` with an already known host. The transfer client runs separately from the checkout. It skips local pre-push hooks, and HTTPS does not use saved Git credentials. Use your normal Git client if the project needs those hooks, custom transport settings or interactive credentials.
+
+**Git: Stash** saves tracked changes. **Git: Stash (Include Untracked)** also saves new files. Check for sensitive files first. Save dirty editors before changing the checkout. **Git: Apply Stash** restores a selected entry from the latest 100 into a clean checkout, including its staged changes. It keeps the stash even if application conflicts. Creating a stash is limited to 2,048 changes and 128 MiB of reviewed content.
 
 ## Review changes
 

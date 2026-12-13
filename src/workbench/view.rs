@@ -738,6 +738,12 @@ impl Workbench {
                         ))
                     })
                     .when(
+                        self.sidebar == Sidebar::Git
+                            && self.trust.trusted
+                            && self.scm.active.is_none(),
+                        |s| s.child(self.git_actions_button(cx)),
+                    )
+                    .when(
                         matches!(
                             self.sidebar,
                             Sidebar::Explorer | Sidebar::Search | Sidebar::Git | Sidebar::Tree(_)

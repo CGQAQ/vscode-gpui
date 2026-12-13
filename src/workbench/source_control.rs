@@ -1,4 +1,5 @@
 //! Git status, immutable comparisons, single-path index operations and staged commits.
+mod actions;
 mod branches;
 mod commit;
 mod folders;
@@ -10,6 +11,9 @@ pub(super) use folders::GitFolders;
 #[cfg(feature = "smoke")]
 pub(super) use folders::exercise_selection;
 pub(super) use providers::Providers;
+pub(super) use repository::actions::Plan as GitPlan;
+#[cfg(feature = "smoke")]
+pub(super) use repository::actions::fixture as git_fixture;
 pub(super) use repository::{Blame, Branches, Change, Repository, Revision};
 
 impl Workbench {
@@ -103,6 +107,12 @@ impl Workbench {
     pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
         if !self.require_trust(cx) {
             return;
+        }
+        if let Some(action) = repository::actions::Action::parse(command) {
+            if self.scm.active.is_some() {
+                self.select_provider(None, cx);
+            }
+            return self.start_git_action(action, w, cx);
         }
         if command.starts_with("git.blame.") || command == "git.viewCommit" {
             return self.blame_command(command, w, cx);

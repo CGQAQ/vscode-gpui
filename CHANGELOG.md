@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.293.0
+
+Add reviewed Git Fetch, fast-forward Pull, single-branch Push, Stash and Apply Stash to Source Control. Check the approved repository and branch again before execution. Exercise success, cancellation, divergence and stale state with disposable local repositories.
+
 ## 0.292.0
 
 Add a per-pane minimap for text editors. Support click, drag, wheel and keyboard toggling, display diagnostic and Git markers, and follow wrapping and folding. Expose the command and preferences to extensions.

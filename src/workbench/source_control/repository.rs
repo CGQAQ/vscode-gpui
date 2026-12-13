@@ -1,4 +1,5 @@
 //! Read snapshots from Git porcelain v2. Index operations always name one literal path.
+pub(super) mod actions;
 mod blame;
 mod branches;
 mod commit;
@@ -47,6 +48,10 @@ struct Blob {
 }
 
 fn git_process(root: &Path) -> Command {
+    process(root, true)
+}
+
+fn process(root: &Path, literal_paths: bool) -> Command {
     let mut git = Command::new("git");
     // An inherited GIT_DIR, GIT_INDEX_FILE or pathspec setting could redirect
     // a mutation into a different checkout than the one the user selected.
@@ -63,7 +68,6 @@ fn git_process(root: &Path) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .args([
             "--no-pager",
-            "--literal-pathspecs",
             "--no-optional-locks",
             "--no-replace-objects",
             "-c",
@@ -71,6 +75,9 @@ fn git_process(root: &Path) -> Command {
             "-c",
             "submodule.recurse=false",
         ]);
+    if literal_paths {
+        git.arg("--literal-pathspecs");
+    }
     if cfg!(test)
         || (cfg!(feature = "smoke")
             && std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--smoke-test")))

@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.292.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.293.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Check fetch, fast-forward pull, push and stash operations against disposable local Git remotes.
+**Next up** · Apply file and search exclusions per workspace folder. Keep explicit search filters when configured excludes are switched off.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.292.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.293.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Git actions** — Fetch, pull, push and manage stashes against disposable local repositories.
-2. **Search and Explorer filters** — Respect per-folder excludes and test explicit search filters and overrides.
-3. **Keyboard shortcuts** — Record a chord and inspect conflicts before saving a profile binding.
+1. **Search and Explorer filters** — Respect per-folder excludes and test explicit search filters and overrides.
+2. **Keyboard shortcuts** — Record a chord and inspect conflicts before saving a profile binding.
+3. **Partial staging** — Review and stage individual changes and verify the working tree and index separately.
 
 ## Recent milestones
 
+- [x] **0.293** · [Fetch, pull, push and manage stashes](README.md#sync-a-branch-or-save-work-in-a-stash) for the selected Git repository. Review the branch, destination and operation before approving.
 - [x] **0.292** · [Navigate with the minimap](README.md#navigate-with-the-minimap) in each source pane. Drag or click to scroll and inspect diagnostic and Git markers.
 - [x] **0.291** · [Select and transfer multiple files](README.md#copy-or-move-a-selection) across workspace folders. Review conflicts, skip items or keep both copies. Open text buffers follow moved files.
 - [x] **0.290** · [Keep enclosing declarations visible](README.md#sticky-scroll) while scrolling. Navigate by mouse or keyboard and fold a block from its pinned header.
@@ -129,7 +130,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Layout and windows](src/workbench/view.rs) | Move views and panels, detach editors, persist layouts and reset them. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
 | [Editor and navigation](src/workbench) | Check Sticky Scroll and the minimap with diagnostics and edits on both desktops. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Configurable excludes and per-file replacement previews. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
-| [Git](src/workbench/source_control.rs) | Fetch, pull, push, stash, partial staging and three-way conflict resolution. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
+| [Git](src/workbench/source_control.rs) | Partial staging and three-way conflict resolution. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
 | [Settings](src/workbench/settings.rs) | Extension settings, folder and language overrides, keyboard shortcut recording and conflict review. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
 | [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
@@ -140,6 +141,8 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. Windows verification remains open.
 
 ### Latest verification
+
+**0.293.0 on macOS arm64** passed 55 integrated desktop checks, 522 offline Rust tests and 1,279 extension host tests. Two Windows tests were skipped. Focused desktop checks covered [Sticky Scroll](src/workbench/smoke/sticky.rs), [Explorer transfers](src/workbench/smoke/explorer_selection.rs), [the minimap](src/workbench/smoke/minimap.rs) and [Git actions](src/workbench/smoke/git_actions.rs). Git tests used isolated local repositories. SSH and HTTPS interoperability remain open.
 
 **0.289.0 on macOS arm64** passed 55 integrated desktop checks, 499 Rust tests including two live Open VSX tests, and 1,275 extension host tests. Two Windows tests for WebView2 and task termination were skipped. The ad hoc signed macOS app passed signature verification, 11 command-line checks and [bundled runtime tests](scripts/smoke-package.mjs). The standalone webview and pinned extension samples also passed.
 

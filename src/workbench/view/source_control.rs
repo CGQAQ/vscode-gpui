@@ -5,6 +5,36 @@ use crate::workbench::source_control::Change;
 use gpui_kit::component::input::Textarea;
 
 impl Workbench {
+    pub(super) fn git_actions_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        use gpui_kit::component::native_menu::NativeMenu;
+        let busy = self.git_update.is_some() || self.git_commit.running;
+        tool_button("git.actions", "Git Actions", cx)
+            .child(icon(icons::ELLIPSIS, 16., theme::palette(cx).text))
+            .when(busy, |s| s.opacity(0.5))
+            .on_click(cx.listener(move |app, _, w, cx| {
+                if busy {
+                    return;
+                }
+                let mut menu = NativeMenu::new();
+                if app.workspace.project.folders.len() > 1 {
+                    menu = menu
+                        .menu("Select Repository…", Box::new(Cmd("git.selectRepository")))
+                        .separator();
+                }
+                menu.menu("Fetch…", Box::new(Cmd("git.fetch")))
+                    .menu("Pull (Fast-Forward Only)…", Box::new(Cmd("git.pull")))
+                    .menu("Push…", Box::new(Cmd("git.push")))
+                    .separator()
+                    .menu("Stash…", Box::new(Cmd("git.stash")))
+                    .menu(
+                        "Stash (Include Untracked)…",
+                        Box::new(Cmd("git.stashIncludeUntracked")),
+                    )
+                    .menu("Apply Stash…", Box::new(Cmd("git.stashApply")))
+                    .show(w.mouse_position(), w, cx);
+            }))
+    }
+
     pub(super) fn changes(&self, cx: &mut Context<Self>) -> Div {
         if !self.trust.trusted {
             return self.restricted_panel("Git", cx);
