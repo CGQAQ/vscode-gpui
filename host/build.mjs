@@ -5,13 +5,9 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { archive, root, sha256, source, version } from './code-oss.mjs';
 
 process.chdir(import.meta.dirname);
-const version = '1.150.0';
-const root = 'microsoft-vscode-c1c08d4';
-const source = '.cache/' + root;
-const archive = `.cache/code-oss-${version}.tgz`;
-const sha256 = '4b3d1e33a005a1d42d5006fc468728546ad4fb707699e026157aa1722b1a42af';
 
 mkdirSync('.cache', { recursive: true });
 if (!existsSync(archive)) {

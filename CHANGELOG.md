@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.230.0
+
+Measure extHost.protocol.ts on both sides of the pinned RPC connection. Check the live method table against the TypeScript declarations, flag simple stubs separately and record method dispatches from integration tests.
+
 ## 0.229.0
 
 Complete the MainThreadFileSystem method table. Activate providers on demand, preserve typed errors, support same-provider transfers and route local file copy, rename and Trash through checked workspace edits.

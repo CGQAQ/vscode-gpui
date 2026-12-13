@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { contract, path, review } from './contract.mjs';
+import { version } from '../code-oss.mjs';
+
+process.chdir(join(import.meta.dirname, '..'));
+const runTests = process.argv.includes('--test');
+const snapshot = 'protocol/coverage.md';
+const json = file => JSON.parse(readFileSync(file, 'utf8'));
+const temp = mkdtempSync(join(tmpdir(), 'gpui-protocol-'));
+const actors = contract();
+const node = (args, options) => execFileSync(process.execPath, args, options);
+
+function inventory() {
+  const file = join(temp, 'services.json');
+  const workspace = join(temp, 'workspace');
+  mkdirSync(workspace);
+  node(['--import', './protocol/observe.mjs', 'dist/host.mjs', workspace], {
+    timeout: 30000, input: '', env: { ...process.env,
+      CODE_GPUI_PROTOCOL_INVENTORY: file, CODE_GPUI_DATA_DIR: join(temp, 'profile') },
+  });
+  const actual = json(file);
+  assert.deepEqual(Object.keys(actual).sort(), Object.keys(actors).sort(), 'Protocol and bundle disagree');
+  return actual;
+}
+
+function tests() {
+  const trace = join(temp, 'trace');
+  mkdirSync(trace);
+  const files = readdirSync('test').filter(name => name.endsWith('.test.mjs')).map(name => join('test', name));
+  node(['--test', '--test-concurrency=6', ...files], {
+    env: { ...process.env, CODE_GPUI_PROTOCOL_TRACE: trace }, stdio: 'inherit',
+  });
+  const calls = new Set(readdirSync(trace).flatMap(name => json(join(trace, name))));
+  for (const name of ['MainThreadCommands.$registerCommand', 'ExtHostConfiguration.$initializeConfiguration']) {
+    assert.ok(calls.has(name), 'No trace for ' + name);
+  }
+  return calls;
+}
+
+// Retain every method in the raw totals. Keep generic model providers,
+// third-party authentication, extension webviews and notebooks in scope.
+function excluded(actor, method) {
+  const name = actor.replace(/^(MainThread|ExtHost)/, '');
+  if (name.startsWith('Chat') && name !== 'ChatProvider') return true;
+  if (['CodeMapper', 'AgentEditorComments', 'GitHub', 'Telemetry'].includes(name)) return true;
+  return actor === 'MainThreadAuthentication' && method === '$waitForUriHandler';
+}
+
+function compare(services, calls) {
+  const entries = [];
+  for (const [actor, { side, methods }] of Object.entries(actors)) {
+    const service = services[actor];
+    for (const method of methods) {
+      const source = service?.[method];
+      entries.push({
+        side, actor, method, excluded: excluded(actor, method),
+        registered: !!source, review: source && side === 'MainContext' ? review(source) : undefined,
+        reached: calls?.has(actor + '.' + method),
+      });
+    }
+  }
+  return entries;
+}
+
+function summary(entries) {
+  return entries.filter(e => e.registered).length + '/' + entries.length;
+}
+
+function markdown(entries) {
+  const lines = [
+    '# Extension RPC coverage', '',
+    'Generated from [Code OSS ' + version + '](https://github.com/microsoft/vscode/blob/' + version + '/' + path + ').',
+    'Run `npm run protocol` in `host` to update this file. Run `npm run test:protocol` to check it and record actual dispatches in `.cache/protocol-report.json`.', '',
+    'Registration means that the running receiver exposes a callable method. The review column flags simple empty, constant or identity handlers. Complex handlers can still be partial. A test reaching a receiver does not establish correct behavior for every argument.', '',
+    'Project scope excludes built-in Chat, agent comments, code mapping, the GitHub service, telemetry and the OAuth callback. Extension-provided models and generic authentication remain in scope.', '',
+    '| Receiver | Registered / declared | In scope | In scope for review |',
+    '| --- | ---: | ---: | ---: |',
+  ];
+  for (const side of ['MainContext', 'ExtHostContext']) {
+    const all = entries.filter(e => e.side === side);
+    const scoped = all.filter(e => !e.excluded);
+    const check = side === 'MainContext' ? scoped.filter(e => e.review).length : 'Upstream';
+    lines.push('| ' + side + ' | ' + summary(all) + ' | ' + summary(scoped) + ' | ' + check + ' |');
+  }
+  lines.push('', '## Main thread', '',
+    'The following table lists gaps in project scope. Interfaces without dollar-prefixed RPC methods do not affect totals.', '',
+    '| Actor | Registered | Missing | Review |', '| --- | ---: | --- | --- |');
+  for (const actor of Object.keys(actors).sort()) {
+    const rows = entries.filter(e => e.actor === actor && !e.excluded);
+    const missing = rows.filter(e => !e.registered).map(e => e.method);
+    const pending = rows.filter(e => e.review).map(e => e.method + ' (' + e.review + ')');
+    if (!missing.length && !pending.length) continue;
+    lines.push('| ' + [actor, summary(rows), missing.join(', '), pending.join(', ')].join(' | ') + ' |');
+  }
+  return lines.join('\n') + '\n';
+}
+
+try {
+  node(['build.mjs'], { stdio: 'inherit' });
+  const receivers = inventory();
+  const entries = compare(receivers);
+  const report = markdown(entries);
+  if (process.argv.includes('--write')) writeFileSync(snapshot, report);
+  else assert.ok(readFileSync(snapshot, 'utf8').replaceAll('\r\n', '\n') === report,
+    'Protocol coverage changed. Run npm run protocol and review the diff.');
+  const results = runTests ? compare(receivers, tests()) : entries;
+  writeFileSync('.cache/protocol-report.json', JSON.stringify({ version, methods: results }, null, 2) + '\n');
+  for (const side of ['MainContext', 'ExtHostContext']) {
+    const rows = results.filter(e => e.side === side);
+    console.log(side, summary(rows), 'registered,', summary(rows.filter(e => !e.excluded)), 'in scope',
+      ...(runTests ? [rows.filter(e => e.reached).length, 'reached in tests'] : []));
+  }
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}

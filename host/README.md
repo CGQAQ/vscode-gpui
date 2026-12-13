@@ -61,6 +61,8 @@ The [shared provider adapter](builtin/language.cjs) runs a separate worker for e
 
 ## Compatibility
 
+[Protocol coverage](protocol/coverage.md) lists missing receivers and methods for the pinned release. Run `npm run test:protocol` here to check the list against the built host and capture which receivers the extension tests actually call. The detailed JSON report stays in `.cache/protocol-report.json`. Only the test host loads the observation code.
+
 [Local file encodings](../docs/file-encoding.md) support explicit `workspace.openTextDocument` decoding, `TextDocument.encoding` changes and the `workbench.action.editor.changeEncoding` picker. Save dirty documents before requesting a different decoder.
 
 [Line endings](../docs/editor-eol.md) stay in sync between the status bar, TextDocument.eol, editor edits and workspace edits, including on single-line files.
