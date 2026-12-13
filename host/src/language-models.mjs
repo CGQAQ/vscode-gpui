@@ -4,10 +4,11 @@
 import { raceCancellationError, timeout } from 'vs/base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { CancellationError, transformErrorForSerialization } from 'vs/base/common/errors.js';
+import { modelAccess } from './model-access.mjs';
 import { indexModelVendors } from './model-vendors.mjs';
 import { LanguageModelError } from 'vs/workbench/api/common/extHostTypes.js';
 
-export function createLanguageModels({ ext, activate, extensions, report }) {
+export function createLanguageModels({ ext, activate, extensions, report, ui }) {
   const api = ext.ExtHostChatProvider;
   const owners = indexModelVendors(extensions);
   const providers = new Map();
@@ -16,6 +17,11 @@ export function createLanguageModels({ ext, activate, extensions, report }) {
   const requests = new Map();
   let sequence = 0;
   let stopped = false;
+
+  function replaceModels(entry, models = new Map()) {
+    modelAccess.update(entry, models, ui.services.MainThreadMessageService);
+    entry.models = models;
+  }
 
   function notify() {
     if (!stopped) api.$onChatModelsChange().catch(report);
@@ -38,15 +44,13 @@ export function createLanguageModels({ ext, activate, extensions, report }) {
       for (const { identifier, metadata } of info) {
         // ExtHostLanguageModels keeps the last entry for each identifier.
         models.delete(identifier);
-        // Authorization-gated models require an internal authentication
-        // provider and grant UI. Never offer those as ordinary local models.
-        if (!metadata.auth && metadata.vendor === vendor && metadata.extension.value.toLowerCase() === owners.get(vendor)
+        if (metadata.vendor === vendor && metadata.extension.value.toLowerCase() === owners.get(vendor)
           && typeof metadata.id === 'string' && metadata.id && identifier === vendor + '/' + metadata.id) {
           models.set(identifier, metadata);
         }
       }
       const changed = entry.models.size !== models.size || [...models.keys()].some(id => !entry.models.has(id));
-      entry.models = models;
+      replaceModels(entry, models);
       if (changed) notify();
       break;
     }
@@ -56,7 +60,7 @@ export function createLanguageModels({ ext, activate, extensions, report }) {
     entry.lookup ??= discover(entry).catch(err => {
       if (providers.get(entry.vendor) !== entry) return;
       if (entry.models.size) {
-        entry.models.clear();
+        replaceModels(entry);
         notify();
       }
       report(err);
@@ -106,7 +110,10 @@ export function createLanguageModels({ ext, activate, extensions, report }) {
     providers.delete(vendor);
     entry.source.dispose(true);
     for (const call of requests.values()) if (call.entry === entry) cancel(call);
-    if (entry.models.size) notify();
+    if (entry.models.size) {
+      replaceModels(entry);
+      notify();
+    }
   }
 
   function modelEntry(model) {
@@ -142,6 +149,8 @@ export function createLanguageModels({ ext, activate, extensions, report }) {
       // before calling a provider that may immediately spend tokens.
       await timeout(0, token);
       const entry = modelEntry(model);
+      // A provider can be replaced between the consent check and RPC.
+      if (modelAccess.check(from, model) !== true) throw LanguageModelError.NoPermissions();
       // ExtHostLanguageModels stores both cancellation sources in one map.
       // Its consumer IDs are nonnegative. Use a separate namespace here.
       const call = { entry, consumer, provider: --sequence };

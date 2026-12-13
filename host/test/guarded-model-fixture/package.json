@@ -1,0 +1,17 @@
+{
+  "publisher": "gpui",
+  "name": "guarded-model-test",
+  "displayName": "Guarded Model Test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.110.0" },
+  "enabledApiProposals": ["chatProvider"],
+  "contributes": {
+    "languageModelChatProviders": [{ "vendor": "gpui-test", "displayName": "Test" }],
+    "languageModelTools": [{
+      "name": "gpui_echo",
+      "displayName": "Echo",
+      "modelDescription": "Echo a message"
+    }]
+  }
+}

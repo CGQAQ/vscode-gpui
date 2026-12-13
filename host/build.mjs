@@ -214,12 +214,32 @@ await build({
         const cancel = 'this._pendingCancelCTS.get(requestId)?.cancel();';
         const start = 'const modelInformation: vscode.LanguageModelChatInformation[] =';
         const end = 'return modelMetadataAndIdentifier;';
-        if (![register, allocate, cancel, start, end].every(part => source.split(part).length === 2)) {
+        const populate = 'await this._fakeAuthPopulate(model.metadata);';
+        const authorize = 'const success = await this._getAuthAccess(extension, { identifier: metadata.extension, displayName: metadata.auth.providerLabel }, options.justification, false);';
+        const granted = 'if (!success || !this._modelAccessList.get(from)?.has(metadata.extension))';
+        const count = 'return that._computeTokenLength(modelId, text, token ?? CancellationToken.None);';
+        const access = 'createLanguageModelAccessInformation(from: Readonly<IExtensionDescription>): vscode.LanguageModelAccessInformation {';
+        const ignore = 'fileIsIgnored(extension: IExtensionDescription, uri: vscode.Uri, token: vscode.CancellationToken = CancellationToken.None)';
+        if (![register, allocate, cancel, start, end, populate, authorize, granted, count, access, ignore].every(part => source.split(part).length === 2)
+          || source.indexOf(access) > source.indexOf(ignore)) {
           throw new Error('Review Code - OSS language model registration and request lifecycle');
         }
         const adapter = JSON.stringify(resolve('src/model-vendors.mjs'));
+        // Use local, session-scoped permission state for guarded providers.
+        // The pinned canSendRequest stub otherwise returns true unconditionally.
+        const permissions = JSON.stringify(resolve('src/model-access.mjs'));
         return { loader: 'ts', contents: 'import { ownsModelVendor } from ' + adapter + ';\n' +
-          source.replace(register, 'if (!ownsModelVendor(vendor, extension.identifier.value) || this._languageModelProviders.has(vendor)) return toDisposable(() => {});\n' + register)
+          'import { modelAccess } from ' + permissions + ';\n' +
+          source.replace(source.slice(source.indexOf(access), source.indexOf(ignore)),
+            access + ' return modelAccess.information(from.identifier, this.onDidChangeProviders); }\n')
+            .replace(populate, '')
+            .replace(authorize, 'const success = await modelAccess.request(from, languageModelId, options.justification, token);')
+            .replace(granted, 'if (!success)')
+            .replace(count, `return modelAccess.request(extension.identifier, modelId, undefined, token).then(allowed => {
+              if (!allowed) throw extHostTypes.LanguageModelError.NoPermissions();
+              ${count}
+            });`)
+            .replace(register, 'if (!ownsModelVendor(vendor, extension.identifier.value) || this._languageModelProviders.has(vendor)) return toDisposable(() => {});\n' + register)
             // Invalidate the local handles used by countTokens on failed discovery too.
             .replace(start, 'try { ' + start)
             .replace(end, end + `} catch (error) {

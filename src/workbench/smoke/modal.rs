@@ -36,6 +36,8 @@ pub(super) fn install(cx: &mut App) {
         let answer = match probe.0.len() {
             0 => 0, // synthetic OK
             1 => 1, // second of two identically named actions
+            3 if text == "Allow gpui.native-ui-test to use this language model?" => 1,
+            4 if text == "Run the test tool?" => 0,
             _ => buttons
                 .iter()
                 .position(PromptButton::is_cancel)
@@ -56,7 +58,38 @@ pub(super) fn install(cx: &mut App) {
 
 pub(super) fn verify(cx: &App) {
     let prompts = &cx.global::<MessageProbe>().0;
-    assert_eq!(prompts.len(), 3);
+    assert_eq!(prompts.len(), 5);
+    assert_eq!(prompts[3].level, PromptLevel::Warning);
+    assert!(
+        prompts[3]
+            .detail
+            .as_ref()
+            .unwrap()
+            .contains("gpui.guarded-model-test")
+    );
+    assert_eq!(
+        prompts[3].buttons,
+        [
+            PromptButton::new("Deny for Session"),
+            PromptButton::new("Allow for Session"),
+            PromptButton::cancel("Cancel"),
+        ]
+    );
+    assert_eq!(prompts[4].level, PromptLevel::Warning);
+    assert!(
+        prompts[4]
+            .detail
+            .as_ref()
+            .unwrap()
+            .contains("gpui.native-ui-test")
+    );
+    assert_eq!(
+        prompts[4].buttons,
+        [
+            PromptButton::new("Allow Once"),
+            PromptButton::cancel("Cancel")
+        ]
+    );
     assert_eq!(prompts[0].level, PromptLevel::Info);
     assert_eq!(prompts[0].text, "Sync complete");
     assert_eq!(prompts[0].buttons, [PromptButton::ok("OK")]);

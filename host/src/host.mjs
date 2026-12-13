@@ -102,7 +102,7 @@ const syntax = await createLanguageSyntax(init.extensions.allExtensions, languag
 const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
 const languageModelTools = createLanguageModelTools({ ext, activate, extensions: init.extensions.allExtensions, ui, report });
-const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report });
+const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report, ui });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });

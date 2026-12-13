@@ -61,7 +61,7 @@ export function createNativeUI({ ext, request, send }) {
     const buttons = commands.filter(item => typeof item.title === 'string').map(item => {
       const labels = mnemonicButtonLabel(item.title);
       return {
-        handle: item.handle, isCloseAffordance: item.isCloseAffordance,
+        handle: item.handle, isCloseAffordance: !!item.isCloseAffordance,
         label: process.platform === 'win32' ? labels.withMnemonic : labels.withoutMnemonic,
       };
     });

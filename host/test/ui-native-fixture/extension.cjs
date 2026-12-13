@@ -58,6 +58,17 @@ exports.activate = context => {
     } finally { source.dispose(); }
   });
 
+  register('model', async () => {
+    const v = require('vscode');
+    const [model] = await v.lm.selectChatModels({ vendor: 'gpui-test' });
+    const access = context.languageModelAccessInformation;
+    const before = access.canSendRequest(model);
+    const response = await model.sendRequest([v.LanguageModelChatMessage.User('hello')]);
+    const [call] = await Array.fromAsync(response.stream);
+    const result = await v.lm.invokeTool(call.name, { input: call.input });
+    return ['model', before, access.canSendRequest(model), result.content[0].value];
+  });
+
   register('modal', async mode => {
     if (mode === 'plain') return window.showWarningMessage('Quick action', 'Continue', 'Stop');
     if (mode === 'strings') return window.showInformationMessage('Pick one', { modal: true }, '&&Open', 'More(&&M)');

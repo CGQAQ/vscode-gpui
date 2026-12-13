@@ -55,7 +55,7 @@ async function run(t, action, { providers = p => [fixture(p, 'models', { languag
   const dir = fixture(p, 'consumer', { commands: [{ command: 'client.run', title: 'Use model' }] }, context => {
     const run = require('./run.cjs');
     context.subscriptions.push(v.commands.registerCommand('client.run', async () => {
-      const value = await run(v);
+      const value = await run(v, context);
       return v.window.showInformationMessage(JSON.stringify(value));
     }));
   }, client);
@@ -159,7 +159,7 @@ test('disabled extensions cannot advertise models', async t => {
   await h.stop();
 });
 
-test('unregistered, mismatched and authorization-gated vendors do not leak through discovery', async t => {
+test('discovery skips unregistered and mismatched vendors without prompting for protected models', async t => {
   const h = await run(t, async v => {
     await v.extensions.getExtension('local.undeclared').activate();
     return (await v.lm.selectChatModels()).map(m => m.id);
@@ -185,7 +185,7 @@ test('unregistered, mismatched and authorization-gated vendors do not leak throu
       }));
     }, { enabledApiProposals: ['chatProvider'] }),
   ] });
-  assert.deepEqual(await h.message(), ['open']);
+  assert.deepEqual(await h.message(), ['private', 'open']);
   await h.stop();
 });
 
@@ -342,4 +342,130 @@ test('failed rediscovery stops new requests until a provider recovers', async t 
   assert.match((await h.next('error')).text, /model unavailable/);
   assert.deepEqual(await h.message(), [[], 'NotFound', 'NotFound', ['echo']]);
   await h.stop(/Error: model unavailable/g);
+});
+
+function guarded(context) {
+  let account = 'First account', counts = 0, requests = 0;
+  const change = new v.EventEmitter();
+  const registration = v.lm.registerLanguageModelChatProvider('offline', {
+    onDidChangeLanguageModelChatInformation: change.event,
+    provideLanguageModelChatInformation() {
+      return ['one', 'two', 'open'].map(id => ({
+        id, name: id, capabilities: {}, version: '1',
+        requiresAuthorization: id === 'open' ? undefined : { label: account },
+      }));
+    },
+    provideTokenCount() { counts++; return 5; },
+    provideLanguageModelChatResponse(info, _messages, _options, progress) {
+      requests++;
+      progress.report(new v.LanguageModelTextPart(info.id));
+    },
+  });
+  context.subscriptions.push(registration, change,
+    v.commands.registerCommand('fixture.log', () => [counts, requests]),
+    v.commands.registerCommand('fixture.drop', () => registration.dispose()),
+    v.commands.registerCommand('fixture.switch', () => { account = 'Another account'; change.fire(); }),
+    v.commands.registerCommand('fixture.owner', async () => {
+      const [chat] = await v.lm.selectChatModels({ vendor: 'offline' });
+      return context.languageModelAccessInformation.canSendRequest(chat);
+    }));
+}
+
+const guardedProviders = p => [
+  fixture(p, 'guarded', { languageModelChatProviders: [provider] }, guarded, { enabledApiProposals: ['chatProvider'] }),
+  fixture(p, 'other', { commands: [{ command: 'fixture.other', title: 'Check access' }] }, context => {
+    context.subscriptions.push(v.commands.registerCommand('fixture.other', async () => {
+      const [chat] = await v.lm.selectChatModels({ vendor: 'offline' });
+      return context.languageModelAccessInformation.canSendRequest(chat) === undefined;
+    }));
+  }),
+];
+
+test('model permission is silent on selection and scoped to the requester, model and provider account', async t => {
+  const h = await run(t, async (v, context) => {
+    const [one, two, open] = await v.lm.selectChatModels();
+    const info = context.languageModelAccessInformation;
+    const states = () => [one, two, open].map(model => info.canSendRequest(model));
+    const before = states();
+    const owner = await v.commands.executeCommand('fixture.owner');
+    const events = [];
+    const listener = info.onDidChange(() => events.push(info.canSendRequest(one)));
+    const request = () => one.sendRequest([v.LanguageModelChatMessage.User('private input')],
+      { justification: 'Explain this selection' });
+    const response = await request();
+    const reply = await Array.fromAsync(response.text);
+    const after = states();
+    const other = await v.commands.executeCommand('fixture.other');
+    const tokens = await one.countTokens('private input');
+    await v.commands.executeCommand('fixture.switch');
+    await v.lm.selectChatModels();
+    const reset = states();
+    listener.dispose();
+    try { await request(); } catch (e) {
+      return [before, owner, reply, after, other, tokens, events, reset, e.code, await v.commands.executeCommand('fixture.log')];
+    }
+  }, { providers: guardedProviders });
+  const modal = await h.next('modalMessage');
+  assert.match(modal.text, /local\.consumer/);
+  for (const text of ['local.guarded', 'offline/one', 'First account', 'Explain this selection']) assert.ok(modal.detail.includes(text));
+  assert.ok(!modal.detail.includes('private input'));
+  assert.deepEqual(modal.buttons.map(b => b.label), ['Cancel', 'Deny for Session', 'Allow for Session']);
+  assert.deepEqual(modal.buttons.map(b => b.isCloseAffordance), [true, false, false]);
+  h.result(modal, 2);
+  const second = await h.next('modalMessage');
+  assert.match(second.detail, /Another account/);
+  h.result(second, 0);
+  const initial = [null, null, true];
+  assert.deepEqual(await h.message(), [initial, true, ['one'], [true, null, true], true, 5, [true, null], initial, 'NoPermissions', [1, 1]]);
+  await h.stop();
+});
+
+test('denial prevents counts and prompts from reaching the provider and only notifies once', async t => {
+  const h = await run(t, async (v, context) => {
+    const [one] = await v.lm.selectChatModels();
+    const info = context.languageModelAccessInformation;
+    let changes = 0;
+    const listener = info.onDidChange(() => changes++);
+    const failed = async promise => promise.catch(e => e.code);
+    const results = await Promise.all([failed(one.countTokens('a')), failed(one.countTokens('b'))]);
+    results.push(await failed(one.sendRequest([v.LanguageModelChatMessage.User('secret')])));
+    listener.dispose();
+    return [results, info.canSendRequest(one), changes, await v.commands.executeCommand('fixture.log')];
+  }, { providers: guardedProviders });
+  h.result(await h.next('modalMessage'), 1);
+  assert.deepEqual(await h.message(), [Array(3).fill('NoPermissions'), false, 1, [0, 0]]);
+  await h.stop();
+});
+
+test('cancelling during approval drops the late reply and a later request asks again', async t => {
+  const h = await run(t, async (v, context) => {
+    const [one] = await v.lm.selectChatModels();
+    const source = new v.CancellationTokenSource();
+    const stop = v.commands.registerCommand('fixture.cancel', () => source.cancel());
+    try { await one.sendRequest([v.LanguageModelChatMessage.User('cancelled')], {}, source.token); }
+    catch (e) { await v.window.showInformationMessage(JSON.stringify(e.name)); }
+    finally { stop.dispose(); source.dispose(); }
+    try { await one.countTokens('next'); }
+    catch (e) { return [e.code, context.languageModelAccessInformation.canSendRequest(one), await v.commands.executeCommand('fixture.log')]; }
+  }, { providers: guardedProviders });
+  const stale = await h.next('modalMessage');
+  h.command('fixture.cancel');
+  assert.equal(await h.message(), 'Canceled');
+  h.result(stale, 2);
+  h.result(await h.next('modalMessage'), undefined, false);
+  assert.deepEqual(await h.message(), ['NoPermissions', null, [0, 0]]);
+  await h.stop();
+});
+
+test('removing the provider while consent is pending invalidates both the prompt and model', async t => {
+  const h = await run(t, async (v, context) => {
+    const [one] = await v.lm.selectChatModels();
+    try { await one.countTokens('drop'); }
+    catch (e) { return [e.name, context.languageModelAccessInformation.canSendRequest(one), await v.commands.executeCommand('fixture.log')]; }
+  }, { providers: guardedProviders });
+  const stale = await h.next('modalMessage');
+  h.command('fixture.drop');
+  assert.deepEqual(await h.message(), ['Canceled', null, [0, 0]]);
+  h.result(stale, 2);
+  await h.stop();
 });

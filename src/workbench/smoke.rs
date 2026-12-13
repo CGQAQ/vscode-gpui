@@ -592,8 +592,11 @@ pub(crate) fn run(cx: &mut App) {
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/quick-input-fixture"));
     }
     if std::env::var_os("CODE_GPUI_MODAL_PROBE").is_some() {
-        launch.extensions =
-            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/ui-native-fixture")];
+        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test");
+        launch.extensions = vec![
+            fixtures.join("ui-native-fixture"),
+            fixtures.join("guarded-model-fixture"),
+        ];
         modal::install(cx);
     }
     let options = WindowOptions {
@@ -788,12 +791,17 @@ async fn exercise(
             .output
             .iter()
             .any(|line| line.contains(r#"["modal",true,2,true]"#)));
+        view.read_with(cx, |app, _| app.execute("uiTest.model"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"["model",null,true,"hello"]"#)));
         view.read_with(cx, |app, cx| {
             assert!(app.picker.is_none());
             modal::verify(cx);
         });
         println!(
-            "Verified modal prompts, severity, detail, button roles and original MessageItem identity."
+            "Verified modal prompts, button roles, original MessageItem identity, model consent and tool approval."
         );
         return;
     }

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.201.0
+
+Ask before sharing prompts or token counts with a model that requires approval. Show the requester, provider, model and account, scope decisions to this session, and report access changes to extensions.
+
 ## 0.200.0
 
 Run extension-provided language model tools with input validation, native confirmation, progress and cancellation. Try a complete offline model and tool exchange with the marker counter example.
