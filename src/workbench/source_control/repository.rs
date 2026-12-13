@@ -3,6 +3,7 @@ mod blame;
 mod branches;
 mod commit;
 mod timeline;
+use crate::document::{self, Encoding};
 use anyhow::{Context, Result, bail, ensure};
 pub(in crate::workbench) use blame::Blame;
 pub(in crate::workbench) use branches::Branches;
@@ -236,7 +237,7 @@ impl Repository {
 
     // Read one literal stage-zero entry. This also covers an unsaved editor
     // whose on-disk file is clean and therefore absent from porcelain status.
-    pub fn gutter_base(root: &Path, path: &Path) -> Result<String> {
+    pub fn gutter_base(root: &Path, path: &Path, fallback: Encoding) -> Result<String> {
         let repo = Self::worktree(root).context("No Git worktree")?;
         ensure!(
             path.starts_with(root)
@@ -246,7 +247,7 @@ impl Repository {
         );
         let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
         let base = Self::index_entry(repo, relative)?.context("Not tracked")?;
-        read_blob(repo, Some(&base))
+        read_blob(repo, Some(&base), fallback)
     }
 
     fn index_entry(repo: &Path, relative: &Path) -> Result<Option<Blob>> {
@@ -402,16 +403,16 @@ impl Repository {
     }
 }
 
-fn text(raw: Vec<u8>) -> Result<String> {
+fn text(raw: Vec<u8>, fallback: Encoding) -> Result<String> {
     ensure!(raw.len() <= LIMIT, "File exceeds the 16 MiB editor limit");
-    let (raw, _) = crate::document::decode(raw)?;
-    Ok(raw
-        .strip_prefix('\u{feff}')
-        .map(str::to_owned)
-        .unwrap_or(raw))
+    let (mut raw, codec) = document::decode_as(raw, None, fallback)?;
+    if codec.unicode() && raw.starts_with('\u{feff}') {
+        raw.remove(0);
+    }
+    Ok(raw)
 }
 
-fn read_blob(repo: &Path, blob: Option<&Blob>) -> Result<String> {
+fn read_blob(repo: &Path, blob: Option<&Blob>, fallback: Encoding) -> Result<String> {
     let Some(blob) = blob else {
         return Ok(String::new());
     };
@@ -421,7 +422,7 @@ fn read_blob(repo: &Path, blob: Option<&Blob>) -> Result<String> {
     );
     let bytes = output(git(repo).args(["cat-file", "blob", &blob.oid]), LIMIT)
         .context("Cannot read local Git object (16 MiB limit)")?;
-    text(bytes)
+    text(bytes, fallback)
 }
 
 impl Change {
@@ -464,14 +465,30 @@ impl Change {
         Ok(&self.path)
     }
 
-    pub fn compare(&self, dirty: Option<String>) -> Result<(String, String)> {
+    #[cfg(test)]
+    fn compare(&self, dirty: Option<String>) -> Result<(String, String)> {
+        self.compare_as(dirty, Encoding::Utf8)
+    }
+
+    pub fn compare_as(
+        &self,
+        buffer: Option<String>,
+        fallback: Encoding,
+    ) -> Result<(String, String)> {
         self.relative()?;
-        let indexed = read_blob(&self.repo, self.index.as_ref())?;
+        let indexed = read_blob(&self.repo, self.index.as_ref(), fallback)?;
         if self.staged {
-            return Ok((read_blob(&self.repo, self.head.as_ref())?, indexed));
+            return Ok((
+                read_blob(&self.repo, self.head.as_ref(), fallback)?,
+                indexed,
+            ));
         }
-        let after = if let Some(dirty) = dirty {
-            text(dirty.into_bytes())?
+        let after = if let Some(text) = buffer {
+            ensure!(
+                text.len() <= LIMIT && !text.contains('\0'),
+                "Unsupported editor content"
+            );
+            text
         } else if self.status == "D" || (self.conflict && !self.path.try_exists()?) {
             String::new()
         } else {
@@ -493,7 +510,7 @@ impl Change {
             }
             let mut raw = Vec::new();
             file.by_ref().take(LIMIT as u64 + 1).read_to_end(&mut raw)?;
-            text(raw)?
+            text(raw, fallback)?
         };
         Ok((indexed, after))
     }
@@ -595,6 +612,37 @@ mod tests {
     }
 
     #[test]
+    fn encoding_applies_to_index_and_disk_but_never_reinterprets_editor_text() -> Result<()> {
+        let fixture = Fixture::new();
+        let path = fixture.root.join("western.txt");
+        fs::write(&path, b"\x80 staged\n")?;
+        fixture.run(&["add", "western.txt"]);
+        fs::write(&path, b"\x80 working\n")?;
+        let status = fixture.load();
+        let change = status.changes.iter().find(|c| !c.staged).unwrap();
+        let codec = Encoding::Windows1252;
+        assert_eq!(
+            change.compare_as(None, codec)?,
+            ("€ staged\n".into(), "€ working\n".into())
+        );
+        assert_eq!(
+            change.compare_as(Some("👋 editor".into()), codec)?.1,
+            "👋 editor"
+        );
+        assert_eq!(
+            Repository::gutter_base(&fixture.root, &path, codec)?,
+            "€ staged\n"
+        );
+        let staged = status.changes.iter().find(|c| c.staged).unwrap();
+        assert_eq!(
+            staged.compare_as(None, codec)?,
+            (String::new(), "€ staged\n".into())
+        );
+        assert_eq!(fs::read(path)?, b"\x80 working\n");
+        Ok(())
+    }
+
+    #[test]
     fn timeline_compares_moves_at_their_original_paths_even_after_reuse() -> Result<()> {
         let f = Fixture::new();
         let start = "old [x].rs";
@@ -682,12 +730,18 @@ mod tests {
         f.write("src/filea.rs", "other");
         f.run(&["add", "-A"]);
         f.write("src/file[ab].rs", "after");
-        assert_eq!(Repository::gutter_base(&root, &path)?, "before");
+        assert_eq!(
+            Repository::gutter_base(&root, &path, Encoding::Utf8)?,
+            "before"
+        );
         f.run(&["add", "-A"]);
-        assert_eq!(Repository::gutter_base(&root, &path)?, "after");
+        assert_eq!(
+            Repository::gutter_base(&root, &path, Encoding::Utf8)?,
+            "after"
+        );
         f.write("src/new.rs", "untracked");
-        assert!(Repository::gutter_base(&root, &root.join("new.rs")).is_err());
-        assert!(Repository::gutter_base(&root, &f.root.join("other")).is_err());
+        assert!(Repository::gutter_base(&root, &root.join("new.rs"), Encoding::Utf8).is_err());
+        assert!(Repository::gutter_base(&root, &f.root.join("other"), Encoding::Utf8).is_err());
         Ok(())
     }
 

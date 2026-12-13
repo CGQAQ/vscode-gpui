@@ -175,9 +175,9 @@ impl Revision {
         }
     }
 
-    fn snapshot(&self, hash: &str, path: &Path) -> Result<String> {
+    fn snapshot(&self, hash: &str, path: &Path, fallback: Encoding) -> Result<String> {
         let entry = Self::tree_entry(&self.repo, hash, path)?;
-        read_blob(&self.repo, entry.as_ref())
+        read_blob(&self.repo, entry.as_ref(), fallback)
     }
 
     pub(super) fn tree_entry(repo: &Path, hash: &str, path: &Path) -> Result<Option<Blob>> {
@@ -210,7 +210,12 @@ impl Revision {
         blob(mode, metadata.next().context("Missing Git object")?)
     }
 
-    pub(in crate::workbench) fn compare(&self) -> Result<(String, String)> {
+    #[cfg(test)]
+    pub(super) fn compare(&self) -> Result<(String, String)> {
+        self.compare_as(Encoding::Utf8)
+    }
+
+    pub(in crate::workbench) fn compare_as(&self, fallback: Encoding) -> Result<(String, String)> {
         ensure!(
             crate::workspace::canonicalize(&self.repo)? == self.repo.as_ref()
                 && !fs::symlink_metadata(self.repo.join(".git"))?.is_symlink(),
@@ -219,10 +224,10 @@ impl Revision {
         let before = self
             .parent
             .as_deref()
-            .map(|hash| self.snapshot(hash, &self.previous))
+            .map(|hash| self.snapshot(hash, &self.previous, fallback))
             .transpose()?
             .unwrap_or_default();
-        Ok((before, self.snapshot(&self.hash, &self.relative)?))
+        Ok((before, self.snapshot(&self.hash, &self.relative, fallback)?))
     }
 }
 

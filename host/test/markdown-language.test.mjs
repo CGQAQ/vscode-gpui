@@ -156,3 +156,21 @@ test('Markdown quick fix removes an unused final definition without editing earl
   h.result(change);
   await h.stop();
 });
+
+test('cross-file Markdown rename uses the closed file encoding to compute exact link offsets', async t => {
+  const { h, edit, send, root } = await editor(t, { '[markdown]': { 'files.encoding': 'windows1252' } });
+  const path = join(root, 'legacy.md');
+  const original = '€ Ã© [Here](page.md#hello)\r\n';
+  const bytes = Buffer.concat([Buffer.from([0x80, 32, 0xc3, 0xa9]), Buffer.from(' [Here](page.md#hello)\r\n')]);
+  writeFileSync(path, bytes);
+  const doc = edit('page.md', '# Hello', pos(0, 5));
+  send('language', doc, { feature: 'renameSymbol' });
+  const pick = await h.next('pick');
+  h.result(pick, 'New Guide');
+  const transaction = await h.next('workspaceEdit');
+  const legacy = transaction.changes.find(item => item.path === path);
+  assert.deepEqual(legacy, { path, original, encoding: 'windows1252', text: original.replace('#hello', '#new-guide') });
+  h.result(transaction);
+  assert.deepEqual(readFileSync(path), bytes);
+  await h.stop();
+});

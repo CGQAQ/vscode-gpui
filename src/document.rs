@@ -1,6 +1,7 @@
 mod encoding;
 pub mod indentation;
-pub use encoding::{Encoding, TextEncoding, decode};
+pub(crate) use encoding::decode_as;
+pub use encoding::{Encoding, TextEncoding};
 pub(crate) mod snippets;
 
 use anyhow::{Context as _, Result, ensure};
@@ -279,6 +280,25 @@ pub fn serialized(text: &str, saved: &FileContents, crlf: bool, format: TextEnco
     }
 }
 
+// Use the save path's exact codec and size checks when preflighting a
+// closed-file edit, before opening any buffers or moving any files.
+pub(crate) fn checked_bytes(raw: &str, format: TextEncoding) -> Result<std::borrow::Cow<'_, [u8]>> {
+    ensure!(
+        !format.bom || format.encoding.unicode(),
+        "Invalid byte order mark"
+    );
+    ensure!(
+        format.bom || !format.encoding.unicode() || !raw.starts_with('\u{feff}'),
+        "The leading character would become a byte order mark. Save with BOM instead."
+    );
+    let bytes = format.encoding.encode(raw)?;
+    ensure!(
+        bytes.len() <= 16 * 1024 * 1024 && raw.len() <= 16 * 1024 * 1024,
+        "File exceeds the 16 MiB editor limit"
+    );
+    Ok(bytes)
+}
+
 pub fn save_with_format(
     path: &Path,
     text: &str,
@@ -287,20 +307,8 @@ pub fn save_with_format(
     crlf: bool,
     format: TextEncoding,
 ) -> Result<FileContents> {
-    ensure!(
-        !format.bom || format.encoding.unicode(),
-        "Invalid byte order mark"
-    );
-    ensure!(
-        format.bom || !format.encoding.unicode() || !text.starts_with('\u{feff}'),
-        "The leading character would become a byte order mark. Save with BOM instead."
-    );
     let raw = serialized(text, saved, crlf, format);
-    let bytes = format.encoding.encode(&raw)?;
-    ensure!(
-        bytes.len() <= 16 * 1024 * 1024 && raw.len() <= 16 * 1024 * 1024,
-        "File exceeds the 16 MiB editor limit"
-    );
+    let bytes = checked_bytes(&raw, format)?;
     let mut file =
         tempfile::NamedTempFile::new_in(path.parent().context("Missing parent directory")?)?;
     file.write_all(&bytes)?;
@@ -332,42 +340,17 @@ pub fn name(path: &Path) -> String {
         .into_owned()
 }
 
+// Decoding a closed file has to select a language before parsing its text.
+// Share this initial mapping with the host's search, edits and local diffs.
 pub fn language(path: &Path) -> &'static str {
-    match path
-        .extension()
+    use std::{collections::HashMap, sync::LazyLock};
+    static LANGUAGES: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("../host/src/file-languages.json")).unwrap()
+    });
+    path.extension()
         .and_then(|s| s.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "rs" => "rust",
-        "json" => "json",
-        "jsonc" | "code-workspace" => "jsonc",
-        "toml" => "toml",
-        "md" | "mdx" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdtxt" | "mdtext" => {
-            "markdown"
-        }
-        "py" | "pyi" => "python",
-        "ts" | "mts" | "cts" => "typescript",
-        "tsx" => "typescriptreact",
-        "jsx" => "javascriptreact",
-        "js" | "mjs" | "cjs" => "javascript",
-        "css" => "css",
-        "scss" => "scss",
-        "less" => "less",
-        "html" | "htm" => "html",
-        "sh" | "zsh" | "bash" => "shellscript",
-        "go" => "go",
-        "yaml" | "yml" => "yaml",
-        "c" => "c",
-        "cc" | "cpp" | "hpp" | "h" | "cxx" => "cpp",
-        "java" => "java",
-        "rb" => "ruby",
-        "swift" => "swift",
-        "xml" | "svg" => "xml",
-        "sql" => "sql",
-        _ => "plaintext",
-    }
+        .and_then(|s| LANGUAGES.get(s.to_ascii_lowercase().as_str()).copied())
+        .unwrap_or("plaintext")
 }
 
 pub fn grammar(lang: &str) -> &str {

@@ -432,6 +432,23 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/input-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_ENCODING_TOOLS_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/encoding-tools-fixture"),
+        ];
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/settings.json"),
+            r#"{
+            "[plaintext]": { "files.encoding": "windows1252" },
+            "[javascript]": { "files.encoding": "shiftjis" }
+        }"#,
+        )
+        .unwrap();
+        fs::write(&file, "active\n").unwrap();
+        fs::write(root.join("money.txt"), b"\x80 caf\xe9\r\n").unwrap();
+        fs::write(root.join("japan.js"), b"\x93\x8c\x8b\x9e x\r\n").unwrap();
+    }
     if std::env::var_os("CODE_GPUI_ENCODING_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-eol-fixture")];
@@ -860,6 +877,82 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_ENCODING_TOOLS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let money = root.join("money.txt");
+        let japan = root.join("japan.js");
+        let command = |cx: &mut gpui::AsyncApp, options: Value| {
+            view.read_with(cx, |app, _| {
+                app.send(json!({"type":"command", "id":"test.encodingTools", "args":[options]}))
+            });
+        };
+        command(
+            cx,
+            json!({"operation":"diff", "paths":[money, japan], "checkRejection":true}),
+        );
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(d, _)) if d.title == "Encoded files")
+        );
+        view.read_with(cx, |app, _| {
+            assert!(app.index(&money).is_none() && app.index(&japan).is_none());
+        });
+        draw(cx, "encoded-diff");
+        key(cx, "cmd-w");
+        wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(file.as_path()));
+        key(cx, "cmd-shift-h");
+        wait_for!(|app: &Workbench, _: &App| app.search.replacing);
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.search
+                    .query
+                    .update(cx, |q, cx| q.set_value("café", w, cx));
+                app.search
+                    .replacement
+                    .update(cx, |q, cx| q.set_value("thé", w, cx));
+                app.run_search(cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.search.matches.len() == 1);
+        draw(cx, "encoded-search");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert_eq!(app.search.matches[0].path, money);
+                app.apply_matches(None, w, cx);
+            })
+            .unwrap();
+        let dirty = |app: &Workbench, path: &Path, id: &str, text: &str| {
+            app.index(path)
+                .and_then(|ix| app.tabs[ix].doc())
+                .is_some_and(|doc| {
+                    doc.text.as_ref() == text && doc.format().id() == id && doc.crlf && doc.dirty()
+                })
+        };
+        wait_for!(|app: &Workbench, _: &App| dirty(app, &money, "windows1252", "€ thé\n"));
+        assert_eq!(fs::read(&money).unwrap(), b"\x80 caf\xe9\r\n");
+        command(
+            cx,
+            json!({"pattern":"東京", "include":"**/japan.js", "end":2, "replacement":"日本"}),
+        );
+        wait_for!(|app: &Workbench, _: &App| dirty(app, &japan, "shiftjis", "日本 x\n"));
+        assert_eq!(fs::read(&japan).unwrap(), b"\x93\x8c\x8b\x9e x\r\n");
+        for (path, bytes) in [
+            (&money, &b"\x80 th\xe9\r\n"[..]),
+            (&japan, &b"\x93\xfa\x96\x7b x\r\n"[..]),
+        ] {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    app.activate(app.index(path).unwrap(), false, w, cx);
+                })
+                .unwrap();
+            key(cx, "cmd-s");
+            wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        }
+        println!(
+            "Verified encoded diffs, native replacement and extension search and edits with byte-exact saves."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_ENCODING_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         let menu = |cx: &mut gpui::AsyncApp| {

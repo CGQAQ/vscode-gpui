@@ -337,9 +337,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let fallback = self.comparison_encoding(&path);
         let model = cx.background_spawn(async move {
             let revision = load()?;
-            let (a, b) = revision.compare()?;
+            let (a, b) = revision.compare_as(fallback)?;
             anyhow::Ok((revision, diff::Prepared::new(a, b)))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {

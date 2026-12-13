@@ -55,7 +55,7 @@ install -m 755 "$binary" "$macos/code-gpui"
 install -m 755 "$node_bin" "$macos/node"
 cp host/dist/host.mjs "$host/dist/"
 mkdir -p "$host/builtin/typescript" "$host/src"
-cp host/src/text-encoding.mjs "$host/src/"
+cp host/src/{text-encoding.mjs,file-languages.json} "$host/src/"
 cp host/builtin/{language.cjs,worker.mjs} "$host/builtin/"
 for language in json css html markdown; do
     mkdir -p "$host/builtin/$language"

@@ -7,14 +7,14 @@ import { decodeText } from './text-encoding.mjs';
 
 const limit = 16 * 1024 * 1024;
 const tooLarge = () => new Error('Diff sources are limited to 16 MiB and 100,000 lines per side');
-const binary = () => new Error('Diff requires UTF-8 or BOM-marked UTF-16 text on both sides');
+const binary = () => new Error('Diff requires UTF-8, BOM-marked Unicode or text matching files.encoding on both sides');
 
-function text(data) {
+function text(data, fallback) {
   if (typeof data !== 'string' && !(data instanceof Uint8Array)) throw new Error('No content for diff source');
   if (Buffer.byteLength(data) > limit) throw tooLarge();
   let value;
   try {
-    value = typeof data === 'string' ? data : decodeText(data).text;
+    value = typeof data === 'string' ? data : decodeText(data, fallback).text;
   } catch { throw binary(); }
   if (Buffer.byteLength(value) > limit) throw tooLarge();
   if (value.includes('\0') || !value.isWellFormed()) throw binary();
@@ -45,7 +45,8 @@ export function createDiff({ docs, request }) {
     }
     if (uri.authority || !isAbsolute(uri.fsPath)) throw new Error('Diff requires a local file URI');
     const path = docs.has(uri.fsPath) ? uri.fsPath : await realpath(uri.fsPath);
-    return text(docs.text(path) ?? await local(path));
+    const open = docs.text(path);
+    return open === undefined ? text(await local(path), docs.encodingAt(path)) : text(open);
   }
 
   async function show([left, right, title, options], valid = () => true) {

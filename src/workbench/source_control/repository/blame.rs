@@ -55,14 +55,26 @@ impl Repository {
         dir.is_absolute().then_some(dir)
     }
 
-    /// Both editor and porcelain coordinates are one-based. An untracked
-    /// path, an empty buffer and the virtual line after EOF have no owner.
-    pub(in crate::workbench) fn blame(
+    #[cfg(test)]
+    pub(super) fn blame(
         root: &Path,
         path: &Path,
         text: &str,
         line: usize,
         ignore_whitespace: bool,
+    ) -> Result<Option<Blame>> {
+        Self::blame_as(root, path, text, line, ignore_whitespace, Encoding::Utf8)
+    }
+
+    /// Both editor and porcelain coordinates are one-based. An untracked
+    /// path, an empty buffer and the virtual line after EOF have no owner.
+    pub(in crate::workbench) fn blame_as(
+        root: &Path,
+        path: &Path,
+        text: &str,
+        line: usize,
+        ignore_whitespace: bool,
+        fallback: Encoding,
     ) -> Result<Option<Blame>> {
         let Some(repo) = Self::worktree(root) else {
             return Ok(None);
@@ -85,7 +97,7 @@ impl Repository {
         let Some(index) = Self::index_entry(repo, relative)? else {
             return Ok(None);
         };
-        let indexed = read_blob(repo, Some(&index))?;
+        let indexed = read_blob(repo, Some(&index), fallback)?;
         let Some(mut line) = map_line(&indexed, text, line, ignore_whitespace)? else {
             return Ok(Some(Blame::Uncommitted { staged: false }));
         };
@@ -107,7 +119,7 @@ impl Repository {
             return Ok(Some(Blame::Uncommitted { staged: true }));
         };
         if committed.oid != index.oid {
-            let base = read_blob(repo, Some(&committed))?;
+            let base = read_blob(repo, Some(&committed), fallback)?;
             let Some(mapped) = map_line(&base, &indexed, line, ignore_whitespace)? else {
                 return Ok(Some(Blame::Uncommitted { staged: true }));
             };

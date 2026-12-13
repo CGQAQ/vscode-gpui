@@ -28,7 +28,9 @@ function snapshot(doc, method) {
     budget -= text.length;
     open.push({ uri: other.uri.toString(), version: other.version, text });
   }
-  const roots = (v.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === 'file').map(f => f.uri.toString());
+  const roots = (v.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === 'file').map(({ uri }) => ({
+    uri: uri.toString(), encoding: v.workspace.getConfiguration('files', { uri, languageId: 'markdown' }).get('encoding'),
+  }));
   return {
     roots, open, truncated, extensions, settings: {
       suggest: cfg.get('suggest.paths.enabled', true),

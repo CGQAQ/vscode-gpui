@@ -1,7 +1,10 @@
 //! A search result is also a replace preview. Only exact, still-current byte
 //! ranges can be applied. The caller commits all changes through workspace_edit.
 use super::{Project, files};
-use crate::{document::Pos, host::Change};
+use crate::{
+    document::{self, Encoding, Pos},
+    host::Change,
+};
 use anyhow::{Context as _, Result, ensure};
 use gpui::SharedString;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -9,8 +12,6 @@ use regex::{Captures, Regex, RegexBuilder};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    fs,
-    io::Read,
     ops::Range,
     path::{Path, PathBuf},
 };
@@ -42,6 +43,7 @@ pub struct Match {
     bytes: Range<usize>,
     digest: [u8; 32],
     version: Option<u64>,
+    disk: Option<(Encoding, [u8; 32])>,
 }
 
 #[derive(Default, Debug)]
@@ -81,24 +83,6 @@ fn globs(root: &Path, field: &str) -> Result<Gitignore> {
         builder.add_line(None, &line)?;
     }
     builder.build().map_err(Into::into)
-}
-
-fn read(path: &Path) -> Result<(String, crate::document::Encoding)> {
-    let mut raw = Vec::new();
-    let file = fs::File::open(path)?;
-    ensure!(file.metadata()?.is_file(), "Expected a file");
-    file.take(MAX_BYTES + 1).read_to_end(&mut raw)?;
-    ensure!(raw.len() <= MAX_BYTES as usize, "Not an editable text file");
-    crate::document::decode(raw)
-}
-
-fn normalized(raw: &str) -> std::borrow::Cow<'_, str> {
-    let s = raw.strip_prefix('\u{feff}').unwrap_or(raw);
-    if s.contains("\r\n") {
-        s.replace("\r\n", "\n").into()
-    } else {
-        s.into()
-    }
 }
 
 // Bound each expansion before appending. A large capture repeated in a small
@@ -193,6 +177,7 @@ pub fn find(
         &Project::open(vec![root.to_owned()])?,
         query,
         buffers,
+        |_| Encoding::Utf8,
         cancelled,
     )
 }
@@ -201,6 +186,7 @@ pub fn find_all(
     project: &Project,
     query: &Query,
     buffers: &Buffers,
+    fallback: impl Fn(&Path) -> Encoding,
     cancelled: impl Fn() -> bool,
 ) -> Result<Results> {
     let mut result = Results::default();
@@ -238,15 +224,13 @@ pub fn find_all(
             {
                 continue;
             }
-            let raw;
-            let (version, text) = if let Some((v, text)) = buffers.get(&path) {
-                (Some(*v), std::borrow::Cow::Borrowed(text.as_ref()))
+            let (version, text, saved) = if let Some((v, text)) = buffers.get(&path) {
+                (Some(*v), text.clone(), None)
             } else {
-                let Ok((contents, _)) = read(&path) else {
+                let Ok(file) = document::read_as(&path, None, fallback(&path)) else {
                     continue;
                 };
-                raw = contents;
-                (None, normalized(&raw))
+                (None, file.text, Some((file.encoding, file.original)))
             };
             let mut digest = None;
             let mut pos = Pos::default();
@@ -256,9 +240,15 @@ pub fn find_all(
                     result.truncated = true;
                     return Ok(result);
                 }
-                let digest = *digest.get_or_insert_with(|| {
+                let (digest, disk) = *digest.get_or_insert_with(|| {
                     result.files += 1;
-                    Sha256::digest(text.as_bytes()).into()
+                    // A search can become stale even if only the BOM or line
+                    // endings changed. The normalized hash also allows opening
+                    // a closed result before applying a replacement.
+                    let disk = saved
+                        .as_ref()
+                        .map(|(encoding, raw)| (*encoding, Sha256::digest(raw.as_bytes()).into()));
+                    (Sha256::digest(text.as_bytes()).into(), disk)
                 });
                 let bytes = captures.get(0).unwrap().range();
                 advance(&mut pos, &text[previous..bytes.start]);
@@ -309,6 +299,7 @@ pub fn find_all(
                     bytes,
                     digest,
                     version,
+                    disk,
                 });
             }
         }
@@ -322,21 +313,22 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
     for group in hits.chunk_by(|a, b| a.path == b.path) {
         let first = &group[0];
         let path = &first.path;
-        let original;
-        let encoding;
-        let (version, source) = if let Some((version, text)) = buffers.get(path) {
-            original = None;
-            encoding = Default::default();
-            (Some(*version), std::borrow::Cow::Borrowed(text.as_ref()))
+        let (version, source, disk) = if let Some((version, text)) = buffers.get(path) {
+            (Some(*version), text.clone(), None)
         } else {
             ensure!(
                 super::canonicalize(path)? == *path,
                 "File path changed. Refresh Search."
             );
-            let (raw, order) = read(path)?;
-            original = Some(raw);
-            encoding = order;
-            (None, normalized(original.as_ref().unwrap()))
+            let (codec, digest) = first.disk.context("Editor closed. Refresh Search.")?;
+            let file = document::read_as(path, None, codec)?;
+            ensure!(
+                file.encoding == codec
+                    && <[u8; 32]>::from(Sha256::digest(file.original.as_bytes())) == digest,
+                "{} changed on disk. Refresh Search before replacing.",
+                path.display()
+            );
+            (None, file.text.clone(), Some(file))
         };
         ensure!(
             first.version.is_none_or(|v| version == Some(v))
@@ -356,7 +348,7 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
             previous = hit.bytes.end;
         }
         text.push_str(&source[previous..]);
-        if text == source {
+        if text == source.as_ref() {
             continue;
         }
         total += source.len() + text.len();
@@ -368,6 +360,11 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
             total <= MAX_EDIT_BYTES && changes.len() < 100,
             "Narrow the search to replace up to 100 files and 64 MiB at a time."
         );
+        let (original, encoding) = if let Some(file) = disk {
+            (Some(file.original.to_string()), file.encoding)
+        } else {
+            (None, Encoding::Utf8)
+        };
         changes.push(Change {
             crlf: None,
             tabstops: Vec::new(),
@@ -385,9 +382,60 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn run(root: &Path, query: &Query) -> Results {
         find(root, query, &Buffers::new(), || false).unwrap()
+    }
+
+    #[test]
+    fn encoding_defaults_keep_open_models_bom_and_raw_disk_snapshots_distinct() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = crate::workspace::canonicalize(dir.path())?;
+        let project = Project::open(vec![root.clone()])?;
+        let (western, japanese, unicode, active) = (
+            root.join("money.txt"),
+            root.join("japan.js"),
+            root.join("bom.txt"),
+            root.join("open.txt"),
+        );
+        fs::write(&western, b"\x80 hit\r\n")?;
+        fs::write(&japanese, Encoding::ShiftJis.encode("東京 hit")?)?;
+        fs::write(&unicode, "\u{feff}🌏 hit")?;
+        fs::write(&active, "miss")?;
+        fs::write(root.join("broken.js"), [0x82])?;
+        let query = Query {
+            term: "hit".into(),
+            replace: Some("new".into()),
+            ..Default::default()
+        };
+        let buffers = Buffers::from([(active.clone(), (3, "live hit".into()))]);
+        let fallback = |p: &Path| match document::language(p) {
+            "javascript" => Encoding::ShiftJis,
+            _ => Encoding::Windows1252,
+        };
+        let hits = find_all(&project, &query, &buffers, fallback, || false)?.hits;
+        assert_eq!(hits.len(), 4);
+        let edits = changes(&hits, &buffers)?;
+        let edit = |path: &Path| edits.iter().find(|e| e.path == path).unwrap();
+        assert_eq!(edit(&active).version, Some(3));
+        assert_eq!(edit(&active).text, "live new");
+        assert_eq!(edit(&japanese).encoding, Encoding::ShiftJis);
+        assert_eq!(edit(&japanese).text, "東京 new");
+        assert_eq!(edit(&unicode).encoding, Encoding::Utf8);
+        assert_eq!(edit(&unicode).text, "🌏 new");
+        assert_eq!(edit(&western).original.as_deref(), Some("€ hit\r\n"));
+        let saved = document::read_as(&western, None, fallback(&western))?;
+        assert!(document::checked_bytes("🌏", saved.format()).is_err());
+        assert_eq!(fs::read(&western)?, b"\x80 hit\r\n");
+        fs::write(&western, b"\x80 hit\n")?;
+        assert!(changes(&hits, &buffers).is_err());
+        fs::write(&western, b"\x80 hit\r\n")?;
+        fs::write(&unicode, "🌏 hit")?;
+        assert!(changes(&hits, &buffers).is_err());
+        document::save(&western, &edit(&western).text, &saved, false)?;
+        assert_eq!(fs::read(&western)?, b"\x80 new\r\n");
+        Ok(())
     }
 
     #[test]

@@ -123,6 +123,13 @@ impl Workbench {
         }
     }
 
+    pub(super) fn comparison_encoding(&self, path: &Path) -> document::Encoding {
+        self.index(path)
+            .and_then(|ix| self.tabs[ix].doc())
+            .map(|doc| doc.saved.format().fallback())
+            .unwrap_or_else(|| self.settings.default_encoding(Some(path)).encoding)
+    }
+
     pub(super) fn compare_change(
         &mut self,
         change: Change,
@@ -135,14 +142,16 @@ impl Workbench {
         if !self.git.changes.contains(&change) {
             return;
         }
-        let dirty = self
+        let fallback = self.comparison_encoding(&change.path);
+        let buffer = self
             .index(&change.path)
             .and_then(|ix| self.tabs[ix].doc())
-            .filter(|d| !change.staged && d.dirty())
+            .filter(|_| !change.staged)
             .map(|doc| doc.text.clone());
         let source = change.clone();
         let model = cx.background_spawn(async move {
-            let (before, after) = source.compare(dirty.map(|text| text.to_string()))?;
+            let (before, after) =
+                source.compare_as(buffer.map(|text| text.to_string()), fallback)?;
             anyhow::Ok(diff::Prepared::new(before, after))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {

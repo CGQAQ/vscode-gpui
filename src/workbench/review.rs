@@ -99,8 +99,9 @@ impl Workbench {
         let original = file.as_str().replacen("file:", "code-gpui-saved:", 1);
         let version = doc.version;
         let text = doc.text.clone();
+        let fallback = doc.saved.format().fallback();
         let model = cx.background_spawn(async move {
-            let saved = document::read(&path)?.text;
+            let saved = document::read_as(&path, None, fallback)?.text;
             for source in [&saved, &text] {
                 anyhow::ensure!(
                     source.len() <= 16 * 1024 * 1024 && source.matches('\n').count() < 100_000,

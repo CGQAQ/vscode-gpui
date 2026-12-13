@@ -256,7 +256,9 @@ impl Workbench {
         let Some(target) = self.blame.target.clone() else {
             return;
         };
-        let text = self.tabs[self.active].doc().unwrap().text.clone();
+        let doc = self.tabs[self.active].doc().unwrap();
+        let text = doc.text.clone();
+        let fallback = doc.saved.format().fallback();
         self.blame.task = Some(cx.spawn(async move |owner, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(240))
@@ -274,12 +276,13 @@ impl Workbench {
                 .background_spawn(async move {
                     let watch =
                         Repository::blame_directory(&query.root).map(|dir| (stamps(&dir), dir));
-                    let result = Repository::blame(
+                    let result = Repository::blame_as(
                         &query.root,
                         &query.path,
                         &text,
                         query.line + 1,
                         query.ignore,
+                        fallback,
                     )
                     .ok()
                     .flatten();

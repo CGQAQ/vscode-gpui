@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.188.0
+
+Use file encoding settings for local search, replace, diffs, Git comparisons and closed-file extension edits. Keep open buffers authoritative and refuse lossy replacements.
+
 ## 0.187.0
 
 Bundle Markdown path and heading completions, outline and workspace symbols, link validation, folding, navigation, quick fixes and cross-file heading rename.

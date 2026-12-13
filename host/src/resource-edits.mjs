@@ -11,7 +11,7 @@ const normalize = path => path.replace(/^[A-Z]:/, drive => drive.toLowerCase());
 // Simulate file identities in WorkspaceEdit order. Keep the original version
 // and bytes attached to the file, even across multiple renames. Only the
 // workbench commits the plan, after checking every snapshot again.
-async function planResources(edits, { docs, versions, active, folders, filePath, editTransaction }) {
+async function planResources(edits, { docs, versions, active, folders, filePath, editTransaction, encodingAt }) {
   const files = new Map();
   const snapshots = [], operations = [], confirmations = new Set();
   let total = 0;
@@ -53,7 +53,9 @@ async function planResources(edits, { docs, versions, active, folders, filePath,
   function flush() {
     for (const [path, group] of pending) {
       const file = files.get(path);
-      const disk = file.doc ? undefined : decodeText(file.bytes);
+      // Renames keep the original file's decoder even when the destination
+      // has a different extension or a different folder setting.
+      const disk = file.doc ? undefined : file.disk ??= decodeText(file.bytes, encodingAt(file.origin ?? path));
       const source = file.change?.text ?? file.doc?.text ?? disk.text;
       const previousCrlf = file.change?.crlf;
       const { text, tabstops, crlf } = editTransaction(source, group, undefined, path, previousCrlf ?? file.doc?.crlf);

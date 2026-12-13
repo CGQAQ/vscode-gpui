@@ -1,0 +1,9 @@
+{
+  "name": "encoding-tools",
+  "publisher": "gpui-test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "enabledApiProposals": ["findTextInFiles", "findTextInFiles2", "textSearchProvider2"],
+  "contributes": { "commands": [{ "command": "test.encodingTools", "title": "Exercise encoded files" }] }
+}

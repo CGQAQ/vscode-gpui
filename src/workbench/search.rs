@@ -109,7 +109,9 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_millis(220))
                 .await;
-            let Ok(buffers) = this.read_with(cx, |this, _| this.search_buffers()) else {
+            let Ok((buffers, settings)) =
+                this.read_with(cx, |this, _| (this.search_buffers(), this.settings.clone()))
+            else {
                 return;
             };
             // Dropping the task also asks an in-flight walk to stop at the next file.
@@ -117,7 +119,13 @@ impl Workbench {
             let weak = Arc::downgrade(&guard);
             let result = cx
                 .background_spawn(async move {
-                    search::find_all(&root, &query, &buffers, || weak.strong_count() == 0)
+                    search::find_all(
+                        &root,
+                        &query,
+                        &buffers,
+                        |path| settings.default_encoding(Some(path)).encoding,
+                        || weak.strong_count() == 0,
+                    )
                 })
                 .await;
             drop(guard);

@@ -131,17 +131,18 @@ export function textSearch({ workspace, configuration, docs, ext }) {
     if (query.pattern === '' || token.isCancellationRequested) return { limitHit: false };
     const find = compile(query);
     if (!active.has(requestId)) active.set(requestId, {
-      pending: 0, seen: new Set(), dirty: docs.dirtyFiles(), previewBudget: maxPreviewChars,
+      pending: 0, seen: new Set(), buffers: docs.openFiles(), previewBudget: maxPreviewChars,
       remaining: bounded(options.maxResults, DEFAULT_MAX_SEARCH_RESULTS, 50000),
     });
     const state = active.get(requestId);
     state.pending++;
     try {
-      for await (const file of localFiles(workspace, configuration, folder, options, token, state.dirty)) {
+      for await (const file of localFiles(workspace, configuration, folder, options, token, state.buffers)) {
         if (state.stopped) return { limitHit: true };
         if (state.seen.has(file.path)) continue;
         state.seen.add(file.path);
-        const content = state.dirty.get(file.path) ?? await readText(file.target, file.encoding, maxFile);
+        const content = state.buffers.get(file.path) ?? state.buffers.get(file.target)
+          ?? await readText(file.target, file.encoding, maxFile, options.fileEncoding);
         if (token.isCancellationRequested) break;
         if (content == null || content.length > maxFile) continue;
         const text = content.replace(/\r\n?/g, '\n');

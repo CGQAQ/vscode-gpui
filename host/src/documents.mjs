@@ -3,6 +3,7 @@ import { applyResources, prepareExplorer } from './resource-edits.mjs';
 import { createDocumentLinks } from './document-links.mjs';
 import { createTransferEdits } from './transfer-edits.mjs';
 import { detectMode } from './modes.mjs';
+import { containingFolder } from './workspace.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createFormatting } from './formatting.mjs';
 import { createSavePipeline } from './save.mjs';
@@ -10,7 +11,7 @@ import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createDecorations } from './decorations.mjs';
 import { EditPositions } from './text-edits.mjs';
-import { decodeText, matchesEncoding, openEncoding } from './text-encoding.mjs';
+import { decodeText, fileEncodings, matchesEncoding, openEncoding } from './text-encoding.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
@@ -466,7 +467,8 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
   }
 
   const versionsOfDocuments = () => new Map([...docs].map(([p, d]) => [p, d.version]));
-  const resourceContext = versions => ({ docs, versions, active, folders, request, send, ext, filePath, editTransaction });
+  const encodingAt = path => fileEncodings(configuration, containingFolder(folders, path))(path);
+  const resourceContext = versions => ({ docs, versions, active, folders, request, send, ext, filePath, editTransaction, encodingAt });
 
   // Keep all changes in editors. The native transaction validates these
   // versions and disk snapshots again before changing the first buffer.
@@ -518,7 +520,7 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
         try {
           const meta = await stat(path);
           if (!meta.isFile() || meta.size > 16 * 1024 * 1024) return false;
-          disk = decodeText(await readFile(path));
+          disk = decodeText(await readFile(path), encodingAt(path));
         } catch { return false; }
       }
       const source = doc?.text ?? disk.text;
@@ -555,7 +557,8 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste,
     activeDocument: () => docs.get(active) ?? virtualEditor(active),
     virtual, text: path => docs.get(path)?.text,
-    dirtyFiles: () => new Map([...docs].filter(([, doc]) => doc.dirty).map(([path, doc]) => [path, doc.text])),
+    encodingAt,
+    openFiles: () => new Map([...docs].map(([path, doc]) => [path, doc.text])),
     editorDocument, visibleEditors: () => visible,
     syncEditors, saves,
     async prepareExplorer(event) {

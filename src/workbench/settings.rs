@@ -13,7 +13,7 @@ pub(super) fn profile() -> Result<PathBuf> {
 pub(super) use crate::jsonc::read;
 use crate::jsonc::{jsonc, stripped};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Settings {
     pub user: Value,
     pub workspace: Value,

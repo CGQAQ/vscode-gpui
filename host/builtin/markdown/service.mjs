@@ -1,7 +1,7 @@
 import MarkdownIt from 'markdown-it';
 import { createLanguageService, githubSlugifier } from 'vscode-markdown-languageservice';
 import { createHash } from 'node:crypto';
-import { decodeText } from '../../src/text-encoding.mjs';
+import { decodeText, openEncoding } from '../../src/text-encoding.mjs';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { URI } from 'vscode-uri';
 import { closeSync, constants, fstatSync, openSync, opendirSync, readSync, realpathSync, statSync } from 'node:fs';
@@ -22,14 +22,17 @@ const inside = (base, path) => {
 // open documents ahead of disk and never follow links out of the workspace.
 function workspaceFor(doc, job, dependencies) {
   let remaining = 8 * 1024 * 1024, truncated = job.truncated;
-  const folders = [], roots = [];
-  for (const s of job.roots) {
+  const folders = [], roots = [], defaults = new Map();
+  for (const {uri: s, encoding} of job.roots) {
     try {
       const folder = URI.parse(s);
-      roots.push(realpathSync(folder.fsPath));
+      const canonical = realpathSync(folder.fsPath);
+      roots.push(canonical);
+      defaults.set(canonical, openEncoding(encoding));
       folders.push(folder);
     } catch { truncated = true; }
   }
+  roots.sort((a,b) => b.length - a.length);
   const source = URI.parse(doc.uri).fsPath;
   const documents = new Map([[source, doc]]);
   for (const other of job.open) {
@@ -83,7 +86,7 @@ function workspaceFor(doc, job, dependencies) {
         if (!n) throw new Error('Short read');
         offset += n;
       }
-      const { text } = decodeText(bytes);
+      const { text } = decodeText(bytes, defaults.get(roots.find(base => inside(base, canonical))));
       const loaded = TextDocument.create(uri.toString(), 'markdown', -1, text);
       loaded.digest = createHash('sha256').update(bytes).digest('hex');
       documents.set(path, loaded);

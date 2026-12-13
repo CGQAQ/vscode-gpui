@@ -26,8 +26,14 @@ A save checks that the new bytes represent the text exactly and that the origina
 
 Local `workspace.openTextDocument(uri, { encoding: 'windows1252' })` calls can load a new document in the background or reopen a clean one. The host updates `TextDocument.encoding` and change listeners. Unknown identifiers fall back to normal opening. Extensions can invoke `workbench.action.editor.changeEncoding` to show the picker.
 
-The [codec list](../src/document/encoding.rs) covers 37 choices. Legacy conversions must round-trip exactly. A noncanonical byte sequence can be rejected even if another decoder would show text for it. Local files are limited to 16 MiB on disk and after decoding to UTF-8. Both virtual provider documents and closed-file workspace edits retain their existing Unicode handling. Open a legacy file with the intended encoding before editing it through an extension.
+The [codec list](../src/document/encoding.rs) covers 37 choices. Legacy conversions must round-trip exactly. A noncanonical byte sequence can be rejected even if another decoder would show text for it. Local files are limited to 16 MiB on disk and after decoding to UTF-8. Virtual provider documents retain their Unicode handling.
+
+## Search, edits and comparisons
+
+Search and Replace, `workspace.findTextInFiles`, `workspace.findTextInFiles2`, `vscode.diff` and local workspace edits use the open editor text when available, including clean files reopened with a specific encoding. For closed files, a Unicode signature takes priority over `files.encoding`. Each file uses its own folder and language settings. An explicit search encoding overrides detection for that query. Git comparisons and the change gutter use the editor's saved format as a fallback for unmarked Git blobs, or the file setting when closed.
+
+Replacing a search result checks for disk changes, including a different BOM or line ending. A closed-file edit checks the original text and codec again before opening a dirty editor. If any replacement in a closed file cannot be saved losslessly, the whole batch is rejected. Opening the file and choosing a suitable output encoding lets you make the change. Mixed line endings still normalize to LF on edit.
 
 ## Verification
 
-Build the extension host with `npm run build --prefix host`. Run `node --test host/test/encoding.test.mjs`, `cargo test --locked --offline -- encoding` and `CODE_GPUI_ENCODING_PROBE=1 cargo run --features smoke -- --smoke-test`.
+Build the extension host with `npm run build --prefix host`. From `host`, run `node --test test/encoding.test.mjs test/encoding-tools.test.mjs`. From the project root, run `cargo test --locked --offline -- encoding`. Run the desktop smoke checks with `CODE_GPUI_ENCODING_PROBE=1 cargo run --features smoke -- --smoke-test` and `CODE_GPUI_ENCODING_TOOLS_PROBE=1 cargo run --features smoke -- --smoke-test`.

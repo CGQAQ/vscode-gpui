@@ -6,6 +6,7 @@ import { parse, parseExcludeExpression, evaluateExcludeTreeEntry } from 'vs/base
 import { URI } from 'vs/base/common/uri.js';
 import { IgnoreFile } from 'vs/workbench/services/search/common/ignoreFile.js';
 import { containingFolder, isWithin } from '../workspace.mjs';
+import { decodeText, fileEncodings, openEncoding } from '../text-encoding.mjs';
 
 const filesExclude = { '**/.git': true, '**/.svn': true, '**/.hg': true, '**/.jj': true,
   '**/.DS_Store': true, '**/Thumbs.db': true };
@@ -29,13 +30,24 @@ function settings(configuration, folder, options) {
     excludes,
     ignore: !(options.disregardIgnoreFiles ?? (read('search.useIgnoreFiles').at(-1) === false)),
     follow: !(options.ignoreSymlinks ?? (read('search.followSymlinks').at(-1) === false)),
-    encoding: options.fileEncoding ?? read('files.encoding').at(-1) ?? 'utf8',
+    encodingAt: fileEncodings(configuration, folder),
   };
+}
+
+// Extensions may pass either a VS Code ID or an existing TextDecoder
+// spelling, such as 'windows-1252' or 'shift_jis'.
+function searchEncoding(id) {
+  if (typeof id !== 'string') return;
+  const key = id.toLowerCase().replace(/[-_]/g, '');
+  if (key === 'big5') return 'big5hkscs';
+  if (key === 'macintosh') return 'macroman';
+  if (key === 'ibm866') return 'cp866';
+  return openEncoding(key);
 }
 
 // Never derive a path to open from a glob. Match only names discovered under
 // the requested base. A symlink can point inside that base but never leave it.
-export async function readText(path, encoding, size) {
+export async function readText(path, encoding, size, forced) {
   let file;
   try {
     file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -48,11 +60,7 @@ export async function readText(path, encoding, size) {
       if (!bytesRead) break;
       offset += bytesRead;
     }
-    if (bytes[0] === 255 && bytes[1] === 254) encoding = 'utf-16le';
-    else if (bytes[0] === 254 && bytes[1] === 255) encoding = 'utf-16be';
-    const label = { utf8bom: 'utf-8', utf16le: 'utf-16le', utf16be: 'utf-16be' }[encoding] ?? encoding;
-    const text = new TextDecoder(label, { fatal: true }).decode(bytes.subarray(0, offset));
-    if (!text.includes('\0')) return text;
+    return decodeText(bytes.subarray(0, offset), encoding, searchEncoding(forced)).text;
   } catch {
     // Files can disappear during traversal. Skip unreadable and binary files.
   } finally {
@@ -70,7 +78,7 @@ function explicitExcludes(options, ignoreCase) {
   });
 }
 
-export async function* localFiles(workspace, configuration, folder, options, token, dirty) {
+export async function* localFiles(workspace, configuration, folder, options, token, buffers) {
   const pattern = options.includePattern ?? options.filePattern ?? '**/*';
   // API globs default to case-sensitive matching on every platform.
   const ignoreCase = options.ignoreGlobCase ?? false;
@@ -82,7 +90,7 @@ export async function* localFiles(workspace, configuration, folder, options, tok
   const excludes = explicitExcludes(options, ignoreCase);
   const seen = new Set();
   const extra = new Map();
-  for (const path of dirty?.keys() ?? []) {
+  for (const path of buffers?.keys() ?? []) {
     const dir = dirname(path);
     if (!extra.has(dir)) extra.set(dir, []);
     extra.get(dir).push(basename(path));
@@ -155,7 +163,7 @@ export async function* localFiles(workspace, configuration, folder, options, tok
           stack.push({ dir: path, actual: target, parent: ignore, hidden: decision.isExcluded, ancestors: parents });
         } else if (entry.isFile() && !seen.has(path) && includes.some(match => match(rel, name))) {
           seen.add(path);
-          yield { path, target, encoding: config.encoding };
+          yield { path, target, encoding: buffers && config.encodingAt(target) };
         }
       }
     }

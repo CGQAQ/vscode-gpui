@@ -339,6 +339,7 @@ impl Workbench {
         };
         let path = s.path.clone();
         let after = doc.text.clone();
+        let fallback = doc.saved.format().fallback();
         s.git = true;
         s.task = Some(cx.spawn(async move |owner, cx| {
             cx.background_executor()
@@ -346,7 +347,7 @@ impl Workbench {
                 .await;
             let ranges = cx
                 .background_spawn(async move {
-                    source_control::Repository::gutter_base(&root, &path)
+                    source_control::Repository::gutter_base(&root, &path, fallback)
                         .map(|before| diff::line_changes(before, after.to_string()))
                         .unwrap_or_default()
                 })

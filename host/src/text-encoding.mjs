@@ -1,3 +1,6 @@
+import { extname } from 'node:path';
+import languages from './file-languages.json' with { type: 'json' };
+
 // Local file opens delegate decoding to the native editor. Unknown VS Code
 // identifiers use the normal file detection path instead of forcing a codec.
 const nativeEncodings = new Set([
@@ -20,13 +23,49 @@ export function matchesEncoding(requested, actual) {
     || (requested === 'utf8bom' && actual === 'utf8');
 }
 
-// Keep the BOM in the disk snapshot used to detect concurrent edits. Editor
-// positions and diff text start after exactly one optional BOM.
-export function decodeText(bytes) {
-  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf16le'
-    : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf16be' : undefined;
-  const label = encoding === 'utf16le' ? 'utf-16le' : encoding === 'utf16be' ? 'utf-16be' : 'utf-8';
-  const original = new TextDecoder(label, { fatal: true, ignoreBOM: true }).decode(bytes);
+// Use the native editor's initial language and precedence. A language
+// override in user settings beats an unscoped folder setting. Search
+// snapshots one resolver per folder, so settings are stable while walking.
+export function fileEncodings(configuration, folder) {
+  const layers = [configuration.folders[folder?.index]?.[1], configuration.workspace,
+    configuration.userLocal].filter(Boolean);
+  const defaults = layers.map(layer => layer.getValue('files.encoding')).find(id => id !== undefined);
+  const cache = new Map();
+  return path => {
+    const extension = extname(path).slice(1).toLowerCase();
+    const language = Object.hasOwn(languages, extension) ? languages[extension] : 'plaintext';
+    if (!cache.has(language)) {
+      const override = layers.map(layer => layer.getOverrideValue('files.encoding', language))
+        .find(id => id !== undefined);
+      cache.set(language, openEncoding(override ?? defaults) ?? 'utf8');
+    }
+    return cache.get(language);
+  };
+}
+
+const labels = {
+  utf8: 'utf-8', utf8bom: 'utf-8', utf16le: 'utf-16le', utf16be: 'utf-16be',
+  macroman: 'macintosh', koi8r: 'koi8-r', koi8u: 'koi8-u', big5hkscs: 'big5',
+  shiftjis: 'shift_jis', eucjp: 'euc-jp', euckr: 'euc-kr',
+};
+
+function signature(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf16le';
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf16be';
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return 'utf8';
+}
+
+// Keep exactly one Unicode BOM in the raw snapshot for conflict detection.
+// JS TextDecoder aliases ISO-8859-1 to Windows-1252, which changes 0x80–9F.
+export function decodeText(bytes, fallback = 'utf8', forced) {
+  const id = forced ?? signature(bytes) ?? fallback;
+  const label = labels[id] ?? id.replace(/^windows/, 'windows-').replace(/^iso8859/, 'iso-8859-');
+  const original = id === 'iso88591'
+    ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1')
+    : new TextDecoder(label, { fatal: true, ignoreBOM: true }).decode(bytes);
   if (original.includes('\0')) throw new Error('Binary file');
-  return { original, encoding, text: original.replace(/^\uFEFF/, '') };
+  if (Buffer.byteLength(original) > 16 * 1024 * 1024) throw new Error('Decoded text exceeds 16 MiB');
+  const encoding = id === 'utf8' || id === 'utf8bom' ? undefined : id;
+  const text = !encoding || encoding.startsWith('utf16') ? original.replace(/^\uFEFF/, '') : original;
+  return { original, encoding, text };
 }

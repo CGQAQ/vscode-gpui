@@ -410,18 +410,29 @@ impl Workbench {
                     None
                 }
                 (None, None, Some(raw)) => {
+                    // Use the source path for renames. Never let the host choose
+                    // a decoder that would reinterpret a stale disk snapshot.
+                    let fallback = self.settings.default_encoding(Some(path)).encoding;
                     let file = if let Some(Origin::Created(bytes)) = origin {
-                        let (text, encoding) = document::decode(bytes.clone()).ok()?;
+                        let (text, encoding) =
+                            document::decode_as(bytes.clone(), None, fallback).ok()?;
                         document::FileContents::from_disk(text, encoding, None)
                     } else {
                         if workspace::canonicalize(path).as_ref().ok() != Some(path) {
                             return None;
                         }
-                        document::read(path).ok()?
+                        document::read_as(path, None, fallback).ok()?
                     };
                     if !file.matches_original(raw, change.encoding) {
                         return None;
                     }
+                    let output = document::serialized(
+                        &change.text.replace("\r\n", "\n"),
+                        &file,
+                        change.crlf.unwrap_or(file.crlf),
+                        file.format(),
+                    );
+                    document::checked_bytes(&output, file.format()).ok()?;
                     Some(file)
                 }
                 _ => return None,

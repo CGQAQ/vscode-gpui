@@ -170,12 +170,8 @@ impl Encoding {
     }
 }
 
-pub fn decode(bytes: Vec<u8>) -> Result<(String, Encoding)> {
-    decode_as(bytes, None, Encoding::Utf8)
-}
-
 /// Keep the original line endings and any BOM for conflict checking.
-pub(super) fn decode_as(
+pub(crate) fn decode_as(
     bytes: Vec<u8>,
     forced: Option<Encoding>,
     fallback: Encoding,
@@ -349,7 +345,7 @@ mod tests {
             vec![0x80],
             vec![0, 65],
         ] {
-            assert!(decode(bad).is_err());
+            assert!(decode_as(bad, None, Encoding::Utf8).is_err());
         }
     }
 }

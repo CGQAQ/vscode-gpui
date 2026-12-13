@@ -240,6 +240,7 @@ mod tests {
                 ..Default::default()
             },
             &Default::default(),
+            |_| Default::default(),
             || false,
         )?;
         assert_eq!(result.hits.len(), 3);
