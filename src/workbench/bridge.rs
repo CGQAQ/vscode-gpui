@@ -278,6 +278,7 @@ impl Workbench {
         self.host = None;
         self.extension_paste = Default::default();
         self.testing = Default::default();
+        self.coverage.clear(cx);
         self.scm = Default::default();
         if matches!(self.picker, Some(Picker::Extension { .. })) {
             self.dismiss(window, cx);
@@ -522,6 +523,8 @@ impl Workbench {
                 }
             }
             Event::Testing { snapshot } => self.testing = snapshot,
+            Event::TestCoverage { files } => self.coverage_files(files, cx),
+            Event::TestCoverageDetails(details) => self.coverage_details(details, cx),
             Event::Debug { update } => self.handle_debug(update, window, cx),
             Event::Tree { tree, show, reveal } => {
                 let ix = if let Some(ix) = self.trees.iter().position(|(t, _)| t.id == tree.id) {

@@ -949,6 +949,10 @@ pub enum Event {
     Testing {
         snapshot: testing::Snapshot,
     },
+    TestCoverage {
+        files: Vec<testing::CoverageFile>,
+    },
+    TestCoverageDetails(testing::CoverageDetails),
     Debug {
         update: debug::Update,
     },

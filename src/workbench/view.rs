@@ -2016,6 +2016,9 @@ impl Workbench {
                     }
                     crumbs = crumbs.child(self.file_icons.file(path, doc.language(), cx));
                 }
+                if !linked && let Some(hit) = self.coverage.label(doc, cx) {
+                    crumbs = crumbs.child(div().text_color(rgb(colors.link)).child(hit));
+                }
                 area.child(crumbs.child(doc.title.clone())).child(
                     div()
                         .flex_1()

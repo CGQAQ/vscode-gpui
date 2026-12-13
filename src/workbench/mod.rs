@@ -3,6 +3,7 @@ mod bridge;
 mod browsers;
 mod centered;
 mod completions;
+mod coverage;
 mod cursor_motion;
 mod custom;
 mod custom_navigation;
@@ -1370,6 +1371,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Test: Run All Tests with Coverage",
         "",
     ),
+    (coverage::OPEN, "Test: Open Coverage", ""),
+    (coverage::CLOSE, "Test: Close Test Coverage", ""),
+    (coverage::NEXT, "Test: Go to Next Uncovered Line", ""),
+    (
+        coverage::PREVIOUS,
+        "Test: Go to Previous Uncovered Line",
+        "",
+    ),
     ("testing.refreshTests", "Test: Refresh Tests", ""),
     ("testing.showHistory", "Test: Show Run History", ""),
     (
@@ -1645,6 +1654,7 @@ pub struct Workbench {
     repl: repl::Repl,
     comments: comment_threads::State,
     testing: host::testing::Snapshot,
+    coverage: coverage::Coverage,
     git_task: Option<Task<()>>,
     explorer: explorer::Explorer,
     tree_scroll: UniformListScrollHandle,
@@ -1807,6 +1817,7 @@ impl Workbench {
             repl: repl::Repl::new(window, cx),
             comments: Default::default(),
             testing: Default::default(),
+            coverage: Default::default(),
             git_task: None,
             explorer: explorer::Explorer::new(window, cx),
             tree_scroll: Default::default(),
@@ -1963,6 +1974,12 @@ impl Workbench {
 
     fn test_action(&mut self, op: &str, id: Option<&str>, cx: &mut Context<Self>) {
         if self.host.is_some() && self.require_trust(cx) {
+            if matches!(
+                op,
+                "run" | "debug" | "coverage" | "cancel" | "clear" | "rerun" | "failed"
+            ) {
+                self.coverage.clear(cx);
+            }
             self.send(json!({"type":"testing","op":op,"id":id}));
         }
     }
@@ -2200,6 +2217,9 @@ impl Workbench {
                     _ => "refresh",
                 };
                 self.test_action(op, None, cx);
+            }
+            coverage::OPEN | coverage::CLOSE | coverage::NEXT | coverage::PREVIOUS => {
+                self.coverage_command(cmd.0, window, cx)
             }
             "testing.cancelRun" => self.test_action("cancel", None, cx),
             "testing.stopContinuousRun" => self.test_action("unwatch", None, cx),

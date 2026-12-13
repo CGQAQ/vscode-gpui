@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.301.0
+
+Fetch coverage details from extension test providers on demand. Keep independent task reports, show statement coverage and line hit counts, navigate misses and clear stale results.
+
 ## 0.300.0
 
 Add --wait and -w to the command line. Track requested file editors, linked splits, comparisons and folder windows. Release the calling process independently of unrelated tabs and report failed launches.

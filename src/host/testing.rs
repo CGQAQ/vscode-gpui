@@ -46,3 +46,30 @@ pub struct Item {
     pub state: String,
     pub duration: Option<f64>,
 }
+
+#[derive(Debug, Deserialize)]
+pub struct CoverageFile {
+    pub id: String,
+    pub path: PathBuf,
+    pub task: String,
+    pub covered: u64,
+    pub total: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverageEntry {
+    pub start: crate::document::Pos,
+    pub end: crate::document::Pos,
+    pub count: u64,
+    pub declaration: bool,
+    pub missed_branches: u32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CoverageDetails {
+    pub id: String,
+    pub request: u64,
+    pub entries: Vec<CoverageEntry>,
+    pub error: Option<String>,
+}

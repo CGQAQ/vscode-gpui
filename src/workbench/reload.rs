@@ -165,6 +165,8 @@ impl Workbench {
         let mut saved = match result {
             Ok(saved) => saved,
             Err(err) => {
+                self.coverage
+                    .invalidate(&probe.path, self.host.as_ref(), cx);
                 if !doc.disk_warning || explicit {
                     doc.disk_warning = true;
                     let title = doc.title.clone();
@@ -192,6 +194,8 @@ impl Workbench {
             self.message("warn", format!("{title} changed on disk. Use Save As to keep your edits or Revert File to reload."), cx);
             return;
         }
+        self.coverage
+            .invalidate(&probe.path, self.host.as_ref(), cx);
         let (anchor, position) = doc.selection;
         doc.eol_history = Default::default();
         doc.output_encoding = None;

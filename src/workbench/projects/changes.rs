@@ -295,6 +295,8 @@ impl Workbench {
         ) {
             self.dismiss(w, cx);
         }
+        self.coverage.clear(cx);
+        self.test_action("closeCoverage", None, cx);
         self.close_history(w, cx);
         self.quick_files.clear();
         self.explorer.selection.single(None);

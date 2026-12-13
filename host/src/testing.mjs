@@ -1,3 +1,4 @@
+import { editorCoverage } from './testing-coverage.mjs';
 import { testHistory, deserializeTest, deserializeMessage } from './testing-history.mjs';
 import { continuousTesting } from './continuous-testing.mjs';
 import { testingProfiles, byDefault } from './testing-profiles.mjs';
@@ -30,9 +31,10 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
   let lastContinuous;
   let lastAvailable;
   const history = testHistory({ api, dispatch, request, changed });
+  const editor = editorCoverage({ api, send, controllers, history });
   const continuous = continuousTesting({ api, controllers, nodes, request, changed, append, dispatch });
   const runProfiles = testingProfiles({ api, controllers, storage, dispatch, request, menus,
-    changed() { continuous.reconcile(); changed(); } });
+    changed() { continuous.reconcile(); editor.reconcile(); changed(); } });
 
   function defaultProfiles(id, group = Group.Run) {
     const profiles = controllers.get(TestId.root(id))?.profiles;
@@ -119,6 +121,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
   function start(id, options, source) {
     if (!runs.size) output = '';
     for (const target of options.targets) for (const root of target.testIds) clear(root);
+    editor.begin(id, options);
     const running = history.begin(id, options, source);
     running.result.onChange(({ item }) => {
       if (item.retired || !controllers.has(TestId.root(item.item.extId))) return;
@@ -134,6 +137,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
     runs.delete(id);
     continuous.finished(id);
     history.finish(entry);
+    editor.finish(id, entry.source?.token.isCancellationRequested);
     changed();
   }
 
@@ -173,12 +177,20 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
   ]);
   const groups = new Map([['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]]);
 
-  async function action({ op, id, args }) {
+  async function action({ op, id, args, request: sequence }) {
+    if (op === 'coverageDetails') return editor.load(id, sequence);
+    if (op === 'cancelCoverage') return editor.cancel();
+    if (op === 'closeCoverage') return editor.clear();
     if (op === 'apiStart' || op === 'apiStop') return continuous.fromExtension(op, args);
     if (op === 'unwatch') return continuous.stop(id);
-    if (op === 'history') return history.pick();
+    if (op === 'history') {
+      await history.pick();
+      if (history.selected) editor.clear();
+      return;
+    }
     if (op === 'live') return history.live();
     if (op === 'clear') {
+      editor.clear();
       history.clear();
       for (const [key, result] of results) if (!runs.has(result.run)) results.delete(key);
       if (!runs.size) output = '';
@@ -191,6 +203,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
       return;
     }
     if (op === 'cancel') {
+      editor.clear();
       for (const [run, { source }] of runs) {
         if (source) source.cancel();
         else dispatch(api.$cancelExtensionTestRun(run, undefined));
@@ -294,6 +307,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
       changed();
     },
     $markTestRetired(ids) {
+      editor.clear();
       const retired = ids && new WellDefinedPrefixTree();
       if (ids) for (const id of ids) retired.insert(TestId.fromString(id).path, undefined);
       for (const { result } of runs.values()) result.markRetired(retired);
@@ -373,6 +387,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
     $appendCoverage(id, task, coverage) {
       const run = runs.get(id);
       if (!run) return;
+      editor.report(id, task, coverage, run.result.tasks.find(t => t.id === task)?.name);
       if (!run.coverage.has(task)) run.coverage.set(task, new Map());
       run.coverage.get(task).set(URI.revive(coverage.uri).toString(), coverage.id);
       const counts = ['statement', 'branch', 'declaration'].filter(kind => coverage[kind]).map(kind =>
@@ -381,5 +396,5 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
     },
     $getCoverageDetails: history.details,
   };
-  return { service, action, commands, shutdown: () => continuous.stop() };
+  return { service, action, commands, shutdown() { editor.clear(); continuous.stop(); } };
 }

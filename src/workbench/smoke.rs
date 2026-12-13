@@ -276,6 +276,11 @@ pub(crate) fn run(cx: &mut App) {
         let launch = saved_search_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TEST_COVERAGE_PROBE").is_some() {
+        let file = root.join("test.js");
+        let launch = coverage_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {
         let launch = search_editor_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1068,6 +1073,8 @@ macro_rules! wait_until {
 mod browser_probe;
 #[path = "smoke/cli.rs"]
 mod cli_probe;
+#[path = "smoke/coverage.rs"]
+mod coverage_probe;
 #[path = "smoke/custom_navigation.rs"]
 mod custom_navigation_probe;
 #[path = "smoke/edit_sequence.rs"]
@@ -1494,6 +1501,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SAVED_SEARCH_PROBE").is_some() {
         saved_search_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TEST_COVERAGE_PROBE").is_some() {
+        coverage_probe::exercise(&view, &file, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {

@@ -131,9 +131,15 @@ Claude Code may ask you to trust the folder and sign in. Review the folder befor
 
 Open Testing to discover profiles. With multiple profiles available, run **Test: Select Default Profile**, choose Run, Debug or Coverage, then use **Space** to select one or more profiles and **Enter** to save. The workspace remembers your choices. **Test: Configure Test Profiles** opens the selected provider’s configuration when available. Rerunning a previous run uses its original profiles.
 
-Choose the flask in the Activity Bar or **View: Show Testing**. Expand a suite, use its play button or run **Test: Run All Tests**. Click a test with a source location to open it. The results area shows output and failures. Extensions can provide debug and coverage profiles. Coverage is shown as counts per file. Choose **Test: Show Run History** to revisit up to 32 completed runs in this session. Select **Rerun These Tests** or **Back to Live Results**. The palette also offers **Test: Rerun Failed Tests from Last Run**.
+Choose the flask in the Activity Bar or **View: Show Testing**. Expand a suite, use its play button or run **Test: Run All Tests**. Click a test with a source location to open it. The results area shows output and failures. Extensions can provide debug and coverage profiles. Results show counts by file. Select a report to inspect coverage in the source editor. Choose **Test: Show Run History** to revisit up to 32 completed runs in this session. Select **Rerun These Tests** or **Back to Live Results**. The palette also offers **Test: Rerun Failed Tests from Last Run**.
 
 Choose **Start Continuous Run** in Testing for extensions that support it. Use the circular arrow on a suite or test to narrow the scope. Shift-click to choose profiles. **Stop Continuous Run** ends the subscription. Cancelling an individual test run leaves the subscription active.
+
+### Inspect test coverage
+
+In a trusted workspace, run **Test: Run All Tests with Coverage** using an extension with a coverage profile. Open **Test: Open Coverage** and select a file and task. For a saved local file matching the run, the editor shows the extension’s statement coverage and line hit counts. Use **Test: Go to Next Uncovered Line** and **Test: Go to Previous Uncovered Line** to step through misses.
+
+**Test: Close Test Coverage** removes the overlay. Detailed coverage follows the latest retained, non-continuous run. Editing a covered file, rerunning or removing the provider invalidates old results. Rerun after saving. Filtering coverage to a single test remains open.
 
 ## Use an extension terminal
 

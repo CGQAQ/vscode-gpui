@@ -121,6 +121,7 @@ impl Workbench {
             self.send(json!({"type":"blur"}));
         }
         self.refresh_highlights(true, cx);
+        self.sync_coverage(cx);
         cx.notify()
     }
 
@@ -573,6 +574,7 @@ impl Workbench {
         };
         doc.preloaded = false;
         if let Some(path) = &doc.path {
+            self.coverage.invalidate(path, self.host.as_ref(), cx);
             self.layers.cancel(path, self.host.as_ref());
         }
         if let Some(merge) = self.git_merges.get_mut(&doc.editor.entity_id().as_u64()) {
@@ -672,6 +674,9 @@ impl Workbench {
             Ok(())
         };
         if let Some(old) = doc.path.clone() {
+            if renamed {
+                self.coverage.invalidate(&old, self.host.as_ref(), cx);
+            }
             self.cancel_save(&old);
         }
         if let Err(err) = history {

@@ -29,7 +29,11 @@ impl Workbench {
         let colors = theme::palette(cx);
         let body = col().flex_1().min_h_0().text_size(px(13.));
         let historical = self.testing.historical.as_ref();
-        if self.testing.items.is_empty() && historical.is_none() && self.testing.output.is_empty() {
+        if self.testing.items.is_empty()
+            && historical.is_none()
+            && self.testing.output.is_empty()
+            && self.coverage.files.is_empty()
+        {
             return body
                 .px(px(16.))
                 .gap(px(12.))
@@ -93,6 +97,9 @@ impl Workbench {
                 .min_h_0(),
             )
         })
+        .when(!self.coverage.files.is_empty(), |body| {
+            body.child(self.coverage_view(cx))
+        })
         .when(!self.testing.output.is_empty(), |body| {
             body.child(
                 col()
@@ -122,6 +129,101 @@ impl Workbench {
                     ),
             )
         })
+    }
+
+    fn coverage_view(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        col()
+            .h(relative(0.30))
+            .min_h_0()
+            .border_t_1()
+            .border_color(rgb(colors.border))
+            .child(
+                row()
+                    .h(px(28.))
+                    .px(px(9.))
+                    .flex_shrink_0()
+                    .child(label("TEST COVERAGE"))
+                    .child(spacer())
+                    .child(tool(
+                        coverage::PREVIOUS,
+                        icons::ARROW_LEFT,
+                        "Previous Uncovered Line",
+                        cx,
+                    ))
+                    .child(tool(
+                        coverage::NEXT,
+                        icons::ARROW_RIGHT,
+                        "Next Uncovered Line",
+                        cx,
+                    ))
+                    .child(tool(
+                        coverage::CLOSE,
+                        icons::CLOSE,
+                        "Close Test Coverage",
+                        cx,
+                    )),
+            )
+            .when_some(self.coverage.message.clone(), |body, msg| {
+                body.child(
+                    div()
+                        .px(px(10.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(rgb(colors.dim))
+                        .child(msg),
+                )
+            })
+            .child(
+                uniform_list(
+                    "test-coverage",
+                    self.coverage.files.len(),
+                    cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                        range.map(|i| app.coverage_row(i, cx)).collect()
+                    }),
+                )
+                .flex_1()
+                .min_h_0(),
+            )
+    }
+
+    fn coverage_row(&self, ix: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let file = &self.coverage.files[ix].file;
+        let id = file.id.clone();
+        let title = format!(
+            "{} · {} of {} statements covered",
+            file.path.display(),
+            file.covered,
+            file.total
+        );
+        row()
+            .id(("test-coverage-file", ix))
+            .h(px(24.))
+            .w_full()
+            .px(px(10.))
+            .gap(px(6.))
+            .cursor_pointer()
+            .when(self.coverage.selected(&id), |row| {
+                row.bg(rgb(colors.selected))
+            })
+            .hover(move |s| s.bg(rgb(colors.hover)))
+            .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            .child(div().min_w_0().truncate().child(name(&file.path)))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(colors.dim))
+                    .truncate()
+                    .child(file.task.clone()),
+            )
+            .child(spacer())
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .child(format!("{}/{}", file.covered, file.total)),
+            )
+            .on_click(cx.listener(move |app, _, w, cx| app.open_coverage(&id, w, cx)))
     }
 
     fn test_row(&self, ix: usize, cx: &mut Context<Self>) -> Stateful<Div> {
