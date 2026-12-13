@@ -15,6 +15,8 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 use tempfile::NamedTempFile;
+mod moves;
+pub(in crate::workbench) use moves::Moves;
 
 const MAX_BYTES: usize = 256 * 1024;
 const PER_FILE: usize = 16;
@@ -35,6 +37,8 @@ pub(in crate::workbench) struct Entry {
     pub(super) time: i64,
     pub(super) event: Event,
     digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    moved: Option<moves::Origin>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -285,7 +289,9 @@ impl Store {
         Ok(true)
     }
 
-    fn validate(&self, path: &Path) -> Result<()> {
+    // Former paths can be below a moved directory that no longer exists.
+    // Check their names and workspace membership without following them.
+    fn validate_name(&self, path: &Path) -> Result<()> {
         let root = &self.project.folder(path).context("Outside workspace")?.path;
         ensure!(
             allowed(path.strip_prefix(root)?) && !self.project.is_root(path),
@@ -306,6 +312,11 @@ impl Store {
                 )),
             "Credential folders are excluded"
         );
+        Ok(())
+    }
+
+    fn validate(&self, path: &Path) -> Result<()> {
+        self.validate_name(path)?;
         let parent = path.parent().context("Missing parent")?;
         ensure!(
             workspace::canonicalize(parent)? == parent && parent.is_dir(),
@@ -323,15 +334,7 @@ impl Store {
         };
         let rows: Vec<Entry> = serde_json::from_str(&data.text)?;
         ensure!(
-            rows.len() <= MAX_ENTRIES
-                && rows.iter().all(|r| {
-                    r.digest.len() == 64
-                        && r.digest.bytes().all(|c| c.is_ascii_hexdigit())
-                        && self
-                            .project
-                            .folder(&r.path)
-                            .is_some_and(|f| r.path.strip_prefix(&f.path).is_ok_and(allowed))
-                }),
+            rows.len() <= MAX_ENTRIES && rows.iter().all(|row| row.valid_in(self)),
             "Invalid local history index"
         );
         Ok(rows)
@@ -346,8 +349,8 @@ impl Store {
         // version can occur more than once and share the same immutable blob.
         let mut removed = std::collections::HashSet::new();
         for entry in versions {
-            if removed.insert(&entry.digest) {
-                let blob = self.dir.join(&entry.digest);
+            if removed.insert(entry.blob()) {
+                let blob = self.dir.join(entry.blob());
                 if regular(&blob)?.is_some() {
                     fs::remove_file(blob)?;
                 }
@@ -368,7 +371,15 @@ impl Store {
         let mut pending = Vec::new();
         for &(event, data) in versions {
             let digest = digest(path, data);
-            let file = self.dir.join(&digest);
+            let duplicate = rows
+                .iter()
+                .find(|r| r.path == path)
+                .filter(|r| r.digest == digest);
+            if let Some(entry) = duplicate {
+                ensure!(entry.matches(data), "Corrupted local history entry");
+            }
+            let blob = duplicate.map_or(digest.as_str(), Entry::blob);
+            let file = self.dir.join(blob);
             if let Some(old) = read(&file, MAX_BYTES)? {
                 ensure!(old.text == data, "Corrupted local history");
             } else {
@@ -377,17 +388,13 @@ impl Store {
                 temp.persist_noclobber(&file)?;
                 // Until the index is published, roll back any new snapshots
                 // on error. A repaired blob is already owned by the old index.
-                if !previous.iter().any(|entry| entry.digest == digest) {
+                if !previous.iter().any(|entry| entry.blob() == blob) {
                     pending.push(tempfile::TempPath::try_from_path(file)?);
                 }
             }
             // Even a consecutive duplicate may be the only backup of the
             // file we are about to replace. Verify or repair its blob first.
-            if rows
-                .iter()
-                .find(|r| r.path == path)
-                .is_some_and(|r| r.digest == digest)
-            {
+            if duplicate.is_some() {
                 continue;
             }
             rows.insert(
@@ -397,6 +404,7 @@ impl Store {
                     time: jiff::Timestamp::now().as_millisecond(),
                     event,
                     digest,
+                    moved: None,
                 },
             );
         }
@@ -410,22 +418,27 @@ impl Store {
             *count <= PER_FILE
         });
         rows.truncate(MAX_ENTRIES);
-        let data = serde_json::to_vec(&rows)?;
-        ensure!(data.len() <= MAX_INDEX, "Local history index is full");
-        let mut file = NamedTempFile::new_in(&self.dir)?;
-        file.write_all(&data)?;
-        file.persist(self.dir.join("entries.json"))?;
+        self.write_index(&rows)?;
         for mut blob in pending {
             blob.disable_cleanup(true);
         }
         for old in previous {
-            if !rows.iter().any(|r| r.digest == old.digest) {
-                let file = self.dir.join(old.digest);
+            if !rows.iter().any(|r| r.blob() == old.blob()) {
+                let file = self.dir.join(old.blob());
                 if regular(&file)?.is_some() {
                     fs::remove_file(file)?;
                 }
             }
         }
+        Ok(())
+    }
+
+    fn write_index(&self, rows: &[Entry]) -> Result<()> {
+        let data = serde_json::to_vec(rows)?;
+        ensure!(data.len() <= MAX_INDEX, "Local history index is full");
+        let mut file = NamedTempFile::new_in(&self.dir)?;
+        file.write_all(&data)?;
+        file.persist(self.dir.join("entries.json"))?;
         Ok(())
     }
 
@@ -441,11 +454,15 @@ impl Store {
             self.list()?.contains(entry),
             "History entry expired. Choose another."
         );
-        let saved = read(&self.dir.join(&entry.digest), MAX_BYTES)?
+        self.snapshot(entry)
+    }
+
+    fn snapshot(&self, entry: &Entry) -> Result<String> {
+        let saved = read(&self.dir.join(entry.blob()), MAX_BYTES)?
             .context("Missing history entry")?
             .text;
         ensure!(
-            eligible(&saved) && digest(&entry.path, &saved) == entry.digest,
+            eligible(&saved) && entry.matches(&saved),
             "Corrupted local history entry"
         );
         Ok(saved)
@@ -481,7 +498,11 @@ impl Store {
         Ok((
             Review {
                 unchanged: current.is_some() && saved == before,
-                format: format!("{encoding}{eol} · {} bytes", saved.len()),
+                format: format!(
+                    "{encoding}{eol} · {} bytes{}",
+                    saved.len(),
+                    entry.former_label(&self.project)
+                ),
                 parent_id,
                 entry,
                 dir: self.dir.clone(),

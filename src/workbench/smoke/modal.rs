@@ -434,9 +434,9 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     && std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() =>
             {
                 assert!(detail.is_some_and(|d| {
-                    d.lines()
-                        .next()
-                        .is_some_and(|p| Path::new(p).ends_with("hello-world/notes.txt"))
+                    d.lines().next().is_some_and(|p| {
+                        Path::new(p).ends_with("hello-world/history-moved/history-renamed.txt")
+                    })
                 }));
                 buttons
                     .iter()

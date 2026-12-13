@@ -388,7 +388,12 @@ impl Workbench {
             Picker::LocalHistory(entries) => {
                 for (index, entry) in entries.iter().enumerate() {
                     let path = self.workspace.project.relative(&entry.path);
-                    add(index, &path.to_string_lossy(), &entry.description());
+                    let detail = format!(
+                        "{}{}",
+                        entry.description(),
+                        entry.former_label(&self.workspace.project)
+                    );
+                    add(index, &path.to_string_lossy(), &detail);
                 }
             }
             Picker::Recent => {

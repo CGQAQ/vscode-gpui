@@ -640,8 +640,14 @@ impl Workbench {
                 self.workspace.reveal(path);
                 path.clone()
             }
-            Kind::Rename { to, .. } => {
+            Kind::Rename { to, stamp } => {
+                let history = self.plan_history_moves(&[(path, to)]);
+                ensure!(
+                    document::Stamp::read(path) == Some(*stamp),
+                    "Source changed during rename"
+                );
                 let new = operations::rename(root, path, &name(to))?;
+                self.finish_history_moves(history);
                 self.remap_entry(path, Some(&new), w, cx);
                 for (change, _) in &mut staged {
                     if change.path.starts_with(path) {

@@ -420,9 +420,15 @@ User shortcuts can override native and extension bindings. Use a leading minus o
 
 Run **Local History: Find Entry to Restore...** and choose a file and time. Review the read-only comparison, then choose **Restore** or run **Local History: Restore Entry...** and confirm. Save or close dirty editors first. If the file changed since the comparison, review it again. You can recreate a deleted file if its original directory still exists.
 
-The window that owns a trusted workspace records eligible UTF-8 text on save and before individual Explorer deletions. History is enabled by default. Up to 16 versions per file and 128 per workspace are stored as plain text under the app’s local data directory. The limit for each file is 256 KiB. Hidden files, common sensitive filenames, linked files and binary data are skipped. These filters cannot recognize every secret. Renames, directory deletions and external edits are not tracked.
+The window that owns a trusted workspace records eligible UTF-8 text on save and before individual Explorer deletions. History is enabled by default. Up to 16 versions per file and 128 per workspace are stored as plain text under the app’s local data directory. The limit for each file is 256 KiB. Hidden files, common sensitive filenames, linked files and binary data are skipped. These filters cannot recognize every secret. Directory deletions and external edits do not create snapshots.
 
 Set `"workbench.localHistory.exclude": {"**/private/**": true}` to skip selected paths or lower `workbench.localHistory.maxFileSize` in KiB. Set `"workbench.localHistory.enabled": false` in user settings to stop recording. Existing entries remain until removed. **Local History: Delete All...** asks before deleting this workspace’s stored versions and still works when recording is off. Your working files and Git commits stay intact.
+
+### Find a file by a previous name
+
+After an Explorer rename, cut and paste or drag move, search Local History for either the old or current name. Review the previous paths before restoring at the new location. This includes indexed files inside a moved folder and moves between roots on the same volume. Existing history at the destination is preserved.
+
+History follows a file only when its contents match an indexed version and both locations are eligible. Disabled, excluded, stale or ambiguous entries stay under the former path. Each snapshot remembers up to 16 earlier names within the 1 MiB index limit. Copies, **Save As**, external renames and extension edits do not transfer a file’s history.
 
 ## Save automatically
 

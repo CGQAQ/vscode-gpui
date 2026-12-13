@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.318.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.319.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Follow earlier file versions across Explorer moves and renames. Check that copies start independently.
+**Next up** · Keep a dirty file editable in a separate window and verify save, close and return to the main window.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.318.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.319.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Local history** — Follow earlier file versions across Explorer moves and renames. Check that copies start independently.
-2. **Detached editors** — Keep a dirty file editable in a separate window and verify save, close and return to the main window.
-3. **Windows packaging** — Verify staged runtimes and prepare a portable Windows bundle.
+1. **Detached editors** — Keep a dirty file editable in a separate window and verify save, close and return to the main window.
+2. **Windows packaging** — Verify staged runtimes and prepare a portable Windows bundle.
+3. **Protocol tests** — Exercise the remaining workbench methods over RPC. Separate direct contract checks from extension-driven calls.
 
 ## Recent milestones
 
+- [x] **0.319** · [Follow file history](README.md#restore-local-file-history) across Explorer renames and moves, search by previous names and restore earlier versions at the new location.
 - [x] **0.318** · [Restore a cached extension version](README.md#restore-an-extension-offline) without a registry request. Check installed dependencies, signature evidence, checksums and the active profile before switching.
 - [x] **0.317** · [Switch extension profiles](README.md#share-an-extension-profile) across trusted workspaces. Check the exact packages again when a shared profile changes.
 - [x] **0.316** · [Update multiple extensions](README.md#update-all-extensions) after a single package review. Verify the complete selection before switching versions and recover if a replacement fails.
@@ -161,7 +162,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Languages](src/workbench/syntax_tokens.rs) | Broaden theme selector support and handle injections targeting built-in languages without a contributed grammar. Verify on Windows. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Broaden browser-worker compatibility. Verify profile switches, grouped updates and offline restores on Windows. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
-| [Launch and recovery](src/main.rs) | Window routing and broader history across renames and bulk edits. Verify CLI merge on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
+| [Launch and recovery](src/main.rs) | Window routing and history across external renames and bulk edits. Verify CLI merge and Explorer history on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
 For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. Windows verification remains open.
 

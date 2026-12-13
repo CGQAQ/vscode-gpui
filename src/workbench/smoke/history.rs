@@ -21,6 +21,32 @@ pub(super) async fn exercise(
         .unwrap();
     assert_eq!(fs::read_to_string(file).unwrap(), "second version\n");
 
+    let original_name = name(file);
+    let renamed = file.with_file_name("history-renamed.txt");
+    let folder = file.with_file_name("history-moved");
+    fs::create_dir(&folder).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.exercise_rename(file.to_owned(), "history-renamed.txt", w, cx);
+            assert_eq!(app.active_path(), Some(renamed.as_path()));
+        })
+        .unwrap();
+    for confirm in [false, true] {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.drop_into(std::slice::from_ref(&renamed), &folder, w, cx);
+                assert!(matches!(app.picker, Some(Picker::Transfer(_))));
+                assert!(app.choices[0].title.starts_with("Move "));
+            })
+            .unwrap();
+        key(cx, if confirm { "enter" } else { "escape" });
+        assert_eq!(renamed.exists(), !confirm);
+    }
+    assert!(!file.exists());
+    let moved = folder.join("history-renamed.txt");
+    let file = moved.as_path();
+    assert_eq!(fs::read_to_string(file).unwrap(), "second version\n");
+
     let command = |cx: &mut gpui::AsyncApp, id| {
         view.downgrade()
             .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
@@ -39,7 +65,10 @@ pub(super) async fn exercise(
             Some(Picker::LocalHistory(_))
         ) && app.choices.len()
             == 2
-            && app.choices[1].detail.contains("Before save"));
+            && app.choices[1].detail.contains("Before save")
+            && app.choices[1].detail.contains(&original_name)
+            && app.choices[1].detail.contains("history-renamed.txt")
+            && app.choices[1].title.contains("history-moved"));
         if !deleted {
             key(cx, "down");
         }
@@ -82,6 +111,6 @@ pub(super) async fn exercise(
         .iter()
         .any(|s| s.starts_with("No local history yet.")));
     println!(
-        "Verified local history review, edited and deleted file recovery and confirmed history removal."
+        "Verified local history across rename and move, canceled move, edited and deleted file recovery and confirmed history removal."
     );
 }

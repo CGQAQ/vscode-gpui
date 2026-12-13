@@ -1,4 +1,4 @@
-//! Native, opt-out history for text saves and individual Explorer deletions.
+//! Native, opt-out history for text saves, Explorer moves and individual deletions.
 //! Keep both sides of a comparison private until the user commits a restore.
 mod store;
 use super::*;
@@ -177,11 +177,45 @@ impl Workbench {
         }
     }
 
+    pub(super) fn plan_history_moves(
+        &self,
+        pairs: &[(&Path, &Path)],
+    ) -> Result<Option<store::Moves>> {
+        let Ok(store) = self.history_store() else {
+            return Ok(None);
+        };
+        store.plan_moves(pairs, |path| self.history_enabled(path))
+    }
+
+    pub(super) fn finish_history_moves(&mut self, plan: Result<Option<store::Moves>>) {
+        let result = plan.and_then(|plan| {
+            let Some(plan) = plan else { return Ok(0) };
+            let mut policy = std::collections::HashMap::new();
+            self.history_store()?.finish_moves(plan, |path, size| {
+                *policy
+                    .entry(path.to_owned())
+                    .or_insert_with(|| self.history_enabled(path))
+                    && self.history_size_allowed(path, size)
+            })
+        });
+        match result {
+            Ok(0) => {}
+            Ok(count) => self.log(format!(
+                "Local history left {count} versions under their former names. Check the previous paths."
+            )),
+            Err(err) => self.log(format!("Could not move local history. {err}")),
+        }
+    }
+
+    fn history_visible(&self, entry: &Entry) -> bool {
+        entry.locations().all(|p| self.history_enabled(p))
+    }
+
     pub(super) fn find_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         match self.history_store().and_then(|store| store.list()) {
             Err(err) => self.message("warn", err.to_string(), cx),
             Ok(mut entries) => {
-                entries.retain(|e| self.history_enabled(&e.path));
+                entries.retain(|e| self.history_visible(e));
                 if entries.is_empty() {
                     return self.message(
                         "info",
@@ -195,7 +229,7 @@ impl Workbench {
     }
 
     pub(super) fn preview_history(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.history_enabled(&entry.path) {
+        if !self.history_visible(&entry) {
             return;
         }
         let store = match self.history_store() {
@@ -228,7 +262,7 @@ impl Workbench {
                     }
                 };
                 let file = &review.entry.path;
-                if !app.history_enabled(file) || !current.contains(&review) {
+                if !app.history_visible(&review.entry) || !current.contains(&review) {
                     return;
                 }
                 // Neither URI resolves through the file service or exposes history
@@ -262,10 +296,11 @@ impl Workbench {
         editor.history.clone()
     }
 
-    fn restore_ready(&self, path: &Path, cx: &gpui::App) -> Result<Store> {
+    fn restore_ready(&self, entry: &Entry, cx: &gpui::App) -> Result<Store> {
+        let path = &entry.path;
         let store = self.history_store()?;
         ensure!(
-            self.history_enabled(path),
+            self.history_visible(entry),
             "Local history is disabled for this file."
         );
         ensure!(
@@ -307,17 +342,25 @@ impl Workbench {
         let Some(review) = self.history_review(version) else {
             return self.message("info", "Select a local history comparison first.", cx);
         };
+        let path = &review.entry.path;
+        match self.restore_ready(&review.entry, cx) {
+            Err(err) => return self.message("warn", err.to_string(), cx),
+            Ok(store) if !store.contains(&review) => {
+                return self.message(
+                    "warn",
+                    "History entry moved or expired. Review it again.",
+                    cx,
+                );
+            }
+            Ok(_) => {}
+        }
         if review.unchanged {
             return self.message("info", "This entry already matches the file on disk.", cx);
-        }
-        let path = &review.entry.path;
-        if let Err(err) = self.restore_ready(path, cx) {
-            return self.message("warn", err.to_string(), cx);
         }
         let action = if review.exists() {
             "Replace the current file. Its previous contents will be kept in local history."
         } else {
-            "Recreate the deleted file at its original location."
+            "Recreate the deleted file at the path shown above."
         };
         let detail = format!(
             "{}\n{} · {}\n{action}",
@@ -361,7 +404,7 @@ impl Workbench {
             self.history_size_allowed(path, review.current_size()),
             "The current file exceeds your local history limit. Increase the limit before restoring."
         );
-        let saved = self.restore_ready(path, cx)?.restore(review)?;
+        let saved = self.restore_ready(&review.entry, cx)?.restore(review)?;
         self.workspace.refresh();
         self.workspace.reveal(path);
         if let Some(ix) = self.index(path) {

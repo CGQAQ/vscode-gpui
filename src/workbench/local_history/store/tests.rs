@@ -280,3 +280,263 @@ fn deletion_recovery_rechecks_parent_identity_even_when_still_missing() -> Resul
     assert!(!dest.exists());
     Ok(())
 }
+
+fn follow(store: &Store, from: &Path, to: &Path) -> Result<usize> {
+    let plan = store.plan_moves(&[(from, to)], |_| true)?.unwrap();
+    fs::rename(from, to)?;
+    store.finish_moves(plan, |_, _| true)
+}
+
+#[test]
+fn rename_and_folder_move_keep_private_blobs_original_names_and_exact_restore() -> Result<()> {
+    let (_temp, store, source) = fixture()?;
+    let original = "\u{feff}one\r\nλ\n";
+    fs::write(&source, "two")?;
+    store.record(
+        &source,
+        &[(Event::BeforeSave, original), (Event::Saved, "two")],
+    )?;
+    let old = store.list()?;
+    let (stale, _, _) = store.review(old[1].clone())?;
+    let folder = source.with_file_name("before");
+    fs::create_dir(&folder)?;
+    let renamed = folder.join("second.txt");
+    assert_eq!(follow(&store, &source, &renamed)?, 0);
+    assert!(!store.contains(&stale));
+    assert!(store.restore(&stale).is_err());
+    assert!(!source.exists());
+    let moved = folder.with_file_name("after");
+    assert_eq!(follow(&store, &folder, &moved)?, 0);
+    let target = moved.join("second.txt");
+    let entries = store.list()?;
+    assert_eq!(entries.len(), 2);
+    for (entry, prior) in entries.iter().zip(old.iter()) {
+        assert_eq!(entry.path, target);
+        assert_eq!(entry.time, prior.time);
+        assert_eq!(entry.event, prior.event);
+        assert_eq!(entry.blob(), prior.blob());
+        assert_eq!(
+            entry.locations().collect::<Vec<_>>(),
+            [&target, &source, &renamed]
+        );
+    }
+    let (review, before, saved) = store.review(entries[1].clone())?;
+    assert_eq!(before, "two");
+    assert_eq!(saved, original);
+    assert!(review.format.contains("untracked notes.txt"));
+    assert!(review.format.contains("second.txt"));
+    assert!(
+        !review
+            .format
+            .contains(&store.project.folders[0].path.display().to_string())
+    );
+    store.restore(&review)?;
+    assert_eq!(fs::read_to_string(&target)?, original);
+    assert_eq!(store.list()?.len(), 2);
+    assert_eq!(fs::read_dir(&store.dir)?.count(), 3);
+    assert!(!folder.exists() && !source.exists());
+    store.clear(&store, &entries)?;
+    assert_eq!(fs::read_dir(&store.dir)?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn multi_root_history_respects_collisions_copies_and_cancellation() -> Result<()> {
+    use workspace::transfer::{Action, Selection};
+    let (_temp, mut store, source) = fixture()?;
+    let first = source.parent().unwrap();
+    let second = first.with_file_name("second");
+    fs::create_dir(&second)?;
+    store.project = Project::open(vec![first.to_owned(), second.clone()])?;
+    fs::write(&source, "source")?;
+    store.record(&source, &[(Event::Saved, "source")])?;
+    let paths = std::slice::from_ref(&source);
+    let copy =
+        Selection::capture(&store.project, Action::Copy, paths)?.plan(&store.project, &second)?;
+    let copied = copy.entries[0].to.clone();
+    let prior = store.list()?;
+    let canceled = store.plan_moves(&[(&source, &copied)], |_| true)?;
+    drop(canceled);
+    assert_eq!(store.list()?, prior);
+    let staged = copy.stage(&std::sync::atomic::AtomicBool::new(false))?;
+    copy.commit(&store.project, Some(staged))?;
+    assert_eq!(store.list()?, prior);
+    assert!(store.plan_moves(&[(&source, &copied)], |_| true)?.is_none());
+    let plan =
+        Selection::capture(&store.project, Action::Move, paths)?.plan(&store.project, &second)?;
+    let target = &plan.entries[0].to;
+    assert!(plan.entries[0].conflict);
+    assert_ne!(target, &copied);
+    store.record(target, &[(Event::Deleted, "previous occupant")])?;
+    let history = store.plan_moves(&[(&source, target)], |_| true)?.unwrap();
+    plan.commit(&store.project, None)?;
+    assert_eq!(store.finish_moves(history, |_, _| true)?, 0);
+    let entries = store.list()?;
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().all(|e| &e.path == target));
+    assert_eq!(store.selected(&entries[0])?, "previous occupant");
+    assert_eq!(store.selected(&entries[1])?, "source");
+    assert!(
+        entries[1]
+            .former_label(&store.project)
+            .contains("workspace")
+    );
+    assert_eq!(fs::read_to_string(&copied)?, "source");
+    assert_eq!(fs::read_to_string(target)?, "source");
+    Ok(())
+}
+
+#[test]
+fn stale_plans_unrelated_bytes_and_changed_exclusions_leave_original_entries() -> Result<()> {
+    let (_temp, store, source) = fixture()?;
+    let dest = source.with_file_name("new.txt");
+    fs::write(&source, "same")?;
+    store.record(&source, &[(Event::Saved, "same")])?;
+    let prepare =
+        || -> Result<Moves> { Ok(store.plan_moves(&[(&source, &dest)], |_| true)?.unwrap()) };
+    assert!(
+        store
+            .plan_moves(&[(&source, &dest)], |p| p != dest)?
+            .is_none()
+    );
+    assert!(
+        store
+            .plan_moves(&[(&source, &source.with_file_name(".env"))], |_| true)?
+            .is_none()
+    );
+    let plan = prepare()?;
+    store.record(&source.with_file_name("other"), &[(Event::Saved, "other")])?;
+    let entries = store.list()?;
+    fs::rename(&source, &dest)?;
+    assert!(store.finish_moves(plan, |_, _| true).is_err());
+    fs::rename(&dest, &source)?;
+    let plan = prepare()?;
+    fs::rename(&source, &dest)?;
+    assert_eq!(store.finish_moves(plan, |p, _| p != source)?, 1);
+    fs::rename(&dest, &source)?;
+    let plan = prepare()?;
+    fs::copy(&source, &dest)?;
+    assert_eq!(store.finish_moves(plan, |_, _| true)?, 1);
+    fs::remove_file(&dest)?;
+    fs::write(&source, "external")?;
+    assert_eq!(follow(&store, &source, &dest)?, 1);
+    assert_eq!(fs::read_to_string(&dest)?, "external");
+    assert_eq!(store.list()?, entries);
+    Ok(())
+}
+
+#[test]
+fn missing_versions_stay_put_and_retargeted_backups_must_be_valid() -> Result<()> {
+    let (_temp, store, source) = fixture()?;
+    let dest = source.with_file_name("new.txt");
+    fs::write(&source, "live")?;
+    store.record(
+        &source,
+        &[
+            (Event::Saved, "lost"),
+            (Event::Saved, "old"),
+            (Event::Saved, "live"),
+        ],
+    )?;
+    let before = store.list()?;
+    fs::remove_file(store.dir.join(before[2].blob()))?;
+    assert_eq!(follow(&store, &source, &dest)?, 1);
+    let rows = store.list()?;
+    assert_eq!(rows[2], before[2]);
+    let (review, _, _) = store.review(rows[1].clone())?;
+    let backup = store.dir.join(rows[0].blob());
+    fs::write(&backup, "corrupted")?;
+    assert!(store.restore(&review).is_err());
+    assert_eq!(fs::read_to_string(&dest)?, "live");
+    fs::remove_file(&backup)?;
+    store.restore(&review)?;
+    assert_eq!(fs::read_to_string(&dest)?, "old");
+    assert_eq!(store.selected(&rows[0])?, "live");
+    Ok(())
+}
+
+#[test]
+fn origin_metadata_and_restore_target_are_independently_validated() -> Result<()> {
+    let (_temp, store, source) = fixture()?;
+    let dest = source.with_file_name("new.txt");
+    fs::write(&source, "old")?;
+    store.record(&source, &[(Event::Saved, "old")])?;
+    assert_eq!(follow(&store, &source, &dest)?, 0);
+    let mut raw = serde_json::to_value(store.list()?)?;
+    let index = store.dir.join("entries.json");
+    raw[0]["path"] = serde_json::json!(source.with_file_name("other.txt"));
+    fs::write(&index, serde_json::to_vec(&raw)?)?;
+    assert!(store.review(store.list()?.remove(0)).is_err());
+    raw[0]["path"] = serde_json::json!(dest);
+    raw[0]["moved"]["paths"] = serde_json::json!([]);
+    fs::write(&index, serde_json::to_vec(&raw)?)?;
+    assert!(store.list().is_err());
+    raw[0]["moved"]["paths"] = serde_json::json!([source.with_file_name(".env")]);
+    fs::write(&index, serde_json::to_vec(&raw)?)?;
+    assert!(store.list().is_err());
+    raw[0]["moved"]["paths"] = serde_json::json!([source]);
+    raw[0]["moved"]["blob"] = serde_json::json!("../escape");
+    fs::write(&index, serde_json::to_vec(&raw)?)?;
+    assert!(store.list().is_err());
+    assert_eq!(fs::read_to_string(&dest)?, "old");
+    Ok(())
+}
+
+#[test]
+fn pruning_a_reused_old_name_keeps_snapshots_shared_by_moved_versions() -> Result<()> {
+    let (_temp, store, source) = fixture()?;
+    let dest = source.with_file_name("moved.txt");
+    fs::write(&source, "same")?;
+    store.record(&source, &[(Event::Saved, "same")])?;
+    assert_eq!(follow(&store, &source, &dest)?, 0);
+    let moved = store.list()?.remove(0);
+    fs::write(&source, "same")?;
+    store.record(&source, &[(Event::Saved, "same")])?;
+    assert_eq!(store.list()?[0].blob(), moved.blob());
+    for n in 0..PER_FILE {
+        store.record(&source, &[(Event::Saved, &n.to_string())])?;
+    }
+    assert_eq!(store.selected(&moved)?, "same");
+    assert_eq!(store.list()?.len(), PER_FILE + 1);
+    store.clear(&store, &store.list()?)?;
+    assert_eq!(fs::read_dir(store.dir)?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn full_destination_does_not_evict_either_files_prior_versions() -> Result<()> {
+    let (_temp, store, source) = fixture()?;
+    let dest = source.with_file_name("moved.txt");
+    fs::write(&source, "live")?;
+    for n in 0..PER_FILE {
+        store.record(&dest, &[(Event::Saved, &n.to_string())])?;
+    }
+    store.record(&source, &[(Event::Saved, "live")])?;
+    let old = store.list()?;
+    assert_eq!(follow(&store, &source, &dest)?, 1);
+    assert_eq!(store.list()?, old);
+    assert_eq!(fs::read_to_string(dest)?, "live");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_source_or_replacement_destination_cannot_redirect_history() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let (_temp, store, source) = fixture()?;
+    let dest = source.with_file_name("dest");
+    let other = source.with_file_name("other");
+    fs::write(&source, "data")?;
+    store.record(&source, &[(Event::Saved, "data")])?;
+    let entries = store.list()?;
+    fs::hard_link(&source, &other)?;
+    assert!(store.plan_moves(&[(&source, &dest)], |_| true)?.is_none());
+    fs::remove_file(&other)?;
+    let plan = store.plan_moves(&[(&source, &dest)], |_| true)?.unwrap();
+    fs::rename(&source, &other)?;
+    symlink(&other, &dest)?;
+    assert_eq!(store.finish_moves(plan, |_, _| true)?, 1);
+    assert_eq!(store.list()?, entries);
+    assert_eq!(fs::read_to_string(other)?, "data");
+    Ok(())
+}

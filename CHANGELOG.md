@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.319.0
+
+Keep eligible local history entries when Explorer renames or moves a file or folder. Search earlier names and restore at the current path without transferring history on copies.
+
 ## 0.318.0
 
 Restore a previously replaced extension from a bounded local cache. Verify archive contents and installed dependencies, handle cancellation and reject changed selections without contacting the registry.

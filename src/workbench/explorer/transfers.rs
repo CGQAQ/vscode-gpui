@@ -256,12 +256,23 @@ impl Workbench {
         let mut edits = self
             .stage_changes(changes, None, cx)
             .context("A document changed. File operation canceled.")?;
+        let history = if plan.action == Action::Move {
+            let pairs = plan
+                .entries
+                .iter()
+                .map(|entry| (entry.from(), entry.to.as_path()))
+                .collect::<Vec<_>>();
+            self.plan_history_moves(&pairs)
+        } else {
+            Ok(None)
+        };
         if let Err(error) = plan.commit(&self.workspace.project, copies) {
             self.workspace.refresh();
             self.refresh_git(cx);
             return Err(error);
         }
         if plan.action == Action::Move {
+            self.finish_history_moves(history);
             for item in &plan.entries {
                 if item.folder() {
                     self.workspace.remap_expansion(item.from(), Some(&item.to));
