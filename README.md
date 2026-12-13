@@ -393,6 +393,8 @@ Press **⌥⌘[** to fold and **⌥⌘]** to unfold on macOS, or **Ctrl+Shift+[*
 
 Use **Go → Show Call Hierarchy** (⌃⇧H) or **Show Type Hierarchy** on a symbol. Choose a direction, then use **↑** and **↓** to select a symbol. **→** explores that symbol and **←** goes back. **Enter** opens its source and leaves the hierarchy available in the Activity Bar. **Escape** closes the hierarchy while it has focus. Use **Start Linked Editing** in the editor context menu to edit matching ranges together. Set `"editor.formatOnType": true` for matching providers to format on typed trigger characters.
 
+Press **F2** on a symbol to enter a new name. If an extension offers name suggestions, choose **Suggest Names** or press **Control+Space**. Some extensions also suggest names automatically. Click a name or use **↑** and **↓** followed by **Enter**. Typing returns to your own name. **Stop** cancels generation and **Escape** closes Rename Symbol.
+
 Language commands require a loaded extension that provides the feature for the current file. Use **Go** for declarations and type definitions. Filter multiple targets by file name or position. A rename or quick fix that changes several files leaves each changed tab open for review. For extension edits that insert snippets, type in a highlighted field to change its linked occurrences and press **Tab** to advance. Save individually with **⌘S** or use **Save All** with **⌥⌘S**.
 
 Extensions can create, move and delete files alongside text edits. File operations take effect on disk. Text edits stay in their tabs until saved. A rename keeps your unsaved changes. Review deletion and replacement requests in **Confirm Workspace Edit**. Canceling any request leaves the batch unapplied.

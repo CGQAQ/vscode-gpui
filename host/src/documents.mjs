@@ -487,11 +487,11 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
     return (await request({ type: 'workspaceEdit', changes })).ok;
   }
 
-  const { language, services, unregister, hierarchies, api, runApi, actionProviders, apiQueries } = createLanguage({
-    ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit,
+  const { language, services, unregister, hierarchies, renameSuggestions, api, runApi, actionProviders, apiQueries } = createLanguage({
+    ...context, request, execute, open, virtual, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections,
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
-  queries.push(apiQueries, transfers);
+  queries.push(apiQueries, transfers, renameSuggestions);
   const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting });
 
   return {
@@ -517,7 +517,7 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
     documentColors,
     semanticTokens,
     folding, codeLenses,
-    selectionRanges, inlayHints, documentHighlights, documentLinks, insertSnippet, language, hierarchies, api, runApi,
+    selectionRanges, inlayHints, documentHighlights, documentLinks, insertSnippet, language, hierarchies, renameSuggestions, api, runApi,
     cancelQueries() {
       saves.shutdown();
       for (const query of queries) query.cancel();

@@ -1,7 +1,8 @@
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { Range } from 'vs/editor/common/core/range.js';
-import { createProviderCommands, prepareLocation } from './provider-commands.mjs';
+import { createRenameSuggestions } from './rename-suggestions.mjs';
+import { createProviderCommands } from './provider-commands.mjs';
 import { createHierarchies } from './hierarchies.mjs';
 import { createEditorProviders } from './editor-providers.mjs';
 
@@ -34,7 +35,7 @@ const providerCommands = new Map([
 
 export function createLanguage({
   ext, docs, activate, send, request, execute, open, virtual, applyEdits, providers, background,
-  workspaceSymbols, formatting, active, configuration, edit,
+  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections,
 }) {
   const api = new Map(providerCommands);
   for (const name of ['Hover', 'Definition', 'Declaration', 'TypeDefinition', 'Implementation', 'Reference']) {
@@ -58,6 +59,9 @@ export function createLanguage({
     return (handle, selector) => { registry.set(handle, selector); };
   };
   const rename = register('renameSymbol');
+  const renameSuggestions = createRenameSuggestions({
+    features, providers, prepareRename, renameEdits, applyEdits, request, send,
+  });
   const action = register('codeAction');
   const services = {
     ...hierarchies.services,
@@ -69,6 +73,7 @@ export function createLanguage({
     $registerTypeDefinitionSupport: register('typeDefinition'),
     $registerImplementationSupport: register('implementation'),
     $registerReferenceSupport: register('references'),
+    $registerNewSymbolNamesProvider: renameSuggestions.register,
     $registerRenameSupport(handle, selector, canPrepare) {
       rename(handle, selector);
       if (canPrepare) prepareRename.add(handle);
@@ -147,20 +152,6 @@ export function createLanguage({
     return apiQueries.execute(feature, args, id.endsWith('_recursive'));
   }
 
-  async function renameSymbol(handles, uri, pos, current, versions, doc) {
-    const location = await prepareLocation(features, prepareRename, handles, uri, pos, doc, none);
-    if (!current()) return;
-    if (!handles.length || location.rejectReason) {
-      return send({ type: 'message', level: 'info', text: location.rejectReason || 'Cannot rename this symbol.' });
-    }
-    const initialValue = location.text;
-    handles = handles.slice(location.index);
-    const { ok, value } = await request({ type: 'pick', title: 'Rename Symbol', placeholder: 'New name', initialValue });
-    if (!ok || !value?.trim() || value === initialValue || !current()) return;
-    const result = await renameEdits(handles, uri, pos, value);
-    if (current() && !await applyEdits(result.edits, versions)) throw new Error('Could not apply this rename. Check for changes or unsupported edits.');
-  }
-
   async function codeActions(handles, uri, range, current, versions) {
     const lists = new Map();
     try {
@@ -201,7 +192,15 @@ export function createLanguage({
   async function language({ feature, id, path, version, position, anchor = position, character }) {
     if (feature === 'formatOnType') return editorProviders.typed(path, version, position, character);
     const doc = docs.get(path);
-    const current = () => active() === path && docs.get(path)?.version === version;
+    // Capture the selection before activation. An extension may take time to
+    // start, and the same document version can outlive many caret positions.
+    const before = feature === 'renameSymbol' && doc ? selections(doc) : undefined;
+    const current = () => {
+      const next = docs.get(path);
+      return active() === path && next && next.version === version && (!before ||
+        (next.model === doc.model && next.languageId === doc.languageId && next.text === doc.text &&
+          sameSelections(before, selections(next))));
+    };
     const reply = { type: 'lookup', id, feature, path, version };
     const lookup = feature !== 'renameSymbol' && feature !== 'codeAction';
     if (id != null) {
@@ -219,7 +218,7 @@ export function createLanguage({
       const pos = asPosition(position);
       if (!lookup) {
         const versions = new Map([...docs].map(([path, d]) => [path, d.version]));
-        if (feature === 'renameSymbol') return renameSymbol(handles, uri, pos, current, versions, doc);
+        if (feature === 'renameSymbol') return renameSuggestions.run(handles, uri, pos, current, versions, doc);
         return codeActions(handles, uri, Range.fromPositions(asPosition(anchor), pos), current, versions);
       }
       const results = await query(feature, handles, uri, pos, token);
@@ -245,5 +244,5 @@ export function createLanguage({
       if (lookup && (id != null || current())) send(reply);
     }
   }
-  return { services, unregister, hierarchies, language, api, runApi, actionProviders, apiQueries };
+  return { services, unregister, hierarchies, renameSuggestions, language, api, runApi, actionProviders, apiQueries };
 }

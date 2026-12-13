@@ -1068,6 +1068,13 @@ impl Workbench {
     }
 
     fn command(&mut self, cmd: &Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        // A bound Ctrl+Space dispatches the action before key capture.
+        if cmd.0 == "complete"
+            && let Some(session) = self.rename_session()
+        {
+            self.request_rename_suggestions(session, false, cx);
+            return;
+        }
         if self.editor_switch_command(cmd.0, window, cx) {
             return;
         }

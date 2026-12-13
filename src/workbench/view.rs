@@ -2395,6 +2395,28 @@ impl Workbench {
                     .min_w_0()
                     .child(title.clone().unwrap_or_default()),
             );
+            if let Some(session) = input.options.rename_session {
+                let busy = input.options.busy;
+                header = header.child(
+                    button_base(
+                        "rename-suggestions",
+                        if busy { "Stop" } else { "Suggest Names" },
+                        cx,
+                    )
+                    .tooltip(move |w, cx| {
+                        Tooltip::new(if busy {
+                            "Stop generating names"
+                        } else {
+                            "Request new names (Ctrl+Space)"
+                        })
+                        .build(w, cx)
+                    })
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.request_rename_suggestions(session, busy, cx);
+                        w.focus(&app.query.focus_handle(cx), cx);
+                    })),
+                );
+            }
             if input.options.busy {
                 header = header.child(
                     div()
@@ -2471,6 +2493,8 @@ impl Workbench {
                             .map(|ix| {
                                 let choice = &this.choices[ix];
                                 let active = ix == this.selected;
+                                let rename =
+                                    this.rename_session().map(|id| (id, choice.title.clone()));
                                 let item = match &this.picker {
                                     Some(Picker::Extension {
                                         items: Some(items), ..
@@ -2588,7 +2612,15 @@ impl Workbench {
                                         s
                                     })
                                     .on_click(cx.listener(move |this, _, w, cx| {
-                                        if this.live_input() != live {
+                                        if this.live_input() != live
+                                            || rename.as_ref().is_some_and(|(id, name)| {
+                                                this.rename_session() != Some(*id)
+                                                    || this
+                                                        .choices
+                                                        .get(ix)
+                                                        .is_none_or(|row| row.title != *name)
+                                            })
+                                        {
                                             return;
                                         }
                                         if !this.toggle_choice(ix, w, cx) {

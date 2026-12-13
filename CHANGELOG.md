@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.168.0
+
+Display extension-suggested names during F2 rename with automatic and manual requests, keyboard and mouse selection, cancellation and stale-result checks.
+
 ## 0.167.0
 
 Show extension-provided notebook cell status items with left and right alignment, tooltips, refresh events, viewport tracking and commands.

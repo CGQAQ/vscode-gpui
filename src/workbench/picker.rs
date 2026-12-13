@@ -232,9 +232,32 @@ impl Workbench {
 
     pub(super) fn filter(&mut self, cx: &mut Context<Self>) {
         let Some(picker) = &self.picker else { return };
-        if matches!(picker, Picker::Extension { items: None, .. }) {
+        if let Picker::Extension {
+            items: None, input, ..
+        } = picker
+        {
             self.choices.clear();
-            self.selected = 0;
+            if input.options.rename_session.is_some() {
+                let value = self.query.read(cx).value();
+                for (index, candidate) in input.rename_names.iter().enumerate() {
+                    if candidate.name != value.as_ref() {
+                        self.choices.push(Choice {
+                            glyph: None,
+                            index,
+                            title: candidate.name.clone(),
+                            detail: if candidate.ai {
+                                "AI generated".into()
+                            } else {
+                                String::new()
+                            },
+                            score: 0,
+                        });
+                    }
+                }
+                self.choice_scroll.scroll_to_item(0, ScrollStrategy::Top);
+            }
+            // The input owns Enter until the user navigates to a suggestion.
+            self.selected = self.choices.len();
             cx.notify();
             return;
         }
@@ -711,10 +734,17 @@ impl Workbench {
                 request_id,
                 items,
                 checked,
+                input,
                 ..
             } => {
                 self.clear_masked_input(window, cx);
-                if let Some(checked) = checked {
+                if input.options.rename_session.is_some() {
+                    let name = self
+                        .choices
+                        .get(ix)
+                        .map_or(query.as_ref(), |row| row.title.as_str());
+                    self.reply(request_id, true, json!(name));
+                } else if let Some(checked) = checked {
                     // An accepted empty list is different from dismissing the picker.
                     self.reply(request_id, true, json!(checked));
                 } else if items.is_none() {
@@ -750,6 +780,12 @@ impl Workbench {
             match key {
                 "escape" => self.dismiss(window, cx),
                 "enter" => self.choose(self.selected, window, cx),
+                "space" if event.keystroke.modifiers.control => {
+                    let Some(session) = self.rename_session() else {
+                        return;
+                    };
+                    self.request_rename_suggestions(session, false, cx);
+                }
                 "space"
                     if event.keystroke.modifiers == Default::default()
                         && self.toggle_choice(self.selected, window, cx) => {}

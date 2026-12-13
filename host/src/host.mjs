@@ -420,6 +420,7 @@ const events = {
   cancelSave: docs.saves.cancel,
   hierarchy(event) { dispatch(docs.hierarchies.browse(event)); },
   language(event) { dispatch(docs.language(event)); },
+  renameSuggestions(event) { dispatch(docs.renameSuggestions.invoke(event)); },
   debug(event) { dispatch(debug.action(event)); },
   workspaceSymbols(event) { dispatch(docs.workspaceSymbols.request(event)); },
   resolveWorkspaceSymbol(event) { dispatch(docs.workspaceSymbols.resolve(event)); },

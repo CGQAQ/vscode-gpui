@@ -413,9 +413,16 @@ pub struct LiveInput {
     pub opening: bool,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct RenameName {
+    pub name: String,
+    pub ai: bool,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PickOptions {
+    pub rename_session: Option<u64>,
     pub prompt: Option<String>,
     pub selection: Option<[usize; 2]>,
     pub password: bool,
@@ -846,6 +853,11 @@ pub enum Event {
         can_pick_many: bool,
         #[serde(default)]
         options: Box<PickOptions>,
+    },
+    RenameSuggestions {
+        session: u64,
+        revision: u64,
+        names: Vec<RenameName>,
     },
     InputValidated {
         id: u64,

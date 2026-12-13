@@ -6,6 +6,8 @@ use super::*;
 pub(super) struct State {
     pub options: host::PickOptions,
     pub validation: Option<host::InputValidation>,
+    pub rename_names: Vec<host::RenameName>,
+    rename_value: String,
     revision: u64,
     pending: bool,
     accept: bool,
@@ -59,11 +61,16 @@ impl Workbench {
 
     pub(super) fn open_extension_input(
         &mut self,
-        picker: Picker,
+        mut picker: Picker,
         value: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Picker::Extension { input, .. } = &mut picker
+            && input.options.rename_session.is_some()
+        {
+            input.rename_value = value.clone().unwrap_or_default();
+        }
         let options = &picker.input().unwrap().options;
         let range = options.selection;
         let select_default =
@@ -170,6 +177,16 @@ impl Workbench {
         let Some(Picker::Extension { input, .. }) = &mut self.picker else {
             return;
         };
+        if let Some(session) = input.options.rename_session {
+            let value = self.query.read(cx).value();
+            if input.rename_value != value.as_ref() {
+                input.rename_value = value.to_string();
+                if input.options.busy {
+                    self.request_rename_suggestions(session, true, cx);
+                }
+            }
+            return;
+        }
         let Some(id) = input.options.validator else {
             return;
         };
@@ -188,6 +205,63 @@ impl Workbench {
                 }
             });
         }));
+    }
+
+    pub(super) fn rename_session(&self) -> Option<u64> {
+        self.picker.as_ref()?.input()?.options.rename_session
+    }
+
+    pub(super) fn request_rename_suggestions(
+        &mut self,
+        session: u64,
+        cancel: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Picker::Extension { input, .. }) = &mut self.picker else {
+            return;
+        };
+        if input.options.rename_session != Some(session) {
+            return;
+        }
+        input.revision += 1;
+        input.options.busy = !cancel;
+        let revision = input.revision;
+        let value = self.query.read(cx).value();
+        self.send(
+            json!({"type":"renameSuggestions", "session":session, "revision":revision,
+            "value":value.as_ref(), "cancel":cancel}),
+        );
+        cx.notify();
+    }
+
+    pub(super) fn receive_rename_suggestions(
+        &mut self,
+        session: u64,
+        revision: u64,
+        names: Vec<host::RenameName>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Picker::Extension { input, .. }) = &mut self.picker else {
+            return;
+        };
+        if input.options.rename_session != Some(session)
+            || input.revision != revision
+            || !input.options.busy
+        {
+            return;
+        }
+        // A refresh can prepend rows. Keep a keyboard selection by name.
+        let focused = self.choices.get(self.selected).map(|row| row.title.clone());
+        input.options.busy = false;
+        input.rename_names = names;
+        self.filter(cx);
+        if let Some(name) = focused
+            && let Some(index) = self.choices.iter().position(|row| row.title == name)
+        {
+            self.selected = index;
+            self.choice_scroll
+                .scroll_to_item(index, ScrollStrategy::Nearest);
+        }
     }
 
     pub(super) fn input_validated(

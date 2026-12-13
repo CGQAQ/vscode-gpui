@@ -439,6 +439,10 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/resource-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_RENAME_SUGGESTIONS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/rename-names-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_PASTE_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/paste-fixture")];
@@ -3841,6 +3845,69 @@ async fn exercise(
         assert_eq!(fs::read_to_string(file).unwrap(), "😀x");
         println!(
             "Verified Explorer and platform file drops, Shift-drop at a UTF-16 position and native provider edits."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_RENAME_SUGGESTIONS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.rename-names"));
+        let file = root.join("rename.txt");
+        fs::write(&file, "abc").unwrap();
+        let rename = |cx: &mut gpui::AsyncApp| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    assert!(app.open_file(&file, Some(Pos::default()), w, cx));
+                    app.focus_editor(w, cx);
+                })
+                .unwrap();
+            key(cx, "f2");
+        };
+        let automatic = |app: &Workbench, _: &App| {
+            app.rename_session().is_some()
+                && app.choices.len() == 1
+                && app.choices[0].title == "autoName"
+                && app.selected == 1
+        };
+        let renamed = |app: &Workbench, text: &str| {
+            app.picker.is_none()
+                && app.tabs[app.active]
+                    .doc()
+                    .is_some_and(|doc| doc.text == text)
+        };
+        rename(cx);
+        wait_for!(automatic);
+        key(cx, "ctrl-space");
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 3
+            && app.choices[0].title == "manualName");
+        key(cx, "down");
+        view.read_with(cx, |app, _| assert_eq!(app.selected, 0));
+        draw(cx, "rename-suggestions");
+        key(cx, "up");
+        key(cx, "x");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| renamed(app, "x"));
+        rename(cx);
+        wait_for!(automatic);
+        key(cx, "escape");
+        wait_for!(|app: &Workbench, _: &App| renamed(app, "x"));
+        rename(cx);
+        wait_for!(automatic);
+        key(cx, "down");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| renamed(app, "autoName"));
+        rename(cx);
+        wait_for!(|app: &Workbench, _: &App| app
+            .picker
+            .as_ref()
+            .and_then(Picker::input)
+            .is_some_and(|input| input.options.rename_session.is_some() && !input.options.busy));
+        key(cx, "ctrl-space");
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 2
+            && app.choices[0].title == "manualName");
+        click(cx, 540., 94.);
+        wait_for!(|app: &Workbench, _: &App| renamed(app, "manualName"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "abc");
+        println!(
+            "Verified automatic and manual rename suggestions, typed names, Escape, navigation and mouse acceptance."
         );
         return;
     }

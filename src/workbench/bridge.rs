@@ -727,6 +727,9 @@ impl Workbench {
                     self.focus_editor(window, cx);
                 }
             }
+            Event::RenameSuggestions { session, revision, names } => {
+                self.receive_rename_suggestions(session, revision, names, cx);
+            }
             Event::InputValidated { id, revision, validation } => {
                 self.input_validated(id, revision, validation, window, cx);
             }
