@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.300.0
+
+Add --wait and -w to the command line. Track requested file editors, linked splits, comparisons and folder windows. Release the calling process independently of unrelated tabs and report failed launches.
+
 ## 0.299.0
 
 Surface extension settings in the native Settings editor. Add scope and source labels, filters, guarded JSONC writes and reset for user, workspace, folder and language-specific values.

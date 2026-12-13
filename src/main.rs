@@ -23,6 +23,10 @@ use std::env;
 use workbench::{COMMANDS, Cmd, Workbench};
 
 fn open(launch: Launch, cx: &mut App) {
+    open_startup(launch, None, cx);
+}
+
+fn open_startup(launch: Launch, reply: Option<cli::wait::Reply>, cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(1260.), px(820.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -35,19 +39,39 @@ fn open(launch: Launch, cx: &mut App) {
         ..Default::default()
     };
     gpui_kit::open_window(options, cx, move |window, cx| {
-        cx.new(|cx| Workbench::new(launch, window, cx))
+        cx.new(|cx| Workbench::new_with_wait(launch, reply, window, cx))
     })
     .detach_and_log_err(cx);
 }
 
 fn main() -> Result<()> {
+    let mut args: Vec<_> = env::args_os().skip(1).collect();
+    let worker = args.first().is_some_and(|arg| arg == cli::wait::WORKER);
+    if worker {
+        args.remove(0);
+    }
     #[cfg(feature = "smoke")]
-    let smoke = env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "--smoke-test");
+    let smoke = args.first().is_some_and(|arg| arg == "--smoke-test");
     #[cfg(not(feature = "smoke"))]
     let smoke = false;
-    let launch = if smoke { None } else { Some(Launch::parse()?) };
+    #[cfg(feature = "smoke")]
+    if smoke && !worker && env::var_os("CODE_GPUI_WAIT_PROBE").is_some() {
+        return workbench::smoke::wait_probe::client();
+    }
+
+    let launch = if smoke {
+        None
+    } else {
+        let (launch, wait) = Launch::parse(args.iter().cloned())?;
+        anyhow::ensure!(!worker || wait, "Invalid --wait launch");
+        if wait && !worker {
+            let mut client = cli::wait::Client::spawn(&args)?;
+            drop(client.child.stdin.take());
+            return client.receive();
+        }
+        Some(launch)
+    };
+    let reply = worker.then(cli::wait::Reply::connect).transpose()?;
     gpui_kit::application()
         .with_assets(workbench::EditorAssets)
         .run(move |cx| {
@@ -539,7 +563,11 @@ fn main() -> Result<()> {
             .detach();
             #[cfg(feature = "smoke")]
             if smoke {
-                workbench::smoke::run(cx);
+                if let Some(reply) = reply {
+                    workbench::smoke::wait_probe::window(&args[1..], reply, cx);
+                } else {
+                    workbench::smoke::run(cx);
+                }
                 return;
             }
             cx.activate(true);
@@ -572,7 +600,7 @@ fn main() -> Result<()> {
                 })
                 .detach();
             } else {
-                open(launch, cx);
+                open_startup(launch, reply, cx);
             }
         });
     #[cfg(windows)]

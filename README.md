@@ -34,6 +34,12 @@ code-gpui --diff before.txt after.txt
 
 Without an explicit folder, the window opens in the first file’s parent directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for all supported flags.
 
+### Wait for an editor from the shell
+
+Use `--wait` or `-w` to keep the calling command open until the requested files or comparison close. For example, `code-gpui --wait --goto notes.txt:12` opens line 12. Use `code-gpui -w --diff before.txt after.txt` to wait for a comparison.
+
+Each invocation starts a new workbench. Closing one split of a requested file keeps the caller waiting while another linked view remains. Unrelated tabs can stay open. A folder-only invocation waits for the window. Saving alone does not release the caller. A failed launch returns a nonzero status. Asynchronous custom editors have 60 seconds to open initially. There is no timeout for editing.
+
 ## Load or install an extension
 
 1. Press **⇧⌘X** to open the [Extensions sidebar](docs/gallery.png). Search by name, type an exact ID such as `dracula-theme.theme-dracula`, or paste a Microsoft Marketplace extension link.

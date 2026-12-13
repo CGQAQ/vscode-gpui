@@ -56,6 +56,7 @@ impl Workbench {
             url::Url::from_file_path(&left),
             url::Url::from_file_path(&right),
         ) else {
+            self.cli_wait = None;
             return self.message("error", "Cannot compare these file paths.", cx);
         };
         let (left, right) = (capture(left), capture(right));
@@ -70,7 +71,10 @@ impl Workbench {
             let _ = this.update_in(cx, |this, window, cx| {
                 let (prepared, encoding) = match result {
                     Ok(value) => value,
-                    Err(err) => return this.message("error", format!("{err:#}"), cx),
+                    Err(err) => {
+                        this.cli_wait = None;
+                        return this.message("error", format!("{err:#}"), cx);
+                    }
                 };
                 let mut editor = DiffEditor::new(title, original.into(), modified.into(), prepared);
                 editor.encoding = encoding;
@@ -79,7 +83,10 @@ impl Workbench {
                     background: this.tabs.get(this.active).map(Tab::tab_id) != active,
                     ..Default::default()
                 };
-                this.show_diff(editor, placement, window, cx);
+                let index = this.show_diff(editor, placement, window, cx);
+                if let Some(wait) = &mut this.cli_wait {
+                    wait.diff_opened(&this.tabs[index]);
+                }
             });
         })
         .detach();
@@ -98,7 +105,7 @@ impl Workbench {
         placement: host::Placement,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> usize {
         // Refreshing a comparison keeps its tab but replaces the immutable snapshot.
         self.version += 1;
         editor.version = self.version;
@@ -118,7 +125,7 @@ impl Workbench {
             self.tabs.push(Tab::Diff(Box::new(editor), self.version));
             self.tabs.len() - 1
         };
-        self.place_tab(ix, placement, false, window, cx);
+        self.place_tab(ix, placement, false, window, cx)
     }
 
     pub(super) fn open_diff(

@@ -849,6 +849,7 @@ impl Workbench {
                 self.message("error", format!("Cannot save window state. {e}"), cx);
                 return false;
             }
+            self.finish_cli_wait();
             return true;
         }
         let can_keep = self.can_keep_drafts();
@@ -874,7 +875,10 @@ impl Workbench {
                         return;
                     }
                     match app.finish_session(discard) {
-                        Ok(()) => w.remove_window(),
+                        Ok(()) => {
+                            app.finish_cli_wait();
+                            w.remove_window();
+                        }
                         Err(e) => {
                             app.message("error", format!("Could not save the session. {e}"), cx)
                         }

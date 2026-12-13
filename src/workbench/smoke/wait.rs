@@ -1,0 +1,200 @@
+//! Real launcher and GUI processes. Keep stdin open until the CLI has received
+//! its result and confirmed the workbench process is still alive.
+use super::*;
+use crate::cli::wait::{Client, Reply};
+use anyhow::{Result, ensure};
+use std::{ffi::OsString, io::Read};
+
+pub(crate) fn client() -> Result<()> {
+    for case in ["files", "diff", "folder", "failed"] {
+        let profile = tempfile::tempdir()?;
+        let args = ["--smoke-test".into(), case.into()];
+        let mut connection = Client::fixture(&args, profile.path())?;
+        let result = connection.receive();
+        ensure!(
+            connection.child.try_wait()?.is_none(),
+            "GUI exited before the {case} wait was released"
+        );
+        drop(connection.child.stdin.take());
+        ensure!(
+            connection.child.wait()?.success(),
+            "GUI {case} assertions failed"
+        );
+        if case == "failed" {
+            ensure!(result.unwrap_err().to_string().contains("could not open"));
+        } else {
+            result?;
+        }
+    }
+    println!(
+        "Verified --wait file, linked split, goto, diff, window close and failure using private launcher pipes."
+    );
+    Ok(())
+}
+
+pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(35));
+        eprintln!("--wait smoke timed out");
+        std::process::exit(1);
+    });
+    let case = args[0].to_str().unwrap().to_owned();
+    let project = tempfile::tempdir().unwrap();
+    let root = workspace::canonicalize(project.path()).unwrap();
+    cx.set_global(recent::SmokeProfile(root.join("recent")));
+    let left = root.join("first file.txt");
+    let right = root.join("second λ.txt");
+    fs::write(&left, "first\n").unwrap();
+    fs::write(&right, "last\n").unwrap();
+    let mut flags = vec![OsString::from("--disable-extensions")];
+    match case.as_str() {
+        "files" => flags.extend([
+            "-w".into(),
+            "--goto".into(),
+            left.clone().into_os_string(),
+            format!("{}:1:3", right.display()).into(),
+        ]),
+        "diff" | "failed" => {
+            if case == "failed" {
+                fs::write(&right, b"\x00").unwrap();
+            }
+            flags.extend([
+                "--diff".into(),
+                left.clone().into_os_string(),
+                right.clone().into_os_string(),
+                "--wait".into(),
+            ]);
+        }
+        "folder" => flags.extend(["--wait".into(), root.clone().into_os_string()]),
+        _ => panic!("Unexpected fixture"),
+    }
+    let (launch, wait) = Launch::parse(flags).unwrap();
+    assert!(wait && launch.disable_extensions);
+    let marker = launch.project.profile().unwrap().with_extension("trust");
+    fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    fs::write(marker, b"restricted-v1\n").unwrap();
+    let opened = gpui_kit::open_window(
+        WindowOptions {
+            show: cfg!(windows),
+            focus: false,
+            ..Default::default()
+        },
+        cx,
+        move |w, cx| cx.new(|cx| Workbench::new_with_wait(launch, Some(reply), w, cx)),
+    );
+    cx.spawn(async move |cx| {
+        let run = async {
+            let (handle, view) = opened.await.unwrap();
+            let key = |cx: &mut gpui::AsyncApp, k| {
+                handle
+                    .update(cx, |_, w, cx| {
+                        w.draw(cx).clear(cx);
+                        w.dispatch_keystroke(keystroke(k), cx);
+                    })
+                    .unwrap();
+            };
+            let focus = |path: &Path, cx: &mut gpui::AsyncApp| {
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| {
+                        app.activate(app.index(path).unwrap(), false, w, cx)
+                    })
+                    .unwrap();
+            };
+            view.read_with(cx, |app, _| {
+                assert!(!app.trust.trusted && app.host.is_none())
+            });
+            match case.as_str() {
+                "files" => {
+                    view.read_with(cx, |app, cx| {
+                        assert!(app.cli_wait.is_some());
+                        assert_eq!(
+                            app.tabs[app.active]
+                                .editor()
+                                .unwrap()
+                                .read(cx)
+                                .selected_range(),
+                            2..2
+                        );
+                    });
+                    // The unrelated untitled editor must remain open.
+                    key(cx, "cmd-n");
+                    focus(&left, cx);
+                    key(cx, "cmd-w");
+                    focus(&right, cx);
+                    key(cx, "cmd-\\");
+                    view.read_with(cx, |app, _| {
+                        assert!(app.cli_wait.is_some() && app.sibling_view(app.active).is_some())
+                    });
+                    key(cx, "cmd-w");
+                    view.read_with(cx, |app, _| {
+                        assert!(app.cli_wait.is_some() && app.index(&right).is_some())
+                    });
+                    focus(&right, cx);
+                    key(cx, "cmd-w");
+                    view.read_with(cx, |app, _| {
+                        assert_eq!(app.tabs.len(), 1);
+                        assert!(app.tabs[0].path().is_none());
+                    });
+                }
+                "diff" => {
+                    wait_until!(view, cx, |app: &Workbench, _: &App| app
+                        .diff_uri()
+                        .is_some());
+                    key(cx, "cmd-n");
+                    view.downgrade()
+                        .update_in(cx, |app, w, cx| {
+                            assert!(app.cli_wait.is_some());
+                            let index = app
+                                .tabs
+                                .iter()
+                                .position(|tab| matches!(tab, Tab::Diff(..)))
+                                .unwrap();
+                            app.activate(index, false, w, cx);
+                        })
+                        .unwrap();
+                    key(cx, "cmd-w");
+                    view.read_with(cx, |app, _| assert_eq!(app.tabs.len(), 1));
+                }
+                "folder" => {
+                    key(cx, "cmd-n");
+                    key(cx, "cmd-w");
+                    view.downgrade()
+                        .update_in(cx, |app, w, cx| {
+                            assert!(app.cli_wait.is_some() && app.tabs.is_empty());
+                            assert!(app.should_close(w, cx));
+                        })
+                        .unwrap();
+                }
+                "failed" => {
+                    wait_until!(view, cx, |app: &Workbench, _: &App| app.cli_wait.is_none()
+                        && app.tabs.is_empty())
+                }
+                _ => unreachable!(),
+            }
+            view.read_with(cx, |app, _| {
+                assert!(app.cli_wait.is_none());
+                if case != "folder" {
+                    app.finish_session(true).unwrap();
+                }
+            });
+            assert_eq!(fs::read_to_string(&left).unwrap(), "first\n");
+            if case != "failed" {
+                assert_eq!(fs::read_to_string(&right).unwrap(), "last\n");
+            }
+            // The calling process has observed the completion while the UI
+            // still exists. Its acknowledgement is EOF on the private input.
+            assert_eq!(std::io::stdin().read(&mut [0u8; 1]).unwrap(), 0);
+        };
+        if std::panic::AssertUnwindSafe(run)
+            .catch_unwind()
+            .await
+            .is_err()
+        {
+            drop(project);
+            std::process::exit(1);
+        }
+        drop(project);
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}

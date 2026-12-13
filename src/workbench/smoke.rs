@@ -1115,6 +1115,9 @@ mod typography_probe;
 #[path = "smoke/zen.rs"]
 mod zen_probe;
 
+#[path = "smoke/wait.rs"]
+pub(crate) mod wait_probe;
+
 async fn exercise_renderer(
     handle: gpui::AnyWindowHandle,
     view: &Entity<Workbench>,

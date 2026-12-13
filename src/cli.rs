@@ -1,4 +1,5 @@
 //! Resolve local paths before opening a window or starting any extensions.
+pub(crate) mod wait;
 use crate::{document::Pos, workspace};
 use anyhow::{Context as _, Result, ensure};
 use std::{
@@ -10,6 +11,7 @@ use std::{
 const HELP: &str = "code-gpui [folders... | project.code-workspace] [files...] [options]
 
   -g, --goto FILE[:LINE[:CHARACTER]]...   Open files at one-based lines and UTF-16 columns
+  -w, --wait                              Wait for requested editors (or a folder window) to close
   -d, --diff LEFT RIGHT                   Compare two local files in a read-only editor
       --disable-extensions                 Disable extensions for this window
       --extension DIRECTORY_OR_VSIX        Load a trusted extension (repeatable)
@@ -47,11 +49,13 @@ impl StartupEditor {
 }
 
 impl Launch {
-    pub fn parse() -> Result<Self> {
-        Self::from_args(env::args_os().skip(1))
+    #[cfg(any(test, feature = "smoke"))]
+    pub fn from_args(args: impl IntoIterator<Item = OsString>) -> Result<Self> {
+        Self::parse(args).map(|(launch, _)| launch)
     }
 
-    pub fn from_args(args: impl IntoIterator<Item = OsString>) -> Result<Self> {
+    pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<(Self, bool)> {
+        let mut wait = false;
         let mut args = args.into_iter();
         let mut paths = Vec::new();
         let mut extensions = Vec::new();
@@ -72,6 +76,7 @@ impl Launch {
                     extensions.push(resolve(&path)?);
                 }
                 Some("--goto" | "-g") => goto = true,
+                Some("--wait" | "-w") => wait = true,
                 Some("--diff" | "-d") => diff = true,
                 Some("--") => {
                     paths.extend(args.map(PathBuf::from));
@@ -134,12 +139,15 @@ impl Launch {
                 None => env::current_dir()?,
             });
         }
-        Ok(Self {
-            project: workspace::Project::open(roots)?,
-            files,
-            extensions,
-            disable_extensions,
-        })
+        Ok((
+            Self {
+                project: workspace::Project::open(roots)?,
+                files,
+                extensions,
+                disable_extensions,
+            },
+            wait,
+        ))
     }
 }
 
@@ -317,4 +325,48 @@ mod tests {
         assert_eq!(plain.files, vec![StartupEditor::File(right, None)]);
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn wait_is_orthogonal_to_file_modes_and_does_not_consume_paths() -> Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let root = resolve(scratch.path())?;
+    let file = root.join("file with space.txt");
+    std::fs::write(&file, "x")?;
+    let name = file.as_os_str().to_owned();
+    let dir = root.as_os_str().to_owned();
+    for flag in ["-w", "--wait"] {
+        let (folder, wait) = Launch::parse([flag.into(), dir.clone()])?;
+        assert!(wait && folder.files.is_empty());
+        let (files, wait) = Launch::parse([
+            "--disable-extensions".into(),
+            "-g".into(),
+            flag.into(),
+            format!("{}:1:2", file.display()).into(),
+        ])?;
+        assert!(wait && files.disable_extensions);
+        assert_eq!(
+            files.files,
+            vec![StartupEditor::File(
+                file.clone(),
+                Some(Pos {
+                    line: 0,
+                    character: 1
+                })
+            )]
+        );
+        let (diff, wait) =
+            Launch::parse([flag.into(), "--diff".into(), name.clone(), name.clone()])?;
+        assert!(wait);
+        assert_eq!(
+            diff.files,
+            vec![StartupEditor::Diff(file.clone(), file.clone())]
+        );
+        assert!(Launch::parse([flag.into(), "-d".into(), name.clone()]).is_err());
+        assert!(Launch::parse([flag.into(), root.join("missing").into_os_string()]).is_err());
+    }
+    let (_, wait) = Launch::parse(["--".into(), name])?;
+    assert!(!wait);
+    Ok(())
 }

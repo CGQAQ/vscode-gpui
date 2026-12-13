@@ -92,6 +92,7 @@ mod trust;
 mod typography;
 mod view;
 mod virtual_editor;
+mod wait;
 
 use crate::{
     Launch,
@@ -1600,6 +1601,7 @@ pub struct Workbench {
     workspace: Workspace,
     folder_changes: projects::FolderChanges,
     tabs: Vec<Tab>,
+    cli_wait: Option<wait::Wait>,
     last_tabs: Option<Value>,
     viewports: BTreeMap<String, view::viewport::Measurement>,
     saves: saving::Saves,
@@ -1709,7 +1711,17 @@ pub struct Workbench {
 }
 
 impl Workbench {
+    #[cfg(feature = "smoke")]
     pub fn new(launch: Launch, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_with_wait(launch, None, window, cx)
+    }
+
+    pub fn new_with_wait(
+        launch: Launch,
+        reply: Option<crate::cli::wait::Reply>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let query = cx.new(|cx| InputState::new(window, cx));
@@ -1751,6 +1763,7 @@ impl Workbench {
             workspace: Workspace::from_project(launch.project),
             folder_changes: Default::default(),
             tabs: vec![],
+            cli_wait: None,
             last_tabs: None,
             viewports: Default::default(),
             saves: Default::default(),
@@ -1889,16 +1902,20 @@ impl Workbench {
             this.start_host(window, cx);
         }
         this.title(window);
+        this.cli_wait = reply.map(|reply| wait::Wait::new(&launch.files, reply));
         for editor in launch.files {
             match editor {
                 crate::cli::StartupEditor::File(path, position) => {
-                    this.open_file(&path, position, window, cx);
+                    if !this.open_file(&path, position, window, cx) {
+                        this.cli_wait = None;
+                    }
                 }
                 crate::cli::StartupEditor::Diff(left, right) => {
                     this.compare_files(left, right, window, cx);
                 }
             }
         }
+        this.await_cli_providers(cx);
         this
     }
 
