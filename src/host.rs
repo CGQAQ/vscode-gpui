@@ -1594,17 +1594,39 @@ impl Host {
                 command.env("CODE_GPUI_WORKSPACE_FILE", file);
             }
         }
-        command.arg("--experimental-vm-modules").arg(host).arg(root);
         // The UI smoke test changes the preferred theme. Keep its settings
         // inside the disposable project unless the runner supplies a test store.
         #[cfg(feature = "smoke")]
         if env::args_os()
             .nth(1)
             .is_some_and(|arg| arg == "--smoke-test")
-            && env::var_os("CODE_GPUI_DATA_DIR").is_none()
         {
-            command.env("CODE_GPUI_DATA_DIR", root.with_file_name("smoke-state"));
+            if env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() {
+                // Load a fail-closed transport before the Node proxy patches.
+                let mock = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("host/test/proxy-auth-fixture/transport.mjs");
+                let url = url::Url::from_file_path(mock).expect("absolute smoke transport path");
+                command.arg("--import").arg(url.as_str());
+                command.env(
+                    "CODE_GPUI_DATA_DIR",
+                    root.with_file_name("proxy-smoke-state"),
+                );
+                for key in [
+                    "HTTP_PROXY",
+                    "HTTPS_PROXY",
+                    "NO_PROXY",
+                    "http_proxy",
+                    "https_proxy",
+                    "no_proxy",
+                    "NODE_TLS_REJECT_UNAUTHORIZED",
+                ] {
+                    command.env_remove(key);
+                }
+            } else if env::var_os("CODE_GPUI_DATA_DIR").is_none() {
+                command.env("CODE_GPUI_DATA_DIR", root.with_file_name("smoke-state"));
+            }
         }
+        command.arg("--experimental-vm-modules").arg(host).arg(root);
         let mut archives = Vec::new();
         let mut extension_roots = Vec::new();
         for path in extensions {

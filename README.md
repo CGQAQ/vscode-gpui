@@ -214,6 +214,12 @@ Extension requests show their identifier and need approval. **Use Extension Prov
 
 Use **Preferences: Open User Settings (JSON)** to set `http.proxy` or an `http.noProxy` list for Node extensions. By default the host checks proxy environment variables and uses system certificates. Folder and workspace proxy settings cannot redirect this traffic. Local extension web links using `0.0.0.0` or `[::]` resolve to loopback. Resolving a link leaves it closed. Opening an external site still requires approval.
 
+## Review proxy sign-in
+
+When a Node extension connects through a configured proxy that requests Basic authentication, check the proxy and destination shown in the dialog. Choose **Enter Credentials** only if you trust the extensions in this window and recognize both addresses. Enter the proxy username and password in the masked fields, then choose **Send Once** to retry that connection. Cancel at any step or use the progress control. Changes to the workspace or proxy settings cancel the prompt.
+
+This works for supported HTTPS requests and fetch through an HTTPS proxy or a numeric loopback HTTP proxy. Loopback HTTP sends the credentials unencrypted to the local proxy. Credentials pass through the shared extension host and are not saved by the prompt. A new connection can ask again. MCP inspections do not open proxy credential prompts.
+
 ## Transfer profile preferences
 
 In a trusted window, run **Profiles: Export Profile...** or **Profiles: Import Profile...**. Choose **Local File** for a `.code-profile` file, or choose an installed profile provider. For a provider import, enter the provider’s ID for the profile or a URI without credentials, query or fragment. Review which extension will receive the reference before approving the read.

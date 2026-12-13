@@ -170,12 +170,27 @@ await build({
         const source = readFileSync(path, 'utf8');
         const start = 'const isRemote = initData.remote.isRemote;';
         const electronFetch = "configProvider.getConfiguration('http').get<boolean>('electronFetch', useElectronFetchDefault)";
-        if (source.split(start).length !== 2 || source.split(electronFetch).length !== 3) {
+        const auth = 'lookupProxyAuthorization: createProxyAuthorizationLookup({';
+        const next = 'getProxyURL: () => getExtHostConfigValue';
+        const patch = 'const patchedFetch = createPatchedFetch();';
+        const fetch = 'const response = await patchedFetch(input, init);';
+        const https = 'createHttpPatch(params, https, resolveProxy)';
+        if (![start, auth, next, patch, fetch, https].every(key => source.split(key).length === 2) ||
+            source.indexOf(auth) >= source.indexOf(next) || source.split(electronFetch).length !== 3) {
           throw new Error('Review Code - OSS network adapter');
         }
+        // Never enter the system Kerberos path or reuse the agent's global
+        // Basic credential cache. Require a live request and one real 407.
+        const adapter = JSON.stringify(resolve('src/proxy-auth.mjs'));
         // A synced setting cannot enable Electron's transport in Node.
         return { loader: 'ts', contents: "import { NullLogService } from 'vs/platform/log/common/log.js';\n" +
-          source.replace(start, 'extHostLogService = new NullLogService();\n' + start).replaceAll(electronFetch, 'false') };
+          'import { oneShotBasic, scopedFetch, scopedHttps, bindProxyDispatch } from ' + adapter + ';\n' +
+          source.replace(source.slice(source.indexOf(auth), source.indexOf(next)),
+            'lookupProxyAuthorization: oneShotBasic(createProxyAuthorizationLookup, extHostWorkspace, extHostLogService),\n')
+            .replace(patch, 'const patchedFetch = createPatchedFetch({ interceptors: [bindProxyDispatch] });')
+            .replace(fetch, "const response = await scopedFetch(patchedFetch, urlString, input, init, getRequestProperty('signal'));")
+            .replace(https, 'scopedHttps(' + https + ')')
+            .replace(start, 'extHostLogService = new NullLogService();\n' + start).replaceAll(electronFetch, 'false') };
       });
       // WorkspaceFolder objects are shared with optimistic edits. On denial
       // restore retained references as well as clearing the speculative list.

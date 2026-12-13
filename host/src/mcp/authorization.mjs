@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { parseWWWAuthenticateHeader } from 'vs/base/common/oauth.js';
 import { URI } from 'vs/base/common/uri.js';
 import { check, printable } from './review.mjs';
+import { withoutProxyAuthorization } from '../proxy-auth.mjs';
 
 const grant = 'urn:ietf:params:oauth:grant-type:device_code';
 const maxJson = 64 * 1024;
@@ -24,10 +25,10 @@ async function exchange(flow, url, body, allowErrors = false) {
   const headers = { Accept: 'application/json' };
   if (body) headers['Content-Type'] = body instanceof URLSearchParams
     ? 'application/x-www-form-urlencoded' : 'application/json';
-  const response = await fetch(url, {
+  const response = await withoutProxyAuthorization(() => fetch(url, {
     signal, redirect: 'error', credentials: 'omit', cache: 'no-store',
     method: body ? 'POST' : 'GET', headers, body: body?.toString(),
-  });
+  }));
   const reader = response.body?.getReader();
   check(reader);
   try {

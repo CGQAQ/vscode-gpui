@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.283.0
+
+Approve Basic proxy credentials for one challenged connection in a trusted workspace. Show the proxy and target, mask both fields, and discard late replies after cancellation or settings changes. Keep MCP inspection and authorization requests out of interactive proxy sign-in.
+
 ## 0.282.0
 
 Support third-party device sign-in for HTTPS MCP inspection. Verify the resource and issuer, ask before registration or sharing access, renew an expired code once and dispose of the private provider on completion.

@@ -1,25 +1,25 @@
 # Code GPUI roadmap
 
-**Current release** [0.282.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.283.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Bind proxy sign-in to the approved CONNECT target, cancel stale challenges and check one-use authorization with an offline proxy.
+**Next up** · Save a Search Editor, reopen it after relaunch and rerun its query with configurable context lines.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 461/469 (98.3%) | 8 | 0 |
-| Workbench (original baseline) | 461/473 (97.5%) | 12 | 0 |
+| Workbench | 462/469 (98.5%) | 7 | 0 |
+| Workbench (original baseline) | 462/473 (97.7%) | 11 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.282.0**, integration tests called **450/469 workbench methods** and 357/428 extension-host methods. That leaves 8 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.283.0**, integration tests called **451/469 workbench methods** and 357/428 extension-host methods. That leaves 7 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Proxy authentication** — Review the exact proxy before sharing credentials for a request and test cancellation with a local proxy.
-2. **Search Editor files** — Save a search, reopen it after relaunch and rerun it with configurable context lines.
-3. **Browser network** — Verify a live development port through the pinned browser proxy and shut down its streams on revocation.
+1. **Search Editor files** — Save a search, reopen it after relaunch and rerun it with configurable context lines.
+2. **Browser network** — Verify a live development port through the pinned browser proxy and shut down its streams on revocation.
+3. **Enterprise authentication** — Check consent, expiry and client separation when using a device identity with a different MCP resource.
 
 ## Recent milestones
 
+- [x] **0.283** · [Review proxy sign-in](README.md#review-proxy-sign-in) for one connection. Verify the destination, enter masked credentials and cancel if the request changes.
 - [x] **0.282** · [Authorize an MCP inspection](README.md#authorize-an-mcp-inspection) with a public device client. Confirm the provider, renew an expired code and review token sharing for a single server.
 - [x] **0.281** · Track the [original baseline](host/protocol/coverage.md#original-workbench-baseline) alongside project scope and record actual integration test calls separately from registration. No new handlers were added by this reporting change.
 - [x] **0.280** · [Filter Problems](README.md#filter-problems) by message, source, path, severity or active file. Navigate matches, copy diagnostics and request a Quick Fix for the selected range.
@@ -100,19 +101,19 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Remaining protocol work
 
-The [method list](host/protocol/coverage.md#main-thread) shows **8 open handlers**. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) includes four additional methods outside project scope.
+The [method list](host/protocol/coverage.md#main-thread) shows **7 open handlers**. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) includes four additional methods outside project scope.
 
 | Remaining area | Methods | How to verify |
 | --- | ---: | --- |
 | Browser tunnel proxy | 5 | The pinned caller requires an Agents session network. Ordinary remote workspaces bypass this proxy. Keep these open pending an independent use case. |
 | Third-party authentication | 1 | Verify client consent for a distinct enterprise resource in a cross-app authorization flow. |
-| Network authentication | 2 | Check proxy challenges and cancellation without exposing credentials to logs or unrelated hosts. |
+| Network authentication | 1 | Check one-use Kerberos authentication against the approved proxy, including cancellation and refusal of fallback. |
 
 ### Behavior still to verify
 
 - [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Support insets in comparison editors.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
-- [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, browser connections, remote hosts and generic network authentication.
+- [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, browser connections, remote hosts and Kerberos proxy authentication.
 - [ ] **Third-party providers** — Enterprise cross-app authorization and device session renewal beyond one inspection. Check interoperability with more servers.
 - [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Verify cancellation, disposal and user-visible effects as remaining methods land.
 

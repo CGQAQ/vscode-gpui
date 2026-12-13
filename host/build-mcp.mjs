@@ -17,7 +17,7 @@ export function mcpAdapters(context) {
     const update = 'const update = async () => {';
     const provide = 'const list = await provider.provideMcpServerDefinitions(CancellationToken.None);';
     const upsert = 'this._proxy.$upsertMcpCollection(mcp, servers);';
-    return patch(path, 'checkedResponse, trackCollection, discoverDevice', [
+    return patch(path, 'fetchMcp, trackCollection, discoverDevice', [
       ['mcpServerDefinitionProviders?.find(m => m.id === id)', 'mcpServerDefinitionProviders?.find(m => m?.id === id)'],
       // A disposed or superseded provider must not republish stale definitions.
       // Bound each provision: the pinned initial wait joins every registration.
@@ -55,7 +55,7 @@ export function mcpAdapters(context) {
         if (!headers['Authorization']) throw new Error('Device sign-in incomplete');
         init.headers = headers;
         return doFetch();`],
-      ['return fetch(url, init);', 'return fetch(url, init).then(res => checkedResponse(res, this._id, url, init));'],
+      ['return fetch(url, init);', 'return fetchMcp(this._id, url, init);'],
     ]);
   });
   context.onLoad({ filter: /[\\/]common[\\/]extHostAuthentication\.ts$/ }, ({ path }) => {

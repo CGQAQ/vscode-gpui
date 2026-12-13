@@ -51,6 +51,7 @@ import { createPower } from './power.mjs';
 import { createWorkspaceIdentity } from './workspace-identity.mjs';
 import { workspaceTrust } from './workspace-trust.mjs';
 import { workspaceNetwork } from './network.mjs';
+import { createProxyAuth } from './proxy-auth.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { workspaceEncodings } from './workspace-encodings.mjs';
 import { createDocuments, filePath } from './documents.mjs';
@@ -527,6 +528,10 @@ async function execute(id, args = [], current) {
 const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic });
 const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage });
+const network = workspaceNetwork(configuration);
+const proxyAuth = createProxyAuth({
+  configuration, network, ui, request, trusted: () => trust.service.$requestWorkspaceTrust(),
+});
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
 const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual });
 const folderChanges = createWorkspaceFolders({
@@ -539,6 +544,7 @@ const folderChanges = createWorkspaceFolders({
     semantic.cancel();
     speech.cancel();
     mcp.cancel();
+    proxyAuth.revoke();
     debug.cancelReviews();
     tasks.workspaceChanged();
     watchers.rebind();
@@ -606,7 +612,7 @@ const services = {
     ...workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report }),
     ...trust.service,
     ...identity.service,
-    ...workspaceNetwork(configuration),
+    ...network, ...proxyAuth.service,
   },
   MainThreadExtensionService: runtime.service,
   MainThreadConsole: { $logExtensionHostMessage: event => { log(event.arguments); } },
@@ -653,6 +659,7 @@ rpc.set(MainContext.MainThreadDataChannels, dataChannels.service);
 // the workbench has opened its first document.
 await tabs.initialize();
 settings.start(ext.ExtHostConfiguration, () => {
+  proxyAuth.revoke();
   dataChannels.refresh();
   terminals.refreshCompletions();
   menus.refresh();
@@ -713,7 +720,7 @@ const events = {
     if (managed.cancelProgress(event.id)) return;
     if (semantic.cancelProgress(event.id) || embeddings.cancelProgress(event.id)) return;
     if (speech.cancelProgress(event.id) || related.cancelProgress(event.id)) return;
-    if (mcp.cancelProgress(event.id)) return;
+    if (mcp.cancelProgress(event.id) || proxyAuth.cancelProgress(event.id)) return;
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },
   async tabs(event) {
@@ -840,6 +847,7 @@ power.shutdown();
 semantic.cancel();
 speech.cancel();
 mcp.shutdown();
+proxyAuth.revoke();
 watchers.shutdown();
 settings.stop();
 custom.shutdown();

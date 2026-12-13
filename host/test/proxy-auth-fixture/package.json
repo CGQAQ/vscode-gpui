@@ -1,0 +1,8 @@
+{
+  "name": "proxy-auth",
+  "publisher": "local",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "main": "./index.cjs",
+  "contributes": { "commands": [{ "command": "test.proxyAuth", "title": "Test synthetic proxy challenge" }] }
+}

@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 463/564 | 461/469 | 0 |
+| MainContext | 464/564 | 462/469 | 0 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -20,11 +20,11 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | --- | ---: | --- | --- |
 | MainThreadAuthentication | 13/14 | $promptForResourceClientSecret |  |
 | MainThreadBrowserTunnelProxy | 0/5 | $closeNetworkConnection, $endNetworkConnection, $openNetworkConnection, $readNetworkConnection, $writeNetworkConnection |  |
-| MainThreadWorkspace | 19/21 | $lookupAuthorization, $lookupKerberosAuthorization |  |
+| MainThreadWorkspace | 20/21 | $lookupKerberosAuthorization |  |
 
 ## Original workbench baseline
 
-The original baseline has **461/473** registered methods. The following methods remain in that comparison and the raw totals. They are excluded from the project target.
+The original baseline has **462/473** registered methods. The following methods remain in that comparison and the raw totals. They are excluded from the project target.
 
 | Method | Reason |
 | --- | --- |

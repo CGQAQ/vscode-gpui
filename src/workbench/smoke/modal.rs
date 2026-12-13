@@ -58,6 +58,20 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     })
                     .unwrap_or(usize::MAX)
             }
+            (None, n) if std::env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() => {
+                assert!(detail.is_some_and(|body| body.starts_with(
+                    "Proxy https://relay.invalid:8443\nConnection to https://service.invalid\n"
+                )));
+                let label = match n {
+                    0 if text == "Sign in to this proxy?" => "Enter Credentials",
+                    1 if text == "Send these proxy credentials once?" => "Send Once",
+                    _ => panic!("unexpected offline proxy approval"),
+                };
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new(label))
+                    .unwrap()
+            }
             (None, 0) if text == "Check this managed connection?" => {
                 assert!(detail.is_some_and(|d| {
                     d.starts_with("Resolver local.managed\nTarget sample+test\n")

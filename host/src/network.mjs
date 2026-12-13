@@ -19,7 +19,7 @@ export const networkDefaults = {
 
 export function workspaceNetwork(configuration) {
   // Never let a folder, workspace or extension default redirect requests.
-  const setting = key => configuration.userLocal.getValue(key) ?? networkDefaults[key];
+  const setting = key => configuration.policy.getValue(key) ?? configuration.userLocal.getValue(key) ?? networkDefaults[key];
   const log = new NullLogService();
   // The agent also has a separate DEBUG logger which emits authenticated
   // URLs even with the workbench logger off. Silence only proxy namespaces
