@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.298.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.299.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Find extension preferences, inspect where each value comes from and reset folder or language overrides.
+**Next up** · Make the command line wait for requested editors to close without requiring unrelated tabs to close.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.298.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.299.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Settings scopes** — Find contributed settings, inspect their sources and reset folder or language overrides.
-2. **CLI wait** — Keep the caller waiting for the requested file or comparison while unrelated windows stay open.
-3. **Test coverage** — Display statement and line coverage reported by an extension. Clear old markers after a new run or disposal.
+1. **CLI wait** — Keep the caller waiting for the requested file or comparison while unrelated windows stay open.
+2. **Test coverage** — Display statement and line coverage reported by an extension. Clear old markers after a new run or disposal.
+3. **Terminal profiles** — Pick a configured shell and change the default without interrupting existing sessions.
 
 ## Recent milestones
 
+- [x] **0.299** · [Edit extension settings](README.md#preferences-and-keyboard-shortcuts) by user, workspace, folder or language. Inspect the effective source and remove an override without editing another scope.
 - [x] **0.298** · [Resolve a three-way Git conflict](README.md#resolve-a-merge-conflict) with a base comparison and editable result. Stage only the reviewed file or discard its draft.
 - [x] **0.297** · [Review replacements by file](README.md#review-replacements-by-file) and check exactly which matches to apply. Keep edits unsaved and cancel stale reviews.
 - [x] **0.296** · [Stage, unstage or revert one hunk or line](README.md#stage-part-of-a-file) from a Git comparison. Check the reviewed file and index again before applying.
@@ -137,7 +138,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Explorer and search](src/workbench/explorer.rs) | Verify transfers, excludes and replacement previews on Windows. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Broaden merge support to delete, rename and file-mode conflicts. Verify SSH and HTTPS transfers. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
-| [Settings](src/workbench/settings.rs) | Extension settings, folder and language overrides. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
+| [Settings](src/workbench/settings.rs) | Combined language overrides and complex schemas still use JSON. Check settings and shortcut review on Windows. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
 | [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Task configuration, approved folder-open tasks, terminal profiles and editor terminals. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |

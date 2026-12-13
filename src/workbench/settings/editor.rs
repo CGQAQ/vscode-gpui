@@ -1,0 +1,631 @@
+use super::*;
+use gpui::{App, Keystroke, Modifiers};
+use host::Preference;
+use std::collections::HashSet;
+
+#[derive(Clone)]
+pub(in crate::workbench) enum Action {
+    Filter,
+    Select(usize),
+    Scope(Scope),
+    Language,
+    Modified,
+    Json,
+    Edit(usize),
+    Reset(usize),
+    Choice(usize),
+    Quick(usize, usize, String, Scope, String),
+    Cancel,
+    Confirm,
+}
+
+pub(in crate::workbench) struct Draft {
+    pub item: Preference,
+    pub index: usize,
+    pub reset: bool,
+    expected: Option<Value>,
+    project: workspace::Project,
+    scope: Scope,
+    language: String,
+}
+
+pub(in crate::workbench) struct Page {
+    pub filter: Entity<InputState>,
+    pub input: Entity<InputState>,
+    pub focus: FocusHandle,
+    pub scope: Scope,
+    pub language: String,
+    pub rows: Vec<Preference>,
+    pub selected: usize,
+    pub scroll: UniformListScrollHandle,
+    pub draft: Option<Draft>,
+    pub notice: String,
+    pub current_language: String,
+}
+
+pub(in crate::workbench) fn text(value: &Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        _ => value.to_string(),
+    }
+}
+
+fn parsed(item: &Preference, raw: &str) -> Result<Value> {
+    ensure!(
+        raw.len() <= 16384,
+        "Use Open JSON for values longer than 16 KiB."
+    );
+    let value = match item.kind.as_str() {
+        "string" => {
+            let n = raw.encode_utf16().count() as f64;
+            ensure!(
+                item.min_length.is_none_or(|v| n >= v) && item.max_length.is_none_or(|v| n <= v),
+                "Text length is outside the allowed range."
+            );
+            json!(raw)
+        }
+        "number" | "integer" => {
+            let n = serde_json::from_str::<Value>(raw.trim())
+                .ok()
+                .filter(Value::is_number)
+                .context("Enter a number.")?;
+            let number = n.as_f64().context("Enter a finite number.")?;
+            if item.kind == "integer" {
+                ensure!(n.is_i64() || n.is_u64(), "Enter a whole number.");
+                ensure!(
+                    number.abs() <= 9_007_199_254_740_991.,
+                    "Use a safe integer."
+                );
+            }
+            if let Some(min) = item.minimum {
+                ensure!(number >= min, "Minimum value is {min}.");
+            }
+            if let Some(max) = item.maximum {
+                ensure!(number <= max, "Maximum value is {max}.");
+            }
+            n
+        }
+        "boolean" => json!(raw.parse::<bool>().context("Choose On or Off.")?),
+        _ => anyhow::bail!("Edit this value in JSON."),
+    };
+    ensure!(
+        item.choices.is_empty() || item.choices.contains(&value),
+        "Choose a listed value."
+    );
+    Ok(value)
+}
+
+fn language(query: &str) -> Result<String> {
+    let mut lang = String::new();
+    for id in query
+        .split_whitespace()
+        .filter_map(|word| word.strip_prefix("@lang:"))
+    {
+        ensure!(
+            lang.is_empty()
+                && !id.is_empty()
+                && id.len() <= 96
+                && id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"#+-._".contains(&c)),
+            "Use one language ID, such as @lang:rust."
+        );
+        lang = id.to_owned();
+    }
+    Ok(lang)
+}
+
+fn matches(item: &Preference, query: &str, modified: bool) -> bool {
+    let haystack =
+        format!("{} {} {} {}", item.key, item.owner, item.title, item.help).to_lowercase();
+    query.split_whitespace().all(|word| {
+        if let Some(id) = word.strip_prefix("@ext:") {
+            return item.owner.eq_ignore_ascii_case(id);
+        }
+        if let Some(id) = word.strip_prefix("@id:") {
+            return item.key.eq_ignore_ascii_case(id);
+        }
+        if word == "@modified" {
+            return modified;
+        }
+        if word.starts_with("@lang:") {
+            return true;
+        }
+        haystack.contains(word)
+    })
+}
+
+impl Page {
+    pub(super) fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let filter = cx.new(|cx| {
+            InputState::new(w, cx)
+                .placeholder("Search settings   @ext:publisher.name   @modified   @lang:rust")
+        });
+        let input = cx.new(|cx| InputState::new(w, cx));
+        // Provider suggestions and filter buttons set the value programmatically.
+        // Those changes notify observers but do not emit InputEvent::Change.
+        let mut previous = SharedString::default();
+        cx.observe(&filter, move |app, field, cx| {
+            let value = field.read(cx).value();
+            if value != previous
+                && let Some(Tab::Settings(page)) =
+                    app.tabs.iter_mut().find(|t| matches!(t, Tab::Settings(_)))
+                && page.filter == field
+            {
+                previous = value;
+                page.select(0);
+                page.notice.clear();
+                app.refresh_preferences(cx);
+                cx.notify();
+            }
+        })
+        .detach();
+        Self {
+            filter,
+            input,
+            scope: Scope::User,
+            focus: cx.focus_handle(),
+            language: String::new(),
+            rows: vec![],
+            selected: 0,
+            scroll: UniformListScrollHandle::new(),
+            draft: None,
+            notice: String::new(),
+            current_language: String::new(),
+        }
+    }
+
+    pub fn focus_target(&self, cx: &App) -> FocusHandle {
+        match &self.draft {
+            Some(draft) if !draft.reset && draft.item.choices.is_empty() => {
+                self.input.focus_handle(cx)
+            }
+            Some(_) => self.focus.clone(),
+            None => self.filter.focus_handle(cx),
+        }
+    }
+
+    pub fn input_focused(&self, w: &Window, cx: &App) -> bool {
+        self.filter.focus_handle(cx).is_focused(w) || self.input.focus_handle(cx).is_focused(w)
+    }
+
+    fn select(&mut self, index: usize) {
+        self.selected = index.min(self.rows.len().saturating_sub(1));
+        if !self.rows.is_empty() {
+            self.scroll
+                .scroll_to_item(self.selected, ScrollStrategy::Nearest);
+        }
+    }
+
+    fn move_scope(&self, project: &workspace::Project, forward: bool) -> Scope {
+        let scopes = Scope::available(project);
+        let index = scopes
+            .iter()
+            .position(|s| s == &self.scope)
+            .unwrap_or_default();
+        scopes[(index + if forward { 1 } else { scopes.len() - 1 }) % scopes.len()].clone()
+    }
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn set_contributed_preferences(
+        &mut self,
+        mut items: Vec<Preference>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut seen: HashSet<String> = view::preferences::native().map(|p| p.key).collect();
+        items.retain(|p| !p.owner.is_empty() && seen.insert(p.key.clone()));
+        items.sort_by_cached_key(|p| (p.owner.to_lowercase(), p.key.to_lowercase()));
+        self.preferences = items;
+        self.refresh_preferences(cx);
+    }
+
+    pub(in crate::workbench) fn refresh_preferences(&mut self, cx: &App) {
+        let Some(Tab::Settings(page)) =
+            self.tabs.iter_mut().find(|t| matches!(t, Tab::Settings(_)))
+        else {
+            return;
+        };
+        if !Scope::available(&self.workspace.project).contains(&page.scope) {
+            page.scope = Scope::User;
+            page.notice = "The workspace folders changed. Reviewing user settings.".into();
+        }
+        let filter = page.filter.read(cx).value();
+        let query = filter.to_lowercase();
+        let language = match language(&filter) {
+            Ok(language) => language,
+            Err(e) => {
+                page.rows.clear();
+                page.language.clear();
+                page.notice = e.to_string();
+                return;
+            }
+        };
+        page.language = language;
+        page.rows = view::preferences::native()
+            .chain(self.preferences.iter().cloned())
+            .filter(|p| {
+                page.scope.supports(p, &page.language)
+                    && matches(
+                        p,
+                        &query,
+                        page.scope
+                            .slot(&self.settings, &p.key, &page.language)
+                            .is_some(),
+                    )
+            })
+            .collect();
+        page.selected = page.selected.min(page.rows.len().saturating_sub(1));
+    }
+
+    fn commit_preference(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        let Some(Tab::Settings(page)) = self.tabs.get(self.active) else {
+            return Ok(());
+        };
+        let Some(draft) = &page.draft else {
+            return Ok(());
+        };
+        let item = &draft.item;
+        ensure!(
+            draft.project == self.workspace.project
+                && draft.scope == page.scope
+                && draft.language == page.language,
+            "The settings target changed. Cancel and select it again."
+        );
+        ensure!(
+            page.rows.contains(item) && draft.scope.supports(item, &draft.language),
+            "Setting changed. Cancel and review it again."
+        );
+        let value = if draft.reset {
+            None
+        } else if !item.choices.is_empty() {
+            let choice = item.choices.get(draft.index).context("Choose a value.")?;
+            if item.owner.is_empty() {
+                Some(choice.clone())
+            } else {
+                Some(parsed(item, &text(choice))?)
+            }
+        } else {
+            Some(parsed(item, &page.input.read(cx).value())?)
+        };
+        let scope = draft.scope.clone();
+        let language = draft.language.clone();
+        let key = item.key.clone();
+        let expected = draft.expected.clone();
+        let path = scope.file(self, cx)?;
+        let target = workspace::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        ensure!(
+            !self.changing_files()
+                && !self
+                    .tabs
+                    .iter()
+                    .any(|t| t.path() == Some(&target) && t.dirty()),
+            "Save or revert your edits to the settings file first."
+        );
+        ensure!(
+            scope.layer(&self.settings).is_some(),
+            "Settings target unavailable."
+        );
+        let saved = scope == Scope::Workspace && self.workspace.project.file.is_some();
+        let snapshot = scope.save(
+            &path,
+            saved,
+            &language,
+            &key,
+            expected.as_ref(),
+            value.as_ref(),
+        )?;
+        match &scope {
+            Scope::User => self.settings.user = snapshot,
+            Scope::Workspace => self.settings.workspace = snapshot,
+            Scope::Folder(root) => {
+                self.settings
+                    .folders
+                    .iter_mut()
+                    .find(|(p, _)| p == root)
+                    .unwrap()
+                    .1 = snapshot
+            }
+        }
+        if let Tab::Settings(page) = &mut self.tabs[self.active] {
+            page.draft = None;
+            page.notice = format!("{key} {}.", if value.is_some() { "saved" } else { "reset" });
+            w.focus(&page.focus, cx);
+        }
+        self.apply_settings(cx);
+        Ok(())
+    }
+
+    fn preference_action_inner(
+        &mut self,
+        action: Action,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let Some(ix) = self.tabs.iter().position(|t| matches!(t, Tab::Settings(_))) else {
+            return Ok(());
+        };
+        if ix != self.active {
+            self.activate(ix, false, w, cx);
+        }
+        let Tab::Settings(page) = &mut self.tabs[ix] else {
+            return Ok(());
+        };
+        page.notice.clear();
+        match action {
+            Action::Filter => {
+                w.focus(&page.filter.focus_handle(cx), cx);
+                page.filter.update(cx, |s, cx| s.select_all(w, cx));
+            }
+            Action::Select(index) => {
+                page.select(index);
+                w.focus(&page.focus, cx);
+            }
+            Action::Scope(target) => {
+                page.scope = target;
+                page.select(0);
+                w.focus(&page.focus, cx);
+                self.refresh_preferences(cx);
+            }
+            Action::Language | Action::Modified => {
+                let prefix = if matches!(action, Action::Language) {
+                    "@lang:"
+                } else {
+                    "@modified"
+                };
+                let query = page.filter.read(cx).value();
+                let mut words = query
+                    .split_whitespace()
+                    .filter(|s| !s.starts_with(prefix))
+                    .collect::<Vec<_>>();
+                let language = format!("@lang:{}", page.current_language);
+                if words.len() == query.split_whitespace().count() {
+                    words.push(if prefix == "@lang:" {
+                        &language
+                    } else {
+                        prefix
+                    });
+                }
+                let next = words.join(" ");
+                page.filter.update(cx, |s, cx| s.set_value(next, w, cx));
+                w.focus(&page.filter.focus_handle(cx), cx);
+            }
+            Action::Json => {
+                let scope = page.scope.clone();
+                let path = scope.file(self, cx)?;
+                if !path.try_exists()? {
+                    fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
+                    document::save(&path, "{}\n", &Default::default(), true)?;
+                }
+                self.open_text(&path, Default::default(), w, cx);
+            }
+            Action::Edit(index) | Action::Reset(index) => {
+                let item = page
+                    .rows
+                    .get(index)
+                    .context("Select a setting first.")?
+                    .clone();
+                let expected = page
+                    .scope
+                    .slot(&self.settings, &item.key, &page.language)
+                    .cloned();
+                let reset = matches!(action, Action::Reset(_));
+                ensure!(
+                    !reset || expected.is_some(),
+                    "This value is inherited. Reset it at its source."
+                );
+                let value = expected.as_ref().unwrap_or_else(|| {
+                    page.scope
+                        .effective(
+                            &self.settings,
+                            &item,
+                            &page.language,
+                            &self.workspace.project,
+                        )
+                        .0
+                });
+                if !reset && item.key == "files.encoding" && !matches!(page.scope, Scope::Folder(_))
+                {
+                    let picker = Picker::Encoding(encoding::Menu::setting(
+                        page.scope == Scope::Workspace,
+                        value.as_str().unwrap_or("utf8"),
+                    ));
+                    self.pick(picker, w, cx);
+                    return Ok(());
+                }
+                if !reset && item.kind == "json" {
+                    return self.preference_action_inner(Action::Json, w, cx);
+                }
+                let current = text(value);
+                let choice = item
+                    .choices
+                    .iter()
+                    .position(|v| v == value)
+                    .unwrap_or_default();
+                page.select(index);
+                if !reset && item.choices.is_empty() {
+                    ensure!(
+                        !current.contains(['\n', '\r']) && current.len() <= 16384,
+                        "Edit multiline or long values in JSON."
+                    );
+                    page.input.update(cx, |s, cx| {
+                        s.set_value(current, w, cx);
+                        s.select_all(w, cx);
+                    });
+                    w.focus(&page.input.focus_handle(cx), cx);
+                } else {
+                    w.focus(&page.focus, cx);
+                }
+                page.draft = Some(Draft {
+                    item,
+                    index: choice,
+                    reset,
+                    expected,
+                    scope: page.scope.clone(),
+                    language: page.language.clone(),
+                    project: self.workspace.project.clone(),
+                });
+            }
+            Action::Choice(index) => {
+                if let Some(draft) = &mut page.draft {
+                    draft.index = index;
+                    w.focus(&page.focus, cx);
+                }
+            }
+            Action::Quick(row, index, key, scope, language) => {
+                ensure!(
+                    page.scope == scope
+                        && page.language == language
+                        && page.rows.get(row).is_some_and(|p| p.key == key),
+                    "The list changed. Select the setting again."
+                );
+                self.preference_action_inner(Action::Edit(row), w, cx)?;
+                self.preference_action_inner(Action::Choice(index), w, cx)?;
+                self.commit_preference(w, cx)?;
+            }
+            Action::Confirm => self.commit_preference(w, cx)?,
+            Action::Cancel => {
+                page.draft = None;
+                page.select(page.selected);
+                w.focus(&page.focus, cx);
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::workbench) fn preference_action(
+        &mut self,
+        action: Action,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(e) = self.preference_action_inner(action, w, cx)
+            && let Some(Tab::Settings(page)) = self.tabs.get_mut(self.active)
+        {
+            page.notice = format!("{e:#}");
+        }
+        cx.notify();
+    }
+
+    pub(in crate::workbench) fn preferences_key(
+        &mut self,
+        key: &Keystroke,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.picker.is_some() {
+            return false;
+        }
+        let Some(Tab::Settings(page)) = self.tabs.get(self.active) else {
+            return false;
+        };
+        let list = page.focus.is_focused(w);
+        if !list && !page.input_focused(w, cx) {
+            return false;
+        }
+        let m = key.modifiers;
+        let name = key.key.as_str();
+        let plain = !m.modified();
+        let action = if let Some(draft) = &page.draft {
+            if page.input.read(cx).is_composing() {
+                return false;
+            }
+            if plain && name == "escape" {
+                Action::Cancel
+            } else if name == "enter" && (plain || m == Modifiers::secondary_key(cx)) {
+                Action::Confirm
+            } else if list && plain && !draft.reset && !draft.item.choices.is_empty() {
+                let count = draft.item.choices.len();
+                match name {
+                    "left" | "up" => Action::Choice((draft.index + count - 1) % count),
+                    "down" | "right" | "space" => Action::Choice((draft.index + 1) % count),
+                    _ => return false,
+                }
+            } else {
+                return false;
+            }
+        } else if page.filter.read(cx).is_composing() {
+            return false;
+        } else if name == "f" && m == Modifiers::secondary_key(cx)
+            || list && plain && matches!(name, "escape" | "tab")
+        {
+            Action::Filter
+        } else if m == Modifiers::alt() && name == "l" {
+            Action::Language
+        } else if m == Modifiers::alt() && name == "m" {
+            Action::Modified
+        } else if (list && plain || m == Modifiers::alt()) && matches!(name, "left" | "right") {
+            Action::Scope(page.move_scope(&self.workspace.project, name == "right"))
+        } else if plain {
+            match name {
+                "tab" if !list => Action::Select(page.selected),
+                "enter" => Action::Edit(page.selected),
+                "down" => Action::Select(page.selected + usize::from(list)),
+                "up" => Action::Select(page.selected.saturating_sub(1)),
+                "home" if list => Action::Select(0),
+                "end" if list => Action::Select(usize::MAX),
+                "delete" | "backspace" if list => Action::Reset(page.selected),
+                _ => return false,
+            }
+        } else {
+            return false;
+        };
+        self.preference_action(action, w, cx);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn value_editor_validates_typed_bounds_and_choices() {
+        let mut item = Preference {
+            kind: "integer".into(),
+            minimum: Some(1.),
+            maximum: Some(10.),
+            ..Default::default()
+        };
+        assert_eq!(parsed(&item, "3").unwrap(), 3);
+        for invalid in ["0", "11", "1.2", "NaN", "null", "[3]"] {
+            assert!(parsed(&item, invalid).is_err());
+        }
+        item.kind = "number".into();
+        assert_eq!(parsed(&item, "1.25").unwrap(), 1.25);
+        item.kind = "string".into();
+        item.max_length = Some(2.);
+        assert_eq!(parsed(&item, "🦀").unwrap(), "🦀");
+        assert!(parsed(&item, "🦀x").is_err());
+        item.choices = vec![json!("px"), json!("em")];
+        assert_eq!(parsed(&item, "px").unwrap(), "px");
+        assert!(parsed(&item, "pt").is_err());
+        item.kind = "boolean".into();
+        item.choices.clear();
+        assert_eq!(parsed(&item, "false").unwrap(), false);
+        item.kind = "json".into();
+        assert!(parsed(&item, "{}").is_err());
+    }
+
+    #[test]
+    fn language_search_and_contribution_filters_are_exact() {
+        let setting = Preference {
+            owner: "fixture.setting-ui".into(),
+            key: "fixtureUi.width".into(),
+            help: "Size of the ruler".into(),
+            ..Default::default()
+        };
+        assert!(matches(
+            &setting,
+            "@ext:fixture.setting-ui @modified @lang:rust ruler",
+            true
+        ));
+        assert!(!matches(&setting, "@modified", false));
+        assert!(matches(&setting, "@id:fixtureui.width", false));
+        assert!(!matches(&setting, "@ext:fixture", true));
+        assert_eq!(language("@lang:c++ width").unwrap(), "c++");
+        assert!(language("@lang:rust][go").is_err());
+        assert!(language("@lang:rust @lang:go").is_err());
+    }
+}

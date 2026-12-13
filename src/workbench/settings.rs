@@ -5,7 +5,10 @@ use std::fs;
 
 pub(super) fn profile() -> Result<PathBuf> {
     #[cfg(feature = "smoke")]
-    if let Some(path) = menus::shortcuts::probe::PROFILE.get() {
+    if let Some(path) = menus::shortcuts::probe::PROFILE
+        .get()
+        .or_else(|| probe::PROFILE.get())
+    {
         return Ok(path.clone());
     }
     std::env::var_os("CODE_GPUI_DATA_DIR")
@@ -129,10 +132,12 @@ impl Settings {
     }
 }
 
-pub(super) struct Page {
-    pub filter: Entity<InputState>,
-    pub workspace: bool,
-}
+mod editor;
+mod storage;
+pub(super) use editor::{Action, Page, text};
+pub(super) use storage::Scope;
+#[cfg(feature = "smoke")]
+pub(super) mod probe;
 
 #[cfg(test)]
 mod tests {
@@ -216,92 +221,10 @@ pub(super) fn updated(raw: &str, key: &str, value: &Value) -> Result<String> {
 // Work only on the requested subobject of a saved workspace. Retain all
 // comments and formatting in the outer file as well as the settings block.
 fn update_object(raw: &str, key: &str, value: &Value, nested: Option<&str>) -> Result<String> {
-    if let Some(rest) = raw.strip_prefix('\u{feff}') {
-        return Ok(format!(
-            "\u{feff}{}",
-            update_object(rest, key, value, nested)?
-        ));
+    match nested {
+        Some(name) => storage::change(raw, &[key, name], Some(value)),
+        None => storage::change(raw, &[key], Some(value)),
     }
-    let raw = if raw.trim().is_empty() { "{}\n" } else { raw };
-    let plain = stripped(raw)?;
-    let mut expected: Value = serde_json::from_slice(&plain)?;
-    let object = expected
-        .as_object_mut()
-        .context("Settings must be an object")?;
-    let mut replacement = value.clone();
-    if let Some(inner) = nested {
-        replacement = object.get(key).cloned().unwrap_or_else(|| json!({}));
-        replacement
-            .as_object_mut()
-            .context("Expected workspace settings to be an object")?
-            .insert(inner.to_owned(), value.clone());
-    }
-    object.insert(key.into(), replacement.clone());
-    let mut i = 0;
-    let skip = |i: &mut usize| {
-        while plain.get(*i).is_some_and(u8::is_ascii_whitespace) {
-            *i += 1;
-        }
-    };
-    skip(&mut i);
-    i += 1;
-    let mut insert = i;
-    let mut found = None;
-    let mut empty = true;
-    loop {
-        skip(&mut i);
-        if plain[i] == b'}' {
-            break;
-        }
-        if !empty {
-            i += 1;
-            skip(&mut i);
-        }
-        let mut keys = serde_json::Deserializer::from_slice(&plain[i..]).into_iter::<String>();
-        let name = keys.next().context("Missing key")??;
-        i += keys.byte_offset();
-        skip(&mut i);
-        i += 1;
-        skip(&mut i);
-        let mut values =
-            serde_json::Deserializer::from_slice(&plain[i..]).into_iter::<serde::de::IgnoredAny>();
-        values.next().context("Missing setting")??;
-        let end = i + values.byte_offset();
-        if name == key {
-            ensure!(
-                found.is_none(),
-                "Duplicate key. Edit settings.json directly."
-            );
-            found = Some(i..end);
-        }
-        empty = false;
-        i = end;
-        insert = end;
-    }
-    let mut result = raw.to_string();
-    if let Some(range) = found {
-        let text = match nested {
-            Some(inner) => updated(&raw[range.clone()], inner, value)?,
-            None => value.to_string(),
-        };
-        result.replace_range(range, &text);
-    } else {
-        let prefix = if empty { "" } else { "," };
-        let suffix = if raw[insert..].starts_with('}') {
-            "\n"
-        } else {
-            ""
-        };
-        result.insert_str(
-            insert,
-            &format!("{prefix}\n    {}: {replacement}{suffix}", json!(key)),
-        );
-    }
-    ensure!(
-        jsonc(&result)? == expected,
-        "Could not update settings safely"
-    );
-    Ok(result)
 }
 
 impl Workbench {
@@ -309,18 +232,24 @@ impl Workbench {
         let ix = if let Some(ix) = self.tabs.iter().position(|t| matches!(t, Tab::Settings(_))) {
             ix
         } else {
-            let filter = cx.new(|cx| InputState::new(w, cx).placeholder("Search settings"));
-            cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify())
-                .detach();
-            self.tabs.push(Tab::Settings(Page {
-                filter,
-                workspace: false,
-            }));
+            let page = Page::new(w, cx);
+            self.tabs.push(Tab::Settings(Box::new(page)));
             self.tabs.len() - 1
         };
+        let lang = self
+            .tabs
+            .get(self.active)
+            .and_then(Tab::doc)
+            .map(|d| d.language().to_owned());
+        if let Some(lang) = lang
+            && let Tab::Settings(page) = &mut self.tabs[ix]
+        {
+            page.current_language = lang;
+        }
+        self.refresh_preferences(cx);
         self.activate(ix, false, w, cx);
         if let Tab::Settings(page) = &self.tabs[ix] {
-            w.focus(&page.filter.focus_handle(cx), cx);
+            w.focus(&page.focus_target(cx), cx);
         }
     }
 

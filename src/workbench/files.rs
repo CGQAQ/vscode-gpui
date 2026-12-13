@@ -23,6 +23,10 @@ impl Workbench {
         }
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Tab::Settings(page)) = self.tabs.get(self.active) {
+            window.focus(&page.focus_target(cx), cx);
+            return;
+        }
         if let Some(Tab::Shortcuts(page)) = self.tabs.get(self.active) {
             window.focus(&page.query.focus_handle(cx), cx);
             return;

@@ -13,6 +13,7 @@ import { bundleDirectory, hostLanguage, packageMessages } from './localization.m
 import { registerModes } from './modes.mjs';
 import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
+import { collectSettings } from './setting-contributions.mjs';
 import { createStorage } from './extension-storage.mjs';
 import { workspaceLayout } from './workspace.mjs';
 
@@ -185,7 +186,7 @@ async function loadExtension(root, language) {
     extensionLocation: URI.file(root),
     isBuiltin: false, isUserBuiltin: false, isUnderDevelopment: false, targetPlatform: 'undefined',
   };
-  return { description, views, viewActions, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
+  return { description, label, views, viewActions, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
 }
 
 export async function setup(workspace, roots, report) {
@@ -329,7 +330,8 @@ export async function setup(workspace, roots, report) {
   for (const { description: { contributes } } of extensions) {
     for (const lang of many(contributes?.languages)) languages.add(lang.id);
     for (const group of many(contributes?.configuration)) {
-      for (const [key, schema] of Object.entries(group.properties ?? {})) {
+      for (const [key, schema] of Object.entries(group?.properties ?? {})) {
+        if (!schema || typeof schema !== 'object') continue;
         if (schema.default !== undefined) defaults[key] = schema.default;
         const scope = schema.scope ?? group.scope;
         if (scope === 'resource' || scope === 'language-overridable') resourceKeys.add(key);
@@ -374,7 +376,7 @@ export async function setup(workspace, roots, report) {
     views,
     viewActions, icons,
     languages,
-    configuration: settings.configuration, settings,
+    configuration: settings.configuration, settings, preferences: collectSettings(extensions, defaults),
     storage: storageService, profileStorage,
     init: {
       version: CODE_OSS_VERSION, quality: 'stable', parentPid: process.ppid,

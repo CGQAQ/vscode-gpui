@@ -216,6 +216,10 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_EXTENSION_SETTINGS_PROBE").is_some() {
+        let launch = settings::probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some() {
         let launch = git_merge_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1414,6 +1418,33 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_EXTENSION_SETTINGS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app
+            .preferences
+            .iter()
+            .any(|p| p.key == "fixtureUi.width"));
+        view.read_with(cx, |app, _| app.execute("fixtureUi.inspect"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Fixture width 6")));
+        settings::probe::edit(&view, cx, draw, key);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Fixture width 9")));
+        settings::probe::reset(&view, cx, key);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .filter(|line| line.contains("Fixture width 6"))
+            .count()
+            >= 2);
+        println!(
+            "Verified contributed settings and live folder/language changes, validation, inheritance and reset."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_SHORTCUTS_PROBE").is_some() {
         menus::shortcuts::probe::exercise(&view, cx, draw, key);
         return;

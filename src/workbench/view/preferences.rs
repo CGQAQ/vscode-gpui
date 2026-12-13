@@ -430,229 +430,420 @@ const SETTINGS: &[Setting] = &[
     },
 ];
 
-impl Workbench {
-    pub(super) fn preferences_view(&self, page: &settings::Page, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        let workspace = page.workspace;
-        let query = page.filter.read(cx).value().to_lowercase();
-        let mut controls = row()
-            .gap(px(18.))
-            .border_b_1()
-            .border_color(rgb(colors.border));
-        for (name, scope) in [("User", false), ("Workspace", true)] {
-            controls = controls.child(
-                row()
-                    .id(name)
-                    .h(px(36.))
-                    .cursor_pointer()
-                    .when(workspace == scope, |s| {
-                        s.border_b_2()
-                            .border_color(rgb(colors.accent))
-                            .text_color(rgb(colors.bright))
-                    })
-                    .child(name)
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        if let Some(Tab::Settings(page)) = app.tabs.get_mut(app.active) {
-                            page.workspace = scope;
-                            cx.notify();
-                        }
-                    })),
-            );
+use host::Preference;
+use settings::{Action, Page, Scope};
+
+pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
+    SETTINGS.iter().map(|setting| {
+        let choices: Vec<Value> = setting
+            .values
+            .iter()
+            .map(|raw| serde_json::from_str(raw).unwrap_or_else(|_| json!(raw)))
+            .collect();
+        Preference {
+            key: setting.key.into(),
+            title: setting.title.into(),
+            help: setting.help.into(),
+            default: choices.first().cloned().unwrap_or_else(|| json!({})),
+            kind: if choices.is_empty() { "json" } else { "native" }.into(),
+            choices,
+            scope: if setting.key.starts_with("editor.") {
+                "language-overridable"
+            } else if setting.key.starts_with("files.")
+                || setting.key.starts_with("search.")
+                || setting.key == "explorer.excludeGitIgnore"
+            {
+                "resource"
+            } else {
+                "window"
+            }
+            .into(),
+            ..Default::default()
         }
-        controls = controls.child(spacer()).child(
+    })
+}
+
+#[test]
+fn native_settings_keep_json_objects_and_editor_choices_in_their_scopes() {
+    let rows: Vec<_> = native().collect();
+    let get = |key: &str| rows.iter().find(|item| item.key == key).unwrap();
+    for key in ["files.exclude", "search.exclude"] {
+        assert_eq!(get(key).kind, "json");
+        assert!(get(key).default.is_object());
+        assert!(get(key).choices.is_empty());
+        assert_eq!(get(key).scope, "resource");
+    }
+    for key in ["editor.minimap.enabled", "editor.stickyScroll.enabled"] {
+        assert_eq!(get(key).scope, "language-overridable");
+        assert_eq!(get(key).default, true);
+        assert_eq!(get(key).choices, [json!(true), json!(false)]);
+    }
+}
+
+fn label(value: &Value) -> String {
+    let text = settings::text(value);
+    match text.as_str() {
+        "\n" => "LF".into(),
+        "\r\n" => "CRLF".into(),
+        "true" if value.is_boolean() => "On".into(),
+        "false" if value.is_boolean() => "Off".into(),
+        "" if value.is_null() => "Not set".into(),
+        "" => "Empty string".into(),
+        "[]" => "Off".into(),
+        "[80]" => "80".into(),
+        "[100]" => "100".into(),
+        "[120]" => "120".into(),
+        "[80,120]" => "80 and 120".into(),
+        "afterDelay" => "After Delay".into(),
+        "onFocusChange" => "On Focus Change".into(),
+        "onWindowChange" => "On Window Change".into(),
+        "onHover" => "On Hover".into(),
+        _ => text
+            .chars()
+            .take(120)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect(),
+    }
+}
+
+fn button(
+    id: &'static str,
+    index: usize,
+    title: impl Into<SharedString>,
+    action: Action,
+    active: bool,
+    cx: &mut Context<Workbench>,
+) -> impl IntoElement {
+    let p = theme::palette(cx);
+    div()
+        .id((id, index))
+        .min_w_0()
+        .cursor_pointer()
+        .text_size(px(12.))
+        .px(px(9.))
+        .py(px(3.))
+        .rounded(px(2.))
+        .bg(rgb(if active { p.button } else { p.input }))
+        .text_color(rgb(if active { p.button_text } else { p.text }))
+        .hover(move |s| s.bg(rgb(if active { p.button_hover } else { p.hover })))
+        .child(div().truncate().child(title.into()))
+        .on_click(cx.listener(move |app, _, w, cx| {
+            cx.stop_propagation();
+            app.preference_action(action.clone(), w, cx);
+        }))
+}
+
+fn option(item: &Preference, index: usize) -> String {
+    item.labels
+        .get(index)
+        .filter(|v| !v.is_empty())
+        .cloned()
+        .unwrap_or_else(|| label(&item.choices[index]))
+}
+
+fn setting_row(
+    app: &Workbench,
+    page: &Page,
+    index: usize,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let p = theme::palette(cx);
+    let item = &page.rows[index];
+    let slot = page.scope.slot(&app.settings, &item.key, &page.language);
+    let (effective, source) =
+        page.scope
+            .effective(&app.settings, item, &page.language, &app.workspace.project);
+    let current = slot.unwrap_or(effective);
+    let mut controls = row().gap(px(4.)).min_w_0().overflow_hidden();
+    if item.kind == "native" && item.choices.len() <= 6 && item.key != "files.encoding" {
+        for (i, value) in item.choices.iter().enumerate() {
+            controls = controls.child(button(
+                "native-option",
+                i,
+                option(item, i),
+                Action::Quick(
+                    index,
+                    i,
+                    item.key.clone(),
+                    page.scope.clone(),
+                    page.language.clone(),
+                ),
+                current == value,
+                cx,
+            ));
+        }
+    } else {
+        let display = if item.kind == "json" {
+            "Edit in JSON".into()
+        } else {
+            let text = item
+                .choices
+                .iter()
+                .position(|v| v == current)
+                .map_or_else(|| label(current), |i| option(item, i));
+            if item.choices.is_empty() {
+                format!("{text}   ·   Edit")
+            } else {
+                format!("{text}   ▾")
+            }
+        };
+        controls = controls.child(button(
+            "edit",
+            index,
+            display,
+            Action::Edit(index),
+            false,
+            cx,
+        ));
+    }
+    if slot.is_some() {
+        controls = controls.child(button(
+            "reset",
+            index,
+            "Reset",
+            Action::Reset(index),
+            false,
+            cx,
+        ));
+    }
+    let mut hint = if item.kind == "json" {
+        format!("Source · {source}")
+    } else {
+        format!(
+            "Effective · {}    From {source}    Default · {}",
+            label(effective),
+            label(&item.default)
+        )
+    };
+    if !item.owner.is_empty() {
+        hint.push_str(&format!("    {}", item.owner));
+    }
+    let title = if item.owner.is_empty() {
+        format!("{}    {}", item.title, item.key)
+    } else {
+        format!("{}   ·   {}", item.title, item.key)
+    };
+    col()
+        .id(("preference", index))
+        .h(px(111.))
+        .min_w_0()
+        .overflow_hidden()
+        .gap(px(4.))
+        .px(px(12.))
+        .py(px(8.))
+        .border_l_2()
+        .border_color(rgb(if slot.is_some() { p.accent } else { p.editor }))
+        .when(index == page.selected, |s| s.bg(rgb(p.line)))
+        .hover(move |s| s.bg(rgb(p.hover)))
+        .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+            app.preference_action(
+                if event.click_count() > 1 {
+                    Action::Edit(index)
+                } else {
+                    Action::Select(index)
+                },
+                w,
+                cx,
+            )
+        }))
+        .child(
             div()
-                .id("open-settings-json")
-                .text_color(rgb(colors.link))
-                .cursor_pointer()
-                .hover(|s| s.underline())
-                .child("Open JSON")
-                .on_click(cx.listener(move |app, _, w, cx| {
-                    app.open_preference_file(
-                        if workspace {
-                            "settings.workspace"
-                        } else {
-                            "settings.user"
-                        },
-                        w,
-                        cx,
-                    );
-                })),
-        );
-        let mut list = col()
-            .id("settings-list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll();
-        let mut count = 0;
-        for item in SETTINGS {
-            let key = item.key;
-            let label = format!("{} {} {}", item.title, key, item.help).to_lowercase();
-            if !query.split_whitespace().all(|term| label.contains(term)) {
-                continue;
-            }
-            count += 1;
-            let value = if workspace {
-                self.settings.workspace.get(key)
-            } else {
-                None
-            }
-            .or_else(|| self.settings.user.get(key));
-            let current = value
-                .filter(|_| !item.values.is_empty())
-                .map(|v| {
-                    v.as_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| v.to_string())
-                })
-                .unwrap_or_else(|| item.values.first().copied().unwrap_or_default().into());
-            let mut options = row().gap(px(4.)).flex_wrap();
-            if item.values.is_empty() {
-                options = options.child(
-                    row()
-                        .id(key)
-                        .cursor_pointer()
-                        .text_color(rgb(colors.link))
-                        .hover(|s| s.underline())
-                        .child("Edit in settings JSON")
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            app.open_preference_file(
-                                if workspace {
-                                    "settings.workspace"
-                                } else {
-                                    "settings.user"
-                                },
-                                w,
-                                cx,
-                            );
-                        })),
-                );
-            } else if key == "files.encoding" {
-                let id = current.clone();
-                let label = document::TextEncoding::parse(&id)
-                    .unwrap_or_default()
-                    .label();
-                options = options.child(
-                    row()
-                        .id("settings-encoding")
-                        .px(px(10.))
-                        .h(px(25.))
-                        .rounded(px(2.))
-                        .cursor_pointer()
-                        .text_size(px(12.))
-                        .bg(rgb(colors.input))
-                        .hover(|s| s.bg(rgb(colors.hover)))
-                        .child(format!("{label}  ▾"))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            app.pick(
-                                Picker::Encoding(encoding::Menu::setting(workspace, &id)),
-                                w,
-                                cx,
-                            );
-                        })),
-                );
-            } else {
-                for (i, &choice) in item.values.iter().enumerate() {
-                    let active = current == choice;
-                    let title = match choice {
-                        "\n" => "LF",
-                        "\r\n" => "CRLF",
-                        "auto" if key == "files.eol" => "Auto",
-                        "true" => "On",
-                        "false" => "Off",
-                        "[]" => "Off",
-                        "[80]" => "80",
-                        "[100]" => "100",
-                        "[120]" => "120",
-                        "[80,120]" => "80 and 120",
-                        "afterDelay" => "After Delay",
-                        "onFocusChange" => "On Focus Change",
-                        "onWindowChange" => "On Window Change",
-                        "onHover" => "On Hover",
-                        _ => choice,
-                    };
-                    options = options.child(
-                        row()
-                            .id((key, i))
-                            .px(px(10.))
-                            .h(px(25.))
-                            .rounded(px(2.))
-                            .cursor_pointer()
-                            .text_size(px(12.))
-                            .bg(rgb(if active { colors.button } else { colors.input }))
-                            .text_color(rgb(if active {
-                                colors.button_text
-                            } else {
-                                colors.text
-                            }))
-                            .hover(|s| {
-                                s.bg(rgb(if active {
-                                    colors.button_hover
-                                } else {
-                                    colors.hover
-                                }))
-                            })
-                            .child(title)
-                            .on_click(cx.listener(move |app, _, _, cx| {
-                                let value =
-                                    serde_json::from_str(choice).unwrap_or_else(|_| json!(choice));
-                                app.set_preference(workspace, key, value, cx);
-                            })),
-                    );
-                }
-            }
-            if !item.values.is_empty() && !item.values.contains(&current.as_str()) {
-                options = options.child(
-                    div()
-                        .text_color(rgb(colors.dim))
-                        .child(format!("Custom · {current}")),
-                );
-            }
-            let overridden = !workspace && self.settings.workspace.get(key).is_some();
-            list = list.child(
-                col()
-                    .flex_shrink_0()
-                    .py(px(13.))
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(colors.bright))
-                            .child(item.title),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(rgb(colors.dim))
-                            .child(item.help),
-                    )
-                    .child(options)
-                    .when(overridden, |s| {
-                        s.child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(rgb(colors.link))
-                                .child("Overridden in Workspace"),
-                        )
-                    }),
-            );
-        }
-        if count == 0 {
-            list = list.child(
-                div()
-                    .mt(px(22.))
-                    .child("No matching settings. Open JSON for other preferences."),
-            );
-        }
-        col()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(p.bright))
+                .child(title),
+        )
+        .child(div().truncate().text_size(px(12.)).child(item.help.clone()))
+        .child(controls)
+        .child(
+            div()
+                .truncate()
+                .text_size(px(11.))
+                .text_color(rgb(p.dim))
+                .child(hint),
+        )
+}
+
+impl Workbench {
+    pub(super) fn preferences_view(
+        &self,
+        page: &Page,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let p = theme::palette(cx);
+        let project = &self.workspace.project;
+        let mut area = col()
+            .id("preferences")
+            .track_focus(&page.focus)
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .px(px(26.))
-            .pt(px(22.))
+            .overflow_hidden()
+            .px(px(18.))
+            .py(px(15.))
             .gap(px(9.))
-            .text_size(px(13.))
+            .text_size(px(13.));
+        if !page.notice.is_empty() {
+            area = area.child(div().text_color(rgb(p.link)).child(page.notice.clone()));
+        }
+        if let Some(draft) = &page.draft {
+            let item = &draft.item;
+            let mut content = col()
+                .id("preference-details")
+                .gap(px(10.))
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(
+                    div()
+                        .text_size(px(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(item.title.clone()),
+                )
+                .child(format!("{}     {}", item.key, item.owner))
+                .child(format!(
+                    "{}    {}",
+                    page.scope.label(project),
+                    page.language
+                ))
+                .child(div().text_color(rgb(p.dim)).child(item.help.clone()));
+            if draft.reset {
+                content=content.child("Remove this setting from the selected scope? Inherited settings will still apply.");
+            } else if item.choices.is_empty() {
+                content = content.child(Input::new(&page.input).cleanable(true));
+            } else {
+                let mut choices = row().gap(px(6.)).flex_wrap();
+                for i in 0..item.choices.len() {
+                    choices = choices.child(button(
+                        "choice",
+                        i,
+                        option(item, i),
+                        Action::Choice(i),
+                        i == draft.index,
+                        cx,
+                    ));
+                }
+                content = content.child(choices);
+                if let Some(note) = item.descriptions.get(draft.index) {
+                    content = content.child(note.clone());
+                }
+            }
+            if item.kind != "json" {
+                content = content.child(format!("Default · {}", label(&item.default)));
+            }
+            return area.child(content).child(
+                row()
+                    .gap(px(8.))
+                    .flex_wrap()
+                    .child(button(
+                        "save-pref",
+                        0,
+                        if draft.reset { "Reset" } else { "Save" },
+                        Action::Confirm,
+                        true,
+                        cx,
+                    ))
+                    .child(button(
+                        "cancel-pref",
+                        0,
+                        "Cancel",
+                        Action::Cancel,
+                        false,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(p.dim))
+                            .child("Enter confirms    ·    Esc cancels"),
+                    ),
+            );
+        }
+        let mut scopes = row().gap(px(5.)).flex_wrap();
+        for (i, target) in Scope::available(project).into_iter().enumerate() {
+            scopes = scopes.child(button(
+                "scope",
+                i,
+                target.label(project),
+                Action::Scope(target.clone()),
+                page.scope == target,
+                cx,
+            ));
+        }
+        let count = page.rows.len();
+        let modified = page
+            .filter
+            .read(cx)
+            .value()
+            .split_whitespace()
+            .any(|word| word == "@modified");
+        let lang = if page.language.is_empty() {
+            "Language".into()
+        } else {
+            page.language.clone()
+        };
+        let hint = format!(
+            "{count} settings    ·    ↑ ↓ select    ·    ← → change scope    ·    Enter edit    ·    Delete reset"
+        );
+        area = area
             .child(Input::new(&page.filter).cleanable(true))
-            .child(controls)
-            .child(list)
+            .child(
+                scopes
+                    .child(spacer())
+                    .child(button(
+                        "language",
+                        0,
+                        lang,
+                        Action::Language,
+                        !page.language.is_empty(),
+                        cx,
+                    ))
+                    .child(button(
+                        "modified",
+                        0,
+                        "Modified",
+                        Action::Modified,
+                        modified,
+                        cx,
+                    ))
+                    .child(button(
+                        "settings-json",
+                        0,
+                        "Open JSON",
+                        Action::Json,
+                        false,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(p.dim))
+                    .truncate()
+                    .child(hint),
+            );
+        if count == 0 {
+            return area.child("No settings match this search and scope.");
+        }
+        area.child(
+            uniform_list(
+                "settings-list",
+                count,
+                cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                    let Some(Tab::Settings(page)) =
+                        app.tabs.iter().find(|t| matches!(t, Tab::Settings(_)))
+                    else {
+                        return vec![];
+                    };
+                    range
+                        .filter(|&i| i < page.rows.len())
+                        .map(|i| setting_row(app, page, i, cx))
+                        .collect()
+                }),
+            )
+            .track_scroll(&page.scroll)
+            .flex_1()
+            .min_h_0(),
+        )
     }
 }

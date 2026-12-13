@@ -1,0 +1,443 @@
+//! Saved workspaces and language overrides are nested JSONC objects. A
+//! property edit must not rewrite sibling entries, comments or other scopes.
+use super::*;
+
+pub(super) fn change(raw: &str, keys: &[&str], value: Option<&Value>) -> Result<String> {
+    if let Some(rest) = raw.strip_prefix('\u{feff}') {
+        return Ok(format!("\u{feff}{}", change(rest, keys, value)?));
+    }
+    let (key, rest) = keys.split_first().context("Missing setting name")?;
+    let raw = if raw.trim().is_empty() { "{}\n" } else { raw };
+    let mut expected = jsonc(raw)?;
+    let object = expected
+        .as_object_mut()
+        .context("Expected a settings object")?;
+    let mut plain = stripped(raw)?;
+    let close = plain
+        .iter()
+        .rposition(|&x| x == b'}')
+        .context("Expected object end")?;
+    // Keep a trailing comma visible to the scanner, even with a comment
+    // after it. Inserting a sentinel property prevents stripped masking it.
+    let mut probe = raw[..close].to_owned();
+    probe.push_str(" \"_\":null}");
+    plain = stripped(&probe)?;
+    let skip = |i: &mut usize| {
+        while plain.get(*i).is_some_and(u8::is_ascii_whitespace) {
+            *i += 1;
+        }
+    };
+    let mut i = plain
+        .iter()
+        .position(|&x| x == b'{')
+        .context("Expected an object")?
+        + 1;
+    let mut found = None;
+    let mut previous = None;
+    let mut last = i;
+    for _ in 0..=object.len() {
+        skip(&mut i);
+        if i >= close {
+            break;
+        }
+        let start = i;
+        let mut names = serde_json::Deserializer::from_slice(&plain[i..]).into_iter::<String>();
+        let name = names.next().context("Missing setting name")??;
+        i += names.byte_offset();
+        skip(&mut i);
+        i += 1;
+        skip(&mut i);
+        let begin = i;
+        let mut values =
+            serde_json::Deserializer::from_slice(&plain[i..]).into_iter::<serde::de::IgnoredAny>();
+        values.next().context("Missing value")??;
+        i += values.byte_offset();
+        last = i;
+        skip(&mut i);
+        let comma = (plain.get(i) == Some(&b',')).then_some(i);
+        if name == *key {
+            ensure!(
+                found.is_none(),
+                "Duplicate key. Edit settings.json directly."
+            );
+            found = Some((start, begin..last, comma.or(previous)));
+        }
+        previous = comma;
+        i += usize::from(comma.is_some());
+    }
+    ensure!(
+        i >= close || plain[i..close].iter().all(u8::is_ascii_whitespace),
+        "Duplicate settings. Edit JSON directly."
+    );
+    let mut result = raw.to_string();
+    if let Some((start, span, separator)) = found {
+        if rest.is_empty() && value.is_none() {
+            object.remove(*key);
+            if let Some(comma) = separator.filter(|&pos| pos >= span.end) {
+                result.remove(comma);
+            }
+            result.replace_range(start..span.end, "");
+            if let Some(comma) = separator.filter(|&pos| pos < start) {
+                result.remove(comma);
+            }
+        } else {
+            let text = if rest.is_empty() {
+                value.unwrap().to_string()
+            } else {
+                change(&raw[span.clone()], rest, value)?
+            };
+            object.insert(key.to_string(), jsonc(&text)?);
+            result.replace_range(span, &text);
+        }
+    } else if let Some(value) = value {
+        let mut nested = value.clone();
+        for key in rest.iter().rev() {
+            nested = json!({(*key):nested});
+        }
+        let prefix = if object.is_empty() { "" } else { "," };
+        let nl = if raw.contains("\r\n") { "\r\n" } else { "\n" };
+        let suffix = if raw[last..].starts_with('}') { nl } else { "" };
+        result.insert_str(
+            last,
+            &format!("{prefix}{nl}    {}: {nested}{suffix}", json!(key)),
+        );
+        object.insert(key.to_string(), nested);
+    }
+    ensure!(
+        jsonc(&result)? == expected,
+        "Could not update settings safely"
+    );
+    Ok(result)
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub(in crate::workbench) enum Scope {
+    #[default]
+    User,
+    Workspace,
+    Folder(PathBuf),
+}
+
+impl Scope {
+    pub fn label(&self, project: &workspace::Project) -> String {
+        match self {
+            Self::User => "User".into(),
+            Self::Workspace => "Workspace".into(),
+            Self::Folder(root) => project
+                .folders
+                .iter()
+                .find(|f| f.path == *root)
+                .map(|f| format!("Folder · {}", f.name))
+                .unwrap_or_else(|| "Removed folder".into()),
+        }
+    }
+
+    pub fn available(project: &workspace::Project) -> Vec<Scope> {
+        let mut scopes = vec![Self::User, Self::Workspace];
+        if project.multi() {
+            scopes.extend(project.folders.iter().map(|f| Self::Folder(f.path.clone())));
+        }
+        scopes
+    }
+
+    pub fn supports(&self, preference: &host::Preference, language: &str) -> bool {
+        if !language.is_empty() && preference.scope != "language-overridable" {
+            return false;
+        }
+        match self {
+            Self::User => true,
+            Self::Workspace => !matches!(preference.scope.as_str(), "application" | "machine"),
+            Self::Folder(_) => matches!(
+                preference.scope.as_str(),
+                "resource" | "language-overridable" | "machine-overridable"
+            ),
+        }
+    }
+
+    pub fn layer<'a>(&self, settings: &'a Settings) -> Option<&'a Value> {
+        match self {
+            Self::User => Some(&settings.user),
+            Self::Workspace => Some(&settings.workspace),
+            Self::Folder(path) => settings
+                .folders
+                .iter()
+                .find(|(p, _)| p == path)
+                .map(|(_, v)| v),
+        }
+    }
+
+    pub fn slot<'a>(&self, settings: &'a Settings, key: &str, language: &str) -> Option<&'a Value> {
+        let layer = self.layer(settings)?;
+        if language.is_empty() {
+            layer.get(key)
+        } else {
+            layer.get(format!("[{language}]"))?.get(key)
+        }
+    }
+
+    pub fn effective<'a>(
+        &self,
+        settings: &'a Settings,
+        preference: &'a host::Preference,
+        language: &str,
+        project: &workspace::Project,
+    ) -> (&'a Value, String) {
+        let mut scopes = vec![Scope::User, Scope::Workspace];
+        if matches!(self, Self::Folder(_)) {
+            scopes.push(self.clone());
+        }
+        let overrides = (!language.is_empty())
+            .then_some(language)
+            .into_iter()
+            .chain([""]);
+        for lang in overrides {
+            for scope in scopes.iter().rev() {
+                if scope.supports(preference, lang)
+                    && let Some(value) = scope.slot(settings, &preference.key, lang)
+                {
+                    let mut label = scope.label(project);
+                    if !lang.is_empty() {
+                        label.push_str(&format!(" [{lang}]"));
+                    }
+                    return (value, label);
+                }
+            }
+        }
+        (&preference.default, "Default".into())
+    }
+
+    fn path(&self, project: &workspace::Project, profile: &Path) -> Result<PathBuf> {
+        if self == &Self::User {
+            ensure!(!profile.is_symlink(), "Cannot write linked user settings");
+            return Ok(profile.join("settings.json"));
+        }
+        let root = match self {
+            Self::User => unreachable!(),
+            Self::Workspace if project.multi() => {
+                let path = project
+                    .file
+                    .as_ref()
+                    .context("Save the workspace to a file first.")?;
+                ensure!(
+                    path.is_file() && !path.is_symlink() && workspace::canonicalize(path)? == *path,
+                    "Workspace file changed"
+                );
+                return Ok(path.clone());
+            }
+            Self::Workspace => &project.folders[0].path,
+            Self::Folder(path) => {
+                ensure!(
+                    project.multi() && project.is_root(path),
+                    "This folder is no longer part of the workspace"
+                );
+                path
+            }
+        };
+        ensure!(
+            root.is_dir() && workspace::canonicalize(root)? == *root,
+            "Workspace folder changed"
+        );
+        let dir = root.join(".vscode");
+        ensure!(
+            !dir.is_symlink(),
+            "Cannot write settings through a symbolic link"
+        );
+        Ok(dir.join("settings.json"))
+    }
+
+    pub(super) fn file(&self, app: &mut Workbench, cx: &mut Context<Workbench>) -> Result<PathBuf> {
+        ensure!(
+            self == &Self::User || (app.require_trust(cx) && !app.folder_changes.pending),
+            "Workspace settings are unavailable"
+        );
+        let path = self.path(&app.workspace.project, &profile()?)?;
+        ensure!(!path.is_symlink(), "Cannot edit a linked settings file");
+        Ok(path)
+    }
+
+    pub(super) fn save(
+        &self,
+        path: &Path,
+        workspace_file: bool,
+        language: &str,
+        key: &str,
+        expected: Option<&Value>,
+        value: Option<&Value>,
+    ) -> Result<Value> {
+        let new = !path.try_exists()?;
+        ensure!(
+            !path.is_symlink() && (!new || !workspace_file),
+            "Settings file changed"
+        );
+        if !new {
+            ensure!(
+                fs::metadata(path)?.len() <= 2 * 1024 * 1024,
+                "Settings file exceeds 2 MiB"
+            );
+        }
+        let file = if new {
+            document::FileContents::default()
+        } else {
+            document::read(path)?
+        };
+        ensure!(
+            file.encoding == document::Encoding::Utf8,
+            "Expected UTF-8 settings"
+        );
+        let raw = file
+            .original
+            .strip_prefix('\u{feff}')
+            .unwrap_or(&file.original);
+        let existing = if raw.trim().is_empty() {
+            json!({})
+        } else {
+            jsonc(raw)?
+        };
+        let tag = format!("[{language}]");
+        let mut keys = Vec::new();
+        if workspace_file {
+            keys.push("settings");
+        }
+        if !language.is_empty() {
+            keys.push(tag.as_str());
+        }
+        keys.push(key);
+        let current = keys.iter().try_fold(&existing, |obj, name| obj.get(*name));
+        ensure!(
+            current == expected,
+            "The value changed on disk. Review the latest value before editing."
+        );
+        let next = change(raw, &keys, value)?;
+        ensure!(
+            next.len() + 3 * usize::from(file.bom) <= 2 * 1024 * 1024,
+            "Settings would exceed 2 MiB"
+        );
+        let parsed = jsonc(&next)?;
+        let snapshot = if workspace_file {
+            parsed["settings"].clone()
+        } else {
+            parsed
+        };
+        fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
+        document::save_eol(path, &next, &file, new, false)?;
+        Ok(snapshot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_edits_preserve_comments_crlf_and_workspace_metadata() -> Result<()> {
+        let source = "\u{feff}{\r\n  \"folders\": [], // don't touch\r\n  \"settings\": { \"[rust]\": { /* local */ \"demo.width\": 8, // setting\r\n \"other\": \"🦀\", }, },\r\n  \"tasks\": {\"version\":\"2.0.0\"}\r\n}\r\n";
+        let keys = &["settings", "[rust]", "demo.width"];
+        let changed = change(source, keys, Some(&json!(2)))?;
+        assert_eq!(changed, source.replace(": 8,", ": 2,"));
+        let reset = change(&changed, keys, None)?;
+        assert_eq!(reset, source.replace("\"demo.width\": 8,", ""));
+        let created = change(&reset, &["settings", "[go]", "demo.width"], Some(&json!(3)))?;
+        assert_eq!(jsonc(&created)?["settings"]["[go]"]["demo.width"], 3);
+        assert!(!created.replace("\r\n", "").contains('\n'));
+        Ok(())
+    }
+
+    #[test]
+    fn reset_handles_final_and_only_members_without_orphan_commas() -> Result<()> {
+        for (input, key, expected) in [
+            (r#"{"a":1,"b":2}"#, "b", json!({"a":1})),
+            (r#"{"a":1,"b":2, /* trailing, */ }"#, "b", json!({"a":1})),
+            (r#"{"a":1,/* , */}"#, "a", json!({})),
+            (r#"{"a":1,"b":2}"#, "a", json!({"b":2})),
+            (r#"{"a":1}"#, "missing", json!({"a":1})),
+        ] {
+            assert_eq!(jsonc(&change(input, &[key], None)?)?, expected);
+        }
+        assert!(change(r#"{"x":1,"x":2}"#, &["x"], None).is_err());
+        assert!(change(r#"{"[rust]":false}"#, &["[rust]", "a"], Some(&json!(2))).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn settings_file_edits_reject_stale_values_and_preserve_unrelated_changes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("settings.json");
+        let scope = Scope::User;
+        let save = |old: Option<&Value>, new: Option<&Value>| {
+            scope.save(&path, false, "rust", "demo.width", old, new)
+        };
+        save(None, Some(&json!(3)))?;
+        let other = r#"{"foo":"unrelated", "[rust]":{"demo.width":4}}"#;
+        fs::write(&path, other)?;
+        assert!(save(Some(&json!(3)), Some(&json!(7))).is_err());
+        assert_eq!(fs::read_to_string(&path)?, other);
+        assert_eq!(
+            save(Some(&json!(4)), None)?,
+            json!({"foo":"unrelated","[rust]":{}})
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn target_checks_current_project_membership_and_refuses_replaced_folder() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let base = workspace::canonicalize(dir.path())?;
+        let first = base.join("first");
+        let second = base.join("second");
+        fs::create_dir_all(&first)?;
+        fs::create_dir_all(&second)?;
+        let project = workspace::Project::open(vec![first.clone(), second.clone()])?;
+        assert!(Scope::Workspace.path(&project, &base).is_err());
+        assert!(Scope::Folder(base.clone()).path(&project, &base).is_err());
+        let target = Scope::Folder(second.clone());
+        assert_eq!(
+            target.path(&project, &base)?,
+            second.join(".vscode/settings.json")
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&first, second.join(".vscode"))?;
+            assert!(target.path(&project, &base).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn scope_eligibility_and_sources_follow_language_precedence() -> Result<()> {
+        let root = PathBuf::from("api");
+        let project = workspace::Project::single(root.clone());
+        let mut settings = Settings {
+            user: json!({"demo.width":2,"[rust]":{"demo.width":5}}),
+            workspace: json!({"demo.width":3}),
+            folders: vec![(root.clone(), json!({"demo.width":7}))],
+        };
+        let mut schema = host::Preference {
+            key: "demo.width".into(),
+            scope: "language-overridable".into(),
+            default: json!(1),
+            ..Default::default()
+        };
+        let folder = Scope::Folder(root);
+        let resolved = |settings: &Settings, lang, schema: &host::Preference| {
+            let (value, source) = folder.effective(settings, schema, lang, &project);
+            (value.clone(), source)
+        };
+        assert_eq!(
+            resolved(&settings, "rust", &schema),
+            (json!(5), "User [rust]".into())
+        );
+        assert_eq!(resolved(&settings, "go", &schema).0, json!(7));
+        settings.folders[0].1["[rust]"] = json!({"demo.width":9});
+        assert_eq!(resolved(&settings, "rust", &schema).0, json!(9));
+        schema.scope = "resource".into();
+        assert!(folder.supports(&schema, ""));
+        assert!(!folder.supports(&schema, "rust"));
+        schema.scope = "window".into();
+        assert!(!folder.supports(&schema, ""));
+        assert_eq!(resolved(&settings, "", &schema).0, json!(3));
+        schema.scope = "machine".into();
+        assert!(!Scope::Workspace.supports(&schema, ""));
+        assert_eq!(resolved(&settings, "", &schema).0, json!(2));
+        Ok(())
+    }
+}

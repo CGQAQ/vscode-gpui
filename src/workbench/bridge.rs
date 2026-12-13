@@ -312,6 +312,7 @@ impl Workbench {
         self.repl.reset(window, cx);
         self.sync_debug_markers(cx);
         self.extensions.clear();
+        self.set_contributed_preferences(Vec::new(), cx);
         self.extension_runtime.clear();
         self.builtin_commands.clear();
         self.gallery.inactive.clear();
@@ -719,6 +720,7 @@ impl Workbench {
                 icons,
                 extensions,
                 builtin_commands,
+                preferences,
                 inactive,
                 languages,
             } => {
@@ -749,6 +751,7 @@ impl Workbench {
                 ));
                 self.extensions = extensions;
                 self.builtin_commands = builtin_commands;
+                self.set_contributed_preferences(preferences,cx);
                 if matches!(self.picker, Some(Picker::Commands)) {
                     self.filter(cx)
                 }

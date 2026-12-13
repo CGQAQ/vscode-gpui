@@ -371,6 +371,25 @@ pub struct ExtensionRuntime {
     pub errors: u64,
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Preference {
+    pub key: String,
+    pub owner: String,
+    pub title: String,
+    pub help: String,
+    pub kind: String,
+    pub scope: String,
+    pub default: Value,
+    pub choices: Vec<Value>,
+    pub labels: Vec<String>,
+    pub descriptions: Vec<String>,
+    pub minimum: Option<f64>,
+    pub maximum: Option<f64>,
+    pub min_length: Option<f64>,
+    pub max_length: Option<f64>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Extension {
     pub root: usize,
@@ -946,6 +965,8 @@ pub enum Event {
         extensions: Vec<Extension>,
         #[serde(default)]
         builtin_commands: Vec<Contribution>,
+        #[serde(default)]
+        preferences: Vec<Preference>,
         inactive: Vec<Extension>,
         languages: Vec<String>,
         #[serde(default)]
@@ -1660,6 +1681,8 @@ impl Host {
                     "CODE_GPUI_DATA_DIR",
                     root.with_file_name("enterprise-smoke-state"),
                 );
+            } else if env::var_os("CODE_GPUI_EXTENSION_SETTINGS_PROBE").is_some() {
+                command.env("CODE_GPUI_DATA_DIR", root.with_file_name("setting-profile"));
             } else if env::var_os("CODE_GPUI_DATA_DIR").is_none() {
                 command.env("CODE_GPUI_DATA_DIR", root.with_file_name("smoke-state"));
             }

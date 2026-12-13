@@ -272,7 +272,11 @@ Run **Search Settings and Commands with Extension...** when a provider is availa
 
 ## Preferences and keyboard shortcuts
 
-Press **⌘,** or click the gear to search common settings. Choose **User** or **Workspace** before changing a value. Changes apply to the selected scope immediately. Use **Open JSON** to edit other options, including language overrides. The editor honors `editor.tabSize` and `editor.insertSpaces`. In a saved workspace, the Workspace tab updates the `settings` block of the `.code-workspace` file. Each folder’s `.vscode/settings.json` can override indentation, auto save and format on type. Open tabs with duplicate filenames show their directories.
+Press **⌘,** on macOS or **Ctrl+,** on Windows to search built-in and extension settings. Choose **User**, **Workspace** or a folder to see the effective value and where it comes from. In a saved workspace, Workspace settings go into the `settings` block of the `.code-workspace` file. Folder overrides go into that folder’s `.vscode/settings.json`.
+
+Filter by extension with `@ext:publisher.name`, by setting with `@id:editor.tabSize`, by language with `@lang:rust` or by changes in the selected scope with `@modified`. Use **Alt+L** and **Alt+M** to toggle language and modified filters.
+
+With the list focused, move through settings with Up and Down. Left and Right switch scopes. Enter opens an editor and confirms a value. Delete starts a reset for just the selected scope and language. Escape cancels. Use **Open JSON** for complex objects, multiline values, unsupported constraints or combined language overrides.
 
 ### Record a keyboard shortcut
 

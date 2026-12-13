@@ -121,7 +121,9 @@ impl Contributions {
             let _ = owner.update(cx, |wb, cx| {
                 // A recorder must consume the chord before text input, user
                 // rules, extension commands or the global keymap can see it.
-                if wb.shortcuts_key(&event.keystroke, window, cx) {
+                if wb.shortcuts_key(&event.keystroke, window, cx)
+                    || wb.preferences_key(&event.keystroke, window, cx)
+                {
                     wb.contributions.pending = None;
                     window.prevent_default();
                     cx.stop_propagation();
@@ -911,6 +913,7 @@ impl Workbench {
         {
             0
         } else if self.search.focused(window, cx)
+            || matches!(self.tabs.get(self.active), Some(Tab::Settings(page)) if page.input_focused(window,cx))
             || matches!(self.tabs.get(self.active), Some(Tab::Shortcuts(page)) if page.query.focus_handle(cx).is_focused(window))
             || matches!(self.tabs.get(self.active), Some(Tab::Search(page)) if page.search.focused(window, cx))
             || (self.bottom_visible

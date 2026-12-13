@@ -9,7 +9,7 @@ mod hierarchy_view;
 mod hints;
 mod inline_toolbar;
 pub(super) mod language_status;
-mod preferences;
+pub(super) mod preferences;
 mod problem_list;
 mod repl;
 mod replace_review;

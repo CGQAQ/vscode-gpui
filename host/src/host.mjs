@@ -126,7 +126,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtinCommands, views, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage } = await setup(workspace, roots, report);
+const { info, inactive, builtinCommands, preferences, views, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage } = await setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -695,7 +695,7 @@ await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace(init.workspace, 1, true);
 workspaceReady.resolve();
 power.start();
-send({ type: 'ready', extensions: info, inactive, builtinCommands, icons, languages: [...languages],
+send({ type: 'ready', extensions: info, inactive, builtinCommands, preferences, icons, languages: [...languages],
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets') });
 menus.refresh();
 themes.publish();
