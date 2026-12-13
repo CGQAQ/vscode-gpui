@@ -143,7 +143,7 @@ impl Workbench {
                 if doc.capture_selections(cx)
                     && let Some(host) = &self.host
                 {
-                    host.send(doc.selection_event());
+                    host.send(doc.selection_event("command"));
                 }
             }
             Tab::Virtual(_) if changed => self.virtual_changed(self.active, None, w, cx),

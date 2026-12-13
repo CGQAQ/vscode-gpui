@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.223.0
+
+Report mouse, keyboard and command selection changes to extensions across local files, split panes and provider documents. Keep the input source when typing and moving cursors quickly, including secondary selections and reversed UTF-16 ranges.
+
 ## 0.222.0
 
 Expose local files opened directly in comparisons as read-only extension documents. Preserve encoding and line coordinates. Let regular editors load current disk contents, share the live buffer and restore the comparison snapshot when the last editable view closes.

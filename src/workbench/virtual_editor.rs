@@ -86,7 +86,7 @@ impl Workbench {
         }
         doc.selection = selection;
         doc.secondary = secondary;
-        let event = json!({"type":"virtualSelection", "uri":doc.uri, "version":doc.version,
+        let event = json!({"selectionSource":self.selection_input.source(&doc.editor),"type":"virtualSelection", "uri":doc.uri, "version":doc.version,
             "anchor":selection.0,"activePosition":selection.1,"secondary":doc.secondary,"model":doc.model});
         self.send(event);
         cx.notify();

@@ -3003,6 +3003,7 @@ impl Render for Workbench {
             .relative()
             .track_focus(&self.focus)
             .key_context("Workbench")
+            .child(self.selection_input.end_gestures())
             .bg(rgb(colors.chrome))
             .text_size(px(13.))
             .text_color(rgb(colors.text))

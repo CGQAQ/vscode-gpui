@@ -1,12 +1,20 @@
-const { commands, window, Selection } = require('vscode');
+const { commands, window, Selection, TextEditorSelectionChangeKind } = require('vscode');
 exports.activate = context => {
   const asList = values => values.map(s => [s.anchor.line, s.anchor.character, s.active.line, s.active.character]);
+  const events = [];
   let last, count = 0;
   context.subscriptions.push(
     window.onDidChangeTextEditorSelection(event => {
       last = asList(event.selections);
       count++;
+      const editor = event.textEditor;
+      if (!window.visibleTextEditors.includes(editor) || JSON.stringify(asList(editor.selections)) !== JSON.stringify(last)) {
+        window.showErrorMessage('Selection event did not match its visible editor');
+      }
+      events.push([editor.viewColumn, editor.document.version,
+        event.kind === undefined ? null : TextEditorSelectionChangeKind[event.kind], last]);
     }),
+    commands.registerCommand('test.selectionEvents', () => window.showInformationMessage(JSON.stringify(events.splice(0)))),
     commands.registerCommand('test.selectCursors', () => {
       window.activeTextEditor.selections = [
         new Selection(1, 3, 1, 0), new Selection(0, 0, 0, 3), new Selection(0, 6, 0, 4),

@@ -117,6 +117,12 @@ impl Contributions {
                 return;
             }
             let _ = owner.update(cx, |wb, cx| {
+                // Bound cursor actions can consume the event before key capture.
+                if let Some(editor) = wb.tabs.get(wb.active).and_then(Tab::editor)
+                    && editor.focus_handle(cx).is_focused(window)
+                {
+                    wb.selection_input.key(editor.entity_id(), cx);
+                }
                 // Text input (including IME input) breaks an Escape sequence
                 // even though it bypasses command and extension keybindings.
                 if event.keystroke.key != "escape" {

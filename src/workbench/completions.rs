@@ -601,7 +601,7 @@ impl Workbench {
             self.changed_with_eol(self.active, crlf, window, cx);
         } else {
             doc.capture_selections(cx);
-            let event = doc.selection_event();
+            let event = doc.selection_event("command");
             self.send(event);
         }
         true

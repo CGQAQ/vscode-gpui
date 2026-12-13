@@ -181,7 +181,8 @@ impl Workbench {
                 host.send(json!({
                     "type":"selection", "tabId":format!("text:{}", view.view_id),
                     "path":view.path, "version":view.version, "anchor":first.0,
-                    "activePosition":first.1, "secondary":view.secondary
+                    "activePosition":first.1, "secondary":view.secondary,
+                    "selectionSource":app.selection_input.source(&editor)
                 }));
             }
         });

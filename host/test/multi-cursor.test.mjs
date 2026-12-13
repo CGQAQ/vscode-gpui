@@ -6,14 +6,87 @@ import { launch, project } from './helpers.mjs';
 const pos = (line, character) => ({ line, character });
 const selections = [[1, 3, 1, 0], [0, 0, 0, 3], [0, 6, 0, 4]];
 
-async function setup(t) {
+async function setup(t, ...extra) {
   const p = project(t);
-  const h = await launch(t, p, resolve('test/multi-cursor-fixture'));
+  const h = await launch(t, p, resolve('test/multi-cursor-fixture'), ...extra);
   await h.next('menus');
   const doc = { type: 'document', path: p.path, text: 'red 😀\r\nred', version: 14,
     anchor: pos(1, 3), activePosition: pos(1, 0), active: true, languageId: 'plaintext' };
   return { h, doc, inspect: async () => { h.command('test.inspectCursors'); return h.message(); } };
 }
+
+async function events(h) {
+  h.command('test.selectionEvents');
+  return h.message();
+}
+
+test('selection kinds reflect the native source, including command echoes and secondary-only changes', async t => {
+  const { h, doc } = await setup(t);
+  assert.deepEqual(await events(h), []);
+  h.send({ ...doc, selectionSource: 'mouse' });
+  h.command('test.selectCursors');
+  const setter = await h.next('selection');
+  assert.deepEqual(await events(h), []); // no event until native confirmation
+  h.send({ ...setter, selectionSource: 'command' });
+  h.send({ ...setter, selectionSource: 'keyboard' }); // same positions
+  h.send({ ...setter, secondary: [], selectionSource: 'mouse' });
+  h.send({ ...doc, version: 15, anchor: pos(0, 0), activePosition: pos(0, 1), selectionSource: 'keyboard' });
+  h.send({ ...doc, version: 16 });
+  h.send({ ...setter, version: 16, selectionSource: 'unknown' });
+  assert.deepEqual(await events(h), [
+    [1, 14, 'Command', selections],
+    [1, 14, 'Mouse', selections.slice(0, 1)],
+    [1, 15, 'Keyboard', [[0, 0, 0, 1]]],
+    [1, 16, null, selections.slice(0, 1)],
+    [1, 16, null, selections],
+  ]);
+  await h.stop();
+});
+
+test('split editor selection events retain the initiating pane and source across model updates', async t => {
+  const { h, doc } = await setup(t);
+  await events(h);
+  const tabs = ['first', 'second'].map(id => ({ id, kind: 'text', title: 'test.js', path: doc.path }));
+  h.send({ type: 'tabs', active: 0, tabs, groups: tabs.map((_, i) => ({ id: i + 1, active: i, indices: [i] })) });
+  h.send({ ...doc, tabId: 'first' });
+  const select = { type: 'selection', path: doc.path, version: doc.version, anchor: pos(0, 0), activePosition: pos(0, 2) };
+  h.send({ ...select, tabId: 'second', selectionSource: 'mouse' });
+  h.send({ ...select, tabId: 'first', selectionSource: 'keyboard' });
+  h.send({ ...doc, tabId: 'second', active: false, version: 15, text: 'RED 😀\r\nred', selectionSource: 'command' });
+  h.send({ ...select, tabId: 'second', selectionSource: 'mouse' }); // stale version
+  assert.deepEqual(await events(h), [
+    [2, 14, 'Mouse', [[0, 0, 0, 2]]],
+    [1, 14, 'Keyboard', [[0, 0, 0, 2]]],
+    [2, 15, 'Command', selections.slice(0, 1)],
+  ]);
+  await h.stop();
+});
+
+test('provider selections use their own source and reject stale versions and model IDs', async t => {
+  const { h } = await setup(t, resolve('test/virtual-fixture'));
+  await events(h);
+  h.command('test.openScratch');
+  const open = await h.next('virtualDocument');
+  const { uri, model } = open;
+  h.send({ type: 'tabs', active: 0, tabs: [{ id: 'scratch', kind: 'virtual', title: 'Scratch', uri }] });
+  h.result(open);
+  const select = { type: 'virtualSelection', uri, model, version: 1, anchor: pos(0, 0), activePosition: pos(0, 1) };
+  h.send({ ...select, selectionSource: 'keyboard' });
+  h.send({ type: 'virtualChanged', uri, model, version: 2, text: 'red 😀\nred', dirty: true });
+  h.send({ ...select, activePosition: pos(0, 2), selectionSource: 'keyboard' });
+  h.send({ ...select, model: model + 1, version: 2, activePosition: pos(0, 2), selectionSource: 'keyboard' });
+  h.send({ ...select, version: 2, activePosition: pos(0, 3), selectionSource: 'mouse' });
+  h.command('test.selectCursors');
+  const setter = await h.next('virtualSelection');
+  assert.equal(setter.version, 2);
+  h.send({ ...setter, selectionSource: 'command' });
+  assert.deepEqual(await events(h), [
+    [1, 1, 'Keyboard', [[0, 0, 0, 1]]],
+    [1, 2, 'Mouse', [[0, 0, 0, 3]]],
+    [1, 2, 'Command', selections],
+  ]);
+  await h.stop();
+});
 
 test('extension selections and native selection-only changes round-trip all active ends', async t => {
   const { h, doc, inspect } = await setup(t);

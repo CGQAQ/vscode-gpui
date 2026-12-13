@@ -76,7 +76,10 @@ impl Workbench {
             .text_size(px(metrics.font))
             .line_height(px(metrics.height))
             .gutter_style(built_in);
+        let target = state.entity_id();
+        let input = self.selection_input.clone();
         let content = div()
+            .capture_any_mouse_down(move |_, _, _| input.mouse(target))
             .relative()
             .size_full()
             .child(editor)

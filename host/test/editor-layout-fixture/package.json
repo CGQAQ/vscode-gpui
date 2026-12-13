@@ -10,6 +10,7 @@
       { "command": "test.layoutSettings", "title": "Read editor group settings" },
       { "command": "test.layoutFocus", "title": "Inspect editor group focus" },
       { "command": "test.layoutSplit", "title": "Inspect and edit split views" },
+      { "command": "test.layoutSelectionSource", "title": "Inspect editor selection event sources" },
       { "command": "test.layoutVisibleRanges", "title": "Inspect and scroll editor viewports" },
       { "command": "test.layoutDiff", "title": "Open a provider-backed comparison" },
       { "command": "test.layoutDiffDocument", "title": "Inspect the modified file of a comparison" },

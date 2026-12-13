@@ -36,11 +36,146 @@ async fn split_state(view: &Entity<Workbench>, cx: &mut AsyncApp, args: Value) -
 }
 
 fn group_editor(app: &Workbench, group: usize) -> &Entity<EditorState> {
-    match &app.tabs[app.groups.selected(group).unwrap()] {
-        Tab::Doc(doc) => &doc.editor,
-        Tab::Linked(view) => &view.editor,
-        _ => panic!("Expected a text editor in group {group}"),
+    app.tabs[app.groups.selected(group).unwrap()]
+        .editor()
+        .expect("Expected a text editor")
+}
+
+const SELECTIONS: &str = "test.layoutSelectionSource";
+
+async fn expect_selection(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    column: usize,
+    kind: &str,
+    expected: &[[usize; 4]],
+) -> Value {
+    // Check GPUI and the public API independently. A drag can produce several
+    // changes, all of which must belong to the same editor and input source.
+    let native = |a: &Workbench, cx: &App| {
+        let editor = group_editor(a, column - 1).read(cx);
+        let (first, rest) = document::selections(editor);
+        std::iter::once(first)
+            .chain(rest)
+            .map(|(from, to)| [from.line, from.character, to.line, to.character])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        view.read_with(cx, native),
+        expected,
+        "{kind} in column {column}"
+    );
+    let report = run_test(view, cx, SELECTIONS, json!([])).await;
+    let editor = &report["views"][column - 1];
+    assert_eq!(editor["selections"], json!(expected), "{report}");
+    let changes = report["changes"].as_array().unwrap();
+    assert!(!changes.is_empty(), "Missing {kind} event in {report}");
+    for event in changes {
+        assert_eq!(event["kind"], kind, "{report}");
+        assert_eq!(event["column"], column, "{report}");
+        assert_eq!(event["editor"], editor["editor"], "{report}");
     }
+    assert_eq!(changes.last().unwrap()["selections"], editor["selections"]);
+    report
+}
+
+pub(super) async fn selection_source(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+    click: impl Fn(&mut AsyncApp, f32, f32),
+    drag: impl Fn(&mut AsyncApp, f32, f32, f32, f32),
+) {
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let point = |cx: &mut AsyncApp, line, character| {
+        draw(cx, "");
+        view.read_with(cx, |a, cx| {
+            let editor = group_editor(a, 0).read(cx);
+            let offset = Pos { line, character }.byte(editor.text());
+            let p = editor.range_to_bounds(&(offset..offset)).unwrap().center();
+            (f32::from(p.x), f32::from(p.y))
+        })
+    };
+    let initial = run_test(view, cx, SELECTIONS, json!([])).await;
+    let left = &initial["views"][0]["editor"];
+    let (x, y) = point(cx, 0, 2);
+    click(cx, x, y);
+    expect_selection(view, cx, 1, "Mouse", &[[0, 2, 0, 2]]).await;
+    key(cx, "right");
+    expect_selection(view, cx, 1, "Keyboard", &[[0, 3, 0, 3]]).await;
+    key(cx, "z");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs[a.active].dirty());
+    expect_selection(view, cx, 1, "Keyboard", &[[0, 4, 0, 4]]).await;
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+    run_test(view, cx, SELECTIONS, json!([])).await;
+    let (x, y) = point(cx, 0, 1);
+    let (end_x, end_y) = point(cx, 0, 9);
+    drag(cx, x, y, end_x, end_y);
+    expect_selection(view, cx, 1, "Mouse", &[[0, 1, 0, 9]]).await;
+    draw(cx, "selection-source-drag");
+
+    // Reverse-select the emoji via the extension, then add a cursor using
+    // a workbench command. The next mouse click must regain its own source.
+    split_state(view, cx, json!(["select", 1, 0, 8, 0, 6])).await;
+    expect_selection(view, cx, 1, "Command", &[[0, 8, 0, 6]]).await;
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            a.command(&Cmd("editor.action.insertCursorBelow"), w, cx);
+        })
+        .unwrap();
+    expect_selection(view, cx, 1, "Command", &[[1, 6, 1, 6], [0, 8, 0, 6]]).await;
+    let (x, y) = point(cx, 0, 4);
+    click(cx, x, y);
+    expect_selection(view, cx, 1, "Mouse", &[[0, 4, 0, 4]]).await;
+    key(cx, "left");
+    expect_selection(view, cx, 1, "Keyboard", &[[0, 3, 0, 3]]).await;
+
+    key(cx, "cmd-\\");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 2);
+    let split = run_test(view, cx, SELECTIONS, json!([])).await;
+    let right = &split["views"][1]["editor"];
+    assert_eq!(split["views"][0]["editor"], *left);
+    assert_ne!(right, left);
+    split_state(view, cx, json!(["select", 1, 1, 2, 1, 5])).await;
+    let background = expect_selection(view, cx, 1, "Command", &[[1, 2, 1, 5]]).await;
+    assert_eq!(background["focused"], 2);
+    assert_eq!(background["views"][0]["editor"], *left);
+    key(cx, "right");
+    let keyboard = expect_selection(view, cx, 2, "Keyboard", &[[0, 4, 0, 4]]).await;
+    assert_eq!(keyboard["views"][1]["editor"], *right);
+    assert_eq!(keyboard["views"][0], background["views"][0]);
+    let (x, y) = point(cx, 1, 8);
+    click(cx, x, y);
+    let focused = expect_selection(view, cx, 1, "Mouse", &[[1, 8, 1, 8]]).await;
+    assert_eq!(focused["focused"], 1);
+    assert_eq!(focused["views"][0]["editor"], *left);
+    assert_eq!(focused["views"][1], keyboard["views"][1]);
+    draw(cx, "selection-source-split");
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 1);
+
+    let provider = run_test(view, cx, SELECTIONS, json!(["virtual"])).await;
+    assert_eq!(
+        provider["views"][0]["scheme"], "layout-viewport",
+        "{provider}"
+    );
+    let (x, y) = point(cx, 0, 2);
+    click(cx, x, y);
+    expect_selection(view, cx, 1, "Mouse", &[[0, 2, 0, 2]]).await;
+    key(cx, "right");
+    expect_selection(view, cx, 1, "Keyboard", &[[0, 3, 0, 3]]).await;
+    split_state(view, cx, json!(["select", 1, 2, 4, 2, 7])).await;
+    let selected = expect_selection(view, cx, 1, "Command", &[[2, 4, 2, 7]]).await;
+    assert_eq!(
+        selected["views"][0]["editor"],
+        provider["views"][0]["editor"]
+    );
+    println!(
+        "Verified mouse, keyboard and command selection events in local, split and virtual text editors."
+    );
 }
 
 const VIEWPORTS: &str = "test.layoutVisibleRanges";

@@ -386,6 +386,8 @@ Use **⌘K** or **Ctrl+K** followed by an arrow without modifiers to move the en
 
 Use **View → Move Editor** to reorder the active tab or send it to another group. On macOS, press **⌘K** then **⌘⇧←** or **⌘⇧→** to reorder tabs. Press **⌃⌘←** or **⌃⌘→** to move a tab to the previous or next group, or **⌃⌘1** or **⌃⌘9** for the first or last group. On Windows and Linux, use **Ctrl+Shift+Page Up/Down**, **Ctrl+Alt+←/→**, or **Shift+Alt+1/9** respectively. Moving a tab across the pinned boundary within a group changes its pin. Moving it between groups preserves its pin.
 
+Extensions receive selection changes for the pane where they happened, including whether you clicked, dragged, used the keyboard or ran a selection command.
+
 **View → New Editor Group** creates an empty group on any side. Moving a tab toward a missing neighbor also creates a group. Set `workbench.editor.closeEmptyGroups` to `false` to retain the source group when you move or close its last tab. Set `workbench.editor.openSideBySideDirection` to `down` to add the next group below the last one. New tabs open to the right of the active tab by default. Set `workbench.editor.openPositioning` to `left`, `first`, or `last` to change this.
 
 ## Choose which tab gets focus after closing

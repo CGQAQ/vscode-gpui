@@ -46,9 +46,19 @@ impl Pending {
             && let Some(path) = event.get("path").and_then(Value::as_str)
             && last.get("path").and_then(Value::as_str) == Some(path)
             && last.get("tabId") == event.get("tabId")
+            // Keep distinct input gestures observable. A redundant document
+            // snapshot may replace a cursor event only if it keeps its cause.
+            && (last.get("selectionSource").is_none()
+                || last.get("selectionSource") == event.get("selectionSource")
+                || (event["type"] == "document" && event.get("selectionSource").is_none()
+                    && ["anchor", "activePosition", "secondary"].iter()
+                        .all(|&key| last.get(key) == event.get(key))))
         {
             match (last["type"].as_str(), event["type"].as_str()) {
                 (Some("document"), Some("selection")) => {
+                    if let Some(source) = event.get("selectionSource") {
+                        last["selectionSource"] = source.clone();
+                    }
                     last["anchor"] = event["anchor"].take();
                     last["activePosition"] = event["activePosition"].take();
                     if event.get("secondary").is_some() {
@@ -63,13 +73,21 @@ impl Pending {
                         && last["languageId"] == event["languageId"] =>
                 {
                     self.text_bytes -= text_bytes(last);
-                    self.messages.pop_back();
                 }
-                (Some("selection"), Some("selection" | "document")) => {
-                    self.messages.pop_back();
-                }
-                _ => {}
+                (Some("selection"), Some("selection" | "document")) => {}
+                _ => return self.append(event),
             }
+            if let Some(source) = last.get("selectionSource") {
+                event["selectionSource"] = source.clone();
+            }
+            self.messages.pop_back();
+        }
+        self.append(event)
+    }
+
+    fn append(&mut self, event: Value) -> bool {
+        if self.closed {
+            return false;
         }
         self.text_bytes += text_bytes(&event);
         if self.text_bytes > MAX_TEXT_BYTES || self.messages.len() >= MAX_MESSAGES {
@@ -200,6 +218,27 @@ mod tests {
         last["anchor"] = json!(0);
         last["activePosition"] = json!(2000);
         assert_eq!(drain(events), vec![last]);
+    }
+
+    #[test]
+    fn cursor_coalescing_preserves_input_sources_and_gesture_boundaries() {
+        let cursor = |at, source| {
+            json!({"type":"selection","path":"/a",
+            "anchor":0, "activePosition":at,"selectionSource":source})
+        };
+        let mut echo = doc("/a", 1);
+        echo["anchor"] = json!(0);
+        echo["activePosition"] = json!(2);
+        let events = drain(vec![
+            doc("/a", 1),
+            cursor(1, "mouse"),
+            cursor(2, "mouse"),
+            echo.clone(),
+            cursor(3, "keyboard"),
+            cursor(4, "command"),
+        ]);
+        echo["selectionSource"] = json!("mouse");
+        assert_eq!(events, [echo, cursor(3, "keyboard"), cursor(4, "command")]);
     }
 
     #[test]

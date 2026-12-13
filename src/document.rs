@@ -105,8 +105,9 @@ impl Document {
         true
     }
 
-    pub fn selection_event(&self) -> serde_json::Value {
+    pub fn selection_event(&self, source: &str) -> serde_json::Value {
         serde_json::json!({"type":"selection","path":self.path,"tabId":self.tab_id(),"version":self.version,
+            "selectionSource":source,
             "anchor":self.selection.0, "activePosition":self.selection.1, "secondary":self.secondary})
     }
 

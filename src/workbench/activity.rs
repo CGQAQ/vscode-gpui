@@ -84,6 +84,8 @@ impl Workbench {
         cx.observe_window_activation(window, |app, w, cx| {
             if w.is_window_active() {
                 app.sync_blame(true, cx);
+            } else {
+                app.selection_input.clear();
             }
             app.send(json!({"type":"windowState","focused":w.is_window_active()}));
         })

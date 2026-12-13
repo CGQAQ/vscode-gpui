@@ -28,11 +28,17 @@ import { createCompletions } from './completions.mjs';
 import { absoluteTabstops, expandFragments, expandSnippet } from './snippets.mjs';
 import { tabResource, targetColumn } from './tabs.mjs';
 import { URI } from 'vs/base/common/uri.js';
+import { TextEditorSelectionSource } from 'vs/platform/editor/common/editor.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { score } from 'vs/editor/common/languageSelector.js';
 
 const start = { line: 0, character: 0 };
+// Code OSS converts the editor's programmatic source to SelectionChangeKind.Command.
+// Unknown or unreported sources leave the extension event's kind undefined.
+const selectionSources = new Map([
+  ['keyboard', 'keyboard'], ['mouse', 'mouse'], ['command', TextEditorSelectionSource.PROGRAMMATIC],
+]);
 const options = {
   tabSize: 4, indentSize: 4, originalIndentSize: 'tabSize', insertSpaces: true, cursorStyle: 1, lineNumbers: 1,
 };
@@ -483,15 +489,15 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     const previous = view?.cursor ?? prior;
     const current = cursor(event);
     if (view) view.cursor = current;
-    return { id, previous, current };
+    return { id, previous, current, source: selectionSources.get(event.selectionSource) };
   }
 
-  async function notifySelection({ id, previous, current }) {
+  async function notifySelection({ id, previous, current, source }) {
     if (!visible.has(id)) return;
     const next = selections(current);
     if (!sameSelections(selections(previous), next)) {
       await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, {
-        selections: { selections: next, source: 'keyboard' }, visibleRanges: null, options: null,
+        selections: { selections: next, source }, visibleRanges: null, options: null,
       });
     }
   }

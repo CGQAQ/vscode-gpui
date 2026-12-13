@@ -434,7 +434,7 @@ impl Workbench {
             if let Some(host) = &this.host
                 && doc.path.is_some()
             {
-                host.send(doc.selection_event());
+                host.send(doc.selection_event(this.selection_input.source(&doc.editor)));
             }
             let next = doc.selection;
             if ix == this.active {
@@ -537,11 +537,15 @@ impl Workbench {
         self.decorations.edited(doc, cx);
         self.version += 1;
         doc.version = self.version;
-        doc.capture_selections(cx);
+        let moved = doc.capture_selections(cx);
         if let Some(host) = &self.host
             && doc.path.is_some()
         {
-            host.send(doc.snapshot(text_active))
+            let mut snapshot = doc.snapshot(text_active);
+            if moved {
+                snapshot["selectionSource"] = self.selection_input.source(&doc.editor).into();
+            }
+            host.send(snapshot)
         }
         self.sync_linked(window, cx);
         self.keep_preview(ix, cx);

@@ -56,6 +56,7 @@ mod saving;
 mod scm_gutter;
 mod search;
 mod secondary;
+mod selection_input;
 mod services;
 mod session;
 mod settings;
@@ -1286,6 +1287,7 @@ struct StatusItem {
 
 pub struct Workbench {
     activity: activity::Activity,
+    selection_input: selection_input::Input,
     focus: FocusHandle,
     parts: group_sizing::Parts,
     workspace: Workspace,
@@ -1426,6 +1428,7 @@ impl Workbench {
         .detach();
         let mut this = Self {
             activity: Default::default(),
+            selection_input: Default::default(),
             focus,
             parts: group_sizing::Parts::new(cx),
             workspace: Workspace::from_project(launch.project),

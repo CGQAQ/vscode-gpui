@@ -380,6 +380,7 @@ impl Workbench {
             }
             Event::VirtualSelection {uri, version, model, anchor, active_position, secondary} => {
                 if let Some(doc) = self.virtual_editor(&uri) && doc.version == version && doc.model == model {
+                    self.selection_input.command(&doc.editor);
                     super::multi_cursor::set(&doc.editor, (anchor,active_position), &secondary, cx);
                 }
             }
@@ -727,7 +728,9 @@ impl Workbench {
                 if let Some(ix) = self.text_view_index(&path, tab_id.as_deref())
                     && let Some(doc) = self.model_index(ix).and_then(|model| self.tabs[model].doc())
                     && version.is_none_or(|v|v == doc.version && doc.editor.read(cx).value() == doc.text) {
-                    super::multi_cursor::set(self.tabs[ix].editor().unwrap(), (anchor,active_position), &secondary, cx);
+                    let editor = self.tabs[ix].editor().unwrap();
+                    self.selection_input.command(editor);
+                    super::multi_cursor::set(editor, (anchor,active_position), &secondary, cx);
                 }
             }
             Event::EditorOptions {path,tab_id,version,options} => {

@@ -622,7 +622,11 @@ pub(crate) fn run(cx: &mut App) {
         rows[1..5].fill("  nested");
         fs::write(&file, rows.join("\n")).unwrap();
     }
-    if std::env::var_os("CODE_GPUI_DIFF_DOCUMENT_PROBE").is_some()
+    if std::env::var_os("CODE_GPUI_SELECTION_SOURCE_PROBE").is_some() {
+        fs::write(&file, "alpha 😀 beta\nsecond line\nthird").unwrap();
+    }
+    if std::env::var_os("CODE_GPUI_SELECTION_SOURCE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DIFF_DOCUMENT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DIFF_VIEWPORT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_COPY_EDITOR_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_VISIBLE_RANGES_PROBE").is_some()
@@ -1061,6 +1065,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SPLIT_EDITOR_PROBE").is_some() {
         layout_probe::split_editor(&view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SELECTION_SOURCE_PROBE").is_some() {
+        layout_probe::selection_source(&view, cx, draw, key, click, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_VISIBLE_RANGES_PROBE").is_some() {
@@ -3382,7 +3390,7 @@ async fn exercise(
             let doc = app.tabs[1].doc().unwrap();
             let path = doc.path.as_deref().unwrap();
             assert_eq!(doc.snapshot(false)["tabId"], second);
-            assert_eq!(doc.selection_event()["tabId"], second);
+            assert_eq!(doc.selection_event("command")["tabId"], second);
             let change = |id: &str| {
                 serde_json::from_value::<host::Change>(json!({
                     "tabId":id,"path":path,"version":doc.version,"text":"replacement"

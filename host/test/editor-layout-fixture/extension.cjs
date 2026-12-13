@@ -1,4 +1,6 @@
-const { commands, window, workspace, Range, Selection, TextEditorRevealType, Uri } = require('vscode');
+const {
+  commands, window, workspace, Range, Selection, TextEditorRevealType, TextEditorSelectionChangeKind, Uri,
+} = require('vscode');
 
 exports.activate = context => {
   const respond = value => window.showInformationMessage(JSON.stringify(value));
@@ -11,6 +13,8 @@ exports.activate = context => {
   };
   const position = point => [point.line, point.character];
   const viewport = ranges => ranges.map(range => [...position(range.start), ...position(range.end)]);
+  const selections = values => values.map(s => [...position(s.anchor), ...position(s.active)]);
+  let selectionEvents;
   const events = new WeakMap();
   function splitState(ok) {
     const editors = window.visibleTextEditors.slice().sort((a, b) => a.viewColumn - b.viewColumn);
@@ -32,6 +36,30 @@ exports.activate = context => {
     return { focused: active.viewColumn, editor: window.activeTextEditor?.document.fileName ?? null, groups: groups() };
   };
   context.subscriptions.push(
+    window.onDidChangeTextEditorSelection(event => {
+      if (!selectionEvents) return;
+      const kind = ['Mouse', 'Keyboard', 'Command'].find(name => TextEditorSelectionChangeKind[name] === event.kind);
+      selectionEvents.push({
+        editor: identity(event.textEditor), column: event.textEditor.viewColumn,
+        kind: kind ?? 'Unknown', selections: selections(event.selections),
+      });
+    }),
+    commands.registerCommand('test.layoutSelectionSource', async op => {
+      try {
+        if (op === 'virtual') await window.showTextDocument(Uri.parse('layout-viewport:/pointer.txt'));
+        const changes = selectionEvents ?? [];
+        selectionEvents = [];
+        const editors = window.visibleTextEditors.slice().sort((a, b) => a.viewColumn - b.viewColumn);
+        return respond({
+          focused: window.tabGroups.activeTabGroup.viewColumn, changes,
+          views: editors.map(editor => ({
+            editor: identity(editor), scheme: editor.document.uri.scheme, selections: selections(editor.selections),
+          })),
+        });
+      } catch (error) {
+        return respond({ error: error.message });
+      }
+    }),
     window.onDidChangeTextEditorVisibleRanges(({ textEditor, visibleRanges }) => {
       const previous = events.get(textEditor);
       const last = viewport(visibleRanges);
