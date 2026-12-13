@@ -1,5 +1,6 @@
 // Bundle both sides of Code - OSS's private RPC protocol from the same release.
 import { build } from 'esbuild';
+import { mcpAdapters } from './build-mcp.mjs';
 import { buildEmmet } from './build-emmet.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -60,6 +61,7 @@ await build({
   plugins: [{
     name: 'native-workbench-adapters',
     setup(context) {
+      mcpAdapters(context);
       // The desktop AMD loader assumes a VS Code installation layout. Only
       // redirect the two codecs used by the pinned text encoding service.
       context.onResolve({ filter: /\/amdX\.js$/ }, ({ importer }) => {

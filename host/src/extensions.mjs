@@ -124,6 +124,9 @@ async function loadExtension(root, language) {
   }
   const events = new Set(manifest.activationEvents);
   for (const command of commands) events.add('onCommand:' + command.id);
+  for (const provider of many(contributes.mcpServerDefinitionProviders)) {
+    if (typeof provider?.id === 'string') events.add('onMcpCollection:' + provider.id);
+  }
   if (many(contributes.speechProviders).length) events.add('onSpeech');
   for (const provider of many(contributes.authentication)) events.add('onAuthenticationRequest:' + provider.id);
   for (const provider of many(contributes.linkPresentationProviders)) {

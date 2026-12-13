@@ -67,6 +67,22 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     .position(|b| *b == PromptButton::new("Check Once"))
                     .unwrap()
             }
+            (_, 0)
+                if text == "Start this MCP server once?"
+                    && std::env::var_os("CODE_GPUI_MCP_PROBE").is_some() =>
+            {
+                let body = detail.expect("MCP approval must include the actual invocation");
+                let server = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("host/test/mcp-fixture/server.cjs");
+                let arguments = serde_json::json!([server, "normal"]);
+                assert!(body.starts_with("Extension local.mcp\nServer Fixture MCP\n"));
+                assert!(body.contains(&format!("\nArguments {arguments}\n")));
+                assert!(body.contains("GPUI_SAMPLE") && !body.contains("example-hidden"));
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new("Start Once"))
+                    .unwrap()
+            }
             _ if text.ends_with(" with local.speech?") => {
                 assert!(detail.is_some_and(|body| body.contains("Provider local.speech (sample)")));
                 buttons

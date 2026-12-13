@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.278.0
+
+Review extension-provided MCP servers and inspect their capabilities independently of built-in Chat. Check policy and workspace trust, request separate consent for existing accounts, cancel stalled providers and verify process shutdown.
+
 ## 0.277.0
 
 Add a native managed connection check for extension resolvers. Review the target, validate fragmented WebSocket upgrades and close the transport on failure, cancellation, replacement or completion. Remote workspace login remains open.

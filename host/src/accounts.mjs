@@ -217,8 +217,44 @@ export function createAccounts({ ext, activate, request, ui, send, extensions })
       notify('Could not sign out. Check the current account in the extension.', 'warn');
     }
   }
+  // A server is not an extension. Never inherit its contributor's grants.
+  // Only an existing, explicitly selected third-party account is eligible.
+  async function mcpSession(id, scopes, destination, token) {
+    if (!declared.has(id) || token.isCancellationRequested) return;
+    await ensureProvider(id);
+    if (token.isCancellationRequested) return;
+    const entry = provider(id);
+    const generation = entry.source.token;
+    const valid = () => !generation.isCancellationRequested && providers.get(id) === entry;
+    const expected = JSON.stringify([...scopes].sort());
+    const sessions = (await sessionsFor(entry, scopes)).filter(s =>
+      Array.isArray(s.scopes) && JSON.stringify([...s.scopes].sort()) === expected &&
+      typeof s.account?.label === 'string' && /^[^\p{Cc}\p{Bidi_Control}]{1,128}$/u.test(s.account.label));
+    if (!sessions.length || !valid() || token.isCancellationRequested) return;
+    const result = await request({ type: 'pick', title: 'MCP Account · ' + id,
+      placeholder: 'Choose an account for ' + destination,
+      items: sessions.map(({ account }, handle) => ({ handle, label: account.label })),
+    }, token);
+    const session = result.ok && Number.isSafeInteger(result.value) && sessions[result.value];
+    if (!session || !valid() || token.isCancellationRequested) return;
+    const approved = sessionKey(session);
+    const detail = ['Provider ' + id, 'Account ' + session.account.label, 'Destination ' + destination,
+      'Scopes ' + (scopes.join(', ') || '(none)'), 'This sends an access token to the server for this inspection.'].join('\n');
+    const reply = await ui.modalMessage('warn', 'Share account access with this MCP server?', detail, [
+      { handle: 0, title: 'Cancel', isCloseAffordance: true }, { handle: 1, title: 'Allow Once' },
+    ], token);
+    if (reply !== 1 || !valid() || token.isCancellationRequested) return;
+    // getSessions may have changed without an event while the dialog was open.
+    // Approval covers only this session, account, authorization server and scope set.
+    const matches = (await sessionsFor(entry, scopes)).filter(s =>
+      Array.isArray(s.scopes) && JSON.stringify([...s.scopes].sort()) === expected && sessionKey(s) === approved);
+    if (matches.length !== 1 || !valid() || token.isCancellationRequested) return;
+    const { accessToken } = matches[0];
+    if (typeof accessToken !== 'string' || !/^[\x21-\x7e]{1,16384}$/.test(accessToken)) return;
+    return { accessToken, valid };
+  }
   return {
-    services,
+    services, mcpSession,
     contributions: declared.size ? [{ id: signOutCommand, title: 'Accounts: Sign Out...' }] : [],
     commands: new Map([
       [signOutCommand, () => signOut()],

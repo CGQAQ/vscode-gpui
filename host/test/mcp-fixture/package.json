@@ -1,0 +1,17 @@
+{
+  "publisher": "local",
+  "name": "mcp",
+  "version": "1.0.0",
+  "main": "extension.cjs",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["mcpServerDefinitions", "mcpToolDefinitions"],
+  "activationEvents": ["onCommand:test.mcp"],
+  "contributes": {
+    "mcpServerDefinitionProviders": [
+      null,
+      { "id": "fixture.mcp", "label": "Local test provider" },
+      { "id": "fixture.stall", "label": "Stalled provider" }
+    ],
+    "authentication": [{ "id": "fixture-auth", "label": "Synthetic MCP account" }]
+  }
+}

@@ -700,6 +700,11 @@ pub(crate) fn run(cx: &mut App) {
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/related-fixture")];
         modal::install(cx);
     }
+    if std::env::var_os("CODE_GPUI_MCP_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/mcp-fixture")];
+        modal::install(cx);
+    }
     if std::env::var_os("CODE_GPUI_SPEECH_PROBE").is_some() {
         fs::write(root.join("speech.txt"), "source").unwrap();
         launch.extensions =
@@ -4179,6 +4184,27 @@ async fn exercise(
             if page.filter.read(cx).value().as_ref() == "editor.tabSize")
         );
         println!("Verified extension suggestions open a filtered native Settings editor.");
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MCP_PROBE").is_some() {
+        const LIST: &str = "workbench.mcp.listServer";
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_entries(cx)
+            .any(|(cmd, _)| cmd.id == LIST));
+        view.read_with(cx, |app, _| app.execute(LIST));
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
+            && app.choices[0].title == "Fixture MCP");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.progress.is_empty()
+            && app.choices.len() == 5
+            && app.choices[1].title == "fixture.first"
+            && app.choices[2].title == "fixture.second"
+            && app.choices[3].title == "Sample resource"
+            && app.choices[4].title == "Sample prompt");
+        let log = fs::read_to_string(root.join("mcp-fixture.log")).unwrap();
+        assert!(log.ends_with("closed\n") && !log.contains("tools/call"));
+        key(cx, "escape");
+        println!("Verified MCP review, local capability inspection and process shutdown.");
         return;
     }
     if std::env::var_os("CODE_GPUI_SPEECH_PROBE").is_some() {

@@ -26,6 +26,7 @@ import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createLanguageModelTools } from './language-model-tools.mjs';
 import { createSpeech } from './speech.mjs';
+import { createMcp } from './mcp/index.mjs';
 import { createSemanticSearch, semanticCommand } from './search/semantic.mjs';
 import { createEmbeddings, compareEmbeddings } from './embeddings.mjs';
 import { createRelated, searchRelated } from './related.mjs';
@@ -188,6 +189,11 @@ const speech = createSpeech({
   setContext: (key, value) => menus.setContext(key, value), request, send, ui,
 });
 builtinCommands.push(...speech.commands);
+const mcp = createMcp({
+  ext, extensions: init.extensions.allExtensions, workspace: init.workspace, configuration, activate,
+  request, send, ui, accounts, enabled: when => menus.taskEnabled(when), trusted: () => trust.service.$requestWorkspaceTrust(),
+});
+builtinCommands.push(...mcp.commands);
 builtinCommands.push(...testingProfileCommands);
 const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
 const menus = createMenus({
@@ -372,7 +378,7 @@ function editorLayout(layout) {
 async function execute(id, args = [], current) {
   if (id === checkManaged) return;
   // Only explicit native requests can begin or control microphone sessions.
-  if (speech.handles(id)) return;
+  if (speech.handles(id) || mcp.handles(id)) return;
   if (profiles.commands.has(id)) return profiles.commands.get(id)();
   if (id === semanticCommand && semantic.commands.length) return semantic.run();
   if (id === compareEmbeddings && embeddings.contributions.length) return embeddings.compare();
@@ -532,6 +538,7 @@ const folderChanges = createWorkspaceFolders({
     search.cancelLocal();
     semantic.cancel();
     speech.cancel();
+    mcp.cancel();
     debug.cancelReviews();
     tasks.workspaceChanged();
     watchers.rebind();
@@ -615,6 +622,7 @@ const services = {
   MainThreadDebugService: debug.service,
   MainThreadSearch: search.service,
   MainThreadSpeech: speech.service,
+  MainThreadMcp: mcp.service,
   MainThreadTask: tasks.service,
   MainThreadTerminalService: terminals.service,
   MainThreadTerminalShellIntegration: terminals.shellService,
@@ -704,6 +712,7 @@ const events = {
     if (managed.cancelProgress(event.id)) return;
     if (semantic.cancelProgress(event.id) || embeddings.cancelProgress(event.id)) return;
     if (speech.cancelProgress(event.id) || related.cancelProgress(event.id)) return;
+    if (mcp.cancelProgress(event.id)) return;
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },
   async tabs(event) {
@@ -745,6 +754,7 @@ const events = {
     if (tunnels.commands.has(id)) return dispatch(tunnels.commands.get(id)());
     if (id === checkManaged && managed.commands.length) return dispatch(managed.run());
     if (speech.handles(id)) return dispatch(speech.run(id));
+    if (mcp.handles(id)) return dispatch(mcp.run(id));
     if (id === shareCommand) return dispatch(share.share(true));
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
   },
@@ -828,6 +838,7 @@ downloads.shutdown();
 power.shutdown();
 semantic.cancel();
 speech.cancel();
+mcp.shutdown();
 watchers.shutdown();
 settings.stop();
 custom.shutdown();

@@ -166,6 +166,14 @@ In a trusted workspace, install an extension that supports the proposed speech A
 
 Use **Cancel Speech Session** or the progress cancel button to stop a session. Listening also stops when the window loses focus. These commands require an independent speech extension. No voice service is bundled.
 
+## Inspect an MCP server
+
+Run **MCP: List Servers and Inspect Capabilities...** with an extension that contributes a Model Context Protocol server. Select the server and a trusted local folder. If the extension needs to resolve the launch details, choose **Resolve** to see them before deciding whether to start it.
+
+Review the executable, arguments and working directory or the HTTP endpoint. Header and environment values are hidden. A local program runs with your account permissions and can access files and the network. Choose **Start Once** only if you trust the provider and server. HTTPS servers can request a separate one-time approval to share an existing extension account with that endpoint.
+
+The workbench lists tools, resources and prompts, then stops the inspection before showing results. No tools run and no resources or prompts are fetched. Use **MCP: Stop Server Inspection** to cancel or retry an unconfirmed shutdown. Server definitions come from extensions. Workspace `mcp.json`, automatic sign-in and OAuth callbacks are unsupported.
+
 ## Extension accounts
 
 When an installed extension declares an authentication provider, **Accounts: Sign Out...** lists the available providers and accounts. Review the selected account, number of sessions and extensions granted access in this window. Confirming asks the provider to end the listed sessions. Removing several sessions can partially succeed if the provider fails during sign-out.

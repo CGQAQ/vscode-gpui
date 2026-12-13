@@ -1,23 +1,23 @@
 # Code GPUI roadmap
 
-**Current release** [0.277.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.278.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Review extension-provided MCP servers, inspect capabilities and stop them independently of built-in Chat.
+**Next up** · Keep searches in editor tabs, change filters independently and open matches from multiple workspace folders.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered in scope | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 447/473 (94.5%) | 26 | 0 |
+| Workbench | 454/473 (96.0%) | 19 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.277.0**, integration tests called **436/473 workbench methods** and 347/428 extension-host methods. That leaves 26 missing handlers and 11 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+At **0.278.0**, integration tests called **443/473 workbench methods** and 355/428 extension-host methods. That leaves 19 missing handlers and 11 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
 The 11 untraced methods have separate service tests.
 
@@ -32,12 +32,13 @@ The 11 untraced methods have separate service tests.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **MCP servers** — Review servers contributed by independent extensions and verify their lifecycle outside built-in Chat.
-2. **Extension authentication** — Handle generic registration, permission and renewal prompts for independently supplied accounts.
-3. **Search Editor** — Keep a multi-root search in a dedicated editor tab and rerun it with different filters.
+1. **Search Editor** — Keep a multi-root search in a dedicated editor tab and rerun it with different filters.
+2. **Problems panel** — Filter by severity, file and text while preserving navigation and quick fixes as diagnostics change.
+3. **Extension authentication** — Handle generic registration, permission and renewal prompts for independently supplied accounts.
 
 ## Recent milestones
 
+- [x] **0.278** · [Inspect MCP servers](README.md#inspect-an-mcp-server) contributed by extensions. Review a launch, list available tools, prompts and resources, then stop the server without invoking tools.
 - [x] **0.277** · [Check a managed connection](README.md#check-a-managed-connection) through an extension, verify the server response and release the transport on completion or cancellation.
 - [x] **0.276** · Use [speech extensions](README.md#use-a-speech-extension) to read selected text, review dictation before inserting it or listen for a keyword once.
 - [x] **0.275** · [Forward a local development port](README.md#forward-a-local-port) with approval, apply extension suggestions and stop forwarding manually or when the workspace changes.
@@ -80,6 +81,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Integrated browser](README.md#open-an-integrated-browser) | Browse HTTP and HTTPS in separate native tabs. Move between groups, reload, duplicate and navigate back and forward. | The debugging interface supports a subset of CDP. Downloads and pop-up windows are disabled. |
 | [Extension views](README.md#open-the-secondary-side-bar) | A Node extension host, native webviews, both side bars, tree views, custom editors and [inline webviews](README.md#inline-extension-webviews) | Claude Code startup reached sign-in. Authenticated conversations and full browser-worker compatibility remain unverified. |
 | [Profiles](README.md#transfer-profile-preferences) | Review selected settings and extension preferences before importing or exporting through a local file or provider. | Transfers cover a subset of preferences. Installing extensions for separate profiles remains open. |
+| [MCP servers](README.md#inspect-an-mcp-server) | Review and inspect an extension server in a trusted folder. Approve an existing provider account separately for HTTPS. | Discovery only. Automatic authorization and workspace server files remain open. |
 | [Managed connections](README.md#check-a-managed-connection) | Verify a transport once, with approval, through a resolver extension. | Tested with an in-memory transport. Opening and authenticating a remote workspace remain open. |
 | [Ports](README.md#forward-a-local-port) | Forward, list, copy and stop temporary local ports. Apply provider recommendations and review the destination first. | Local loopback only. Automatic discovery and remote sessions remain open. |
 | [Workspace services](README.md#workspace-identity) | Live folder changes, edit session comparisons, canonical URI lookup, local and virtual file watchers and read-only Git events | Git events cover workspace roots. Cloud session transfer remains open. |
@@ -89,22 +91,22 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Remaining protocol work
 
-At **0.277.0**, the [method list](host/protocol/coverage.md#main-thread) shows **26 missing handlers**. Of these, 23 are open and three fall under [scope exclusions](#scope).
+At **0.278.0**, the [method list](host/protocol/coverage.md#main-thread) shows **19 missing handlers**. Of these, 15 are open and four fall under [scope exclusions](#scope).
 
 | Remaining area | Methods | How to verify |
 | --- | ---: | --- |
 | Browser tunnel proxy | 5 | The pinned caller requires an Agents session network. Ordinary remote workspaces bypass this proxy. Keep these open pending an independent use case. |
-| MCP | 9 | Register and remove a collection, review access and check independent server messages, authentication and shutdown. |
+| MCP | 1 | Review independent authorization metadata and test a supported provider flow without OAuth callbacks. |
 | Third-party authentication | 7 | Test registration, device prompts, consent, session replacement and dismissal with a local provider. |
 | Network authentication | 2 | Check proxy challenges and cancellation without exposing credentials to logs or unrelated hosts. |
-| Excluded Chat and telemetry | 3 | Keep the built-in Chat API absent and avoid sending telemetry. |
+| Excluded Chat and telemetry | 4 | Keep the built-in Chat API absent and avoid sending telemetry. |
 
 ### Behavior still to verify
 
 - [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Support insets in comparison editors.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, browser connections, remote hosts and generic network authentication.
-- [ ] **Third-party providers** — Generic authentication prompts and MCP integrations that can run independently of built-in Chat.
+- [ ] **Third-party providers** — Generic authentication prompts and independent MCP server authorization. Check interoperability with more servers.
 - [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Verify cancellation, disposal and user-visible effects as remaining methods land.
 
 ## Native workbench checklist
@@ -130,7 +132,7 @@ At **0.276.0**, macOS passed the 55 desktop checks and separate [browser](src/wo
 
 ## Scope
 
-Built-in Chat, Copilot, Microsoft-only integrations, built-in GitHub or Microsoft sign-in, OAuth callbacks and telemetry are excluded. For continuity, the 473-method baseline still counts three excluded methods in the missing total. One is the unused search telemetry callback. The other two register and unregister remote agent hosts through the pinned [Chat API](https://github.com/microsoft/vscode/blob/1.150.0/src/vscode-dts/vscode.proposed.remoteAgentHost.d.ts#L36-L54). They are separate from remote workspace connections. Independently installed extensions can use their own side bars, authentication providers, models and tools.
+Built-in Chat, Copilot, Microsoft-only integrations, built-in GitHub or Microsoft sign-in, OAuth callbacks and telemetry are excluded. For continuity, the 473-method baseline still counts four excluded methods in the missing total. Two record search and MCP authentication telemetry. The other two register and unregister remote agent hosts through the pinned [Chat API](https://github.com/microsoft/vscode/blob/1.150.0/src/vscode-dts/vscode.proposed.remoteAgentHost.d.ts#L36-L54). They are separate from remote workspace connections. Independently installed extensions can use their own side bars, authentication providers, models and tools.
 
 ## Keeping this page current
 
