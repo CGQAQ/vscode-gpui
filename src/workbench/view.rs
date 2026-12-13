@@ -1877,6 +1877,9 @@ impl Workbench {
                         .pl(px(10.))
                         .overflow_hidden()
                         .key_context("CodeTextEditor")
+                        .when(doc.debug_session.is_some(), |el| {
+                            el.capture_any_mouse_down(cx.listener(Self::gutter_down))
+                        })
                         .child(self.source_editor(
                             &doc.editor,
                             None,

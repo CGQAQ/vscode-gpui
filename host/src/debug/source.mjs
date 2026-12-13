@@ -64,12 +64,13 @@ export function debugSources({ docs, send, request, init, sessions }) {
     const session = sessions.get(new URLSearchParams(uri.query).get('session'));
     const context = session?.context;
     const stack = context && session.sourceForUri(uri.toString());
-    const info = stack || session?.loaded.forUri(uri);
+    const info = stack || session?.loaded.forUri(uri) || session?.generated.prior(session, uri)?.info;
     if (!info || session.stopping) throw new Error('Debug source is no longer available');
     const document = await load(session, info);
     const stale = stack ? context !== session.context || info !== session.sourceForUri(uri.toString())
-      : info !== session.loaded.forUri(uri);
+      : info !== (session.loaded.forUri(uri) ?? session.generated.prior(session, uri)?.info);
     if (stale || session.stopping) throw new Error('Debug source changed while loading');
+    session.generated.remember(session, info);
     return document;
   });
 
@@ -81,6 +82,7 @@ export function debugSources({ docs, send, request, init, sessions }) {
     try {
       const document = await load(session, info);
       if (!current()) return;
+      session.generated.remember(session, info);
       await docs.virtual.showDebugSource({
         ...document, uri, context, line: frame.line, column: frame.column, current,
       });

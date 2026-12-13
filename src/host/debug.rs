@@ -6,6 +6,39 @@ use std::path::PathBuf;
 #[serde(rename_all = "camelCase")]
 pub struct Breakpoint {
     pub path: PathBuf,
+    #[serde(flatten)]
+    pub binding: SourceBinding,
+}
+
+impl std::ops::Deref for Breakpoint {
+    type Target = SourceBinding;
+    fn deref(&self) -> &Self::Target {
+        &self.binding
+    }
+}
+
+impl std::ops::DerefMut for Breakpoint {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.binding
+    }
+}
+
+// Generated sources have no local path and must never enter persisted
+// workspace breakpoints or a filesystem rename.
+#[derive(Debug, Deserialize)]
+pub struct GeneratedBreakpoint {
+    pub id: String,
+    pub uri: String,
+    pub session: String,
+    pub title: String,
+    pub requested: usize,
+    #[serde(flatten)]
+    pub binding: SourceBinding,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceBinding {
     pub line: usize,
     pub verified: Option<bool>,
     pub enabled: bool,
@@ -253,6 +286,8 @@ pub enum Update {
     },
     Points {
         points: Vec<Breakpoint>,
+        #[serde(default)]
+        generated: Vec<GeneratedBreakpoint>,
         #[serde(default)]
         functions: Vec<FunctionBreakpoint>,
         #[serde(default)]

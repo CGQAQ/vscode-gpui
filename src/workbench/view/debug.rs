@@ -692,6 +692,49 @@ impl Workbench {
             for (index, point) in self.debug.functions.iter().enumerate() {
                 body = body.child(Self::function_row(index, point, cx));
             }
+            for (index, point) in self.debug.generated.iter().enumerate() {
+                let id = point.id.clone();
+                let session = point.session.clone();
+                let remove = id.clone();
+                let owner = session.clone();
+                let binding = &point.binding;
+                let label = format!("{}:{}", point.title, binding.line);
+                let mut summary = binding.summary();
+                if point.requested != binding.line {
+                    if !summary.is_empty() {
+                        summary.push_str(" · ");
+                    }
+                    summary.push_str(&format!("Requested line {}", point.requested));
+                }
+                let title = format!("Debug source · {label}");
+                let color = if binding.enabled && binding.verified != Some(false) {
+                    0xf14c4c
+                } else {
+                    colors.dim
+                };
+                body = body.child(
+                    row()
+                        .id(("generated-breakpoint", index))
+                        .w_full().min_h(px(23.)).gap(px(6.)).px(px(12.))
+                        .cursor_pointer().hover(|s| s.bg(rgb(colors.hover)))
+                        .tooltip(move |w,cx| Tooltip::new(title.clone()).build(w,cx))
+                        .child(icon(binding.glyph(), 13., color))
+                        .child(col().flex_1().min_w_0()
+                            .child(div().truncate().child(label))
+                            .when(!summary.is_empty(), |s| s.child(div().text_size(px(11.)).text_color(rgb(colors.dim)).truncate().child(summary))))
+                        .child(row().id(("remove-generated-breakpoint", index))
+                            .child(icon(icons::CLOSE, 14., colors.sidebar_text))
+                            .on_click(cx.listener(move |this,_,_,cx| {
+                                cx.stop_propagation();
+                                this.send(json!({"type":"debug","action":"removeGenerated","id":remove,"sessionId":owner}));
+                            })))
+                        .on_click(cx.listener(move |this,_,_,cx| {
+                            if this.require_trust(cx) {
+                                this.send(json!({"type":"debug","action":"revealGenerated","id":id,"sessionId":session}));
+                            }
+                        })),
+                );
+            }
         }
         let points: &[_] = if points_closed {
             &[]

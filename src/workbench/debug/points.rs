@@ -11,10 +11,24 @@ impl Breakpoint {
     pub(super) fn new(path: PathBuf, line: usize) -> Self {
         Self {
             path,
-            line,
-            enabled: true,
-            ..Default::default()
+            binding: SourceBinding {
+                line,
+                enabled: true,
+                ..Default::default()
+            },
         }
+    }
+}
+
+impl SourceBinding {
+    pub(super) fn decoration(&self) -> LineDecoration {
+        let color = if self.enabled && self.verified != Some(false) {
+            0xe51400
+        } else {
+            0x858585
+        };
+        LineDecoration::new(self.line.saturating_sub(1))
+            .with_gutter_icon(self.marker(), rgb(color).into())
     }
 
     pub(super) fn marker(&self) -> &'static str {
@@ -87,7 +101,7 @@ enum Field {
 }
 
 impl Field {
-    fn current(self, bp: &Breakpoint) -> Option<&str> {
+    fn current(self, bp: &SourceBinding) -> Option<&str> {
         match self {
             Self::Condition => bp.condition.as_deref(),
             Self::HitCondition => bp.hit_condition.as_deref(),
@@ -103,23 +117,75 @@ impl Field {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+enum Target {
+    File(PathBuf),
+    Generated {
+        uri: String,
+        session: String,
+        title: String,
+        model: u64,
+        version: u64,
+    },
+}
+
+impl Target {
+    fn current(app: &Workbench) -> Option<Self> {
+        match app.tabs.get(app.active)? {
+            Tab::Virtual(doc) => {
+                let session = doc.debug_session.as_ref()?;
+                (app.debug.session_id.as_ref() == Some(session)).then(|| Self::Generated {
+                    session: session.clone(),
+                    uri: doc.uri.clone(),
+                    title: doc.title.clone(),
+                    model: doc.model,
+                    version: doc.version,
+                })
+            }
+            tab => Some(Self::File(tab.doc()?.path.clone()?)),
+        }
+    }
+
+    fn event(&self, action: &str, line: usize) -> Value {
+        match self {
+            Self::File(path) => json!({"type":"debug","action":action,"path":path,"line":line}),
+            Self::Generated {
+                uri,
+                session,
+                model,
+                version,
+                ..
+            } => json!({
+                "type":"debug","action":action,"uri":uri,"sessionId":session,
+                "model":model,"version":version,"line":line
+            }),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
 pub(in crate::workbench) struct BreakpointEdit {
-    path: PathBuf,
+    target: Target,
     line: usize,
     field: Field,
+    expected_id: Option<String>,
 }
 
 impl BreakpointEdit {
-    pub(super) fn from_command(action: &str, path: PathBuf, line: usize) -> Self {
+    fn from_command(action: &str, target: Target, line: usize) -> Self {
         let field = match action {
             "condition" => Field::Condition,
             "hitCondition" => Field::HitCondition,
             "logMessage" => Field::LogMessage,
             _ => unreachable!(),
         };
-        Self { path, line, field }
+        Self {
+            target,
+            line,
+            field,
+            expected_id: None,
+        }
     }
 
     pub(in crate::workbench) fn prompt(&self) -> &'static str {
@@ -134,13 +200,16 @@ impl BreakpointEdit {
         format!(
             "{} · {}:{}  —  Leave empty to clear",
             self.field.label(),
-            name(&self.path),
+            match &self.target {
+                Target::File(path) => name(path),
+                Target::Generated { title, .. } => title.clone(),
+            },
             self.line
         )
     }
 
     fn matches(&self, bp: &Breakpoint) -> bool {
-        self.path == bp.path && self.line == bp.line
+        matches!(&self.target, Target::File(path) if path == &bp.path) && self.line == bp.line
     }
 
     fn apply(&self, points: &mut Vec<Breakpoint>, value: &str) {
@@ -149,7 +218,10 @@ impl BreakpointEdit {
             Some(index) => index,
             None if value.is_none() => return,
             None => {
-                points.push(Breakpoint::new(self.path.clone(), self.line));
+                let Target::File(path) = &self.target else {
+                    return;
+                };
+                points.push(Breakpoint::new(path.clone(), self.line));
                 points.len() - 1
             }
         };
@@ -165,13 +237,18 @@ impl BreakpointEdit {
 }
 
 pub(in crate::workbench) fn point_menu(path: &Path, line: usize) -> NativeMenu {
+    menu(Target::File(path.to_owned()), line)
+}
+
+fn menu(target: Target, line: usize) -> NativeMenu {
     let mut menu = NativeMenu::new();
     for field in [Field::Condition, Field::HitCondition, Field::LogMessage] {
         menu = menu.menu(
             format!("{}…", field.label()),
             Box::new(BreakpointEdit {
                 field,
-                path: path.to_owned(),
+                expected_id: None,
+                target: target.clone(),
                 line,
             }),
         );
@@ -180,21 +257,68 @@ pub(in crate::workbench) fn point_menu(path: &Path, line: usize) -> NativeMenu {
 }
 
 impl Workbench {
+    pub(super) fn editor_point(
+        &mut self,
+        action: &str,
+        row: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(target) = Target::current(self) else {
+            return false;
+        };
+        let line = row.unwrap_or_else(|| match &self.tabs[self.active] {
+            Tab::Virtual(doc) => doc.current(cx).1.line + 1,
+            tab => tab.doc().unwrap().current_selection(cx).1.line + 1,
+        });
+        match action {
+            "menu" => menu(target, line).show(window.mouse_position(), window, cx),
+            "toggle" => match target {
+                Target::File(path) => self.toggle_point(path, line, cx),
+                Target::Generated { .. } if self.require_trust(cx) => {
+                    self.send(target.event("toggle", line))
+                }
+                _ => {}
+            },
+            _ => self.edit_point(
+                &BreakpointEdit::from_command(action, target, line),
+                window,
+                cx,
+            ),
+        }
+        true
+    }
+
     pub(in crate::workbench) fn edit_point(
         &mut self,
         action: &BreakpointEdit,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let value = self
-            .debug
-            .points
-            .iter()
-            .find(|bp| action.matches(bp))
+        let mut edit = action.clone();
+        let point = match &action.target {
+            Target::File(_) => self
+                .debug
+                .points
+                .iter()
+                .find(|bp| action.matches(bp))
+                .map(|bp| &bp.binding),
+            Target::Generated { uri, session, .. } => {
+                if Target::current(self).as_ref() != Some(&action.target) {
+                    return;
+                }
+                let point = self.debug.generated.iter().find(|bp| {
+                    &bp.session == session && &bp.uri == uri && bp.binding.line == action.line
+                });
+                edit.expected_id = point.map(|bp| bp.id.clone());
+                point.map(|bp| &bp.binding)
+            }
+        };
+        let value = point
             .and_then(|bp| action.field.current(bp))
             .unwrap_or_default()
             .to_owned();
-        self.pick_with_query(Picker::Breakpoint(action.clone()), &value, window, cx);
+        self.pick_with_query(Picker::Breakpoint(edit), &value, window, cx);
     }
 
     pub(in crate::workbench) fn submit_point(
@@ -203,8 +327,21 @@ impl Workbench {
         value: &str,
         cx: &mut Context<Self>,
     ) {
+        if matches!(action.target, Target::Generated { .. })
+            && (self.host.is_none()
+                || Target::current(self).as_ref() != Some(&action.target)
+                || !self.require_trust(cx))
+        {
+            return;
+        }
         if self.host.is_some() {
-            self.send(json!({"type":"debug","action":"edit","path":action.path,"line":action.line,"field":action.field,"value":value}));
+            let mut event = action.target.event("edit", action.line);
+            if matches!(action.target, Target::Generated { .. }) {
+                event["expectedId"] = json!(action.expected_id);
+            }
+            event["field"] = json!(action.field);
+            event["value"] = json!(value);
+            self.send(event);
         } else {
             action.apply(&mut self.debug.points, value);
             self.sync_debug_markers(cx);
@@ -220,7 +357,8 @@ mod tests {
     fn editing_a_field_preserves_the_others_across_host_start() {
         let edit = |field| BreakpointEdit {
             field,
-            path: "/a.js".into(),
+            expected_id: None,
+            target: Target::File("/a.js".into()),
             line: 2,
         };
         let mut points = vec![];
@@ -241,5 +379,63 @@ mod tests {
         assert_eq!(points[0].condition.as_deref(), Some("v > 2"));
         assert_eq!(points[0].hit_condition.as_deref(), Some(">= 3"));
         assert!(!points[0].enabled);
+    }
+}
+
+#[cfg(test)]
+mod generated_tests {
+    use super::*;
+
+    #[test]
+    fn generated_state_and_gutter_marks_expire_without_entering_file_sync() {
+        let uri = "debug:?session=front&ref=42";
+        let Update::Points {
+            points, generated, ..
+        } = serde_json::from_value(json!({
+            "kind": "points",
+            "points":[{"path":"saved.py","line":2,"enabled":true}],
+            "generated":[{
+                "uri":uri, "session":"front", "title":"saved.py", "id":"virtual", "requested":2,
+                "enabled":true, "line":5, "condition":"value", "verified":true
+            }]
+        }))
+        .unwrap()
+        else {
+            panic!()
+        };
+        let mut state = Debugger {
+            points,
+            generated,
+            ..Default::default()
+        };
+        let point = &state.generated[0];
+        assert_eq!(point.binding.decoration().row(), 4);
+        assert_eq!(point.binding.marker(), "debug/conditional.svg");
+        let snapshot = json!(state.points);
+        assert_eq!(snapshot.as_array().unwrap().len(), 1);
+        assert_eq!(snapshot[0]["line"], 2);
+        assert_eq!(snapshot[0]["path"], "saved.py");
+        state.reset();
+        assert_eq!(state.points.len(), 1);
+        assert!(state.generated.is_empty());
+    }
+
+    #[test]
+    fn generated_events_capture_exact_editor_identity_without_fabricating_a_path() {
+        let target = Target::Generated {
+            uri: "debug:label?session=s&ref=9".into(),
+            session: "s".into(),
+            title: "label".into(),
+            version: 7,
+            model: 2,
+        };
+        let event = target.event("toggle", 3);
+        assert_eq!(event["sessionId"], "s");
+        assert_eq!(event["version"], 7);
+        assert_eq!(event["model"], 2);
+        assert!(event.get("path").is_none());
+        let mut local = vec![];
+        BreakpointEdit::from_command("condition", target, 3).apply(&mut local, "x");
+        assert!(local.is_empty());
     }
 }

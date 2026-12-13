@@ -149,6 +149,12 @@ Use **Tasks: Configure Task** to open a task definition or add a shell, process 
 
 In a trusted workspace, **Tasks: Manage Automatic Tasks** lists [folder-open tasks](docs/tasks.md#review-folder-open-tasks). Review one, skip pending tasks or disable prompts. Each run still needs approval.
 
+## Break in generated code
+
+Open a generated source from the current stack or **Debug: Open Loaded Script…** and press **F9** on the line to toggle a breakpoint. Set a condition, hit count or log message if the adapter supports it. The read-only tab follows locations reported by the debugger.
+
+The adapter must supply a positive `sourceReference`. Breakpoints stay with the session when you close the tab. Unloading the source or ending the session clears them. They are never saved as file breakpoints.
+
 ## Review a debug terminal
 
 A debugger can ask to run a program in the integrated terminal. In a trusted workspace, review the executable, individual arguments, working directory and environment changes. Approve the launch once or decline. Each request requires its own approval. The working directory must be inside the workspace. The debugger receives the process ID, and extensions cannot read this terminal through terminal data events.
@@ -941,7 +947,7 @@ Extensions can create, move and delete files alongside text edits. File operatio
 - While paused, use the Command Palette’s **Debug: Navigate** commands to move up, down, to the top or to the bottom of the call stack. **Load More Stack Frames…** retrieves the next page from debuggers that support paging. For supported frames, hover over the row or right-click it and choose **Restart Frame** to run that frame again. **Run → Step Into Target…** lets you choose which call to enter on a line with several calls.
 - **Run → Run to Cursor** resumes the selected debugger with a temporary breakpoint. It uses the whole destination line, or the exact column on the current execution line. When idle, choose a launch configuration first. **Run → Jump to Cursor** asks a supporting debugger to move execution directly to a statement, skipping intervening code. Choose a destination when the adapter offers several. Both actions also appear in the editor context menu while paused when available.
 - In **Run and Debug → Breakpoints**, check an exception type to pause on matching exceptions. Use **…** to edit a condition when the debugger supports it. Code GPUI remembers your choices per debugger type for this workspace. Hover over an unverified filter to see the debugger’s response. When execution pauses on an exception, expand **Exception** to review its message, break mode, cause chain and stack trace if the debugger provides them. **Copy** copies the displayed details.
-- Selecting a paused stack frame can open source supplied by the debugger, including generated code with no file on disk. The read-only tab shows the execution line and closes when the session ends. Run **Debug: Open Loaded Script…** or choose **Loaded Sources…** in Run and Debug to browse scripts reported by the selected adapter while paused or running. Reopen the picker to see newly loaded scripts. Breakpoints in generated tabs remain unsupported.
+- Selecting a paused stack frame can open source supplied by the debugger, including generated code with no file on disk. The read-only tab shows the execution line and closes when the session ends. Run **Debug: Open Loaded Script…** or choose **Loaded Sources…** in Run and Debug to browse scripts reported by the selected adapter while paused or running. Reopen the picker to see newly loaded scripts. Use **F9** to [set a session breakpoint](#break-in-generated-code) in that tab.
 - Full parity still requires more workbench services, including advanced debugging, advanced task features, remote workspaces, full browser worker compatibility, additional menu locations, more product icon aliases and broader language features. Large extensions may fail to activate or call unsupported services.
 
 ![Local Counter debugging session with breakpoints, stack, variables and console](docs/debug.png)

@@ -5722,7 +5722,8 @@ async fn exercise(
         let target = |name: &str| {
             json!({
                 "name":name, "type":"inline", "request":"launch", "program":file,
-                "watchFrames":true, "virtualSources":true,
+                "watchFrames":true, "virtualSources":true, "generatedStop":true,
+                "exceptionCaps":{"supportsConditionalBreakpoints":true},
             })
         };
         fs::create_dir_all(root.join(".vscode")).unwrap();
@@ -5753,6 +5754,54 @@ async fn exercise(
         let front = view.read_with(cx, |app, _| app.tabs[app.active].tab_id());
         key(cx, "x");
         view.read_with(cx, |app, cx| assert!(source(app, cx, "javascript", 6)));
+        let bound = |app: &Workbench, line| {
+            app.debug.points.is_empty()
+                && app.debug.generated.len() == 1
+                && app.debug.generated.iter().any(|p| {
+                    Some(&p.session) == app.debug.session_id.as_ref()
+                        && p.binding.line == line
+                        && p.binding.verified == Some(true)
+                })
+        };
+        key(cx, "f9");
+        wait_for!(|app: &Workbench, _: &App| bound(app, 2));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("debug.condition"), w, cx))
+            .unwrap();
+        key(cx, "x");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| bound(app, 2)
+            && app.debug.generated[0].binding.condition.as_deref() == Some("x"));
+        let pause = view.read_with(cx, |app, _| app.debug.context.clone());
+        key(cx, "f5");
+        wait_for!(|app: &Workbench, cx: &App| app.debug.context != pause
+            && app.debug.context.is_some()
+            && app.debug.reason.as_deref() == Some("breakpoint")
+            && matches!(app.tabs.get(app.active),Some(Tab::Virtual(doc)) if doc.version > 1)
+            && source(app, cx, "javascript", 6));
+        key(cx, "f9");
+        wait_for!(|app: &Workbench, _: &App| app.debug.generated.is_empty());
+        draw(cx, "");
+        let pos = view.read_with(cx, |app, cx| {
+            use gpui_kit::component::input::{GutterColumn, InputHitArea};
+            let editor = app.tabs[app.active].editor().unwrap().read(cx);
+            let row = editor.row_bounds(0).unwrap();
+            (0..100)
+                .map(|x| gpui::point(row.origin.x + px(x as f32), row.center().y))
+                .find(|p| {
+                    matches!(
+                        editor.hit_test(*p).map(|hit| hit.area),
+                        Some(InputHitArea::Gutter {
+                            column: Some(GutterColumn::Icons),
+                            ..
+                        })
+                    )
+                })
+                .expect("generated breakpoint icon lane")
+        });
+        click(cx, f32::from(pos.x), f32::from(pos.y));
+        wait_for!(|app: &Workbench, _: &App| bound(app, 1));
+        draw(cx, "debug-generated-breakpoint");
         view.read_with(cx, |app, _| app.select_debug_frame(1));
         wait_for!(|app: &Workbench, cx: &App| source(app, cx, "python", 1));
         view.read_with(cx, |app, cx| {
@@ -5769,17 +5818,21 @@ async fn exercise(
             .unwrap();
         wait_for!(|app: &Workbench, cx: &App| app.debug.name == "Back"
             && source(app, cx, "javascript", 6)
-            && app.tabs[app.active].tab_id() != front);
+            && app.tabs[app.active].tab_id() != front
+            && app.debug.generated.is_empty());
         key(cx, "shift-f5");
         wait_for!(|app: &Workbench, cx: &App| app.debug.sessions.len() == 1
             && app.debug.name == "Front"
             && source(app, cx, "python", 1));
         view.read_with(cx, |app, _| app.select_debug_frame(0));
         wait_for!(|app: &Workbench, cx: &App| source(app, cx, "javascript", 6)
-            && app.tabs[app.active].tab_id() == front);
+            && app.tabs[app.active].tab_id() == front
+            && bound(app, 1));
         key(cx, "shift-f5");
         wait_for!(
             |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle
+                && app.debug.generated.is_empty()
+                && app.debug.points.is_empty()
                 && !app
                     .tabs
                     .iter()
@@ -5787,7 +5840,7 @@ async fn exercise(
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), "abc 😀  \n");
         println!(
-            "Verified read-only debug sources, UTF-16 positions, session isolation and source tab cleanup."
+            "Verified generated breakpoints via F9, conditions and gutter clicks, a breakpoint pause, session isolation and source tab cleanup."
         );
         return;
     }

@@ -8,7 +8,8 @@ export function cursorLocation(session, { path, uri, line, column }) {
   if (uri) {
     if (!session || typeof uri !== 'string' || !uri.startsWith('debug:')) return;
     const info = session.sourceForUri(uri) ?? session.loaded.forUri(URI.parse(uri));
-    if (info) return { key: info.source, source: info.source, uri, line, column };
+    const key = info && session.generated.remember(session, info);
+    if (key) return { key, source: info.source, uri, line, column };
   } else if (typeof path === 'string' && isAbsolute(path) && !path.includes('\0')) {
     const source = session?.localSource(path) ?? { name: basename(path), path: URI.file(path) };
     return { key: path, source, path, line, column };

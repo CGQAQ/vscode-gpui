@@ -89,9 +89,10 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, visualizers, terminals, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     this.terminals = terminals;
+    this.generated = generated;
     this.visualizers = visualizers;
     this.handle = handle;
     this.scope = scope;

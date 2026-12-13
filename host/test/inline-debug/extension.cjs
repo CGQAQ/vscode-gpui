@@ -11,7 +11,8 @@ function adapter({ configuration }) {
   const childRequests = new Map();
   let supportsChildren;
   const functionRequests = [], dataRequests = [], sourceRequests = [];
-  const exceptionRequests = [];
+  const exceptionRequests = [], generatedRequests = [];
+  let generatedPending, generatedLine;
   let delayedFilter, configured = false;
   const infoRequests = [], deferredInfo = [];
   let exception, heldContinue, delayedConsole;
@@ -114,6 +115,11 @@ function adapter({ configuration }) {
           return answer();
         }
         case 'continue':
+          if (configuration.generatedStop && generatedLine) {
+            respond(message, {});
+            return setImmediate(() => send({ type: 'event', event: 'stopped',
+              body: { reason: 'breakpoint', threadId: 17, hitBreakpointIds: [401] } }));
+          }
           if (!exception?.holdContinue) return respond(message, {});
           heldContinue = message;
           return send({ type: 'event', event: 'output', body: { output: 'Continue pending' } });
@@ -177,8 +183,36 @@ function adapter({ configuration }) {
             reason: 'changed', breakpoint: { id: 0, verified: false, message: 'Symbol unloaded' },
           } });
           return respond(message, {});
+        case 'generatedRequests':
+          return respond(message, { requests: generatedRequests });
+        case 'resolvedSource':
+          send({ type: 'event', event: 'breakpoint', body: {
+            reason: 'changed', breakpoint: { id: 401, verified: true, line: message.arguments.line },
+          } });
+          return respond(message, {});
         case 'setBreakpoints':
           sourceBindings++;
+          if (message.arguments.source.sourceReference > 0) {
+            generatedRequests.push(message.arguments);
+            if (message.arguments.breakpoints[0]?.condition === 'delay') {
+              generatedPending = message;
+              return send({ type: 'event', event: 'output', body: { output: 'Binding generated source' } });
+            }
+            if (message.arguments.breakpoints[0]?.condition === 'reject') {
+              return send({ type: 'response', request_seq: message.seq, command: message.command,
+                success: false, message: 'Generated instructions unavailable' });
+            }
+            const breakpoints = message.arguments.breakpoints.map((bp, i) => ({
+              ...bp, id: 401 + i, verified: true, line: configuration.moveGenerated || bp.line,
+            }));
+            generatedLine = breakpoints[0]?.line;
+            respond(message, { breakpoints });
+            if (generatedPending) {
+              respond(generatedPending, { breakpoints: [{ verified: false, message: 'stale' }] });
+              generatedPending = undefined;
+            }
+            return;
+          }
           return respond(message, { breakpoints: message.arguments.breakpoints.map(bp => ({ ...bp, verified: true })) });
         case 'configurationDone':
           configured = true;
@@ -208,7 +242,7 @@ function adapter({ configuration }) {
           return send({ type: 'event', event: 'output', body: { output: launch.arguments.program } });
         case 'stackTrace':
           if (configuration.virtualSources) return respond(message, { stackFrames: [
-            { id: 0, name: 'runtime', line: 2, column: 7,
+            { id: 0, name: 'runtime', line: configuration.generatedStop && generatedLine || 2, column: 7,
               source: { name: 'Generated', sourceReference: 41, adapterData: { revision: 7 } } },
             { id: 1, name: 'remote', line: 2, column: 2,
               source: { name: 'generated.py', path: configuration.program, sourceReference: 42 } },
@@ -333,6 +367,20 @@ exports.activate = context => {
         uri: doc.uri.toString(), text: doc.getText(), language: doc.languageId,
         active: window.activeTextEditor?.document.uri.toString(),
       }));
+    }),
+    commands.registerCommand('inline.generatedPoints', async (action, rawUri) => {
+      const session = debug.activeDebugSession;
+      if (action === 'add') {
+        const uri = rawUri ? vscode.Uri.parse(rawUri) : window.activeTextEditor.document.uri;
+        await debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(0, 3)))]);
+      }
+      if (action === 'remove') await debug.removeBreakpoints(debug.breakpoints.filter(p => p.location?.uri.scheme === 'debug'));
+      const points = await Promise.all(debug.breakpoints.filter(p => p.location?.uri.scheme === 'debug').map(async bp => ({
+        id: bp.id, uri: bp.location.uri.toString(), line: bp.location.range.start.line, condition: bp.condition,
+        raw: session && await session.getDebugProtocolBreakpoint(bp),
+      })));
+      const calls = session ? await session.customRequest('generatedRequests') : { requests: [] };
+      return window.showInformationMessage(JSON.stringify({ points, ...calls }));
     }),
     commands.registerCommand('inline.inspectSource', async () => {
       const editor = window.activeTextEditor;

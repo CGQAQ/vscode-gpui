@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.306.0
+
+Support session-specific breakpoints, conditions, hit counts and logpoints for generated debugger sources. Follow adapter updates and remove stale bindings on source unload and session stop.
+
 ## 0.305.0
 
 Offer configured folder-open tasks for explicit review in trusted workspaces. Check the selected task again before execution. Support skipping pending tasks and suppressing prompts from user settings.

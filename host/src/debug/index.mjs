@@ -10,6 +10,7 @@ import { exceptionFilters } from './exceptions.mjs';
 import { cursorLocation } from './cursor.mjs';
 import { debugTerminals } from './terminals.mjs';
 import { Session } from './session.mjs';
+import { GeneratedSource, generatedSources } from './generated.mjs';
 import { debugSources } from './source.mjs';
 import { debugVisualizers } from './visualizers.mjs';
 
@@ -20,6 +21,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const breakpoints = new Map();
   const sessions = new Map();
   const exceptions = exceptionFilters(sessions);
+  const generated = generatedSources({ sessions, docs, breakpoints, change, dispatch, sync, notifyPoints });
   const sources = debugSources({ docs, send, request, init, sessions });
   const adapters = new Map();
   const extensions = init.extensions.allExtensions;
@@ -43,10 +45,10 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   // Each DAP request replaces its own set. Data and function breakpoints
   // have no source path, but must never be sent or invalidated together.
   const DATA = Symbol('data');
-  const pointGroup = bp => bp.type === 'data' ? DATA : bp.path;
+  const pointGroup = bp => bp.type === 'data' ? DATA : bp.generated ?? bp.path;
 
   function notifyPoints() {
-    const points = [], functions = [], data = [];
+    const points = [], functions = [], data = [], virtual = [];
     for (const bp of breakpoints.values()) {
       const { id, path, line, functionName, mode, enabled, condition, hitCondition, logMessage } = bp;
       if (bp.owner && bp.owner !== active?.id) continue;
@@ -56,15 +58,19 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       else if (bp.type === 'data') {
         const { debugType, label, dataId, accessType, canPersist } = bp;
         data.push({ id, debugType, label, dataId, accessType, canPersist, ...common });
+      } else if (bp.generated) {
+        virtual.push({ id, uri: bp.generated.uri, session: bp.owner, title: bp.generated.info.title,
+          line: generated.resolvedLine(bp, result), requested: line + 1, ...common });
       } else points.push({ path, line: line + 1, ...common });
     }
-    publish({ kind: 'points', points, functions, data });
+    publish({ kind: 'points', points, functions, data, generated: virtual });
   }
 
   // A slow response to an earlier edit cannot verify a later one.
   async function sync(session, path) {
     const { syncing, results } = session;
     if (!session.configured || session.dto.configuration.noDebug) return;
+    if (path instanceof GeneratedSource && !path.live(session)) return;
     const token = {};
     syncing.set(path, token);
     const enabled = [];
@@ -80,11 +86,22 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       if (typeof path === 'string' || (path && typeof path === 'object')) {
         // An adapter-owned source uses its original DAP Source as the key.
         // It cannot collide with a local path, even when labels match.
-        const source = typeof path === 'string' ? { name: basename(path), path: URI.file(path) } : path;
-        const rows = enabled.map(({ line, condition, hitCondition, logMessage }) =>
-          ({ line: line + 1, condition, hitCondition, logMessage }));
+        const source = typeof path === 'string' ? { name: basename(path), path: URI.file(path) } : path.info.source;
+        const rows = enabled.map(({ line, character, condition, hitCondition, logMessage }) => ({
+          line: line + 1, column: typeof path !== 'string' && character > 0 ? character + 1 : undefined,
+          condition, hitCondition, logMessage,
+        }));
         cursorIndex = session.cursor.merge(path, rows);
-        result = await session.request('setBreakpoints', { source, breakpoints: rows });
+        try {
+          result = await session.request('setBreakpoints', { source, breakpoints: rows });
+        } catch (error) {
+          if (!(path instanceof GeneratedSource)) throw error;
+          if (session.stopping || syncing.get(path) !== token) return;
+          for (const point of enabled) results.set(point.id, { verified: false, message: error.message });
+          notifyPoints();
+          if (cursorIndex != null) throw error;
+          return;
+        }
       } else if (path === DATA ? session.supportsData : session.supportsFunctions) {
         const data = path === DATA;
         try {
@@ -146,7 +163,15 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       breakpoints.delete(id);
     }
     for (const dto of [...added, ...changed]) {
-      const bp = { ...dto, path: dto.type === 'source' ? filePath(dto.uri) : undefined };
+      const bp = { ...dto };
+      if (bp.type === 'source') {
+        const uri = URI.revive(bp.uri);
+        if (uri.scheme === 'debug') {
+          bp.generated = generated.resolve(uri);
+          if (!bp.generated) throw new Error('Generated source is no longer available.');
+          bp.owner = bp.generated.owner;
+        } else bp.path = filePath(uri);
+      }
       changedGroup(bp);
       breakpoints.set(dto.id, bp);
     }
@@ -160,8 +185,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     await Promise.all([...sessions.values()].flatMap(session => affected(session).map(path => sync(session, path))));
   }
 
-  const point = ({ path, line, enabled = true, condition, hitCondition, logMessage }) => ({
-    id: randomUUID(), type: 'source', uri: URI.file(path), line: line - 1, character: 0, enabled,
+  const point = ({ path, line, enabled = true, condition, hitCondition, logMessage }, virtual) => ({
+    id: randomUUID(), type: 'source', uri: virtual?.info.uri ?? URI.file(path), line: line - 1, character: 0, enabled,
     condition, hitCondition, logMessage,
   });
 
@@ -365,7 +390,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     return reviews.start(event, async (group, launches) => {
       const members = launches.map(launch => {
         const session = new Session({
-          api, visualizers, terminals, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
+          api, visualizers, terminals, generated, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
           focused: () => active === session,
           setInlineFrame: frame => {
             if (active === session) docs.inlayHints.setInlineFrame(frame);
@@ -435,8 +460,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     switch (event.action) {
       case 'sync': {
         // A file move resynchronizes source locations only.
-        const removed = [...breakpoints.values()].filter(bp => bp.type === 'source').map(bp => bp.id);
-        return change(event.points.map(point), removed);
+        const removed = [...breakpoints.values()].filter(bp => bp.type === 'source' && !bp.generated).map(bp => bp.id);
+        return change(event.points.map(item => point(item)), removed);
       }
       case 'restoreExceptions': return exceptions.restore(event.settings);
       case 'exception': return active?.exceptions.edit(event);
@@ -479,17 +504,26 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         const next = field === 'enabled' ? !existing.enabled : value;
         return change([], [], [{ ...dto, [field]: next }]);
       }
+      case 'removeGenerated':
+      case 'revealGenerated': return generated.action(active, event);
       case 'edit':
       case 'toggle': {
-        const existing = [...breakpoints.values()].find(bp => bp.path === event.path && bp.line === event.line - 1);
-        if (event.action === 'toggle') return existing ? change([], [existing.id]) : change([point(event)], []);
+        const virtual = event.uri != null ? generated.resolveEditor(active, event) : undefined;
+        if (event.uri != null ? !virtual : typeof event.path !== 'string') return;
+        const existing = [...breakpoints.values()].find(bp => virtual
+          ? bp.generated === virtual && generated.resolvedLine(bp, active.results.get(bp.id)) === event.line
+          : bp.path === event.path && bp.line === event.line - 1);
+        // A live adapter event can relocate the point while the edit picker
+        // is open even if the virtual document itself has not changed.
+        if (virtual && 'expectedId' in event && (existing?.id ?? null) !== event.expectedId) return;
+        if (event.action === 'toggle') return existing ? change([], [existing.id]) : change([point(event, virtual)], []);
         const { field, value } = event;
         if (!['condition', 'hitCondition', 'logMessage'].includes(field) || typeof value !== 'string') return;
         const text = value.trim() ? value : undefined;
-        if (!existing) return text ? change([point({ ...event, [field]: text })], []) : undefined;
+        if (!existing) return text ? change([point({ ...event, [field]: text }, virtual)], []) : undefined;
         if (existing[field] === text) return;
         // Preserve the extension-side SourceBreakpoint ID and its other fields.
-        const { path, ...dto } = existing;
+        const { path, generated: binding, owner, ...dto } = existing;
         return change([], [], [{ ...dto, [field]: text }]);
       }
       case 'start': return start({ ...event, startedByUser: true });
@@ -633,12 +667,21 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       },
       $appendDebugConsole(text) { active?.publish({ kind: 'output', text }); },
       $getDebugProtocolBreakpoint: (id, bp) => sessions.get(id)?.results.get(bp),
-      $registerBreakpoints(groups) {
-        return change(groups.flatMap(group => {
+      async $registerBreakpoints(groups) {
+        const removed = [];
+        const points = groups.flatMap(group => {
           if (group.type === 'function') return [group];
           if (group.type !== 'sourceMulti') throw new Error('Unsupported breakpoint type: ' + group.type);
-          return group.lines.map(line => ({ ...line, uri: group.uri, type: 'source' }));
-        }), []);
+          const uri = URI.revive(group.uri);
+          // Code OSS registers an optimistic local copy before the RPC.
+          // Roll it back when its source/session has already expired.
+          if (uri.scheme === 'debug' && !generated.resolve(uri)) {
+            removed.push(...group.lines.map(line => line.id));
+            return [];
+          }
+          return group.lines.map(line => ({ ...line, uri, type: 'source' }));
+        });
+        return change(points, removed);
       },
       $unregisterBreakpoints: (ids, functions = [], data = []) => change([], [...ids, ...functions, ...data]),
       $acceptDAMessage(handle, message) {

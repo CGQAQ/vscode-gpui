@@ -58,7 +58,8 @@ export function loadedSources({ session, docs, send, request, load, sourceInfo }
     const frame = reason === 'new' ? undefined : session.replaceFrameSource(key, entries.get(key));
     // An unload may contain only a reference. Its prior stack entry and
     // loadedSources entry can carry different optional paths.
-    const aliases = new Set([prior, frame, info].filter(Boolean).map(item => item.uri.toString()));
+    const generated = session.generated.updated(session, key, entries.get(key));
+    const aliases = new Set([prior, frame, generated, info].filter(Boolean).map(item => item.uri.toString()));
     const current = uri.toString();
     if (reason !== 'removed') aliases.delete(current);
     for (const previous of aliases) {
@@ -119,6 +120,7 @@ export function loadedSources({ session, docs, send, request, load, sourceInfo }
       } else {
         const document = await load(session, selected);
         if (!current()) return;
+        session.generated.remember(session, selected);
         await docs.virtual.showDebugSource({ ...document, uri: selected.uri, current });
       }
     } catch (error) {

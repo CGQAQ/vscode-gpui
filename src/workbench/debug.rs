@@ -14,7 +14,8 @@ use gpui_kit::component::input::{
     GutterColumn, InputHitArea, LineDecoration, LineDecorationProvider,
 };
 use host::debug::{
-    Breakpoint, DataBreakpoint, Frame, FunctionBreakpoint, Status, Update, Variable,
+    Breakpoint, DataBreakpoint, Frame, FunctionBreakpoint, GeneratedBreakpoint, SourceBinding,
+    Status, Update, Variable,
 };
 pub(super) use points::{BreakpointEdit, point_menu};
 use std::{borrow::Cow, ops::Range, rc::Rc};
@@ -57,6 +58,7 @@ pub(super) struct Debugger {
     pub name: String,
     pub reason: Option<String>,
     pub points: Vec<Breakpoint>,
+    pub generated: Vec<GeneratedBreakpoint>,
     pub functions: Vec<FunctionBreakpoint>,
     pub data: Vec<DataBreakpoint>,
     pub supports_data: bool,
@@ -207,12 +209,18 @@ impl Debugger {
     }
 
     pub(super) fn source_markers(&self, uri: &str) -> Rc<dyn LineDecorationProvider> {
-        let marks = self
+        let mut marks = self
+            .generated
+            .iter()
+            .filter(|point| point.uri == uri && self.session_id.as_ref() == Some(&point.session))
+            .map(|point| point.binding.decoration())
+            .collect::<Vec<_>>();
+        if let Some(frame) = self
             .active_frame()
             .filter(|frame| frame.uri.as_deref() == Some(uri))
-            .map(Self::instruction)
-            .into_iter()
-            .collect();
+        {
+            marks.push(Self::instruction(frame));
+        }
         Rc::new(Markers(marks))
     }
 
@@ -221,15 +229,7 @@ impl Debugger {
         if let Some(path) = path {
             for point in &self.points {
                 if point.path == path {
-                    let color = if point.enabled && point.verified != Some(false) {
-                        0xe51400
-                    } else {
-                        0x858585
-                    };
-                    marks.push(
-                        LineDecoration::new(point.line.saturating_sub(1))
-                            .with_gutter_icon(point.marker(), rgb(color).into()),
-                    );
+                    marks.push(point.decoration());
                 }
             }
             if let Some(frame) = self.active_frame()
@@ -265,6 +265,7 @@ impl Debugger {
         self.clear_threads();
         self.status = Status::Idle;
         self.sessions.clear();
+        self.generated.clear();
         self.session_id = None;
         self.supports_data = false;
         self.exceptions.clear();
@@ -373,6 +374,12 @@ impl Workbench {
                     self.debug.exceptions.clear();
                 }
                 self.debug.session_id = selected;
+                if changed {
+                    self.debug
+                        .generated
+                        .retain(|p| Some(&p.session) == self.debug.session_id.as_ref());
+                    self.sync_debug_markers(cx);
+                }
                 // Adapter references expire with their owning session. Other
                 // members of a compound can reuse the same numeric handles.
                 let expired = self
@@ -438,11 +445,13 @@ impl Workbench {
             }
             Update::Points {
                 points,
+                generated,
                 functions,
                 data,
             } => {
                 self.debug.data = data;
                 self.debug.points = points;
+                self.debug.generated = generated;
                 self.debug.functions = functions;
             }
             Update::ExceptionInfo {
@@ -563,8 +572,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if matches!(event.button, MouseButton::Left | MouseButton::Right)
-            && let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
-            && let Some(hit) = doc.editor.read(cx).hit_test(event.position)
+            && let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor)
+            && let Some(hit) = editor.read(cx).hit_test(event.position)
             && matches!(
                 hit.area,
                 InputHitArea::Gutter {
@@ -573,13 +582,17 @@ impl Workbench {
                 }
             )
             && let Some(row) = hit.row
-            && let Some(path) = doc.path.clone()
+            && self.editor_point(
+                if event.button == MouseButton::Right {
+                    "menu"
+                } else {
+                    "toggle"
+                },
+                Some(row + 1),
+                window,
+                cx,
+            )
         {
-            if event.button == MouseButton::Right {
-                point_menu(&path, row + 1).show(event.position, window, cx);
-            } else {
-                self.toggle_point(path, row + 1, cx);
-            }
             window.prevent_default();
             cx.stop_propagation();
         }
@@ -675,23 +688,10 @@ impl Workbench {
             "evaluate" | "clearConsole" | "copyConsole" | "selectConsole" | "nextConsole"
             | "prevConsole" => self.debug_console_command(action, window, cx),
             "toggle" | "condition" | "hitCondition" | "logMessage" => {
-                if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
-                    && let Some(path) = doc.path.clone()
-                {
-                    let line = doc.current_selection(cx).1.line + 1;
-                    if action == "toggle" {
-                        self.toggle_point(path, line, cx);
-                    } else {
-                        self.edit_point(
-                            &BreakpointEdit::from_command(action, path, line),
-                            window,
-                            cx,
-                        );
-                    }
-                } else {
+                if !self.editor_point(action, None, window, cx) {
                     self.message(
                         "info",
-                        "Select a saved source file to set a breakpoint.",
+                        "Select a saved file or a source from the active debug session.",
                         cx,
                     );
                 }

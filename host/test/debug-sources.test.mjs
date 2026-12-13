@@ -4,10 +4,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
-async function fixture(t, compound = false) {
+async function fixture(t, compound = false, options = {}) {
   const p = project(t);
   const configurations = ['Front', 'Back'].map(name => ({
-    name, type: 'inline', request: 'launch', program: p.path, watchFrames: true, virtualSources: true,
+    name, type: 'inline', request: 'launch', program: p.path, watchFrames: true, virtualSources: true, ...options,
   }));
   mkdirSync(join(p.root, '.vscode'));
   writeFileSync(join(p.root, '.vscode/launch.json'), JSON.stringify({
@@ -46,7 +46,12 @@ async function fixture(t, compound = false) {
   }
   action('start');
   h.result(await h.next('pick'), compound ? 2 : 0);
-  return { h, action, frame, until, show, tabs, inspect, path: p.path };
+  const points = async (...args) => {
+    h.send({ type: 'command', id: 'inline.generatedPoints', args });
+    return h.message();
+  };
+  const emit = (command, args) => h.send({ type: 'command', id: 'inline.loaded', args: [command, args] });
+  return { h, action, frame, until, show, tabs, inspect, points, emit, path: p.path };
 }
 
 test('source reference overrides disk paths, preserves adapter data, MIME and read-only editor identity', async t => {
@@ -161,5 +166,107 @@ test('an extension can open another stack source by session URI without stealing
   await until('state', u => u.status === 'idle');
   tabs();
   assert.deepEqual((await inspect()).open, []);
+  await h.stop();
+});
+
+const target = (doc, line = 1) => ({ uri: doc.uri, model: doc.model, version: doc.version,
+  sessionId: doc.debugSession, line });
+
+test('generated breakpoints preserve Source metadata, resolve moved lines, and disappear with their session', async t => {
+  const { h, action, until, show, points, emit } = await fixture(t, false, { moveGenerated: 2 });
+  const doc = await show();
+  action('toggle', target(doc));
+  const state = await until('points', u => u.generated[0]?.verified);
+  const [bp] = state.generated;
+  assert.equal(state.points.length, 0);
+  assert.equal(bp.line, 2);
+  assert.equal(bp.requested, 1);
+  const snapshot = await points();
+  assert.deepEqual(snapshot.requests, [{
+    source: { name: 'Generated', sourceReference: 41, adapterData: { revision: 7 } }, breakpoints: [{ line: 1 }],
+  }]);
+  assert.equal(snapshot.points[0].raw.line, 2);
+  assert.equal(snapshot.points[0].uri, doc.uri);
+  assert.equal(snapshot.points[0].line, 0);
+  emit('resolvedSource', { line: 1 });
+  await until('points', u => u.generated[0]?.line === 1 && u.generated[0]?.verified);
+  action('edit', { ...target(doc, 2), expectedId: bp.id, field: 'condition', value: 'stale' });
+  assert.equal((await points()).requests.length, 1);
+  action('stop');
+  await until('state', u => u.status === 'idle');
+  assert.deepEqual((await points()).points, []);
+  assert.deepEqual((await points('add', doc.uri)).points, []);
+  await h.stop();
+});
+
+test('editing generated points never aliases disk or sends stale model identity and ignores stale DAP replies', async t => {
+  const { h, action, frame, until, show, points, path } = await fixture(t, false,
+    { exceptionCaps: { supportsConditionalBreakpoints: true, supportsLogPoints: true } });
+  const a = await show();
+  frame(1);
+  const doc = await show(a);
+  for (const stale of [{ model: doc.model + 1 }, { version: doc.version + 1 }, { sessionId: 'other' }, { path }]) {
+    action('toggle', { ...target(doc), ...stale });
+  }
+  const edit = value => action('edit', { ...target(doc), field: 'condition', value });
+  edit('delay');
+  await until('output', u => u.text === 'Binding generated source');
+  edit('new');
+  await until('points', u => u.generated[0]?.verified && u.generated[0]?.condition === 'new');
+  action('sync', { points: [{ path, line: 1, enabled: true }] });
+  const current = await until('points', u => u.points[0]?.verified);
+  assert.equal(current.generated[0].verified, true);
+  const { requests, points: [bp] } = await points();
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1], {
+    source: { name: 'generated.py', path, sourceReference: 42 }, breakpoints: [{ line: 1, condition: 'new' }],
+  });
+  assert.equal(bp.condition, 'new');
+  edit('reject');
+  const failed = await until('points', u => u.generated[0]?.verified === false);
+  assert.match(failed.generated[0].message, /Generated instructions unavailable/);
+  action('removeGenerated', { id: bp.id, sessionId: doc.debugSession });
+  await until('points', u => !u.generated.length);
+  assert.deepEqual((await points()).requests.at(-1).breakpoints, []);
+  await h.stop();
+});
+
+test('extension breakpoints bind only to the owning session and unload invalidates the original URI', async t => {
+  const { h, action, until, show, points, emit } = await fixture(t, true);
+  const { sessions: [, back] } = await until('sessions', u => u.sessions.every(s => s.status === 'paused'));
+  const a = await show();
+  const added = await points('add');
+  assert.deepEqual(added.requests[0].breakpoints, [{ line: 1, column: 4 }]);
+  action('focus', { id: back.id });
+  const b = await show(a);
+  assert.deepEqual((await points()).requests, []);
+  action('toggle', target(b));
+  await until('points', u => u.generated[0]?.uri === b.uri && u.generated[0]?.verified);
+  emit('emitLoaded', { reason: 'removed', source: { sourceReference: 41 } });
+  await until('sourceRemoved', u => u.uri === b.uri);
+  assert.deepEqual((await points()).points.map(p => p.uri), [a.uri]);
+  action('focus', { id: a.debugSession });
+  await show();
+  assert.deepEqual((await points('remove')).requests.at(-1).breakpoints, []);
+  await h.stop();
+});
+
+test('Run to Cursor preserves generated breakpoints through a real stopped event and refreshes changed adapterData', async t => {
+  const { h, action, until, show, points, emit } = await fixture(t, false, { generatedStop: true });
+  const doc = await show();
+  action('toggle', target(doc));
+  await until('points', u => u.generated[0]?.verified);
+  action('runToCursor', { uri: doc.uri, sessionId: doc.debugSession, line: 2, column: 1, context: doc.debugContext });
+  await until('state', u => u.reason === 'breakpoint');
+  const stop = await until('stack', u => u.context !== doc.debugContext);
+  assert.equal(stop.frames[0].line, 1);
+  const refreshed = await show();
+  const { requests } = await points();
+  assert.deepEqual(requests.map(r => r.breakpoints), [
+    [{ line: 1 }], [{ line: 1 }, { line: 2, column: 1 }], [{ line: 1 }],
+  ]);
+  emit('emitLoaded', { reason: 'changed', source: { name: 'Generated', sourceReference: 41, adapterData: { revision: 55 } } });
+  await until('points', u => u.generated[0]?.verified && u.generated[0]?.uri === refreshed.uri);
+  assert.deepEqual((await points()).requests.at(-1).source.adapterData, { revision: 55 });
   await h.stop();
 });

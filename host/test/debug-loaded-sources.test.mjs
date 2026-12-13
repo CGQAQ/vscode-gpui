@@ -217,3 +217,32 @@ test('a reference-only unload closes its path-qualified tab without retiring unr
   assert.deepEqual((await h.message()).open, [runtime.uri]);
   await h.stop();
 });
+
+test('a running session can bind and reopen a generated source until loadedSource removal', async t => {
+  const { h, action, emit, pick, show, tabs, until } = await setup(t);
+  await pick('runtime.js');
+  const doc = await show();
+  const target = { uri: doc.uri, model: doc.model, version: doc.version, sessionId: doc.debugSession, line: 1 };
+  action('toggle', target);
+  const { generated: [point] } = await until('points', u => u.generated[0]?.verified);
+  tabs();
+  h.command('inline.inspectSource');
+  assert.deepEqual((await h.message()).open, []);
+  action('revealGenerated', { id: point.id, sessionId: doc.debugSession });
+  const reopened = await h.next('virtualDocument');
+  assert.equal(reopened.uri, doc.uri);
+  assert.notEqual(reopened.model, doc.model);
+  assert.deepEqual(reopened.anchor, { line: 0, character: 0 });
+  tabs(reopened);
+  h.result(reopened);
+  action('toggle', target);
+  h.command('inline.generatedPoints');
+  const snapshot = await h.message();
+  assert.equal(snapshot.points[0].id, point.id);
+  assert.equal(snapshot.requests[0].source.sourceReference, 51);
+  emit('emitLoaded', { reason: 'removed', source: { sourceReference: 51 } });
+  await until('sourceRemoved', u => u.uri === doc.uri);
+  h.command('inline.generatedPoints');
+  assert.deepEqual((await h.message()).points, []);
+  await h.stop();
+});
