@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.229.0
+
+Complete the MainThreadFileSystem method table. Activate providers on demand, preserve typed errors, support same-provider transfers and route local file copy, rename and Trash through checked workspace edits.
+
 ## 0.228.0
 
 Connect terminal data and command subscriptions in both directions. Gate PTY forwarding on active listeners, preserve streaming UTF-8 and keep shell integration signatures out of data events.

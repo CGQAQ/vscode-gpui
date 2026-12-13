@@ -242,7 +242,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   const editTransaction = (source, edits, eol, path, currentCrlf) =>
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf);
   const activating = new Set();
-  const virtual = createVirtualDocuments({ ext, activate, change, modelChange, send, request, invalidate: () => apiQueries.invalidate() });
+  const virtual = createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits, invalidate: () => apiQueries.invalidate() });
   const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
   // Providers and workspace edits address models by path. Editor RPCs address
   // a particular view of that model, even when several panes show one file.

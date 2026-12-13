@@ -97,14 +97,16 @@ async function planResources(edits, { docs, versions, active, folders, filePath,
       discard(to, target, 'Replace');
     }
     if (metadata?.needsConfirmation) confirmations.add(from ? 'Move ' + from + ' → ' + to : 'Create ' + to);
-    if (from) {
+    if (from && !edit.copy) {
       operations.push({ operation: 'rename', path: from, newPath: to });
       files.set(from, undefined);
       files.set(to, source);
     } else {
       const { contents } = options;
       if (contents && contents.type !== 'base64') return false;
-      const bytes = Buffer.from(contents?.value ?? '', 'base64');
+      // workspace.fs.copy creates a separate file from the checked disk
+      // snapshot. Unsaved source text stays in its original editor.
+      const bytes = from ? source.bytes : Buffer.from(contents?.value ?? '', 'base64');
       account(bytes.length);
       files.set(to, { bytes });
       operations.push({ operation: 'create', path: to, contents: bytes.toString('base64') });

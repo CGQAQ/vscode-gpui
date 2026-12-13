@@ -4,6 +4,7 @@ import { posix } from 'node:path';
 import { targetColumn } from './tabs.mjs';
 import { decodeText } from './text-encoding.mjs';
 import { providerFiles } from './provider-files.mjs';
+import { consumerFiles } from './consumer-files.mjs';
 import { detectMode } from './modes.mjs';
 
 // Native provider tabs have separate IDs and never enter the local-file map,
@@ -15,7 +16,7 @@ function validate(text) {
   return text;
 }
 
-export function createVirtualDocuments({ ext, activate, change, modelChange, send, request, invalidate }) {
+export function createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits, invalidate }) {
   const providers = new Map();
   const fileSystems = new Map();
   const documents = new Map();
@@ -313,10 +314,12 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
         $onVirtualDocumentChange: update,
       },
       MainThreadFileSystem: {
+        ...consumerFiles({ ext, activate, applyEdits, handleFor: scheme => lookup(fileSystems, scheme), capabilities: files.capabilities }),
         $ensureActivation(scheme) {
           if (scheme !== 'file' && lookup(fileSystems, scheme) === undefined) return activate('onFileSystem:' + scheme);
         },
         $registerFileSystemProvider(handle, scheme, capabilities) {
+          if (scheme.toLowerCase() === 'file') throw new Error('The local file provider is reserved');
           fileSystems.set(handle, scheme);
           files.capabilities.set(handle, capabilities);
           return providerInfo(scheme, capabilities);
