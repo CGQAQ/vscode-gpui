@@ -21,6 +21,7 @@ pub(super) enum Picker {
     Eol(eol::Menu),
     Indent(indentation::Menu),
     TerminalFolder(Option<terminals::Id>),
+    TerminalProfile(Box<terminals::profiles::Menu>),
     DebugConsoles(Vec<(String, String, String)>),
     TaskRuns(tasks::Menu),
     OutputChannels(Vec<Option<String>>),
@@ -97,6 +98,7 @@ impl Picker {
             Self::Eol(_) => "Select End of Line Sequence",
             Self::Indent(menu) => menu.prompt(),
             Self::Modes(_) => "Select Language Mode",
+            Self::TerminalProfile(menu) => menu.prompt(),
             Self::TerminalFolder(_) => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
             Self::TaskRuns(menu) => menu.prompt(),
@@ -436,6 +438,7 @@ impl Workbench {
                     list.sort_by_key(|c| c.score);
                 }
             }
+            Picker::TerminalProfile(menu) => menu.choices(add),
             Picker::TerminalFolder(_) => {
                 let project = &self.workspace.project;
                 for i in terminals::shell_folders(project, self.active_path()) {
@@ -631,6 +634,7 @@ impl Workbench {
         }
         self.choices = list;
         let active = match picker {
+            Picker::TerminalProfile(menu) if query.is_empty() => menu.current(),
             Picker::Encoding(menu) if query.is_empty() => menu.current(),
             Picker::Eol(menu) if query.is_empty() => Some(menu.current()),
             Picker::Indent(menu) if query.is_empty() => menu.current(),
@@ -760,6 +764,7 @@ impl Workbench {
                     self.set_selection(self.active, symbol.start, symbol.end, cx);
                 }
             }
+            Picker::TerminalProfile(menu) => menu.submit(item, self, window, cx),
             Picker::TerminalFolder(parent) => {
                 if let Some(index) = item {
                     self.create_shell(index, parent, window, cx);

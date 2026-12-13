@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.302.0
+
+Add a local terminal profile picker, persisted user defaults and environment overrides for private shells and splits. Recheck trusted workspace context and changed profiles on restart. Preserve the extension profile picker.
+
 ## 0.301.0
 
 Fetch coverage details from extension test providers on demand. Keep independent task reports, show statement coverage and line hit counts, navigate misses and clear stale results.

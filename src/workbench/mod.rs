@@ -757,6 +757,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        terminals::profiles::SELECT,
+        "Terminal: Select Default Profile",
+        "",
+    ),
+    (
         "workbench.action.terminal.split",
         "Terminal: Split Terminal",
         "",
@@ -2308,15 +2313,12 @@ impl Workbench {
             | "showTasks" | "switchTask" | "stopTasks" | "runningTasks" | "restartTasks" => {
                 self.task_command(cmd.0, window, cx)
             }
+            terminals::profiles::SELECT => self.choose_shell_profile(true, window, cx),
             id if id.starts_with("workbench.action.terminal.") => {
                 self.terminal_command(id, window, cx)
             }
             "terminalNew" => self.new_shell(window, cx),
-            "terminalProfile" => {
-                if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {
-                    self.execute("workbench.action.terminal.newWithProfile");
-                }
-            }
+            "terminalProfile" => self.choose_shell_profile(false, window, cx),
             "terminal" => self.show_bottom(Bottom::Terminal, window, cx),
             "panel" => self.show_bottom(self.bottom, window, cx),
             "output" => self.show_bottom(Bottom::Output, window, cx),

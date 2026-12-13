@@ -434,6 +434,10 @@ impl Workbench {
                     self.pick(picker, w, cx);
                     return Ok(());
                 }
+                if !reset && item.kind == "terminal-profile" {
+                    self.choose_shell_profile(true, w, cx);
+                    return Ok(());
+                }
                 if !reset && item.kind == "json" {
                     return self.preference_action_inner(Action::Json, w, cx);
                 }

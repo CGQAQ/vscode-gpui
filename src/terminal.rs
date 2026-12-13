@@ -138,18 +138,6 @@ struct Session {
 }
 
 impl Session {
-    fn start(
-        root: &Path,
-        size: PtySize,
-    ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
-        Self::spawn(
-            root,
-            size,
-            CommandBuilder::new_default_prog(),
-            OutputStream::Private,
-        )
-    }
-
     fn spawn(
         root: &Path,
         size: PtySize,
@@ -311,6 +299,9 @@ impl Drop for Session {
 
 type Position = (u16, u16);
 
+pub struct Restart;
+impl gpui::EventEmitter<Restart> for Terminal {}
+
 pub struct Terminal {
     restart_dir: Option<PathBuf>,
     focus: FocusHandle,
@@ -327,8 +318,14 @@ pub struct Terminal {
 }
 
 impl Terminal {
-    pub fn open(root: &Path, window: &mut Window, cx: &mut App) -> anyhow::Result<Entity<Self>> {
-        let (session, changed) = Session::start(root, PtySize::default())?;
+    pub fn open(
+        root: &Path,
+        command: CommandBuilder,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> anyhow::Result<Entity<Self>> {
+        let (session, changed) =
+            Session::spawn(root, PtySize::default(), command, OutputStream::Private)?;
         Ok(Self::from_session(
             Some(root.to_owned()),
             session,
@@ -336,6 +333,26 @@ impl Terminal {
             window,
             cx,
         ))
+    }
+
+    pub fn restart(
+        &mut self,
+        command: CommandBuilder,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let Some(root) = &self.restart_dir else {
+            return Ok(());
+        };
+        if self.session.child.is_some() {
+            return Ok(());
+        }
+        let (session, changed) = Session::spawn(root, self.size(), command, OutputStream::Private)?;
+        self.session = session;
+        self.refresh_find(true, cx);
+        Self::watch(changed, cx);
+        self.selection = (0, 0)..(0, 0);
+        cx.notify();
+        Ok(())
     }
 
     pub fn set_bright_bold(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -479,20 +496,10 @@ impl Terminal {
         let key = stroke.key.as_str();
         let m = stroke.modifiers;
         let clipboard = m.platform || m.control && m.shift;
-        if let Some(root) = &self.restart_dir
-            && self.session.child.is_none()
-            && key == "enter"
-        {
-            match Session::start(root, self.size()) {
-                Ok((session, changed)) => {
-                    self.session = session;
-                    self.refresh_find(true, cx);
-                    Self::watch(changed, cx);
-                    self.selection = (0, 0)..(0, 0);
-                }
-                Err(_) => window.play_system_bell(),
-            }
-            cx.notify();
+        if self.restart_dir.is_some() && self.session.child.is_none() && key == "enter" {
+            // A restart is a new launch. Revalidate the profile, folder and
+            // trust in the workbench instead of replaying stale commands.
+            cx.emit(Restart);
             cx.stop_propagation();
             return;
         }

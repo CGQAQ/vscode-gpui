@@ -439,6 +439,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.replaceInFiles" => "search.replace",
         "workbench.action.terminal.new" => "terminalNew",
         "workbench.action.terminal.newWithProfile" => "terminalProfile",
+        terminals::profiles::SELECT => terminals::profiles::SELECT,
         "workbench.action.terminal.toggleTerminal" => "terminal",
         "workbench.action.toggleSidebarVisibility" => "sidebar",
         "editor.action.smartSelect.expand" | "editor.action.smartSelect.grow" => "expandSelection",

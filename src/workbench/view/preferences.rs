@@ -434,33 +434,36 @@ use host::Preference;
 use settings::{Action, Page, Scope};
 
 pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
-    SETTINGS.iter().map(|setting| {
-        let choices: Vec<Value> = setting
-            .values
-            .iter()
-            .map(|raw| serde_json::from_str(raw).unwrap_or_else(|_| json!(raw)))
-            .collect();
-        Preference {
-            key: setting.key.into(),
-            title: setting.title.into(),
-            help: setting.help.into(),
-            default: choices.first().cloned().unwrap_or_else(|| json!({})),
-            kind: if choices.is_empty() { "json" } else { "native" }.into(),
-            choices,
-            scope: if setting.key.starts_with("editor.") {
-                "language-overridable"
-            } else if setting.key.starts_with("files.")
-                || setting.key.starts_with("search.")
-                || setting.key == "explorer.excludeGitIgnore"
-            {
-                "resource"
-            } else {
-                "window"
+    SETTINGS
+        .iter()
+        .map(|setting| {
+            let choices: Vec<Value> = setting
+                .values
+                .iter()
+                .map(|raw| serde_json::from_str(raw).unwrap_or_else(|_| json!(raw)))
+                .collect();
+            Preference {
+                key: setting.key.into(),
+                title: setting.title.into(),
+                help: setting.help.into(),
+                default: choices.first().cloned().unwrap_or_else(|| json!({})),
+                kind: if choices.is_empty() { "json" } else { "native" }.into(),
+                choices,
+                scope: if setting.key.starts_with("editor.") {
+                    "language-overridable"
+                } else if setting.key.starts_with("files.")
+                    || setting.key.starts_with("search.")
+                    || setting.key == "explorer.excludeGitIgnore"
+                {
+                    "resource"
+                } else {
+                    "window"
+                }
+                .into(),
+                ..Default::default()
             }
-            .into(),
-            ..Default::default()
-        }
-    })
+        })
+        .chain(terminals::profiles::preferences())
 }
 
 #[test]
@@ -573,7 +576,9 @@ fn setting_row(
             ));
         }
     } else {
-        let display = if item.kind == "json" {
+        let display = if item.kind == "terminal-profile" {
+            format!("{}   ▾", current.as_str().unwrap_or("System Default"))
+        } else if item.kind == "json" {
             "Edit in JSON".into()
         } else {
             let text = item

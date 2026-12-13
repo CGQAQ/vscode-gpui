@@ -141,6 +141,23 @@ In a trusted workspace, run **Test: Run All Tests with Coverage** using an exten
 
 **Test: Close Test Coverage** removes the overlay. Detailed coverage follows the latest retained, non-continuous run. Editing a covered file, rerunning or removing the provider invalidates old results. Rerun after saving. Filtering coverage to a single test remains open.
 
+## Choose a terminal profile
+
+Run **Terminal: Create New Terminal (With Profile)** or click the arrow beside the terminal’s **+** button. To change the default for future shells and splits, run **Terminal: Select Default Profile**. Existing sessions keep their original settings. Select **System Default** to return to the system shell. Extension profiles have their own picker and cannot be selected as the default.
+
+In user settings, configure `terminal.integrated.profiles.osx`, `terminal.integrated.defaultProfile.osx` and `terminal.integrated.env.osx`. On Windows replace `osx` with `windows`. For example, on macOS you can add a login shell.
+
+```json
+{
+  "terminal.integrated.profiles.osx": {
+    "Login zsh": { "path": "/bin/zsh", "args": ["-l"], "env": { "PAGER": "less" } }
+  },
+  "terminal.integrated.defaultProfile.osx": "Login zsh"
+}
+```
+
+Use an absolute executable path, a command on PATH or a list of fallback paths. Arguments are literal strings in an array. Use a string for an environment value or `null` to remove it. Paths support `${userHome}`, `${env:NAME}` and a leading `~/`. Workspace and folder settings cannot choose shell commands or environments. Restricted Mode uses the system shell without these overrides.
+
 ## Use an extension terminal
 
 After a command finishes in an extension-owned Bash or Zsh session, use the lightbulb or press **Cmd+.** on macOS or **Ctrl+.** on Linux to see [terminal quick fixes](docs/terminal-fixes.md). You can insert a suggestion at the prompt. Running a suggested line or opening an HTTPS link requires confirmation.
@@ -151,7 +168,7 @@ Use **Split Terminal** or press **Ctrl+Shift+5** with a terminal focused. On mac
 
 Press **⌘F** on macOS or **Ctrl+F** on Windows in a terminal to search its output and scrollback. **Enter** goes to the previous match, **Shift+Enter** goes to the next and **Escape** returns focus to the shell. Each split keeps its own query and toggles for case, whole words and regular expressions. Regular expressions use Rust syntax and skip empty matches.
 
-Run **Terminal: Create New Terminal (With Profile)** to choose a profile contributed by a loaded extension. In extension-created terminals, hover over a link and press **⌘** or **Control** while clicking to follow it. The regular local shell stays separate from extension link providers.
+Choose **Extension Profiles…** in the terminal profile picker to use a profile contributed by a loaded extension. In extension-created terminals, hover over a link and press **⌘** or **Control** while clicking to follow it. The regular local shell stays separate from extension link providers.
 
 ## Extension prompts and Quick Picks
 

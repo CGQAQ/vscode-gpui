@@ -8,6 +8,7 @@ pub(super) fn profile() -> Result<PathBuf> {
     if let Some(path) = menus::shortcuts::probe::PROFILE
         .get()
         .or_else(|| probe::PROFILE.get())
+        .or_else(|| terminals::profiles::probe::PROFILE.get())
     {
         return Ok(path.clone());
     }

@@ -1,0 +1,332 @@
+//! Native profiles launch private PTYs. An extension-contributed provider
+//! still goes through its Code OSS activation and registration lifecycle.
+use super::*;
+use anyhow::{Context as _, Result, ensure};
+use model::{Catalog, Selection, key};
+use portable_pty::CommandBuilder;
+
+mod model;
+#[cfg(feature = "smoke")]
+pub(in crate::workbench) mod probe;
+
+pub(in crate::workbench) const SELECT: &str = "workbench.action.terminal.selectDefaultShell";
+const EXTENSIONS: &str = "Extension Profiles…";
+const SYSTEM: &str = "System Default";
+
+pub(in crate::workbench) fn preferences() -> impl Iterator<Item = host::Preference> {
+    [
+        (
+            "defaultProfile",
+            "Default Profile",
+            "Choose a shell for new private terminals. Existing sessions are unchanged.",
+            "terminal-profile",
+        ),
+        (
+            "profiles",
+            "Profiles",
+            "Define shell paths, arguments and environment variables in user settings.",
+            "json",
+        ),
+        (
+            "env",
+            "Environment",
+            "User environment for private terminals. A null value removes a variable.",
+            "json",
+        ),
+    ]
+    .into_iter()
+    .map(|(group, title, help, kind)| host::Preference {
+        key: key(group),
+        scope: "machine".into(),
+        title: format!("Terminal · {title}"),
+        help: help.into(),
+        kind: kind.into(),
+        ..Default::default()
+    })
+}
+
+enum Target {
+    Open(Selection),
+    Folder(usize, Selection),
+    Providers,
+    SetDefault,
+    Configure,
+}
+
+struct Row {
+    label: String,
+    detail: String,
+    target: Target,
+}
+
+pub(in crate::workbench) struct Menu {
+    project: workspace::Project,
+    trusted: bool,
+    default: Option<String>,
+    choosing_default: bool,
+    current: Option<usize>,
+    rows: Vec<Row>,
+}
+
+impl Menu {
+    fn new(app: &Workbench, choosing_default: bool) -> Result<Self> {
+        let trusted = app.trust.trusted;
+        let catalog = if trusted || choosing_default {
+            Catalog::load(app)?
+        } else {
+            Catalog::restricted()
+        };
+        let mut current = None;
+        let mut rows = vec![];
+        for choice in catalog.choices() {
+            let mut detail: String = if !trusted && !choosing_default {
+                "Restricted Mode".into()
+            } else if choice.name.is_some() {
+                "Local shell".into()
+            } else {
+                "Operating system shell".into()
+            };
+            if choice.name == catalog.default {
+                current = Some(rows.len());
+                detail.push_str(" · Default");
+            }
+            rows.push(Row {
+                label: choice.name.as_deref().unwrap_or(SYSTEM).to_owned(),
+                detail,
+                target: Target::Open(choice),
+            });
+        }
+        if !choosing_default {
+            if trusted && !app.disable_extensions {
+                rows.push(Row {
+                    label: EXTENSIONS.into(),
+                    detail: "Choose an extension terminal provider".into(),
+                    target: Target::Providers,
+                });
+            }
+            rows.push(Row {
+                label: "Select Default Profile…".into(),
+                detail: "User settings".into(),
+                target: Target::SetDefault,
+            });
+        }
+        let mut detail = key("profiles");
+        if catalog.skipped > 0 {
+            detail.push_str(&format!(" · {} unavailable", catalog.skipped));
+        }
+        rows.push(Row {
+            label: "Configure Terminal Profiles (JSON)…".into(),
+            detail,
+            target: Target::Configure,
+        });
+        Ok(Menu {
+            project: app.workspace.project.clone(),
+            trusted,
+            default: catalog.default,
+            choosing_default,
+            current,
+            rows,
+        })
+    }
+
+    pub fn current(&self) -> Option<usize> {
+        self.current
+    }
+    pub fn prompt(&self) -> &str {
+        if self.choosing_default {
+            "Select Default Terminal Profile"
+        } else if matches!(
+            self.rows.first().map(|row| &row.target),
+            Some(Target::Folder(..))
+        ) {
+            "Select the working directory for the new terminal"
+        } else {
+            "Select a terminal profile"
+        }
+    }
+    pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
+        for (index, row) in self.rows.iter().enumerate() {
+            add(index, &row.label, &row.detail);
+        }
+    }
+
+    pub fn submit(
+        self,
+        item: Option<usize>,
+        app: &mut Workbench,
+        w: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) {
+        let Some(index) = item else {
+            return;
+        };
+        if let Err(e) = self.run(index, app, w, cx) {
+            app.message("error", format!("Terminal profile unavailable. {e}"), cx);
+        }
+    }
+
+    fn run(
+        mut self,
+        index: usize,
+        app: &mut Workbench,
+        w: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) -> Result<()> {
+        ensure!(
+            app.workspace.project == self.project
+                && self.trusted == app.trust.trusted
+                && !app.folder_changes.pending,
+            "Workspace changed. Select the profile again."
+        );
+        ensure!(index < self.rows.len(), "Profile not found.");
+        match self.rows.swap_remove(index).target {
+            Target::Providers => {
+                if app.require_trust(cx) && (app.host.is_some() || app.start_host(w, cx)) {
+                    app.execute("workbench.action.terminal.newWithProfile");
+                }
+            }
+            Target::SetDefault => app.choose_shell_profile(true, w, cx),
+            Target::Configure => app.open_preference_file("settings.user", w, cx),
+            Target::Open(choice) if self.choosing_default => {
+                let catalog = Catalog::load(app)?;
+                ensure!(
+                    self.default == catalog.default,
+                    "Default profile changed. Select it again."
+                );
+                catalog.validate(&choice)?;
+                ensure!(!app.changing_files(), "Wait for settings to finish saving.");
+                app.write_preference(false, &key("defaultProfile"), json!(choice.name), cx)?;
+                app.message(
+                    "info",
+                    format!(
+                        "New terminals will use {}.",
+                        choice.name.as_deref().unwrap_or(SYSTEM)
+                    ),
+                    cx,
+                );
+            }
+            Target::Open(choice) if self.project.folders.len() > 1 => {
+                self.rows = shell_folders(&self.project, app.active_path())
+                    .into_iter()
+                    .map(|i| {
+                        let folder = &self.project.folders[i];
+                        Row {
+                            label: folder.name.clone(),
+                            detail: folder.path.display().to_string(),
+                            target: Target::Folder(i, choice.clone()),
+                        }
+                    })
+                    .collect();
+                self.current = None;
+                app.pick(Picker::TerminalProfile(Box::new(self)), w, cx);
+            }
+            Target::Open(choice) => app.launch_shell(0, None, Some(choice), w, cx)?,
+            Target::Folder(folder, choice) => {
+                app.launch_shell(folder, None, Some(choice), w, cx)?
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn choose_shell_profile(
+        &mut self,
+        default: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match Menu::new(self, default) {
+            Ok(menu) => self.pick(Picker::TerminalProfile(Box::new(menu)), w, cx),
+            Err(e) => self.message("error", format!("Cannot load terminal profiles. {e}"), cx),
+        }
+    }
+
+    fn resolve_shell(
+        &mut self,
+        root: &Path,
+        choice: Option<Selection>,
+        cx: &mut Context<Self>,
+    ) -> Result<(Selection, CommandBuilder)> {
+        ensure!(
+            !self.folder_changes.pending
+                && self.workspace.project.is_root(root)
+                && root.is_dir()
+                && workspace::canonicalize(root)? == root,
+            "Terminal folder unavailable."
+        );
+        let catalog = if self.trust.trusted {
+            ensure!(self.require_trust(cx), "Workspace trust changed.");
+            Catalog::load(self)?
+        } else {
+            Catalog::restricted()
+        };
+        let selected = match choice {
+            Some(selection) => selection,
+            None => catalog.selected()?,
+        };
+        let command = catalog.command(&selected)?;
+        Ok((selected, command))
+    }
+
+    pub(super) fn launch_shell(
+        &mut self,
+        index: usize,
+        parent: Option<Id>,
+        choice: Option<Selection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let folder = self
+            .workspace
+            .project
+            .folders
+            .get(index)
+            .context("Folder unavailable.")?
+            .clone();
+        let (selected, command) = self.resolve_shell(&folder.path, choice, cx)?;
+        let terminal = Terminal::open(&folder.path, command, window, cx)
+            .context("The shell could not be started.")?;
+        self.configure_terminal(&terminal, cx);
+        let name = match (&selected.name, self.workspace.project.multi()) {
+            (Some(name), true) => format!("{name} · {}", folder.name),
+            (Some(name), false) => name.clone(),
+            (None, true) => folder.name,
+            (None, false) => "Shell".into(),
+        };
+        let id = Id::Shell(terminal.entity_id().as_u64());
+        let root = folder.path.clone();
+        cx.subscribe_in(
+            &terminal,
+            window,
+            move |app, term, _: &crate::terminal::Restart, _, cx| {
+                if !app.terminals.panes.contains_key(&id) {
+                    return;
+                }
+                let result = app
+                    .resolve_shell(&root, Some(selected.clone()), cx)
+                    .and_then(|(_, command)| {
+                        term.update(cx, |term, cx| term.restart(command, cx))
+                            .context("Could not restart shell.")
+                    });
+                if let Err(e) = result {
+                    app.message("error", format!("Terminal restart cancelled. {e}"), cx);
+                }
+            },
+        )
+        .detach();
+        self.terminals.panes.insert(
+            id,
+            Pane {
+                name,
+                terminal,
+                folder: folder.path,
+                fixes: None,
+            },
+        );
+        self.terminals.layout.open(id, parent);
+        self.terminals.layout.selected = Some(id);
+        self.show_bottom(Bottom::Terminal, window, cx);
+        Ok(())
+    }
+}

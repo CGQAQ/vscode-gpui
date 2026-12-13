@@ -216,6 +216,10 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_TERMINAL_PROFILES_PROBE").is_some() {
+        let launch = terminals::profiles::probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_SETTINGS_PROBE").is_some() {
         let launch = settings::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1428,6 +1432,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_TERMINAL_PROFILES_PROBE").is_some() {
+        terminals::profiles::probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_SETTINGS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app
             .preferences
@@ -10920,6 +10928,17 @@ async fn exercise(
     view.downgrade()
         .update_in(cx, |app, window, cx| {
             app.command(&Cmd("terminalProfile"), window, cx)
+        })
+        .unwrap();
+    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::TerminalProfile(_))));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let index = app
+                .choices
+                .iter()
+                .position(|row| row.title == "Extension Profiles…")
+                .unwrap();
+            app.choose(index, w, cx);
         })
         .unwrap();
     wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. })));

@@ -8,6 +8,7 @@ use crate::{
 use base64::prelude::*;
 use gpui::{Div, MouseButton, MouseDownEvent, div, px, relative, rgb};
 mod layout;
+pub(super) mod profiles;
 pub(super) use layout::Id;
 use layout::Layout;
 
@@ -215,32 +216,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(folder) = self.workspace.project.folders.get(index) else {
-            return;
-        };
-        let terminal = match Terminal::open(&folder.path, window, cx) {
-            Ok(terminal) => terminal,
-            Err(error) => return self.message("error", error.to_string(), cx),
-        };
-        self.configure_terminal(&terminal, cx);
-        let label = if self.workspace.project.multi() {
-            folder.name.clone()
-        } else {
-            "Shell".into()
-        };
-        let id = Id::Shell(terminal.entity_id().as_u64());
-        self.terminals.panes.insert(
-            id,
-            Pane {
-                name: label,
-                terminal,
-                folder: folder.path.clone(),
-                fixes: None,
-            },
-        );
-        self.terminals.layout.open(id, parent);
-        self.terminals.layout.selected = Some(id);
-        self.show_bottom(Bottom::Terminal, window, cx);
+        if let Err(e) = self.launch_shell(index, parent, None, window, cx) {
+            self.message("error", format!("Could not start terminal. {e}"), cx);
+        }
     }
 
     pub(super) fn active_terminal(&self) -> Option<&Entity<Terminal>> {
