@@ -473,7 +473,7 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
             {
                 assert!(detail.is_some_and(|d| {
                     d.lines().next().is_some_and(|p| {
-                        Path::new(p).ends_with("hello-world/history-moved/history-renamed.txt")
+                        Path::new(p).ends_with("hello-world/history-bulk/history-renamed.txt")
                     })
                 }));
                 buttons

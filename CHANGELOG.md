@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.334.0
+
+Local History follows eligible files and folders through extension workspace edits, including chained renames and file swaps. Record the previous disk contents of deleted or replaced text files after the batch succeeds. A folder rename can include edits to its children. Conflicting or stale changes leave the history index untouched.
+
 ## 0.333.0
 
 Windows can route local text files to an open workbench with `--reuse-window`, `--goto` and independent `--wait` requests. The launcher checks the receiving user, session, integrity level and profile. It rejects network paths and reparse points. All platforms check file counts and sizes even when starting a new window. Windows runtime verification remains with the project owner.

@@ -8,7 +8,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -21,6 +21,19 @@ pub struct Snapshot {
     pub path: PathBuf,
     pub version: Option<u64>,
     pub digest: Option<String>,
+    pub directory: Option<String>,
+}
+
+#[cfg(any(test, feature = "smoke"))]
+pub fn snapshot(path: &Path) -> Snapshot {
+    Snapshot {
+        path: path.to_owned(),
+        version: None,
+        digest: fs::read(path)
+            .ok()
+            .map(|b| format!("{:x}", Sha256::digest(b))),
+        directory: directory_token(path).ok(),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -53,6 +66,7 @@ pub enum Origin {
 pub struct Plan {
     pub files: HashMap<PathBuf, Origin>,
     pub deleted: Vec<PathBuf>,
+    pub directories: HashSet<PathBuf>,
     moves: Vec<Move>,
     stamps: HashMap<PathBuf, Stamp>,
 }
@@ -63,6 +77,7 @@ struct Move {
     to: PathBuf,
     bytes: Option<Vec<u8>>,
     discard: bool,
+    directory: bool,
     permissions: Option<fs::Permissions>,
 }
 
@@ -72,6 +87,25 @@ fn sibling(path: &Path) -> Result<PathBuf> {
         .fill(&mut id)
         .map_err(|_| anyhow::anyhow!("No temporary file name"))?;
     Ok(path.with_file_name(format!(".gpui-{:032x}", u128::from_ne_bytes(id))))
+}
+
+// A directory rename touches one entry. Match Node's bigint lstat token
+// without walking its tree. Text edits still require separate file digests.
+pub fn directory_token(path: &Path) -> Result<String> {
+    let meta = path.symlink_metadata()?;
+    ensure!(
+        meta.is_dir() && canonicalize(path)? == path,
+        "Expected an unlinked folder"
+    );
+    let modified = meta
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    #[cfg(unix)]
+    let identity = std::os::unix::fs::MetadataExt::ino(&meta);
+    #[cfg(not(unix))]
+    let identity = 0;
+    Ok(format!("{modified}:{identity}"))
 }
 
 fn verify(root: &Path, snapshot: &Snapshot) -> Result<usize> {
@@ -85,6 +119,15 @@ fn verify(root: &Path, snapshot: &Snapshot) -> Result<usize> {
         canonicalize(parent)? == parent,
         "Expected an existing, unlinked parent folder"
     );
+    if let Some(expected) = &snapshot.directory {
+        ensure!(
+            snapshot.version.is_none()
+                && snapshot.digest.is_none()
+                && directory_token(path)? == *expected,
+            "A folder changed before applying the edit"
+        );
+        return Ok(0);
+    }
     let Some(expected) = &snapshot.digest else {
         ensure!(
             matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
@@ -110,6 +153,22 @@ fn verify(root: &Path, snapshot: &Snapshot) -> Result<usize> {
 }
 
 impl Plan {
+    pub fn original_stamp(&self, path: &Path) -> Option<Stamp> {
+        self.stamps.get(path).copied()
+    }
+
+    // Collapse intermediate names. Creations (including copies), deletions
+    // and round trips have no surviving transfer of the original identity.
+    pub fn renames(&self) -> Vec<(&Path, &Path)> {
+        self.files
+            .iter()
+            .filter_map(|(to, origin)| match origin {
+                Origin::Existing(from) if from != to => Some((from.as_path(), to.as_path())),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn prepare(
         project: &Project,
         snapshots: &[Snapshot],
@@ -119,6 +178,7 @@ impl Plan {
         let mut plan = Plan {
             files: HashMap::new(),
             deleted: Vec::new(),
+            directories: HashSet::new(),
             moves: Vec::new(),
             stamps: HashMap::new(),
         };
@@ -130,9 +190,24 @@ impl Plan {
             let before = Stamp::read(path);
             total += verify(root, snapshot)?;
             ensure!(total <= 4 * LIMIT, "Workspace edit is too large");
-            if snapshot.digest.is_some() {
+            let directory = snapshot.directory.is_some();
+            if directory {
+                ensure!(
+                    !project.folders.iter().any(|f| f.path.starts_with(path)),
+                    "Cannot move a workspace folder"
+                );
+                ensure!(
+                    project
+                        .file
+                        .as_ref()
+                        .is_none_or(|file| !file.starts_with(path)),
+                    "Cannot move the open workspace configuration"
+                );
+                plan.directories.insert(path.clone());
+            }
+            if directory || snapshot.digest.is_some() {
                 let stamp = before.context("File unavailable")?;
-                check(path, stamp)?;
+                check(path, stamp, directory)?;
                 plan.stamps.insert(path.clone(), stamp);
                 plan.files
                     .insert(path.clone(), Origin::Existing(path.clone()));
@@ -146,6 +221,11 @@ impl Plan {
                 | Operation::Create { path, .. } => path,
             };
             let root = (*roots.get(path).context("Missing file snapshot")?).clone();
+            let directory = plan.directories.contains(path);
+            ensure!(
+                !directory || matches!(op, Operation::Rename { .. }),
+                "Only folder renames are supported"
+            );
             let (from, to, bytes, discard) = match op {
                 Operation::Create { contents, .. } => {
                     ensure!(!plan.files.contains_key(path), "File already exists");
@@ -165,6 +245,34 @@ impl Plan {
                         "Invalid move destination"
                     );
                     let origin = plan.files.remove(path).context("Missing source")?;
+                    if directory {
+                        ensure!(
+                            !plan.stamps.contains_key(new_path),
+                            "Folder destination must be new"
+                        );
+                        plan.directories.insert(new_path.clone());
+                        // Only translate the checked files involved in text
+                        // edits. The filesystem moves all children at once.
+                        let children: Vec<_> = plan
+                            .files
+                            .keys()
+                            .filter(|p| p.starts_with(path))
+                            .cloned()
+                            .collect();
+                        for child in children {
+                            let target = new_path.join(child.strip_prefix(path)?);
+                            let file = plan.files.remove(&child).context("Missing child")?;
+                            ensure!(
+                                plan.files.insert(target, file).is_none(),
+                                "Folder collision"
+                            );
+                        }
+                    } else {
+                        ensure!(
+                            !plan.directories.contains(new_path),
+                            "Cannot replace a folder"
+                        );
+                    }
                     plan.files.insert(new_path.clone(), origin);
                     (path.clone(), new_path.clone(), None, false)
                 }
@@ -187,6 +295,7 @@ impl Plan {
             };
             let permissions = replaced.remove(&to);
             plan.moves.push(Move {
+                directory,
                 permissions,
                 root,
                 from,
@@ -195,15 +304,33 @@ impl Plan {
                 discard,
             });
         }
+        // Moving a parent and independently renaming/creating a child would
+        // invalidate directory stamps and rollback paths. Reject before I/O.
+        for step in &plan.moves {
+            for path in [&step.from, &step.to] {
+                ensure!(
+                    !path
+                        .ancestors()
+                        .skip(1)
+                        .any(|p| plan.directories.contains(p)),
+                    "Overlapping folder and file operations"
+                );
+            }
+        }
         Ok(plan)
     }
 
     pub fn commit(mut self) -> Result<Vec<Backup>> {
+        // A child with staged text edits has no filesystem step of its own.
+        // Recheck its version on disk even when only the parent is renamed.
+        for (path, stamp) in &self.stamps {
+            check(path, *stamp, self.directories.contains(path))?;
+        }
         let mut completed = Vec::new();
         for step in &self.moves {
             let result = step.apply(&mut self.stamps).and_then(|stamp| {
                 completed.push(stamp);
-                check(&step.to, stamp)
+                check(&step.to, stamp, step.directory)
             });
             if let Err(error) = result {
                 self.rollback(&completed)
@@ -229,7 +356,7 @@ impl Plan {
             let done = &self.moves[index];
             // If a path has been reclaimed, further inverses could target
             // an unrelated file. Leave everything still pending recoverable.
-            let result = check(&done.to, *stamp)
+            let result = check(&done.to, *stamp, done.directory)
                 .and_then(|()| operations::move_file(&done.root, &done.to, &done.from));
             if let Err(error) = result {
                 let paths = self.moves[..=index]
@@ -239,7 +366,7 @@ impl Plan {
                 bail!("{error}. Check these paths: {}", paths.join(", "));
             }
             if done.bytes.is_some() {
-                check(&done.from, *stamp)?;
+                check(&done.from, *stamp, false)?;
                 operations::trash(&done.root, &done.from)
                     .with_context(|| format!("Check temporary file {}", done.from.display()))?;
             }
@@ -248,9 +375,14 @@ impl Plan {
     }
 }
 
-fn check(path: &Path, expected: Stamp) -> Result<()> {
+fn check(path: &Path, expected: Stamp, directory: bool) -> Result<()> {
+    let meta = path.symlink_metadata()?;
     ensure!(
-        path.symlink_metadata()?.is_file() && Stamp::read(path) == Some(expected),
+        (if directory {
+            meta.is_dir()
+        } else {
+            meta.is_file()
+        }) && Stamp::new(&meta) == Some(expected),
         "File changed during edit: {}",
         path.display()
     );
@@ -265,7 +397,7 @@ pub struct Backup {
 
 impl Backup {
     pub fn trash(self) -> Result<()> {
-        check(&self.path, self.stamp)?;
+        check(&self.path, self.stamp, false)?;
         operations::trash(&self.root, &self.path)
     }
 }
@@ -284,7 +416,7 @@ impl Move {
             let stamp = Stamp::new(&file.metadata()?).context("No timestamp")?;
             drop(file);
             if let Err(error) = write {
-                check(&self.from, stamp)?;
+                check(&self.from, stamp, false)?;
                 operations::trash(&self.root, &self.from)
                     .with_context(|| format!("Check temporary file {}", self.from.display()))?;
                 return Err(error.into());
@@ -295,10 +427,10 @@ impl Move {
                 .remove(&self.from)
                 .context("Missing source identity")?
         };
-        check(&self.from, stamp)?;
+        check(&self.from, stamp, self.directory)?;
         if let Err(error) = operations::move_file(&self.root, &self.from, &self.to) {
             if self.bytes.is_some() {
-                check(&self.from, stamp)?;
+                check(&self.from, stamp, false)?;
                 operations::trash(&self.root, &self.from)
                     .with_context(|| format!("Check temporary file {}", self.from.display()))?;
             }
@@ -313,21 +445,84 @@ impl Move {
 mod tests {
     use super::*;
 
-    fn snapshot(path: &Path) -> Snapshot {
-        Snapshot {
-            path: path.to_owned(),
-            version: None,
-            digest: fs::read(path)
-                .ok()
-                .map(|b| format!("{:x}", Sha256::digest(b))),
-        }
-    }
-
     fn rename(from: &Path, to: &Path) -> Operation {
         Operation::Rename {
             path: from.to_owned(),
             new_path: to.to_owned(),
         }
+    }
+
+    #[test]
+    fn directory_moves_keep_child_text_origins_and_recheck_before_commit() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = canonicalize(dir.path())?;
+        let [a, b, c] = ["a", "b", "c"].map(|s| root.join(s));
+        let project = Project::single(root);
+        fs::create_dir(&a)?;
+        let child = a.join("text");
+        fs::write(&child, "v1")?;
+        let prepare = || {
+            Plan::prepare(
+                &project,
+                &[snapshot(&a), snapshot(&b), snapshot(&c), snapshot(&child)],
+                &[rename(&a, &b), rename(&b, &c)],
+            )
+        };
+        let stale = prepare()?;
+        fs::write(&child, "external")?;
+        assert!(stale.commit().is_err());
+        assert!(!b.exists() && !c.exists());
+        let plan = prepare()?;
+        assert!(
+            matches!(plan.files.get(&c.join("text")), Some(Origin::Existing(old)) if old == &child)
+        );
+        plan.commit()?;
+        assert!(!a.exists() && !b.exists());
+        assert_eq!(fs::read(c.join("text"))?, b"external");
+        Ok(())
+    }
+
+    #[test]
+    fn folder_identity_and_non_overlapping_targets_are_required_even_on_rollback() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = canonicalize(dir.path())?;
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|s| root.join(s));
+        let project = Project::single(root);
+        fs::create_dir(&a)?;
+        let child = a.join("text");
+        fs::write(&child, "keep")?;
+        fs::write(&c, "other")?;
+        let config = a.join("current.code-workspace");
+        fs::write(&config, r#"{"folders":[{"path":".."}]}"#)?;
+        let saved = Project::open(vec![config])?;
+        assert!(Plan::prepare(&saved, &[snapshot(&a), snapshot(&b)], &[rename(&a, &b)]).is_err());
+        let mut stale = snapshot(&a);
+        stale.directory = Some("0:0".into());
+        assert!(Plan::prepare(&project, &[stale, snapshot(&b)], &[rename(&a, &b)]).is_err());
+        let checked = [
+            snapshot(&a),
+            snapshot(&b),
+            snapshot(&c),
+            snapshot(&d),
+            snapshot(&child),
+        ];
+        for operations in [
+            vec![Operation::Delete {
+                path: a.clone(),
+                replaced: false,
+            }],
+            vec![rename(&child, &d), rename(&a, &b)],
+        ] {
+            assert!(Plan::prepare(&project, &checked, &operations).is_err());
+        }
+        let plan = Plan::prepare(&project, &checked, &[rename(&a, &b), rename(&c, &d)])?;
+        fs::write(&d, "racer")?;
+        assert!(plan.commit().is_err());
+        assert!(!b.exists());
+        assert_eq!(fs::read(&child)?, b"keep");
+        assert_eq!(fs::read(&c)?, b"other");
+        assert_eq!(fs::read(&d)?, b"racer");
+        Ok(())
     }
 
     #[test]

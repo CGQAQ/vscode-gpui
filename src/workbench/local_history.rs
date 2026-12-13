@@ -1,4 +1,4 @@
-//! Native, opt-out history for text saves, Explorer moves and individual deletions.
+//! Native, opt-out history for text saves, file moves and individual deletions.
 //! Keep both sides of a comparison private until the user commits a restore.
 mod store;
 use super::*;
@@ -11,6 +11,11 @@ use store::{Event, Store};
 pub(super) const FIND: &str = "workbench.action.localHistory.restoreViaPicker";
 pub(super) const RESTORE: &str = "workbench.action.localHistory.restore";
 pub(super) const CLEAR: &str = "workbench.action.localHistory.deleteAll";
+
+pub(super) struct ResourceHistory {
+    moves: Result<Option<store::Moves>>,
+    deleted: Vec<(PathBuf, String)>,
+}
 
 impl Entry {
     pub(super) fn description(&self) -> String {
@@ -185,6 +190,37 @@ impl Workbench {
             return Ok(None);
         };
         store.plan_moves(pairs, |path| self.history_enabled(path))
+    }
+
+    // Capture disk bytes only after document validation. Dropping this value
+    // on rollback leaves the private index and its blobs untouched. Pending
+    // text edits still go through history_saved when the editor is saved.
+    pub(super) fn plan_resource_history(
+        &self,
+        plan: &workspace::resource::Plan,
+    ) -> ResourceHistory {
+        let moves = match self.history_store() {
+            Ok(store) => store.plan_resource_moves(plan, |path| self.history_enabled(path)),
+            Err(_) => Ok(None),
+        };
+        let deleted = plan
+            .deleted
+            .iter()
+            .filter_map(|path| {
+                let text = self.deleted_snapshot(path, plan.original_stamp(path)?)?;
+                Some((path.clone(), text))
+            })
+            .collect();
+        ResourceHistory { moves, deleted }
+    }
+
+    pub(super) fn finish_resource_history(&mut self, history: ResourceHistory) {
+        // Retarget the original index before publishing deletion backups. A
+        // replaced destination must retain a version of its previous bytes.
+        self.finish_history_moves(history.moves);
+        for (path, text) in history.deleted {
+            self.history_deleted(&path, Some(text));
+        }
     }
 
     pub(super) fn finish_history_moves(&mut self, plan: Result<Option<store::Moves>>) {

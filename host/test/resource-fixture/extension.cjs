@@ -29,6 +29,14 @@ exports.activate = context => {
       const { uri } = window.activeTextEditor.document;
       const moved = target('src/moved.txt'), generated = target('generated.txt');
       switch (mode) {
+        case 'folder':
+          edit.insert(target('src/a.txt'), start, 'before ');
+          edit.renameFile(target('src'), target('renamed'));
+          edit.insert(target('renamed/a.txt'), start, 'after ');
+          edit.insert(target('renamed/b.txt'), start, 'after ');
+          break;
+        case 'replaceFolder': edit.renameFile(uri, target('src'), { overwrite: true }); break;
+        case 'deleteFolder': edit.deleteFile(target('src'), { recursive: true }); break;
         case 'batch':
           edit.createFile(target('first'));
           edit.createFile(target('second'));

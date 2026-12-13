@@ -301,6 +301,29 @@ impl Workbench {
         ensure!(self.trust.trusted, "Restricted workspace");
         let plan = Plan::prepare(&self.workspace.project, &snapshots, &operations)?;
         for snapshot in &snapshots {
+            if snapshot.directory.is_some() {
+                self.check_entry(&snapshot.path, false)?;
+                // A folder can move an open document without a corresponding
+                // text edit. Don't remap a view during an uncommitted input.
+                for (ix, tab) in self.tabs.iter().enumerate() {
+                    if let Tab::Doc(doc) = tab
+                        && doc
+                            .path
+                            .as_ref()
+                            .is_some_and(|p| p.starts_with(&snapshot.path))
+                    {
+                        let input = doc.editor.read(cx);
+                        ensure!(
+                            !self.detached_unsynced(ix, cx)
+                                && !input.is_composing()
+                                && input.value() == doc.text,
+                            "A document in the folder is changing"
+                        );
+                    }
+                }
+            } else if plan.directories.contains(&snapshot.path) {
+                self.check_move_destination(&snapshot.path)?;
+            }
             ensure!(
                 self.notebook_index(&snapshot.path).is_none(),
                 "Notebook is open"
@@ -309,7 +332,7 @@ impl Workbench {
                 (None, None) => {}
                 (Some(ix), Some(version))
                     if matches!(&self.tabs[ix], Tab::Doc(doc)
-                    if doc.version == version && doc.editor.read(cx).value() == doc.text && !doc.editor.read(cx).is_composing() && (!doc.dirty() || !plan.deleted.contains(&snapshot.path))) =>
+                    if doc.version == version && !self.detached_unsynced(ix, cx) && doc.editor.read(cx).value() == doc.text && !doc.editor.read(cx).is_composing() && (!doc.dirty() || !plan.deleted.contains(&snapshot.path))) =>
                     {}
                 _ => anyhow::bail!("A document changed or would lose unsaved edits"),
             }
@@ -317,7 +340,9 @@ impl Workbench {
         let mut staged = self
             .stage_changes(changes, Some(&plan), cx)
             .context("Document changed")?;
+        let history = self.plan_resource_history(&plan);
         let discarded = plan.commit()?;
+        self.finish_resource_history(history);
         for (change, saved) in &mut staged {
             if let Some(file) = saved
                 && file.stamp.is_none()
@@ -387,6 +412,7 @@ impl Workbench {
             }
             let origin = match plan {
                 None => None,
+                Some(plan) if plan.directories.contains(&change.path) => return None,
                 Some(plan) => Some(plan.files.get(&change.path)?),
             };
             let path = match origin {

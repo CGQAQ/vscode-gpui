@@ -1,4 +1,4 @@
-//! Only follow completed, exclusive Explorer moves. Moving the private
+//! Only follow completed, exclusive filesystem moves. Moving the private
 //! index never moves, copies or rewrites a snapshot or the working file.
 use super::*;
 use std::collections::HashSet;
@@ -86,6 +86,7 @@ pub(in crate::workbench) struct Moves {
     dir: PathBuf,
     previous: Vec<Entry>,
     files: HashMap<PathBuf, (PathBuf, Stamp)>,
+    reused: HashSet<PathBuf>,
 }
 
 impl Store {
@@ -97,8 +98,29 @@ impl Store {
         pairs: &[(&Path, &Path)],
         enabled: impl Fn(&Path) -> bool,
     ) -> Result<Option<Moves>> {
+        self.plan_renames(pairs, None, enabled)
+    }
+
+    pub(in crate::workbench) fn plan_resource_moves(
+        &self,
+        plan: &workspace::resource::Plan,
+        enabled: impl Fn(&Path) -> bool,
+    ) -> Result<Option<Moves>> {
+        self.plan_renames(&plan.renames(), Some(plan), enabled)
+    }
+
+    fn plan_renames(
+        &self,
+        pairs: &[(&Path, &Path)],
+        batch: Option<&workspace::resource::Plan>,
+        enabled: impl Fn(&Path) -> bool,
+    ) -> Result<Option<Moves>> {
+        if pairs.is_empty() {
+            return Ok(None);
+        }
         let previous = self.list()?;
         let mut files = HashMap::new();
+        let mut reused = HashSet::new();
         let mut seen = HashSet::new();
         for entry in &previous {
             let path = &entry.path;
@@ -117,7 +139,10 @@ impl Store {
                 || !enabled(&destination)
                 || self.validate(path).is_err()
                 || self.validate_name(&destination).is_err()
-                || !matches!(fs::symlink_metadata(to), Err(e) if e.kind() == ErrorKind::NotFound)
+                // A validated batch can move a checked occupant away before
+                // publishing the new one. Explorer still requires vacancy.
+                || !(matches!(fs::symlink_metadata(to), Err(e) if e.kind() == ErrorKind::NotFound)
+                    || batch.is_some_and(|plan| plan.original_stamp(to).is_some()))
             {
                 continue;
             }
@@ -125,6 +150,9 @@ impl Store {
                 && meta.len() <= MAX_BYTES as u64
                 && let Some(stamp) = Stamp::new(&meta)
             {
+                if batch.is_some_and(|plan| plan.files.contains_key(path)) {
+                    reused.insert(path.clone());
+                }
                 files.insert(path.clone(), (destination, stamp));
             }
         }
@@ -132,6 +160,7 @@ impl Store {
             dir: self.dir.clone(),
             previous,
             files,
+            reused,
         }))
     }
 
@@ -146,22 +175,27 @@ impl Store {
             dir,
             previous,
             files,
+            reused,
         } = plan;
+        // Swaps and rename-then-create batches can intentionally reuse a
+        // source name. Never accept copies, links, or the old identity there.
+        let departed = |path: &Path, stamp: Stamp| {
+            matches!(fs::symlink_metadata(path), Err(e) if e.kind() == ErrorKind::NotFound)
+                || (reused.contains(path)
+                    && matches!(regular(path), Ok(Some(meta))
+                    if Stamp::new(&meta).is_some_and(|current| current != stamp)))
+        };
         ensure!(
             self.dir == dir && self.list()? == previous,
             "Local history changed during move"
         );
         let mut approved = HashMap::new();
-        let mut counts = HashMap::new();
-        for row in &previous {
-            *counts.entry(&row.path).or_insert(0usize) += 1;
-        }
         for (path, (to, stamp)) in &files {
             // Do not attach a path's history to an unrelated replacement
             // file. A restored version need not be the most recent one.
             if permitted(path, 0)
                 && permitted(to, 0)
-                && matches!(fs::symlink_metadata(path), Err(e) if e.kind() == ErrorKind::NotFound)
+                && departed(path, *stamp)
                 && self.validate(to).is_ok()
                 && let Ok(Some(current)) = read(to, MAX_BYTES)
                 && current.stamp == *stamp
@@ -184,20 +218,34 @@ impl Store {
             if !files.contains_key(&row.path) {
                 continue;
             }
-            // Keep existing destination history intact, even when retention
-            // would otherwise evict it. Unmoved versions stay at their old name.
             if let Some(&to) = approved.get(&row.path)
-                && counts.get(to).copied().unwrap_or(0) < PER_FILE
                 && row.locations().all(|p| permitted(p, 0))
                 && let Ok(saved) = self.snapshot(row)
                 && row.locations().all(|p| permitted(p, saved.len()))
                 && permitted(to, saved.len())
                 && row.retarget(to, &saved)
             {
-                *counts.entry(to).or_default() += 1;
-            } else {
-                skipped += 1;
+                continue;
             }
+            skipped += 1;
+        }
+        // Account for all departures before checking capacity. Two full
+        // histories can swap names. If an incoming version would evict an
+        // existing one, put it back and recheck its source for overflow.
+        let mut counts = HashMap::new();
+        for row in &rows {
+            *counts.entry(row.path.clone()).or_insert(0usize) += 1;
+        }
+        while let Some((old, row)) = previous
+            .iter()
+            .zip(&mut rows)
+            .rev()
+            .find(|(old, row)| old.path != row.path && counts[&row.path] > PER_FILE)
+        {
+            *counts.entry(row.path.clone()).or_default() -= 1;
+            *counts.entry(old.path.clone()).or_default() += 1;
+            row.clone_from(old);
+            skipped += 1;
         }
         if rows != previous {
             // Reading many snapshots can take time. Recheck the moved files
@@ -205,7 +253,7 @@ impl Store {
             for (from, to) in approved {
                 self.validate(to)?;
                 ensure!(
-                    matches!(fs::symlink_metadata(from), Err(e) if e.kind() == ErrorKind::NotFound)
+                    departed(from, files[from].1)
                         && regular(to)?.as_ref().and_then(Stamp::new) == Some(files[from].1),
                     "File changed during history update"
                 );

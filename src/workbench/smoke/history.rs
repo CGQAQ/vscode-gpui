@@ -1,4 +1,5 @@
 use super::*;
+use workspace::resource::{Operation, snapshot};
 
 pub(super) async fn exercise(
     view: &Entity<Workbench>,
@@ -44,7 +45,49 @@ pub(super) async fn exercise(
     }
     assert!(!file.exists());
     let moved = folder.join("history-renamed.txt");
-    let file = moved.as_path();
+    let destination = folder.with_file_name("history-bulk");
+    let relocated = destination.join("history-renamed.txt");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let version = app.tabs[app.active].doc().unwrap().version;
+            for attempt in [version + 1, version] {
+                let mut child = snapshot(&moved);
+                child.version = Some(attempt);
+                let change = serde_json::from_value(json!({
+                    "path": relocated, "version": attempt, "text": "unsaved workspace edit\n"
+                }))
+                .unwrap();
+                let result = app.resource_edit(
+                    vec![snapshot(&folder), snapshot(&destination), child],
+                    vec![Operation::Rename {
+                        path: folder.clone(),
+                        new_path: destination.clone(),
+                    }],
+                    vec![change],
+                    w,
+                    cx,
+                );
+                if attempt != version {
+                    assert!(result.is_err());
+                    assert!(moved.exists() && !destination.exists());
+                } else {
+                    result.unwrap();
+                }
+            }
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert_eq!(app.active_path(), Some(relocated.as_path()));
+            assert!(doc.dirty() && doc.text.as_ref() == "unsaved workspace edit\n");
+            assert!(!folder.exists());
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs[app.active]
+        .doc()
+        .is_some_and(
+            |doc| !doc.dirty() && doc.text.as_ref() == "second version\n"
+        ));
+    let file = relocated.as_path();
     assert_eq!(fs::read_to_string(file).unwrap(), "second version\n");
 
     let command = |cx: &mut gpui::AsyncApp, id| {
@@ -68,7 +111,8 @@ pub(super) async fn exercise(
             && app.choices[1].detail.contains("Before save")
             && app.choices[1].detail.contains(&original_name)
             && app.choices[1].detail.contains("history-renamed.txt")
-            && app.choices[1].title.contains("history-moved"));
+            && app.choices[1].detail.contains("history-moved")
+            && app.choices[1].title.contains("history-bulk"));
         if !deleted {
             key(cx, "down");
         }

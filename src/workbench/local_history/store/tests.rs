@@ -540,3 +540,144 @@ fn linked_source_or_replacement_destination_cannot_redirect_history() -> Result<
     assert_eq!(fs::read_to_string(other)?, "data");
     Ok(())
 }
+
+#[test]
+fn workspace_edit_swaps_keep_each_files_versions_and_inverse_names() -> Result<()> {
+    use workspace::resource::{Operation, Plan, snapshot};
+    let (_temp, store, a) = fixture()?;
+    let b = a.with_file_name("other.txt");
+    let tmp = a.with_file_name("staging.txt");
+    for (path, text) in [(&a, "first"), (&b, "second")] {
+        fs::write(path, text)?;
+        for n in 0..PER_FILE - 2 {
+            store.record(path, &[(Event::BeforeSave, &format!("prior {n}"))])?;
+        }
+        store.record(
+            path,
+            &[(Event::BeforeSave, "previous"), (Event::Saved, text)],
+        )?;
+    }
+    let before = store.list()?;
+    assert_eq!(before.len(), 2 * PER_FILE);
+    let expected = before
+        .iter()
+        .map(|row| store.selected(row))
+        .collect::<Result<Vec<_>>>()?;
+    for inverse in [false, true] {
+        let operations = [(&a, &tmp), (&b, &a), (&tmp, &b)].map(|(from, to)| Operation::Rename {
+            path: from.clone(),
+            new_path: to.clone(),
+        });
+        let plan = Plan::prepare(
+            &store.project,
+            &[snapshot(&a), snapshot(&b), snapshot(&tmp)],
+            &operations,
+        )?;
+        let moves = store.plan_resource_moves(&plan, |_| true)?.unwrap();
+        plan.commit()?;
+        assert_eq!(store.finish_moves(moves, |_, _| true)?, 0);
+        let rows = store.list()?;
+        assert_eq!(rows.len(), before.len());
+        for (i, (old, new)) in before.iter().zip(&rows).enumerate() {
+            let dest = if inverse {
+                &old.path
+            } else if old.path == a {
+                &b
+            } else {
+                &a
+            };
+            assert_eq!(&new.path, dest);
+            assert_eq!(new.blob(), old.blob());
+            assert!(!new.locations().any(|p| p == tmp));
+            assert_eq!(store.selected(new)?, expected[i]);
+            if new.event == Event::Saved {
+                assert_eq!(expected[i], fs::read_to_string(dest)?);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn workspace_edit_folder_history_checks_eligibility_and_drops_failed_moves() -> Result<()> {
+    use workspace::resource::{Operation, Plan, snapshot};
+    let (_temp, store, outside) = fixture()?;
+    let [src, dest, other] = ["src", "dest", "other"].map(|p| outside.with_file_name(p));
+    fs::create_dir_all(src.join("nested"))?;
+    let tracked = src.join("nested/text.txt");
+    let excluded = src.join("excluded.txt");
+    for path in [&tracked, &excluded, &outside] {
+        fs::write(path, "before")?;
+        store.record(path, &[(Event::Saved, "before")])?;
+    }
+    let before = store.list()?;
+    let snapshots = [
+        snapshot(&src),
+        snapshot(&dest),
+        snapshot(&outside),
+        snapshot(&other),
+    ];
+    let ops = [(&src, &dest), (&outside, &other)].map(|(from, to)| Operation::Rename {
+        path: from.clone(),
+        new_path: to.clone(),
+    });
+    let plan = Plan::prepare(&store.project, &snapshots, &ops)?;
+    let pending = store.plan_resource_moves(&plan, |_| true)?;
+    fs::write(&other, "collision")?;
+    assert!(plan.commit().is_err());
+    drop(pending);
+    assert_eq!(store.list()?, before);
+    assert_eq!(fs::read_to_string(&tracked)?, "before");
+    let plan = Plan::prepare(&store.project, &snapshots[..2], &ops[..1])?;
+    let pending = store
+        .plan_resource_moves(&plan, |p| p != dest.join("excluded.txt"))?
+        .unwrap();
+    plan.commit()?;
+    assert_eq!(store.finish_moves(pending, |_, _| true)?, 0);
+    let after = store.list()?;
+    assert_eq!(after[..2], before[..2]);
+    assert_eq!(after[2].path, dest.join("nested/text.txt"));
+    assert_eq!(store.selected(&after[2])?, "before");
+    assert_eq!(after[2].blob(), before[2].blob());
+    Ok(())
+}
+
+#[test]
+fn workspace_edit_keeps_the_replaced_files_prior_contents_and_follows_only_surviving_sources()
+-> Result<()> {
+    use workspace::resource::{Operation, Plan, snapshot};
+    let (_temp, store, src) = fixture()?;
+    let dest = src.with_file_name("dest.txt");
+    fs::write(&src, "live")?;
+    fs::write(&dest, "replaced")?;
+    store.record(&src, &[(Event::Saved, "live")])?;
+    let plan = Plan::prepare(
+        &store.project,
+        &[snapshot(&src), snapshot(&dest)],
+        &[
+            Operation::Delete {
+                path: dest.clone(),
+                replaced: true,
+            },
+            Operation::Rename {
+                path: src.clone(),
+                new_path: dest.clone(),
+            },
+        ],
+    )?;
+    assert_eq!(plan.deleted, std::slice::from_ref(&dest));
+    let text = store
+        .before_delete(&dest, plan.original_stamp(&dest).unwrap())
+        .unwrap();
+    let pending = store.plan_resource_moves(&plan, |_| true)?.unwrap();
+    let backups = plan.commit()?;
+    assert_eq!(store.finish_moves(pending, |_, _| true)?, 0);
+    store.record(&dest, &[(Event::Deleted, &text)])?;
+    let after = store.list()?;
+    assert_eq!(after.len(), 2);
+    assert!(after.iter().all(|r| r.path == dest));
+    assert_eq!(store.selected(&after[0])?, "replaced");
+    assert_eq!(store.selected(&after[1])?, "live");
+    assert_eq!(fs::read_to_string(&backups[0].path)?, "replaced");
+    Ok(())
+}

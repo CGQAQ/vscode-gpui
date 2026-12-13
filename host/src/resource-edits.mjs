@@ -13,35 +13,53 @@ const normalize = path => path.replace(/^[A-Z]:/, drive => drive.toLowerCase());
 // workbench commits the plan, after checking every snapshot again.
 async function planResources(edits, { docs, versions, active, folders, filePath, editTransaction, encodingAt }) {
   const files = new Map();
+  const directories = new Set();
   const snapshots = [], operations = [], confirmations = new Set();
   let total = 0;
   function account(size) {
     total += size;
     if (size > limit || total > 64 * 1024 * 1024) throw new Error('Resource edit is too large');
   }
-  async function load(path) {
-    if (files.has(path)) return files.get(path);
+  async function load(key, text = false) {
+    if (files.has(key)) return files.get(key);
+    // A directory move is one exclusive rename. Resolve later text edits
+    // to the checked original file without enumerating the tree.
+    let path = key;
+    for (let parent = dirname(key); parent !== dirname(parent); parent = dirname(parent)) {
+      if (!directories.has(parent)) continue;
+      const folder = files.get(parent);
+      if (!text || !folder?.directory) throw new Error('Overlapping folder edits');
+      path = folder.origin + key.slice(parent.length);
+      break;
+    }
     const folder = containingFolder(folders, path);
     if (!folder || folder.uri.fsPath === path || normalize(await realpath(dirname(path))) !== dirname(path)) {
       throw new Error('Expected a workspace file in an existing folder');
     }
     const version = versions.get(path), doc = docs.get(path);
     if (version !== doc?.version) throw new Error('Document changed');
-    const meta = await lstat(path).catch(error => {
+    const meta = await lstat(path, { bigint: true }).catch(error => {
       if (error.code !== 'ENOENT') throw error;
     });
     let file;
-    if (meta) {
+    if (meta?.isDirectory()) {
+      if (doc || normalize(await realpath(path)) !== path) throw new Error('Invalid folder');
+      const directory = String(meta.mtimeNs) + ':' + (process.platform === 'win32' ? 0 : meta.ino);
+      directories.add(key);
+      file = { directory, origin: path };
+    } else if (meta) {
       if (!meta.isFile()) throw new Error('Expected a regular file');
-      account(meta.size);
+      account(Number(meta.size));
       const bytes = await readFile(path);
       file = { bytes, version, doc, origin: path, dirty: doc?.dirty };
     } else if (doc) throw new Error('Open document has no backing file');
-    files.set(path, file);
-    snapshots.push({ path, version, digest: file && createHash('sha256').update(file.bytes).digest('hex') });
+    files.set(key, file);
+    snapshots.push({ path, version, directory: file?.directory,
+      digest: file?.bytes && createHash('sha256').update(file.bytes).digest('hex') });
     return file;
   }
   function discard(path, file, reason) {
+    if (file.directory) throw new Error('Cannot delete or replace a folder');
     if (file.dirty || file.change) throw new Error('Cannot discard edited text');
     const name = file.origin && file.origin !== path ? file.origin + ' (moved to ' + path + ')' : path;
     confirmations.add(reason + ' ' + name);
@@ -68,8 +86,8 @@ async function planResources(edits, { docs, versions, active, folders, filePath,
     const { oldResource, newResource, options = {}, metadata } = edit;
     if (edit.textEdit) {
       const path = filePath(edit.resource);
-      const file = await load(path);
-      if (!file || (edit.versionId != null && edit.versionId !== file.version)) return false;
+      const file = await load(path, true);
+      if (!file || file.directory || (edit.versionId != null && edit.versionId !== file.version)) return false;
       if (metadata?.needsConfirmation) confirmations.add('Edit ' + path);
       if (!pending.has(path)) pending.set(path, []);
       pending.get(path).push(edit.textEdit);
@@ -84,6 +102,7 @@ async function planResources(edits, { docs, versions, active, folders, filePath,
       return false;
     }
     if (from === to) continue;
+    if (source?.directory && (!to || edit.copy)) return false;
     if (!to) {
       discard(from, source, 'Delete');
       continue;
@@ -94,10 +113,19 @@ async function planResources(edits, { docs, versions, active, folders, filePath,
         if (options.overwrite === undefined && options.ignoreIfExists) continue;
         return false;
       }
+      if (source?.directory || target.directory) return false;
       discard(to, target, 'Replace');
     }
     if (metadata?.needsConfirmation) confirmations.add(from ? 'Move ' + from + ' → ' + to : 'Create ' + to);
     if (from && !edit.copy) {
+      if (source.directory) {
+        directories.add(to);
+        for (const [child, state] of [...files]) {
+          if (!child.startsWith(from + sep)) continue;
+          files.delete(child);
+          files.set(to + child.slice(from.length), state);
+        }
+      }
       operations.push({ operation: 'rename', path: from, newPath: to });
       files.set(from, undefined);
       files.set(to, source);
@@ -206,6 +234,7 @@ export async function applyResources(edits, context) {
       // No listener or external writer can change the resources approved above.
       const after = new Map(merged.snapshots.map(s => [s.path, s]));
       if (plan.snapshots.some(s => !after.has(s.path) || after.get(s.path).digest !== s.digest
+        || after.get(s.path).directory !== s.directory
         || after.get(s.path).version !== s.version)) return false;
       plan = merged;
     }

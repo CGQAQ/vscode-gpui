@@ -33,6 +33,29 @@ test('file edits follow renames and use dirty text, BOMs, UTF-16 positions and i
   await h.stop();
 });
 
+test('folder renames carry staged child edits and snapshot late edits under the old path', async t => {
+  const { h, p, run } = await fixture(t);
+  const src = join(p.root, 'src'), dest = join(p.root, 'renamed');
+  writeFileSync(join(src, 'a.txt'), 'first');
+  writeFileSync(join(src, 'b.txt'), 'second');
+  run('folder');
+  const request = await h.next('resourceEdit');
+  assert.deepEqual(request.operations, [{ operation: 'rename', path: src, newPath: dest }]);
+  assert.deepEqual(request.changes, [
+    { path: join(dest, 'a.txt'), original: 'first', text: 'after before first' },
+    { path: join(dest, 'b.txt'), original: 'second', text: 'after second' },
+  ]);
+  assert.match(request.snapshots.find(s => s.path === src).directory, /^\d+:\d+$/);
+  assert.deepEqual(request.snapshots.filter(s => s.digest).map(s => s.path), [join(src, 'a.txt'), join(src, 'b.txt')]);
+  h.result(request, null, false);
+  assert.equal((await h.message()).resourceEdit, false);
+  for (const mode of ['replaceFolder', 'deleteFolder']) {
+    run(mode);
+    assert.equal((await h.message()).resourceEdit, false);
+  }
+  await h.stop();
+});
+
 test('file collisions, missing files and out-of-root edits are decided before mutation', async t => {
   const { h, run, generated } = await fixture(t);
   writeFileSync(generated, 'keep');

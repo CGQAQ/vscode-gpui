@@ -508,13 +508,7 @@ impl Workbench {
                 && !self.workspace.project.is_root(destination),
             "Outside workspace"
         );
-        ensure!(
-            !self
-                .tabs
-                .iter()
-                .any(|t| entry_path(t).is_some_and(|p| p.starts_with(destination))),
-            "An editor at the destination is already open."
-        );
+        self.check_move_destination(destination)?;
         ensure!(
             matches!(destination.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
             "Destination is unavailable or already exists"
@@ -720,7 +714,18 @@ impl Workbench {
         Ok(())
     }
 
-    fn check_entry(&self, path: &Path, trash: bool) -> Result<()> {
+    pub(super) fn check_move_destination(&self, destination: &Path) -> Result<()> {
+        ensure!(
+            !self
+                .tabs
+                .iter()
+                .any(|t| entry_path(t).is_some_and(|p| p.starts_with(destination))),
+            "An editor at the destination is already open."
+        );
+        Ok(())
+    }
+
+    pub(super) fn check_entry(&self, path: &Path, trash: bool) -> Result<()> {
         ensure!(
             self.workspace.project.folder(path).is_some()
                 && !self
