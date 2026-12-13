@@ -24,6 +24,7 @@ pub struct View {
     pub handle: u64,
     pub generation: u64,
     pub tab_id: String,
+    pub diff_version: Option<u64>,
     pub path: Option<PathBuf>,
     pub uri: Option<String>,
     pub line: usize,

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.336.0
+
+Show native webview insets below lines of the modified file in a comparison. Align split and unified views, preserve source navigation and dispose insets on a revision change. The original side has no exposed text editor.
+
 ## 0.335.0
 
 Native webview messages carry the originating document URL. The bridge drops delayed messages after HTML replacement or panel disposal. The macOS webview test uses a dedicated Blob worker to check resource permissions, binary transfers, retained tabs and cleanup.

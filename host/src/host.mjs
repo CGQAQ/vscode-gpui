@@ -867,6 +867,7 @@ for await (const line of input) {
     const event = JSON.parse(line);
     if (!Object.hasOwn(events, event.type)) throw new Error('Unknown workbench event ' + event.type);
     await events[event.type](event);
+    if (['document', 'tabs', 'close', 'virtualChanged'].includes(event.type)) editorInsets.sync();
     if (['document', 'tabs', 'close', 'blur', 'save', 'panelFocus'].includes(event.type)) custom.invalidate();
     if (['document', 'tabs', 'close', 'blur', 'save'].includes(event.type)) scm.quick.info.schedule();
     speech.observe();

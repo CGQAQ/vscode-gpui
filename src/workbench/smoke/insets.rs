@@ -2,10 +2,16 @@ use super::*;
 use gpui::AsyncApp;
 
 fn output(app: &Workbench, text: &str) -> bool {
+    count(app, text) > 0
+}
+
+fn count(app: &Workbench, text: &str) -> usize {
     app.channels
         .items
         .values()
-        .any(|channel| channel.label == "Insets" && channel.text().contains(text))
+        .filter(|channel| channel.label == "Insets")
+        .map(|channel| channel.text().matches(text).count())
+        .sum()
 }
 
 pub(super) async fn exercise(
@@ -15,9 +21,12 @@ pub(super) async fn exercise(
 ) {
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .is_loaded("test.editor-inset"));
-    let editor = view.read_with(cx, |app, _| {
+    let (editor, path) = view.read_with(cx, |app, _| {
         app.execute("test.inset.create");
-        app.tabs[app.active].editor().unwrap().clone()
+        (
+            app.tabs[app.active].editor().unwrap().clone(),
+            app.active_path().unwrap().to_owned(),
+        )
     });
     wait_until!(view, cx, |app: &Workbench, _: &App| output(
         app,
@@ -57,6 +66,52 @@ pub(super) async fn exercise(
     wait_until!(view, cx, |app: &Workbench, _: &App| app.insets.counts().0
         == 0
         && output(app, "disposed"));
+    // A refreshed comparison reuses the tab ID but replaces its immutable
+    // model. The old inset must be disposed before the new one can be used.
+    let modified = url::Url::from_file_path(&path).unwrap().to_string();
+    let after = fs::read_to_string(path).unwrap();
+    let compare = |cx: &mut AsyncApp| {
+        view.downgrade()
+            .update_in(cx, |app, window, cx| {
+                let diff = diff::DiffEditor::new(
+                    "Inset comparison".into(),
+                    "code-gpui-saved:/inset-fixture".into(),
+                    modified.clone(),
+                    diff::Prepared::new(after.replacen("two", "earlier\nvalue", 1), after.clone()),
+                );
+                let ix = app.show_diff(diff, host::Placement::default(), window, cx);
+                app.sync_tabs();
+                app.tabs[ix].tab_id()
+            })
+            .unwrap()
+    };
+    let tab = compare(cx);
+    view.read_with(cx, |app, _| app.execute("test.inset.create"));
+    wait_until!(view, cx, |app: &Workbench, _: &App| count(
+        app,
+        "layout and asset ready"
+    ) == 2
+        && count(app, r#"received {"echo":"hello"}"#) == 2);
+    draw(cx, "comparison-editor-inset");
+    view.read_with(cx, |app, _| assert_eq!(app.insets.counts(), (1, 1)));
+    for (line, visible) in [(90, 0), (0, 1)] {
+        view.update(cx, |app, cx| {
+            let Tab::Diff(diff, _) = &app.tabs[app.active] else {
+                panic!("expected comparison")
+            };
+            let position = crate::document::Pos { line, character: 0 };
+            diff.reveal(position, position, 3);
+            cx.notify();
+        });
+        draw(cx, "");
+        draw(cx, "");
+        view.read_with(cx, |app, _| assert_eq!(app.insets.counts(), (1, visible)));
+    }
+    assert_eq!(compare(cx), tab);
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.insets.counts().0
+        == 0
+        && count(app, "disposed") == 2);
+    println!("Verified modified-side comparison inset scrolling, messaging and snapshot disposal.");
     println!(
         "Verified inline webview geometry, native messaging, scroll visibility and editor disposal."
     );

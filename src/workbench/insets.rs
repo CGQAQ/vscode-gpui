@@ -9,9 +9,15 @@ use gpui_kit::component::input::{EditorMode, InputModeKind, RopeExt};
 use host::insets::{Request, View};
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Text(EntityId),
+    Modified { tab: u64, version: u64 },
+}
+
 struct Inset {
     view: View,
-    editor: EntityId,
+    editor: Target,
     panel: Panel,
     #[cfg(any(target_os = "macos", windows))]
     _focus: gpui::Subscription,
@@ -75,9 +81,20 @@ impl Insets {
             comments,
             self.items
                 .values()
-                .filter(|inset| inset.editor == editor)
+                .filter(|inset| inset.editor == Target::Text(editor))
                 .map(|inset| (inset.view.handle, inset.view.line, inset.view.height)),
         )
+    }
+
+    pub(super) fn comparison(
+        &self,
+        tab: u64,
+        version: u64,
+    ) -> impl Iterator<Item = (u64, usize, usize)> {
+        self.items
+            .values()
+            .filter(move |item| item.editor == Target::Modified { tab, version })
+            .map(|item| (item.view.handle, item.view.line, item.view.height))
     }
 
     #[cfg(windows)]
@@ -89,12 +106,24 @@ impl Insets {
 }
 
 impl Workbench {
-    fn inset_editor(&self, view: &View, cx: &App) -> Option<EntityId> {
+    fn inset_editor(&self, view: &View, cx: &App) -> Option<Target> {
         let (ix, tab) = self
             .tabs
             .iter()
             .enumerate()
             .find(|(_, tab)| tab.tab_id() == view.tab_id)?;
+        if !self.groups.visible(ix) {
+            return None;
+        }
+        if let Tab::Diff(diff, id) = tab {
+            return diff.accepts_inset(view).then_some(Target::Modified {
+                tab: *id,
+                version: diff.version,
+            });
+        }
+        if view.diff_version.is_some() {
+            return None;
+        }
         let matches = match tab {
             Tab::Doc(doc) => view.path.is_some() && view.path == doc.path,
             Tab::Linked(doc) => view.path.is_some() && view.path == doc.path,
@@ -102,11 +131,19 @@ impl Workbench {
             _ => false,
         };
         let editor = tab.editor()?;
-        (matches && self.groups.visible(ix) && view.line < editor.read(cx).text().lines_len())
-            .then_some(editor.entity_id())
+        (matches && view.line < editor.read(cx).text().lines_len())
+            .then_some(Target::Text(editor.entity_id()))
     }
 
     fn reject_inset(&mut self, handle: u64, generation: u64) {
+        if self
+            .insets
+            .items
+            .get(&handle)
+            .is_some_and(|item| item.view.generation > generation)
+        {
+            return;
+        }
         self.insets.items.remove(&handle);
         self.send(
             json!({"type":"editorInset","event":"dispose","handle":handle,"generation":generation}),
@@ -180,22 +217,23 @@ impl Workbench {
         let focus_subscription = {
             let focus = panel.focus_handle(cx);
             cx.on_focus(&panel.focus_handle(cx), window, move |app, window, cx| {
-                if !app
-                    .insets
-                    .items
-                    .get(&handle)
-                    .is_some_and(|item| item.view.generation == generation)
+                let Some(item) = app.insets.items.get(&handle) else {
+                    return;
+                };
+                if item.view.generation != generation
+                    || app.inset_editor(&item.view, cx) != Some(editor)
                 {
                     return;
                 }
+                let index = app
+                    .tabs
+                    .iter()
+                    .position(|tab| tab.tab_id() == item.view.tab_id);
                 if app.picker.is_some() {
                     app.dismiss(window, cx);
                     window.focus(&focus, cx);
                 }
-                if let Some(index) = app
-                    .tabs
-                    .iter()
-                    .position(|tab| tab.editor().is_some_and(|e| e.entity_id() == editor))
+                if let Some(index) = index
                     && index != app.active
                     && app.groups.visible(index)
                 {
@@ -273,17 +311,6 @@ impl Workbench {
         if rows.is_empty() {
             return None;
         }
-        let browser_rows = rows
-            .into_iter()
-            .map(|row| {
-                let panel = &self.insets.items[&row.handle].panel;
-                #[cfg(windows)]
-                let browser = panel.inset_element();
-                #[cfg(not(windows))]
-                let browser = panel.element();
-                (row, browser)
-            })
-            .collect::<Vec<_>>();
         let state = editor.read(cx);
         let ghost = if EditorMode::has_inline_completion(state) {
             self.inline
@@ -298,62 +325,88 @@ impl Workbench {
             None
         };
         let editor = editor.clone();
+        self.insets.overlay(
+            rows.into_iter().map(|row| (row.handle, row)),
+            move |_, row, cx| {
+                let state = editor.read(cx);
+                let viewport = state.input_bounds();
+                let h = state.line_height()?;
+                let x = viewport.left() + state.line_number_width();
+                let width = viewport.right() - x - px(12.);
+                let line = state.row_bounds(row.line)?;
+                let extra = ghost
+                    .filter(|(line, _)| *line == row.line)
+                    .map_or(0, |(_, n)| n);
+                let y = line.bottom() + h * (row.offset + extra) as f32;
+                Some((
+                    viewport,
+                    Bounds::new(point(x, y), size(width, h * row.height as f32)),
+                ))
+            },
+        )
+    }
+}
+
+type Rect = Bounds<gpui::Pixels>;
+
+impl Insets {
+    // Prepaint after the underlying editor has measured its current scroll
+    // offset. Both the native view and its hitbox use the same content mask.
+    pub(super) fn overlay<R: 'static>(
+        &self,
+        rows: impl Iterator<Item = (u64, R)>,
+        geometry: impl Fn(Rect, R, &App) -> Option<(Rect, Rect)> + 'static,
+    ) -> Option<AnyElement> {
+        let browser_rows = rows
+            .map(|(handle, row)| {
+                let panel = &self.items[&handle].panel;
+                #[cfg(windows)]
+                let browser = panel.inset_element();
+                #[cfg(not(windows))]
+                let browser = panel.element();
+                (row, browser)
+            })
+            .collect::<Vec<_>>();
+        if browser_rows.is_empty() {
+            return None;
+        }
         #[cfg(feature = "smoke")]
-        let painted = self.insets.painted.clone();
-        // Prepaint after the editor measured this frame's wrapped and folded
-        // rows. The content mask clips both the browser and its input hitbox.
+        let painted = self.painted.clone();
         Some(
             canvas(
-                move |_, window, cx| {
-                    let state = editor.read(cx);
-                    let viewport = state.input_bounds();
-                    let h = state.line_height()?;
-                    let x = viewport.left() + state.line_number_width();
-                    let width = viewport.right() - x - px(12.);
-                    if width <= px(0.) {
-                        return None;
-                    }
-                    let mask = ContentMask { bounds: viewport };
+                move |bounds, window, cx| {
                     let mut layers = Vec::new();
-                    window.with_content_mask(Some(mask), |window| {
-                        for (row, browser) in browser_rows {
-                            let Some(line) = editor.read(cx).row_bounds(row.line) else {
-                                continue;
-                            };
-                            let extra = ghost
-                                .filter(|(line, _)| *line == row.line)
-                                .map_or(0, |(_, n)| n);
-                            let y = line.bottom() + h * (row.offset + extra) as f32;
-                            let rect = Bounds::new(point(x, y), size(width, h * row.height as f32));
-                            if rect.intersect(&viewport).is_empty() {
-                                continue;
-                            }
-                            let mut layer = div()
-                                .w(width)
-                                .h(rect.size.height)
-                                .overflow_hidden()
-                                .child(browser)
-                                .into_any_element();
+                    for (row, browser) in browser_rows {
+                        let Some((viewport, rect)) = geometry(bounds, row, cx) else {
+                            continue;
+                        };
+                        if rect.size.width <= px(0.) || rect.intersect(&viewport).is_empty() {
+                            continue;
+                        }
+                        let mask = ContentMask { bounds: viewport };
+                        let mut layer = div()
+                            .w(rect.size.width)
+                            .h(rect.size.height)
+                            .overflow_hidden()
+                            .child(browser)
+                            .into_any_element();
+                        window.with_content_mask(Some(mask), |window| {
                             layer.prepaint_as_root(
                                 rect.origin,
                                 rect.size.map(AvailableSpace::Definite),
                                 window,
                                 cx,
                             );
-                            layers.push(layer);
-                        }
-                    });
-                    Some((mask, layers))
+                        });
+                        layers.push((mask, layer));
+                    }
+                    layers
                 },
                 move |_, layers, window, cx| {
-                    if let Some((mask, layers)) = layers {
-                        #[cfg(feature = "smoke")]
-                        painted.set(layers.len());
-                        window.with_content_mask(Some(mask), |window| {
-                            for mut layer in layers {
-                                layer.paint(window, cx);
-                            }
-                        });
+                    #[cfg(feature = "smoke")]
+                    painted.set(layers.len());
+                    for (mask, mut layer) in layers {
+                        window.with_content_mask(Some(mask), |window| layer.paint(window, cx));
                     }
                 },
             )

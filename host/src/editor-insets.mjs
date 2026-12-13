@@ -21,9 +21,21 @@ export function createEditorInsets({ docs, ext, workspace, extensions, request, 
     };
   }
 
+  // Comparisons expose a TextEditor for their modified side. Its ID stays
+  // stable on refresh, but the immutable comparison and its rows do not.
+  function current(entry) {
+    if (!entry.comparison) return true;
+    const doc = docs.editorDocument(entry.editor);
+    return !!doc && docs.visibleEditors().has(entry.editor)
+      && docs.diffTab(entry.editor) === entry.comparison
+      && doc.model === entry.model && doc.version === entry.version;
+  }
+
   function publish(entry) {
+    if (!current(entry)) return;
     const { handle, generation, tabId, path, uri, line, height, html, policy } = entry;
-    send({ type: 'editorInset', op: 'open', handle, generation, tabId, path, uri, line, height, html, ...policy });
+    send({ type: 'editorInset', op: 'open', handle, generation, tabId, path, uri, line, height, html,
+      diffVersion: entry.comparison?.diffVersion, ...policy });
     entry.published = true;
   }
 
@@ -42,7 +54,11 @@ export function createEditorInsets({ docs, ext, workspace, extensions, request, 
       const tabId = docs.editorTabId(editor);
       const expected = doc && (doc.uri ?? URI.file(doc.path));
       const root = owners.get(owner.value.toLowerCase());
-      if (!expected || !tabId || docs.diffTab(editor) || expected.toString() !== URI.revive(resource)?.toString()
+      const comparison = docs.diffTab(editor);
+      if (!expected || !tabId || expected.toString() !== URI.revive(resource)?.toString()
+          || (comparison && (comparison.diffVersion == null
+            || comparison.uri.toString() !== expected.toString()
+            || (comparison.snapshot && comparison.snapshot.text !== doc.text)))
           || !root || root.toString() !== URI.revive(location)?.toString()
           || !Number.isSafeInteger(afterLine) || afterLine < 1 || !Number.isSafeInteger(height)
           || height < 1 || height > 4096 || insets.size >= 128) {
@@ -50,7 +66,8 @@ export function createEditorInsets({ docs, ext, workspace, extensions, request, 
       }
       const entry = {
         handle, editor, tabId, location: root, line: afterLine - 1, height,
-        ...(doc.uri ? { uri: expected.toString() } : { path: doc.path }),
+        ...(comparison ? { comparison, model: doc.model, version: doc.version, uri: comparison.modified }
+          : doc.uri ? { uri: expected.toString() } : { path: doc.path }),
         generation: 1, cancel: new CancellationTokenSource(), html: '',
       };
       entry.policy = options(entry, value);
@@ -81,11 +98,11 @@ export function createEditorInsets({ docs, ext, workspace, extensions, request, 
     },
     async $postMessage(handle, message) {
       const entry = insets.get(handle);
-      if (!entry?.policy.enableScripts) return false;
+      if (!entry?.policy.enableScripts || !current(entry)) return false;
       if (!entry.published) publish(entry);
       const { generation, cancel } = entry;
       const result = await request({ type: 'editorInset', op: 'post', handle, generation, message }, cancel.token);
-      return result.ok && result.value === true && insets.get(handle)?.generation === generation;
+      return result.ok && result.value === true && insets.get(handle)?.generation === generation && current(entry);
     },
     $disposeEditorInset(handle) {
       if (remove(handle)?.published) send({ type: 'editorInset', op: 'dispose', handle });
@@ -93,6 +110,13 @@ export function createEditorInsets({ docs, ext, workspace, extensions, request, 
   };
   return {
     service,
+    sync() {
+      for (const entry of insets.values()) {
+        if (current(entry)) continue;
+        service.$disposeEditorInset(entry.handle);
+        api.$onDidDispose(entry.handle);
+      }
+    },
     event({ handle, generation, event, message }) {
       const entry = insets.get(handle);
       if (!entry?.published || entry.generation !== generation) return;
@@ -100,7 +124,7 @@ export function createEditorInsets({ docs, ext, workspace, extensions, request, 
         remove(handle);
         return api.$onDidDispose(handle);
       }
-      if (event === 'message' && entry.policy.enableScripts) return api.$onDidReceiveMessage(handle, message);
+      if (event === 'message' && entry.policy.enableScripts && current(entry)) return api.$onDidReceiveMessage(handle, message);
     },
     shutdown() { for (const handle of insets.keys()) remove(handle); },
   };

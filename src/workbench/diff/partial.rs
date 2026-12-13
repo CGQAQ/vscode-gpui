@@ -127,9 +127,7 @@ impl DiffEditor {
             Some(_) => changes[(current + changes.len() - 1) % changes.len()].end(layout) - 1,
         };
         state.select(index);
-        state
-            .scroll
-            .scroll_to_item_strict(index, ScrollStrategy::Center);
+        state.scroll_to(index, ScrollStrategy::Center);
     }
 
     pub(super) fn partial_bar(

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { fileUri, launch, project } from './helpers.mjs';
 
 async function fixture(t) {
   const p = project(t);
@@ -89,5 +89,71 @@ test('invalid inset dimensions dispose once without allocating a native view', a
   run('count');
   assert.equal(await h.message(), 2);
   assert.ok(!h.pendingTypes().includes('editorInset'));
+  await h.stop();
+});
+
+test('comparison insets use the exact modified tab and expire on refresh without accepting late messages', async t => {
+  const { h, p, run, event, next } = await fixture(t);
+  const modified = fileUri(p.path);
+  const comparison = (id, diffVersion) => ({
+    kind: 'diff', id, original: 'saved:/' + id, modified, title: id, diffVersion,
+  });
+  const show = (version, text = 'one\ntwo\nthree') => {
+    const tabs = [comparison('first', 10), comparison('second', version)];
+    for (const tab of tabs) h.send({ type: 'diffDocument', tabId: tab.id, modified,
+      version: tab.diffVersion, text });
+    h.send({ type: 'tabs', tabs, active: 0, groups: [
+      { id: 1, indices: [0], active: 0 }, { id: 2, indices: [1], active: 1 },
+    ] });
+  };
+  show(11);
+  run('create', 2, 1, 4);
+  const open = await next();
+  assert.deepEqual([open.op, open.tabId, open.uri, open.diffVersion, open.line, open.path],
+    ['open', 'second', modified, 11, 1, undefined]);
+  show(11);
+  run('post', 'pending');
+  const post = await next();
+  assert.equal(post.op, 'post');
+  show(12);
+  assert.deepEqual(await next(), { type: 'editorInset', op: 'dispose', handle: open.handle });
+  assert.equal(await h.message(), false);
+  h.result(post, true);
+  event(open, 'message', 'ready');
+  event(open, 'dispose');
+  run('count');
+  assert.equal(await h.message(), 1);
+  run('create', 2, 0, 1);
+  assert.equal((await next()).diffVersion, 12);
+  show(13, 'other snapshot');
+  assert.equal((await next()).op, 'dispose');
+  run('create', 2);
+  run('count');
+  assert.equal(await h.message(), 3, 'shared live document mismatches the immutable snapshot');
+  show(undefined);
+  run('create', 2);
+  run('count');
+  assert.equal(await h.message(), 4, 'unversioned comparisons cannot accept insets');
+  assert.ok(!h.pendingTypes().includes('editorInset'));
+  await h.stop();
+});
+
+test('a shared file revision disposes the inset while matching editor snapshots keep it', async t => {
+  const { h, p, run, next } = await fixture(t);
+  const modified = fileUri(p.path);
+  const tab = { kind: 'diff', id: 'review', original: 'saved:/base', modified, title: 'Review', diffVersion: 8 };
+  const document = { type: 'document', path: p.path, version: 1, languageId: 'javascript',
+    text: 'one\ntwo\nthree', active: false, dirty: false, tabId: 'left' };
+  h.send({ type: 'diffDocument', tabId: tab.id, modified, version: 8, text: document.text });
+  h.send({ type: 'tabs', tabs: [tab], active: 0, groups: [{ id: 1, indices: [0], active: 0 }] });
+  run('create');
+  const open = await next();
+  h.send(document);
+  run('html', 'updated');
+  assert.equal((await next()).html, 'updated');
+  h.send({ ...document, version: 2, text: 'updated' });
+  assert.deepEqual(await next(), { type: 'editorInset', op: 'dispose', handle: open.handle });
+  run('count');
+  assert.equal(await h.message(), 1);
   await h.stop();
 });

@@ -1,5 +1,6 @@
 //! Read-only snapshots. One virtualized list keeps the two panes aligned,
 //! including insertions and deletions that have no row in the other file.
+mod insets;
 mod model;
 mod partial;
 pub(super) use partial::Selection;
@@ -58,6 +59,7 @@ pub(super) struct Viewport {
 
 struct State {
     viewport: Cell<Option<Viewport>>,
+    rows: std::cell::RefCell<Rc<insets::Rows>>,
     model: Arc<Model>,
     selected: Cell<Option<usize>>,
     scroll: UniformListScrollHandle,
@@ -84,7 +86,7 @@ impl State {
         self.current.set(index);
         self.selected.set(None);
         self.horizontal.set(px(0.));
-        self.scroll.scroll_to_item_strict(
+        self.scroll_to(
             self.model.changes[index].start(self.layout()),
             ScrollStrategy::Center,
         );
@@ -115,6 +117,7 @@ impl DiffEditor {
             partial: None,
             state: Rc::new(State {
                 viewport: Cell::new(None),
+                rows: Default::default(),
                 model: Arc::new(model),
                 selected: Cell::new(None),
                 scroll,
@@ -172,7 +175,7 @@ impl DiffEditor {
             _ if visible.is_some_and(|v| first < v.first) => (first, ScrollStrategy::Top),
             _ => (last, ScrollStrategy::Bottom),
         };
-        state.scroll.scroll_to_item_strict(row, strategy);
+        state.scroll_to(row, strategy);
     }
 
     pub(super) fn navigate(&self, next: bool) {
@@ -180,6 +183,15 @@ impl DiffEditor {
     }
 
     pub(super) fn render(&self, hide_line_numbers: bool, cx: &mut Context<Workbench>) -> Div {
+        self.render_with_insets(hide_line_numbers, None, cx)
+    }
+
+    pub(super) fn render_with_insets(
+        &self,
+        hide_line_numbers: bool,
+        source: Option<(&super::insets::Insets, u64)>,
+        cx: &mut Context<Workbench>,
+    ) -> Div {
         let colors = theme::palette(cx);
         let state = &self.state;
         let model = &state.model;
@@ -386,11 +398,17 @@ impl DiffEditor {
         }
         let render = Rc::clone(state);
         let pan = Rc::clone(state);
-        let mut list = uniform_list(("diff-lines", key), model.rows(layout), {
+        let (rows, overlay) = self.inset_rows(source, style);
+        let count = rows.display(model.rows(layout), layout);
+        let mut list = uniform_list(("diff-lines", key), count, {
+            let rows = rows.clone();
             let owner = cx.weak_entity();
             move |range, _, _| {
                 range
                     .map(|i| {
+                        let Some(i) = rows.model_row(i, layout) else {
+                            return div().h(px(LINE)).w_full().into_any_element();
+                        };
                         let line = style.line(&render.model, i);
                         if !actionable || render.model.change_at(i, layout).is_none() {
                             return line.into_any_element();
@@ -448,6 +466,7 @@ impl DiffEditor {
             .min_h_0()
             .min_w_0()
             .child(list)
+            .children(overlay)
             .vertical_scrollbar(&state.scroll);
         area.child(body)
             .on_children_prepainted(move |bounds, window, _| {
@@ -455,20 +474,19 @@ impl DiffEditor {
                 let size = bounds.last().unwrap().size;
                 let width = size.width;
                 let top = -resize.scroll.0.borrow().base_handle.offset().y / px(LINE);
-                let count = resize.model.rows(layout);
                 resize
                     .viewport
                     .set((width > px(0.) && size.height > px(0.)).then(|| {
-                        let rows = clip(top, top + size.height / px(LINE), count);
-                        let first = if rows.is_empty() {
+                        let shown = clip(top, top + size.height / px(LINE), count);
+                        let first = if shown.is_empty() {
                             (top as usize).min(count - 1)
                         } else {
-                            rows.start
+                            shown.start
                         };
                         Viewport {
                             layout,
-                            first,
-                            end: rows.end.max(first + 1),
+                            first: rows.boundary(first, layout),
+                            end: rows.boundary(shown.end.max(first + 1), layout),
                         }
                     }));
                 if width == resize.width.replace(width) {
@@ -478,9 +496,7 @@ impl DiffEditor {
                 if changed {
                     // A paired replacement becomes two different actions in unified mode.
                     resize.selected.set(None);
-                    let row = resize
-                        .model
-                        .translate(top as usize, layout, resize.layout());
+                    let row = rows.resize(&resize.model, top as usize, layout, resize.layout());
                     resize
                         .scroll
                         .scroll_to_item_strict(row, ScrollStrategy::Top);

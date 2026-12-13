@@ -1918,9 +1918,11 @@ impl Workbench {
             area = area.child(self.tabs_view(group, width, focus, tabs == "single", cx));
         }
         match tab {
-            Tab::Diff(editor, _) => {
-                area.child(editor.render(self.zen_option("hideLineNumbers"), cx))
-            }
+            Tab::Diff(editor, id) => area.child(editor.render_with_insets(
+                self.zen_option("hideLineNumbers"),
+                Some((&self.insets, *id)),
+                cx,
+            )),
             Tab::Virtual(doc) => area
                 .child(
                     row()

@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.335.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.336.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Display extension insets on the correct side of a diff.
+**Next up** · Run every native workflow in the source tree and report pass counts by area.
 
 ## Where we stand
 
@@ -21,7 +21,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.335.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.336.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
@@ -44,12 +44,13 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Comparison editors** — Display extension insets on the correct side of a diff.
-2. **Desktop verification** — Run every native workflow in the source tree and report pass counts by area.
-3. **Profile transfers** — Include keyboard shortcuts in reviewed imports and exports.
+1. **Desktop verification** — Run every native workflow in the source tree and report pass counts by area.
+2. **Profile transfers** — Include keyboard shortcuts in reviewed imports and exports.
+3. **Browser debugging** — Inspect open tabs through the browser debugging API.
 
 ## Recent milestones
 
+- [x] **0.336** · [Show inline webviews in comparisons](README.md#inline-extension-webviews). Follow the modified line while scrolling or switching layouts and discard old replies after a refresh.
 - [x] **0.335** · [Use a dedicated worker in a native webview](README.md#webview-workers). Keep it through tab switches and reject replies from a replaced document or a closed panel.
 - [x] **0.334** · [Find previous file versions](README.md#find-a-file-by-a-previous-name) after an extension moves a folder, renames a file or exchanges two names. Preserve existing drafts and recover eligible deleted or replaced text.
 - [x] **0.333** · [Reuse a window from the Windows command line](README.md#choose-a-window-from-the-shell) with local named pipes. Keep each waiting caller tied to its own editors. [Windows desktop verification](#windows-verification) remains pending.
@@ -164,7 +165,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ### Behavior still to verify
 
-- [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Support insets in comparison editors.
+- [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Expose the original side of a comparison as a text editor for extensions.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, full remote browser sessions, remote hosts and live Kerberos proxy interoperability. The current proxy broker is limited to macOS and a subset of HTTPS requests.
 - [ ] **Third-party providers** — Check enterprise sign-in with real providers and device session renewal beyond one inspection.
