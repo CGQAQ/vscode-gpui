@@ -20,7 +20,7 @@ pub(super) enum Picker {
     Encoding(encoding::Menu),
     Eol(eol::Menu),
     Indent(indentation::Menu),
-    TerminalFolder(Option<terminals::Id>),
+    TerminalFolder(terminals::Destination),
     TerminalProfile(Box<terminals::profiles::Menu>),
     DebugConsoles(Vec<(String, String, String)>),
     TaskRuns(tasks::Menu),
@@ -785,9 +785,9 @@ impl Workbench {
                 }
             }
             Picker::TerminalProfile(menu) => menu.submit(item, self, window, cx),
-            Picker::TerminalFolder(parent) => {
+            Picker::TerminalFolder(destination) => {
                 if let Some(index) = item {
-                    self.create_shell(index, parent, window, cx);
+                    self.create_shell(index, destination, window, cx);
                 }
             }
             Picker::Encoding(menu) => menu.submit(item, self, window, cx),

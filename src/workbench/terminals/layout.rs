@@ -43,6 +43,10 @@ impl Layout {
             .find_map(|(index, group)| group.iter().position(|p| p.id == id).map(|i| (index, i)))
     }
 
+    pub fn contains(&self, id: Id) -> bool {
+        self.location(id).is_some()
+    }
+
     pub fn visible(&self) -> &[Slot] {
         self.selected
             .and_then(|id| self.location(id))

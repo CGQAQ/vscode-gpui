@@ -8,12 +8,21 @@ use crate::{
 use base64::prelude::*;
 use gpui::{Div, MouseButton, MouseDownEvent, div, px, relative, rgb};
 mod debug;
+pub(super) mod editor;
 mod layout;
 pub(super) mod profiles;
 pub(super) use layout::Id;
 use layout::Layout;
 
+#[derive(Clone, Copy)]
+pub(super) enum Destination {
+    Panel(Option<Id>),
+    Editor(Option<i32>),
+}
+
 struct Pane {
+    _focus: gpui::Subscription,
+    panel_only: bool,
     name: String,
     terminal: Entity<Terminal>,
     folder: PathBuf,
@@ -25,6 +34,9 @@ pub(super) struct Terminals {
     panes: BTreeMap<Id, Pane>,
     reviews: BTreeMap<u64, debug::Reservation>,
     layout: Layout,
+    pub(super) panel_focused: bool,
+    serial: u64,
+    moving_to_panel: bool,
     width: f32,
 }
 
@@ -58,18 +70,23 @@ pub(super) fn shell_folders(project: &workspace::Project, file: Option<&Path>) -
 impl Workbench {
     pub(super) fn new_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.workspace.project.folders.len() > 1 {
-            self.pick(Picker::TerminalFolder(None), window, cx);
+            self.pick(Picker::TerminalFolder(Destination::Panel(None)), window, cx);
         } else {
             self.open_shell(0, window, cx);
         }
     }
 
     pub(super) fn open_shell(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.create_shell(index, None, window, cx);
+        self.create_shell(index, Destination::Panel(None), window, cx);
+    }
+
+    pub(super) fn panel_has_fixes(&self) -> bool {
+        self.selected_terminal_id() == self.terminals.layout.selected
+            && self.terminal_fixes().is_some()
     }
 
     pub(super) fn terminal_fixes(&self) -> Option<(u64, u64)> {
-        let id = self.terminals.layout.selected?;
+        let id = self.selected_terminal_id()?;
         Some((id.host()?, self.terminals.panes.get(&id)?.fixes?))
     }
 
@@ -85,10 +102,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.bottom_visible || self.bottom != Bottom::Terminal || self.picker.is_some() {
+        if self.picker.is_some() {
             return false;
         }
-        let Some(term) = self.active_terminal() else {
+        let Some(term) = self.focused_terminal(window, cx) else {
             return false;
         };
         if term.focus_handle(cx).is_focused(window)
@@ -114,32 +131,43 @@ impl Workbench {
         true
     }
 
+    pub(super) fn split_panel_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.terminals.layout.selected else {
+            return self.new_shell(window, cx);
+        };
+        let path = &self.terminals.panes[&id].folder;
+        if let Some(index) = self
+            .workspace
+            .project
+            .folders
+            .iter()
+            .position(|f| &f.path == path)
+        {
+            return self.create_shell(index, Destination::Panel(Some(id)), window, cx);
+        }
+        self.pick(
+            Picker::TerminalFolder(Destination::Panel(Some(id))),
+            window,
+            cx,
+        );
+    }
+
     pub(super) fn terminal_command(
         &mut self,
         command: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = self.terminals.layout.selected else {
-            if command == "workbench.action.terminal.split" {
-                self.new_shell(window, cx);
-            }
+        if self.editor_terminal_command(command, window, cx) {
             return;
-        };
+        }
+        if command == "workbench.action.terminal.split" {
+            return self.split_panel_terminal(window, cx);
+        }
+        if self.terminals.layout.selected.is_none() {
+            return;
+        }
         match command {
-            "workbench.action.terminal.split" => {
-                let path = &self.terminals.panes[&id].folder;
-                if let Some(index) = self
-                    .workspace
-                    .project
-                    .folders
-                    .iter()
-                    .position(|f| &f.path == path)
-                {
-                    return self.create_shell(index, Some(id), window, cx);
-                }
-                return self.pick(Picker::TerminalFolder(Some(id)), window, cx);
-            }
             "workbench.action.terminal.unsplit" => self.terminals.layout.unsplit(),
             "workbench.action.terminal.focusNextPane" => self.terminals.layout.focus(false),
             "workbench.action.terminal.focusPreviousPane" => self.terminals.layout.focus(true),
@@ -186,6 +214,14 @@ impl Workbench {
         ) {
             return;
         }
+        if let Some(id) = self.selected_terminal_id()
+            && self.editor_index_for_terminal(id).is_some()
+        {
+            self.terminals.panes[&id]
+                .terminal
+                .update(cx, |term, cx| term.find_command(action, window, cx));
+            return;
+        }
         if !self.bottom_visible || self.bottom != Bottom::Terminal {
             if action == "hideFind" {
                 return;
@@ -214,11 +250,11 @@ impl Workbench {
     pub(super) fn create_shell(
         &mut self,
         index: usize,
-        parent: Option<Id>,
+        destination: Destination,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Err(e) = self.launch_shell(index, parent, None, window, cx) {
+        if let Err(e) = self.launch_shell(index, destination, None, window, cx) {
             self.message("error", format!("Could not start terminal. {e}"), cx);
         }
     }
@@ -250,7 +286,7 @@ impl Workbench {
                     .min_w_0()
                     .overflow_hidden()
                     .capture_any_mouse_down(cx.listener(move |this, _, w, cx| {
-                        if this.terminals.panes.contains_key(&id)
+                        if this.terminals.layout.contains(id)
                             && this.terminals.layout.selected != Some(id)
                         {
                             this.terminals.layout.selected = Some(id);
@@ -353,7 +389,7 @@ impl Workbench {
                             .hover(|s| s.bg(rgb(colors.hover)))
                             .child(name)
                             .on_click(cx.listener(move |this, _, w, cx| {
-                                if this.terminals.panes.contains_key(&id) {
+                                if this.terminals.layout.contains(id) {
                                     this.terminals.layout.selected = Some(id);
                                     this.show_bottom(Bottom::Terminal, w, cx);
                                 }
@@ -366,16 +402,12 @@ impl Workbench {
     }
 
     pub(super) fn sync_terminal_selection(&self) {
-        if !self.terminals.panes.keys().any(|id| id.host().is_some()) {
+        if self.terminals.moving_to_panel
+            || !self.terminals.panes.keys().any(|id| id.host().is_some())
+        {
             return;
         }
-        let visible = self.bottom_visible && self.bottom == Bottom::Terminal;
-        let id = self
-            .terminals
-            .layout
-            .selected
-            .filter(|_| visible)
-            .and_then(Id::host);
+        let id = self.selected_terminal_id().and_then(Id::host);
         self.send(json!({"type":"terminal","op":"select","id":id}));
     }
 
@@ -408,6 +440,18 @@ impl Workbench {
             // A focused editor or an outstanding draw may retain the Entity.
             // Stop the process now rather than waiting for the final reference.
             pane.terminal.update(cx, |term, cx| term.stop_task(cx));
+        }
+        if let Some(ix) = self.editor_index_for_terminal(id) {
+            // The host already disposed this instance. Removing the editor
+            // must not send a second close or focus an unrelated editor.
+            let keep = window
+                .focused(cx)
+                .filter(|_| !pane.terminal.read(cx).owns_focus(window, cx));
+            self.remove(ix, window, cx);
+            if let Some(handle) = keep {
+                window.focus(&handle, cx);
+            }
+            return;
         }
         let selected = self.terminals.layout.selected == Some(id);
         self.terminals.layout.remove(id);
@@ -503,24 +547,33 @@ impl Workbench {
                     .first()
                     .copied()
                     .unwrap_or(0);
+                let _focus = self.track_terminal_focus(key, &terminal, window, cx);
                 self.terminals.panes.insert(
                     key,
                     Pane {
+                        _focus,
+                        panel_only: config.task,
                         name: config.name,
                         terminal,
                         folder: self.workspace.project.folders[folder].path.clone(),
                         fixes: None,
                     },
                 );
-                self.terminals
-                    .layout
-                    .open(key, config.parent_id.map(Id::Extension));
+                let parent = config.parent_id.map(Id::Extension);
+                let parent_editor = parent.and_then(|id| self.editor_index_for_terminal(id));
+                if !config.task && (config.editor.is_some() || parent_editor.is_some()) {
+                    let mut placement = config.editor.unwrap_or_else(|| host::Placement {
+                        column: Some(-2),
+                        ..Default::default()
+                    });
+                    placement.preview = Some(false);
+                    self.open_terminal_editor(key, placement, window, cx);
+                } else {
+                    self.terminals.layout.open(key, parent);
+                }
             }
             Action::Find { command } => {
-                if self.bottom_visible
-                    && self.bottom == Bottom::Terminal
-                    && self.terminals.layout.selected == Some(key)
-                {
+                if self.selected_terminal_id() == Some(key) {
                     self.terminal_find_command(&command, window, cx);
                 }
             }
@@ -530,9 +583,7 @@ impl Workbench {
                 }
             }
             Action::TriggerSuggest => {
-                if self.bottom_visible
-                    && self.bottom == Bottom::Terminal
-                    && self.terminals.layout.selected == Some(key)
+                if self.selected_terminal_id() == Some(key)
                     && let Some(Pane { terminal, .. }) = pane
                 {
                     terminal.update(cx, |term, cx| term.trigger_suggest(window, cx));
@@ -553,16 +604,18 @@ impl Workbench {
             Action::QuickFixInput { session, text, run } => {
                 // A newer prompt, terminal input or pane switch can race a
                 // picker reply on the host pipe. Never retarget the action.
-                if self.bottom_visible
-                    && self.bottom == Bottom::Terminal
-                    && self.terminal_fixes() == Some((id, session))
+                if self.terminal_fixes() == Some((id, session))
                     && let Some(input) = quick_fix_input(text, run)
                     && let Some(pane) = self.terminals.panes.get_mut(&key)
                 {
                     pane.fixes = None;
                     pane.terminal
                         .update(cx, |term, cx| term.send_text(input, cx));
-                    self.show_bottom(Bottom::Terminal, window, cx);
+                    if self.editor_index_for_terminal(key).is_some() {
+                        self.focus_editor(window, cx);
+                    } else {
+                        self.show_bottom(Bottom::Terminal, window, cx);
+                    }
                 }
             }
             Action::LinkProvider { enabled } => {
@@ -590,6 +643,9 @@ impl Workbench {
                     terminal.update(cx, |term, cx| term.send_text(text, cx));
                 }
             }
+            Action::Show { preserve_focus } if self.editor_index_for_terminal(key).is_some() => {
+                self.reveal_terminal_editor(key, preserve_focus, window, cx);
+            }
             Action::Show { preserve_focus } | Action::ShowTasks { preserve_focus } => {
                 let had_focus = self
                     .active_terminal()
@@ -598,6 +654,7 @@ impl Workbench {
                     Bottom::Tasks
                 } else if pane.is_some() {
                     self.terminals.layout.selected = Some(key);
+                    self.terminals.panel_focused = true;
                     Bottom::Terminal
                 } else {
                     return Ok(());
@@ -629,7 +686,14 @@ impl Workbench {
             }
             Action::Title { name } => {
                 if let Some(pane) = self.terminals.panes.get_mut(&key) {
-                    pane.name = name;
+                    pane.name = name.clone();
+                }
+                if let Some(ix) = self.editor_index_for_terminal(key)
+                    && let Tab::Terminal(page) = &mut self.tabs[ix]
+                {
+                    page.title = name;
+                    self.title(window);
+                    cx.notify();
                 }
             }
             Action::StopTask => {

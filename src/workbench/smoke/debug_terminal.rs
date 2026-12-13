@@ -68,6 +68,7 @@ pub(super) async fn exercise(
                         .any(|s| s.contains(&format!("\"processId\":{pid}")))
             });
             if attempt == 2 {
+                view.read_with(cx, |app, _| assert!(!app.may_move_terminal()));
                 draw(cx, "debug-terminal");
                 view.update(cx, |app, cx| {
                     app.active_terminal()

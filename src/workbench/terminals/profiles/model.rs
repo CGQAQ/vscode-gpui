@@ -11,7 +11,7 @@ const OS: &str = "windows";
 #[cfg(not(any(target_os = "macos", windows)))]
 const OS: &str = "linux";
 
-pub(super) fn key(group: &str) -> String {
+pub(in crate::workbench::terminals) fn key(group: &str) -> String {
     format!("terminal.integrated.{group}.{OS}")
 }
 

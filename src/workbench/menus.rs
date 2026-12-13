@@ -438,7 +438,22 @@ impl Workbench {
         }
         if title {
             menu = menu.menu("Show All Commands…", Box::new(Cmd("commands")));
-            if self.diff_uri().is_some() {
+            if matches!(self.tabs.get(self.active), Some(Tab::Terminal(_))) {
+                menu = menu
+                    .menu(
+                        "New Terminal in Editor Area",
+                        Box::new(Cmd(terminals::editor::NEW)),
+                    )
+                    .menu(
+                        "New Terminal to the Side",
+                        Box::new(Cmd(terminals::editor::SIDE)),
+                    )
+                    .menu(
+                        "Move Terminal into Panel",
+                        Box::new(Cmd(terminals::editor::TO_PANEL)),
+                    )
+                    .menu("Kill Terminal", Box::new(Cmd(terminals::editor::KILL)));
+            } else if self.diff_uri().is_some() {
                 menu = menu
                     .menu("Go to Previous Change", Box::new(Cmd("navigate.prev")))
                     .menu("Go to Next Change", Box::new(Cmd("navigate.next")));
@@ -922,7 +937,7 @@ impl Workbench {
         {
             1
         } else if self
-            .active_terminal()
+            .focused_terminal(window, cx)
             .is_some_and(|t| t.focus_handle(cx).is_focused(window))
         {
             2

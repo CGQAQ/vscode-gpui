@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.307.0
+
+Create and move terminal editors with live shell state, tab lifecycle, focus and split handling. Support extension terminal placement, keep local titles private and retain task and debug terminals in the panel.
+
 ## 0.306.0
 
 Support session-specific breakpoints, conditions, hit counts and logpoints for generated debugger sources. Follow adapter updates and remove stale bindings on source unload and session stop.

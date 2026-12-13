@@ -178,6 +178,12 @@ In user settings, configure `terminal.integrated.profiles.osx`, `terminal.integr
 
 Use an absolute executable path, a command on PATH or a list of fallback paths. Arguments are literal strings in an array. Use a string for an environment value or `null` to remove it. Paths support `${userHome}`, `${env:NAME}` and a leading `~/`. Workspace and folder settings cannot choose shell commands or environments. Restricted Mode uses the system shell without these overrides.
 
+## Use a terminal in an editor
+
+Run **Terminal: Create New Terminal in Editor Area** or **Terminal: Create New Terminal in Editor Area to the Side**. To keep a running process, use **Terminal: Move Terminal into Editor Area** from the panel or **Terminal: Move Terminal into Panel** from its tab. The process, scrollback and input stay with the same terminal.
+
+Closing a live terminal editor prompts before stopping the session. **Terminal: Kill the Active Terminal Editor** stops it explicitly. Task and debug terminals stay in the panel. Terminal processes are not restored after restarting the app.
+
 ## Use an extension terminal
 
 After a command finishes in an extension-owned Bash or Zsh session, use the lightbulb or press **Cmd+.** on macOS or **Ctrl+.** on Linux to see [terminal quick fixes](docs/terminal-fixes.md). You can insert a suggestion at the prompt. Running a suggested line or opening an HTTPS link requires confirmation.

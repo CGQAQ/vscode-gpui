@@ -15,6 +15,8 @@ export function targetColumn(position) {
 
 function input({ kind, path, title, viewType, original, modified, uri }) {
   switch (kind) {
+    case 'terminal':
+      return { kind: Input.TerminalEditorInput };
     case 'virtual':
       return { kind: Input.TextInput, uri: URI.parse(uri, true) };
     case 'text':

@@ -285,9 +285,12 @@ impl Workbench {
             .unwrap()
             .path
             .clone();
+        let _focus = self.track_terminal_focus(key, &terminal, w, cx);
         self.terminals.panes.insert(
             key,
             Pane {
+                _focus,
+                panel_only: true,
                 name,
                 folder,
                 terminal,

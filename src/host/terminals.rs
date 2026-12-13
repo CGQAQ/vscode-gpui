@@ -31,6 +31,7 @@ pub struct Launch {
     pub name: String,
     #[serde(rename = "parentId")]
     pub parent_id: Option<u64>,
+    pub editor: Option<super::Placement>,
     pub cwd: PathBuf,
     pub custom: bool,
     #[serde(default)]

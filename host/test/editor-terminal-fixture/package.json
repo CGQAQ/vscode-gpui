@@ -1,0 +1,16 @@
+{
+  "publisher": "fixture",
+  "name": "editor-terminal",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "editorPty.open", "title": "Open fixture editor PTY" },
+      { "command": "editorPty.inspect", "title": "Inspect fixture editor PTY" },
+      { "command": "editorPty.show", "title": "Show fixture editor PTY" },
+      { "command": "editorPty.hide", "title": "Hide fixture editor PTY" },
+      { "command": "editorPty.dispose", "title": "Dispose fixture editor PTY" }
+    ]
+  }
+}

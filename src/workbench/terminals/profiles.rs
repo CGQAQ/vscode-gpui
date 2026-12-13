@@ -2,7 +2,8 @@
 //! still goes through its Code OSS activation and registration lifecycle.
 use super::*;
 use anyhow::{Context as _, Result, ensure};
-use model::{Catalog, Selection, key};
+pub(super) use model::key;
+use model::{Catalog, Selection};
 use portable_pty::CommandBuilder;
 
 mod model;
@@ -220,9 +221,11 @@ impl Menu {
                 self.current = None;
                 app.pick(Picker::TerminalProfile(Box::new(self)), w, cx);
             }
-            Target::Open(choice) => app.launch_shell(0, None, Some(choice), w, cx)?,
+            Target::Open(choice) => {
+                app.launch_shell(0, Destination::Panel(None), Some(choice), w, cx)?
+            }
             Target::Folder(folder, choice) => {
-                app.launch_shell(folder, None, Some(choice), w, cx)?
+                app.launch_shell(folder, Destination::Panel(None), Some(choice), w, cx)?
             }
         }
         Ok(())
@@ -272,7 +275,7 @@ impl Workbench {
     pub(super) fn launch_shell(
         &mut self,
         index: usize,
-        parent: Option<Id>,
+        destination: Destination,
         choice: Option<Selection>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -315,18 +318,35 @@ impl Workbench {
             },
         )
         .detach();
+        let _focus = self.track_terminal_focus(id, &terminal, window, cx);
         self.terminals.panes.insert(
             id,
             Pane {
+                _focus,
+                panel_only: false,
                 name,
                 terminal,
                 folder: folder.path,
                 fixes: None,
             },
         );
-        self.terminals.layout.open(id, parent);
-        self.terminals.layout.selected = Some(id);
-        self.show_bottom(Bottom::Terminal, window, cx);
+        match destination {
+            Destination::Panel(parent) => {
+                self.terminals.layout.open(id, parent);
+                self.terminals.layout.selected = Some(id);
+                self.show_bottom(Bottom::Terminal, window, cx);
+            }
+            Destination::Editor(column) => self.open_terminal_editor(
+                id,
+                host::Placement {
+                    column,
+                    preview: Some(false),
+                    ..Default::default()
+                },
+                window,
+                cx,
+            ),
+        }
         Ok(())
     }
 }

@@ -172,6 +172,8 @@ pub(super) struct Keys {
     debug_state: Option<&'static str>,
     step_back: bool,
     debug_console: bool,
+    terminal_editor: bool,
+    terminal_editor_focus: bool,
 }
 
 impl Keys {
@@ -227,6 +229,8 @@ impl Keys {
             },
             step_back: wb.debug.supports_step_back,
             debug_console: wb.console_focused(window, cx),
+            terminal_editor: matches!(tab, Some(Tab::Terminal(_))),
+            terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
         }
     }
 
@@ -236,6 +240,8 @@ impl Keys {
             "inputFocus" | "textInputFocus" => self.focus <= 1 || self.debug_console,
             "searchInputBoxFocus" => self.focus == 1,
             "terminalFocus" => self.focus == 2,
+            "terminalEditorActive" => self.terminal_editor,
+            "terminalEditorFocus" => self.focus == 2 && self.terminal_editor_focus,
             "editorHasSelection" => self.selection,
             "editorHasMultipleSelections" => self.multiple,
             "editorIsOpen" => self.scheme.is_some() || self.diff,
@@ -440,6 +446,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.terminal.new" => "terminalNew",
         "workbench.action.terminal.newWithProfile" => "terminalProfile",
         terminals::profiles::SELECT => terminals::profiles::SELECT,
+        "workbench.action.createTerminalEditorSameGroup" => terminals::editor::NEW,
+        "workbench.action.terminal.killViewOrEditor" => "workbench.action.terminal.kill",
         "workbench.action.terminal.toggleTerminal" => "terminal",
         "workbench.action.toggleSidebarVisibility" => "sidebar",
         "editor.action.smartSelect.expand" | "editor.action.smartSelect.grow" => "expandSelection",
@@ -755,6 +763,23 @@ mod tests {
             b.blocked(&ctx, |keys| keys == parse_strokes("cmd-b", MAC).unwrap()),
             None
         );
+    }
+
+    #[test]
+    fn terminal_shortcuts_distinguish_panel_focus_from_an_active_editor() {
+        let mut ctx = Keys {
+            focus: 2,
+            terminal_editor: true,
+            ..Default::default()
+        };
+        assert_eq!(ctx.get("terminalFocus"), Some("true"));
+        assert_eq!(ctx.get("terminalEditorActive"), Some("true"));
+        assert_eq!(ctx.get("terminalEditorFocus"), Some("false"));
+        ctx.terminal_editor_focus = true;
+        assert_eq!(ctx.get("terminalEditorFocus"), Some("true"));
+        ctx.focus = 1;
+        assert_eq!(ctx.get("terminalEditorFocus"), Some("false"));
+        assert_eq!(ctx.get("terminalEditorActive"), Some("true"));
     }
 
     #[test]

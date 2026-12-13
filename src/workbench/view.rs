@@ -1218,6 +1218,12 @@ impl Workbench {
                 colors.added,
             )
             .into_any_element(),
+            Tab::Terminal(_) => icon(
+                self.product_icons.get("terminal", icons::TERMINAL),
+                16.,
+                colors.text,
+            )
+            .into_any_element(),
             Tab::Browser(_) => {
                 static GLOBE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
                     icons::codicon('\u{eb01}').unwrap_or_else(|| icons::PREVIEW.to_vec())
@@ -1939,6 +1945,7 @@ impl Workbench {
                     .child(div().flex_1().min_h_0().child(editor.view(cx)))
             }
             Tab::Notebook(book) => area.child(book.render(self, width, cx)),
+            Tab::Terminal(page) => area.children(self.editor_terminal(page).cloned()),
             Tab::Browser(page) => {
                 let mut bar = row()
                     .flex_shrink_0()
@@ -2461,7 +2468,7 @@ impl Workbench {
             })
             .when(self.bottom == Bottom::Terminal, |s| {
                 s.child(self.terminal_tabs(cx))
-                    .when(self.terminal_fixes().is_some(), |s| {
+                    .when(self.panel_has_fixes(), |s| {
                         s.child(tool(
                             "workbench.action.terminal.showQuickFixes",
                             self.product_icons.get("lightbulb", icons::lightbulb()),
@@ -2481,8 +2488,20 @@ impl Workbench {
                         "Create New Terminal (With Profile)",
                         cx,
                     ))
+                    .when(self.may_move_terminal(), |s| {
+                        static UP: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+                            icons::codicon('\u{eaa1}')
+                                .unwrap_or_else(|| icons::LAYOUT_PANEL.to_vec())
+                        });
+                        s.child(tool(
+                            terminals::editor::TO_EDITOR,
+                            self.product_icons.get("arrow-up", &UP),
+                            "Move Terminal into Editor Area",
+                            cx,
+                        ))
+                    })
                     .child(tool(
-                        "workbench.action.terminal.split",
+                        "terminalSplitPanel",
                         self.product_icons.get("split-horizontal", icons::SPLIT),
                         "Split Terminal",
                         cx,

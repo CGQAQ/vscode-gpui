@@ -1,5 +1,6 @@
 import { completeCustomTerminal, createTaskTerminals } from './tasks/terminals.mjs';
-import { TerminalExitReason as Reason } from 'vs/platform/terminal/common/terminal.js';
+import { targetColumn } from './tabs.mjs';
+import { TerminalExitReason as Reason, TerminalLocation } from 'vs/platform/terminal/common/terminal.js';
 import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
 import { basename, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -192,7 +193,11 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       send({ type: 'message', level: 'warn', text: 'Terminal shell integration unavailable: ' + error.message });
     }
     term.opened = true;
-    emit(term, 'open', { name, parentId, integration: term.integration?.launch, quickFixes: !!(term.integration && fixes.capture), custom: term.custom, cwd, shell: config.shellPath, linkProvider,
+    const location = config.location;
+    const editor = !config.hideFromUser && (location === TerminalLocation.Editor || Number.isSafeInteger(location?.viewColumn))
+      ? { column: targetColumn(location?.viewColumn), preserveFocus: !!location?.preserveFocus }
+      : undefined;
+    emit(term, 'open', { name, parentId, editor, integration: term.integration?.launch, quickFixes: !!(term.integration && fixes.capture), custom: term.custom, cwd, shell: config.shellPath, linkProvider,
       completions: completions.options(term),
       dataEvents: !term.custom && !term.integration && listeners.data ? true : undefined,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],

@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.306.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.307.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Move a live terminal between editor and panel without restarting its process.
+**Next up** · Review four paths from the command line, edit the result and check cancellation and exit status.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.306.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.307.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Editor terminals** — Move a live terminal between editor and panel without restarting its process.
-2. **CLI merge** — Review four paths from the command line, edit the result and check cancellation and exit status.
-3. **Test filtering** — Filter coverage by an individual test and check the editor when the selection changes.
+1. **CLI merge** — Review four paths from the command line, edit the result and check cancellation and exit status.
+2. **Test filtering** — Filter coverage by an individual test and check the editor when the selection changes.
+3. **Side bar layout** — Move extension views between side bars, restore their positions and reset the layout.
 
 ## Recent milestones
 
+- [x] **0.307** · [Move a live terminal](README.md#use-a-terminal-in-an-editor) between the editor and panel, open a shell beside the current group and preserve input and scrollback.
 - [x] **0.306** · [Break in generated code](README.md#break-in-generated-code) from the active debug session. Retain conditions and logpoints across tab closes, follow adapter relocations and remove bindings on unload or stop.
 - [x] **0.305** · [Review folder-open tasks](docs/tasks.md#review-folder-open-tasks) in trusted workspaces. Skip or suppress the prompts and discard approvals when the task configuration changes.
 - [x] **0.304** · [Configure tasks](docs/tasks.md#configure-tasks) for a folder or saved workspace, jump to an existing definition and choose a default build or test task without running it.
@@ -147,7 +148,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Debugging and testing](host/src/debug) | Coverage filtering by test. Check debugger launches and session cleanup on Windows. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
 | [Settings](src/workbench/settings.rs) | Combined language overrides and complex schemas still use JSON. Check settings and shortcut review on Windows. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
 | [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
-| [Tasks and terminals](docs/tasks.md) | Move terminals between the editor and panel. Verify task termination on Windows. | Verify the selected folder, environment and shell. A declined task must never start. |
+| [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
 | [Launch and recovery](src/main.rs) | CLI merge, window routing and broader history across renames and bulk edits. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
@@ -155,11 +156,11 @@ For each native area, check keyboard-only operation and accessible labels. Test 
 
 ### Latest verification
 
-**0.293.0 on macOS arm64** passed 55 integrated desktop checks, 522 offline Rust tests and 1,279 extension host tests. Two Windows tests were skipped. Focused desktop checks covered [Sticky Scroll](src/workbench/smoke/sticky.rs), [Explorer transfers](src/workbench/smoke/explorer_selection.rs), [the minimap](src/workbench/smoke/minimap.rs) and [Git actions](src/workbench/smoke/git_actions.rs). Git tests used isolated local repositories. SSH and HTTPS interoperability remain open.
+**0.307.0 on macOS arm64** passed 55 integrated desktop checks, 33 focused desktop scenarios, 600 Rust tests including two live Open VSX checks and 1,312 extension host tests. The ad hoc signed app passed signature verification, 13 command-line checks and [bundled runtime tests](scripts/smoke-package.mjs). The standalone native webview and pinned extension samples also passed.
 
-**0.289.0 on macOS arm64** passed 55 integrated desktop checks, 499 Rust tests including two live Open VSX tests, and 1,275 extension host tests. Two Windows tests for WebView2 and task termination were skipped. The ad hoc signed macOS app passed signature verification, 11 command-line checks and [bundled runtime tests](scripts/smoke-package.mjs). The standalone webview and pinned extension samples also passed.
+The focused checks include [editor terminals](src/workbench/terminals/editor/probe.rs), [debugger terminal approval](src/workbench/smoke/debug_terminal.rs), generated-source breakpoints, [task configuration](src/workbench/smoke/task_config.rs), [folder-open task approval](src/workbench/smoke/folder_tasks.rs), [Git merge review](src/workbench/smoke/git_merge.rs) and [test coverage](src/workbench/smoke/coverage.rs).
 
-Twelve [focused desktop checks](README.md) covered [saved searches](src/workbench/smoke/saved_search.rs), [Search Editors](src/workbench/smoke/search_editor.rs), [grouped Problems](src/workbench/smoke/problems.rs), [local history](src/workbench/smoke/history.rs), [browser tabs](src/workbench/smoke/browsers.rs), [ports](src/workbench/smoke/ports.rs), managed connections, MCP, standard and enterprise device sign-in, proxy approval and speech. Browser and port checks used local services. Sign-in checks used simulated providers, and speech checks used no audio devices. Kerberos tests used simulated challenges and a test broker. Live accounts and Windows desktop behavior remain unverified.
+Two Windows tests for WebView2 and task termination were skipped. Git checks used isolated local repositories. Browser and port checks used local services. Sign-in and Kerberos checks used simulated providers or challenges. Speech checks used no audio devices. Live accounts, SSH and HTTPS Git transfers and Windows desktop behavior remain unverified.
 
 ## Scope
 

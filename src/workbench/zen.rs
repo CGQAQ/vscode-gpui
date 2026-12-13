@@ -188,7 +188,7 @@ impl Workbench {
             || event.is_held
             || w.default_prevented()
             || self
-                .active_terminal()
+                .focused_terminal(w, cx)
                 .is_some_and(|t| t.focus_handle(cx).is_focused(w))
         {
             return false;

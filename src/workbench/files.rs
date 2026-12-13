@@ -23,6 +23,12 @@ impl Workbench {
         }
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Tab::Terminal(page)) = self.tabs.get(self.active)
+            && let Some(terminal) = self.editor_terminal(page)
+        {
+            window.focus(&terminal.focus_handle(cx), cx);
+            return;
+        }
         if let Some(Tab::Settings(page)) = self.tabs.get(self.active) {
             window.focus(&page.focus_target(cx), cx);
             return;
@@ -90,6 +96,10 @@ impl Workbench {
         }
         self.title(window);
         self.focus_editor(window, cx);
+        if matches!(self.tabs.get(self.active), Some(Tab::Terminal(_))) {
+            self.terminals.panel_focused = false;
+        }
+        self.sync_terminal_selection();
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
             && let Some(path) = &doc.path
         {
@@ -884,6 +894,11 @@ impl Workbench {
             self.remove(ix, window, cx);
             return;
         }
+        if let Tab::Terminal(page) = tab
+            && self.confirm_terminal_close(page, window, cx)
+        {
+            return;
+        }
         if let Tab::Search(page) = tab
             && page.dirty
         {
@@ -958,6 +973,9 @@ impl Workbench {
             self.git_merges.remove(&doc.editor.entity_id().as_u64());
         }
         tab.release_preview_images(window, cx);
+        if let Tab::Terminal(page) = &tab {
+            self.discard_terminal_editor(page);
+        }
         if let Some(view) = tab.pane() {
             self.send(json!({"type":"dispose","id":view.id}));
         }

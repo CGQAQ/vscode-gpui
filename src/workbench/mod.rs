@@ -769,6 +769,31 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        terminals::editor::NEW,
+        "Terminal: Create New Terminal in Editor Area",
+        "",
+    ),
+    (
+        terminals::editor::SIDE,
+        "Terminal: Create New Terminal in Editor Area to the Side",
+        "",
+    ),
+    (
+        terminals::editor::TO_EDITOR,
+        "Terminal: Move Terminal into Editor Area",
+        "",
+    ),
+    (
+        terminals::editor::TO_PANEL,
+        "Terminal: Move Terminal into Panel",
+        "",
+    ),
+    (
+        terminals::editor::KILL,
+        "Terminal: Kill the Active Terminal Editor",
+        "",
+    ),
+    (
         terminals::profiles::SELECT,
         "Terminal: Select Default Profile",
         "",
@@ -1550,6 +1575,7 @@ struct WebPane {
     html: String,
 }
 enum Tab {
+    Terminal(terminals::editor::Page),
     Browser(Box<browsers::Page>),
     Search(Box<search_editor::Editor>),
     Doc(Box<Document>),
@@ -1578,6 +1604,7 @@ impl Tab {
             Self::Diff(..)
             | Self::Linked(_)
             | Self::Virtual(_)
+            | Self::Terminal(_)
             | Self::Browser(_)
             | Self::Search(_)
             | Self::Web(_)
@@ -1598,6 +1625,7 @@ impl Tab {
             Self::Shortcuts(_) => "Keyboard Shortcuts",
             Self::Search(page) => &page.title,
             Self::Web(view) => &view.title,
+            Self::Terminal(page) => &page.title,
             Self::Browser(page) => &page.title,
             Self::Notebook(book) => &book.title,
             Self::Custom(editor) => &editor.pane.title,
@@ -2045,6 +2073,7 @@ impl Workbench {
                 return self.new_shell(window, cx);
             };
             window.focus(&terminal.focus_handle(cx), cx);
+            self.terminals.panel_focused = true;
         } else if tab == Bottom::Problems {
             self.focus_problems(window, cx);
         } else if tab == Bottom::Debug && self.repl.enabled() {
@@ -2329,11 +2358,14 @@ impl Workbench {
             | "showTasks" | "switchTask" | "stopTasks" | "runningTasks" | "restartTasks" => {
                 self.task_command(cmd.0, window, cx)
             }
+            terminals::editor::NEW => self.new_terminal_editor(None, window, cx),
+            terminals::editor::SIDE => self.new_terminal_editor(Some(-2), window, cx),
             terminals::profiles::SELECT => self.choose_shell_profile(true, window, cx),
             id if id.starts_with("workbench.action.terminal.") => {
                 self.terminal_command(id, window, cx)
             }
             "terminalNew" => self.new_shell(window, cx),
+            "terminalSplitPanel" => self.split_panel_terminal(window, cx),
             "terminalProfile" => self.choose_shell_profile(false, window, cx),
             "terminal" => self.show_bottom(Bottom::Terminal, window, cx),
             "panel" => self.show_bottom(self.bottom, window, cx),
@@ -2419,7 +2451,7 @@ impl Workbench {
             }
             "complete"
                 if self
-                    .active_terminal()
+                    .focused_terminal(window, cx)
                     .is_some_and(|term| term.focus_handle(cx).is_focused(window)) =>
             {
                 self.terminal_command("workbench.action.terminal.triggerSuggest", window, cx)

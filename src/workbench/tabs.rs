@@ -9,6 +9,7 @@ pub(super) enum TabAction {
     Pin(String, bool),
     Keep(String),
     Close(String),
+    MoveTerminalToPanel(String),
     CloseSaved(String),
     Extension(String, String),
 }
@@ -24,6 +25,7 @@ impl Tab {
             Self::Linked(view) => format!("text:{}", view.view_id),
             Self::Custom(editor) => format!("custom:{}", editor.pane.id),
             Self::Web(pane) => format!("web:{}", pane.id),
+            Self::Terminal(page) => page.tab_id(),
             Self::Browser(page) => page.id.clone(),
             Self::Search(page) => format!("search:{}", page.id()),
             Self::Notebook(book) => format!("notebook:{}", book.id),
@@ -33,7 +35,7 @@ impl Tab {
         }
     }
 
-    fn tab_snapshot(&self) -> Value {
+    pub(super) fn tab_snapshot(&self) -> Value {
         let mut item = match self {
             Self::Diff(editor, _) => {
                 json!({"kind":"diff","original":editor.original,"modified":editor.modified,"diffVersion":editor.version})
@@ -44,6 +46,7 @@ impl Tab {
                 json!({"kind":"virtual","uri":doc.uri,"languageId":doc.language,"writable":doc.writable})
             }
             Self::Web(pane) => json!({"kind":"webview","viewType":pane.view_type}),
+            Self::Terminal(_) => json!({"kind":"terminal"}),
             Self::Browser(page) => json!({"kind":"browser","url":page.url}),
             Self::Custom(editor) => {
                 json!({"kind":"custom","path":editor.path,"viewType":editor.pane.view_type})
@@ -57,7 +60,13 @@ impl Tab {
             Self::Extension(_) => json!({"kind":"extension"}),
         };
         item["id"] = self.tab_id().into();
-        item["title"] = self.title().into();
+        // Expose the Code OSS input kind without disclosing private profile
+        // names, paths, commands, terminal identifiers or contents.
+        item["title"] = match self {
+            Self::Terminal(page) if page.private() => "Terminal",
+            _ => self.title(),
+        }
+        .into();
         item["dirty"] = self.dirty().into();
         item
     }
@@ -135,6 +144,12 @@ impl Workbench {
                 Box::new(TabAction::CloseSaved(id.clone())),
             )
             .separator();
+        if matches!(self.tabs[ix], Tab::Terminal(_)) {
+            menu = menu.menu(
+                "Move Terminal into Panel",
+                Box::new(TabAction::MoveTerminalToPanel(id.clone())),
+            );
+        }
         if self.groups.is_preview(ix) {
             menu = menu.menu("Keep Open", Box::new(TabAction::Keep(id.clone())));
         }
@@ -155,6 +170,7 @@ impl Workbench {
             TabAction::Pin(id, _)
             | TabAction::Keep(id)
             | TabAction::Close(id)
+            | TabAction::MoveTerminalToPanel(id)
             | TabAction::Extension(id, _)
             | TabAction::CloseSaved(id) => id,
         };
@@ -170,6 +186,7 @@ impl Workbench {
                 }
             }
             TabAction::Close(_) => self.close(ix, w, cx),
+            TabAction::MoveTerminalToPanel(_) => self.terminal_to_panel(ix, w, cx),
             TabAction::Keep(_) => self.keep_open(ix, cx),
             TabAction::Pin(_, pinned) => self.pin_tab(ix, *pinned, cx),
             TabAction::CloseSaved(_) => self.close_saved(ix, w, cx),
@@ -217,6 +234,7 @@ impl Workbench {
             .iter()
             .skip(self.groups.pinned_count(group))
             .map(|&i| &self.tabs[i])
+            .filter(|tab| !matches!(tab, Tab::Terminal(_)))
             .filter(|tab| !tab.dirty() && !matches!(tab, Tab::Notebook(book) if book.saving()))
             .map(Tab::tab_id)
             .collect::<Vec<_>>();
@@ -323,6 +341,11 @@ impl Workbench {
                     }
                     if let Tab::Search(page) = tab {
                         return page.focus.is_focused(w) || page.search.focused(w, cx);
+                    }
+                    if let Tab::Terminal(page) = tab {
+                        return self
+                            .editor_terminal(page)
+                            .is_some_and(|term| term.read(cx).owns_focus(w, cx));
                     }
                     if let Tab::Browser(page) = tab {
                         return page.browser.focus_handle(cx).is_focused(w)
@@ -514,7 +537,8 @@ impl Workbench {
                 return false;
             };
             let tab = &self.tabs[ix];
-            if matches!(tab, Tab::Virtual(doc) if doc.saving())
+            if matches!(tab, Tab::Terminal(page) if self.terminal_running(page,cx))
+                || matches!(tab, Tab::Virtual(doc) if doc.saving())
                 || matches!(tab, Tab::Notebook(book) if book.saving())
             {
                 return false;

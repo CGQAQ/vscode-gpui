@@ -216,6 +216,10 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_EDITOR_TERMINAL_PROBE").is_some() {
+        let launch = terminals::editor::probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_PROFILES_PROBE").is_some() {
         let launch = terminals::profiles::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1450,6 +1454,11 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_EDITOR_TERMINAL_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.editor-terminal"));
+        terminals::editor::probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_PROFILES_PROBE").is_some() {
         terminals::profiles::probe::exercise(&view, cx, draw, key).await;
         return;
@@ -8111,7 +8120,10 @@ async fn exercise(
         view.downgrade()
             .update_in(cx, |app, w, cx| {
                 app.command(&Cmd("terminalNew"), w, cx);
-                assert!(matches!(app.picker, Some(Picker::TerminalFolder(None))));
+                assert!(matches!(
+                    app.picker,
+                    Some(Picker::TerminalFolder(terminals::Destination::Panel(None)))
+                ));
                 assert_eq!(app.choices[0].index, 1);
                 app.dismiss(w, cx);
             })
