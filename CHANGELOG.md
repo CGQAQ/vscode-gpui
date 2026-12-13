@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.260.0
+
+Resolve extension HTTP and WebSocket proxies from user settings or the environment. Respect bypass rules, load system certificate authorities and convert wildcard listener URLs to loopback addresses without launching a browser.
+
 ## 0.259.0
 
 Review and transfer selected user settings and extension preferences through local .code-profile files or extension-provided readers and writers. Respect per-version sync keys, preview changes, reject stale destinations and refresh running extensions after import.

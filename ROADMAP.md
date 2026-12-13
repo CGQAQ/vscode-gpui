@@ -1,27 +1,29 @@
 # Code GPUI roadmap
 
-**Current release** [0.259.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.260.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Verify how extension requests use configured proxies, trusted certificates and external links.
+**Next up** · Request canonical URIs and compare workspace folder identities through extension providers.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered in scope | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 389/473 (82.2%) | 84 | 3 |
+| Workbench | 389/473 (82.2%) | 84 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.259.0**, integration tests called **351/473 workbench methods** and 285/428 extension-host methods. That leaves 84 missing handlers and 38 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+At **0.260.0**, integration tests called **356/473 workbench methods** and 285/428 extension-host methods. That leaves 84 missing handlers and 33 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
 **Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS and Windows. Keep untested behavior open even when registration reaches 100%.
 
 ## Recent milestones
+
+- [x] **0.260** · Resolve local extension proxies and bypass rules, load system certificates and translate wildcard web addresses to loopback.
 
 - [x] **0.259** · [Review and transfer selected preferences](README.md#transfer-profile-preferences) through a local profile file or an extension provider.
 - [x] **0.258** · Add, remove, rename and reorder workspace roots in place with trust review, recovery handoff and live extension events.
@@ -52,9 +54,9 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Network behavior** — Review proxy resolution, certificate loading and external URI translation. Exercise configured proxies, direct connections, cancellation and failed requests.
-2. **Workspace identity** — Request canonical URIs and compare folder identities through extension providers. Check cancellation and provider removal.
-3. **Power events** — Report battery, idle and thermal state to extensions. Release temporary sleep blockers when their owner exits.
+1. **Workspace identity** — Request canonical URIs and compare folder identities through extension providers. Check cancellation and provider removal.
+2. **Power events** — Report battery, idle and thermal state to extensions. Release temporary sleep blockers when their owner exits.
+3. **Runtime checks** — Verify debug session names, terminal visibility, provider cleanup, test profile selection and updates.
 
 ## Remaining protocol work
 
@@ -62,9 +64,9 @@ The next milestones above are part of this backlog. The [method list](host/proto
 
 - [ ] **Documents and UI** — Editor insets, embedded browser tabs and downloads.
 - [ ] **Workspace and profiles** — Canonical URIs, edit-session identity, Git repository change events and power events. Broaden profile transfers beyond the current subset of preferences.
-- [ ] **Network and remote development** — Tunnels, port attributes, managed sockets, browser connections, remote hosts and generic network authentication.
+- [ ] **Network and remote development** — Automatic proxy discovery, tunnels, port attributes, managed sockets, browser connections, remote hosts and generic network authentication.
 - [ ] **Third-party providers** — Generic authentication prompts, speech, embeddings, search and MCP integrations that can run independently of built-in Chat.
-- [ ] **Behavior checks** — Test currently unreached methods, including debug session renaming, terminal visibility, file watchers, test updates and provider cleanup. Review the handling of proxies, certificates and external URIs.
+- [ ] **Behavior checks** — Test currently unreached methods, including debug session renaming, terminal visibility, file watchers, test updates and provider cleanup.
 
 ## Native workbench checklist
 

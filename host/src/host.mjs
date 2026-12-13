@@ -37,6 +37,7 @@ import { createExtensionRuntime } from './extension-runtime.mjs';
 import { createLocalization } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
 import { workspaceTrust } from './workspace-trust.mjs';
+import { workspaceNetwork } from './network.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { workspaceEncodings } from './workspace-encodings.mjs';
 import { createDocuments, filePath } from './documents.mjs';
@@ -523,8 +524,7 @@ const services = {
     ...workspaceEncodings({ init, docs, configuration }),
     ...workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report }),
     ...trust.service,
-    $resolveProxy: () => undefined,
-    $loadCertificates: () => [],
+    ...workspaceNetwork(configuration),
   },
   MainThreadExtensionService: runtime.service,
   MainThreadConsole: { $logExtensionHostMessage: event => { log(event.arguments); } },

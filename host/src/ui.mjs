@@ -1,3 +1,4 @@
+import { asExternalUri } from './uri-openers.mjs';
 import { createQuickInput } from './quick-input.mjs';
 import { createOutput } from './output.mjs';
 import { createNativeUI } from './ui-native.mjs';
@@ -148,7 +149,7 @@ export function createUI({ ext, request, send, flushOutput, log, workspace, exte
       ...panels.services, ...native.services,
       MainThreadWindow: {
         $getInitialState: () => ({ ...state }),
-        $asExternalUri: uri => uri,
+        $asExternalUri: asExternalUri,
         $openUri: openExternal,
       },
       MainThreadUrls: {

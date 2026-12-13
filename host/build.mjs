@@ -83,7 +83,24 @@ await build({
         if (![chat, interactive].every(name => source.split(name).length === 2)) {
           throw new Error('Review Code - OSS Chat API namespaces');
         }
-        return { loader: 'ts', contents: source.replace(chat, '').replace(interactive, '') };
+        // A local host resolves all valid web URLs directly. Preserve a
+        // rejection instead of handing a malformed URL back to the caller.
+        const fallback = /if \(matchesScheme\(uri, Schemas.http\) \|\| matchesScheme\(uri, Schemas.https\)\) \{\s*return uri;\s*\}/;
+        if (!fallback.test(source)) throw new Error('Review Code - OSS asExternalUri fallback');
+        return { loader: 'ts', contents: source.replace(chat, '').replace(interactive, '').replace(fallback, '') };
+      });
+      // The upstream proxy agent's debug output can include credentials,
+      // request URLs and headers. Scope the silent logger to this adapter.
+      context.onLoad({ filter: /[\\/]api[\\/]node[\\/]proxyResolver\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const start = 'const isRemote = initData.remote.isRemote;';
+        const electronFetch = "configProvider.getConfiguration('http').get<boolean>('electronFetch', useElectronFetchDefault)";
+        if (source.split(start).length !== 2 || source.split(electronFetch).length !== 3) {
+          throw new Error('Review Code - OSS network adapter');
+        }
+        // A synced setting cannot enable Electron's transport in Node.
+        return { loader: 'ts', contents: "import { NullLogService } from 'vs/platform/log/common/log.js';\n" +
+          source.replace(start, 'extHostLogService = new NullLogService();\n' + start).replaceAll(electronFetch, 'false') };
       });
       // WorkspaceFolder objects are shared with optimistic edits. On denial
       // restore retained references as well as clearing the speculative list.

@@ -7,11 +7,28 @@ import { testUrlMatchesGlob } from 'vs/platform/url/common/urlGlob.js';
 function webLink(resource, original) {
   const uri = URI.revive(resource);
   if (!['https', 'http'].includes(uri?.scheme) || !uri.authority ||
-      /[@\\/\s\x00-\x1f]/.test(uri.authority)) return;
-  const url = original && URI.parse(original, true).toString() === uri.toString() ? original : encodeURI(uri.toString(true));
+      /[@\\/?#\s\x00-\x1f]/.test(uri.authority)) return;
+  // encodeURI also escapes IPv6 host brackets. Preserve the authority.
+  const address = uri.toString(true);
+  const start = uri.scheme.length + 3 + uri.authority.length;
+  const url = original && URI.parse(original, true).toString() === uri.toString()
+    ? original : address.slice(0, start) + encodeURI(address.slice(start));
   const parsed = URL.parse(url);
   if (!parsed || parsed.protocol !== uri.scheme + ':' || parsed.username || parsed.password) return;
-  return { uri, url };
+  return { uri, url, hostname: parsed.hostname };
+}
+
+// Local hosts can expose web URLs directly. A wildcard listener is a
+// bind address, so return a loopback address usable by a browser instead.
+// No remote tunnel or OS callback handler exists for files/custom schemes.
+export function asExternalUri(resource) {
+  const link = webLink(resource);
+  if (!link) throw new Error('Cannot resolve this URI for an external application');
+  const { uri, hostname } = link;
+  if (hostname !== '0.0.0.0' && hostname !== '[::]') return uri;
+  const loopback = hostname === '[::]' ? '[::1]' : '127.0.0.1';
+  const port = uri.authority.match(/:\d+$/)?.[0] ?? '';
+  return uri.with({ authority: loopback + port });
 }
 
 function editorTarget(uri, virtual) {

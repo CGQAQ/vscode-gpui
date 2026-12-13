@@ -1,0 +1,8 @@
+{
+  "name": "network-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./index.cjs",
+  "contributes": { "commands": [{ "command": "test.network", "title": "Probe local network behavior" }] }
+}

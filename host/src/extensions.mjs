@@ -11,6 +11,7 @@ import { ExtensionIdentifier, UNDEFINED_PUBLISHER } from 'vs/platform/extensions
 import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.js';
 import { bundleDirectory, hostLanguage, packageMessages } from './localization.mjs';
 import { registerModes } from './modes.mjs';
+import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
 import { createStorage } from './extension-storage.mjs';
 import { workspaceLayout } from './workspace.mjs';
@@ -321,6 +322,7 @@ export async function setup(workspace, roots, report) {
   const global = join(dataDir, 'state', 'global');
   for (const path of [storage, global]) mkdirSync(path, { recursive: true, mode: 0o700 });
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
+  Object.assign(defaults, networkDefaults);
   const settings = createSettings(layout, dataDir, defaults, resourceKeys, report);
   const allExtensions = extensions.map(entry => entry.description);
   const { service: storageService, profile: profileStorage } = createStorage(stateFile, allExtensions);
