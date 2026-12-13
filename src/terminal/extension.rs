@@ -35,6 +35,7 @@ impl Terminal {
             (
                 Session {
                     task: config.task,
+                    stream: OutputStream::Private,
                     master: None,
                     child: None,
                     input,
@@ -66,8 +67,12 @@ impl Terminal {
                     None => command.env_remove(name),
                 }
             }
-            let (session, changed) =
-                Session::spawn(&cwd, size, command, config.task || integration.is_some())?;
+            let stream = if config.task || integration.is_some() {
+                OutputStream::Required
+            } else {
+                OutputStream::Events(Arc::new(AtomicBool::new(config.data_events)))
+            };
+            let (session, changed) = Session::spawn(&cwd, size, command, stream)?;
             (session, Some(changed))
         };
         session.task = config.task;
@@ -79,6 +84,10 @@ impl Terminal {
 
     pub fn pid(&self) -> Option<u32> {
         self.session.child.as_ref()?.process_id()
+    }
+
+    pub fn enable_data_events(&self, enabled: bool) {
+        self.session.stream.subscribe(enabled);
     }
 
     pub fn process_task(&self) -> bool {

@@ -27,6 +27,8 @@ pub struct Launch {
     pub link_provider: bool,
     #[serde(default, rename = "quickFixes")]
     pub quick_fixes: bool,
+    #[serde(default, rename = "dataEvents")]
+    pub data_events: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -64,6 +66,9 @@ pub enum Action {
         run: bool,
     },
     LinkProvider {
+        enabled: bool,
+    },
+    DataEvents {
         enabled: bool,
     },
     Links {

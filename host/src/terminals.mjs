@@ -2,6 +2,7 @@ import { createTaskTerminals } from './tasks/terminals.mjs';
 import { TerminalExitReason as Reason } from 'vs/platform/terminal/common/terminal.js';
 import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
 import { basename, resolve } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { createTerminalFixes } from './terminal-fixes.mjs';
 import { shellIntegration } from './terminal-shell.mjs';
 import { filePath } from './documents.mjs';
@@ -44,6 +45,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
   let sequence = 0;
   let active;
   let linkProvider = false;
+  const listeners = {};
   const emit = (term, op, data = {}) => send({ type: 'terminal', event: { id: term.id, op, ...data } });
 
   const fixes = createTerminalFixes({ api, extensions, activate, execute, request, dispatch, emit, log,
@@ -54,6 +56,25 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
     entries.set(term.id, term);
     if (alias) entries.set(alias, term);
     return term;
+  }
+
+  // Code - OSS checks the proposed APIs and subscribes on the first listener.
+  // Never request data from private workbench terminals or retain a backlog.
+  function setDataEvents(enabled) {
+    if (!!listeners.data === enabled) return;
+    listeners.data = enabled ? (id, text) => api.$acceptTerminalProcessData(id, text) : undefined;
+    for (const [id, term] of entries) {
+      if (id !== term.id || term.custom || term.finished) continue;
+      term.decoder = undefined;
+      // Tasks and integrated shells already require the native output stream.
+      if (term.opened && !term.task && !term.integration) emit(term, 'dataEvents', { enabled });
+    }
+  }
+
+  function finishData(term) {
+    const tail = term.decoder?.end();
+    term.decoder = undefined;
+    if (tail) return listeners.data?.(term.id, tail);
   }
 
   async function select(term) {
@@ -80,6 +101,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
     entries.delete(term.id);
     entries.delete(term.alias);
     try {
+      await finishData(term);
       await term.integration?.close(code);
       if (active === term) await select(undefined);
       if (term.custom && !term.finished && reason !== Reason.Process) await api.$acceptProcessShutdown(term.id, true);
@@ -158,12 +180,13 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
     }
     const parentId = parent?.opened && !parent.closed && !config.hideFromUser ? parent.id : undefined;
     try {
-      term.integration = shellIntegration(term, config, env, ext.ExtHostTerminalShellIntegration, input, fixes);
+      term.integration = shellIntegration(term, config, env, ext.ExtHostTerminalShellIntegration, input, fixes, listeners);
     } catch (error) {
       send({ type: 'message', level: 'warn', text: 'Terminal shell integration unavailable: ' + error.message });
     }
     term.opened = true;
     emit(term, 'open', { name, parentId, integration: term.integration?.launch, quickFixes: !!(term.integration && fixes.capture), custom: term.custom, cwd, shell: config.shellPath, linkProvider,
+      dataEvents: !term.custom && !term.integration && listeners.data ? true : undefined,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],
       env, strict: !!config.strictEnv, message: config.initialText });
     await api.$acceptTerminalOpened(term.id, alias, name, { name });
@@ -264,14 +287,20 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
       if (op === 'select') return select(term);
       if (!term || term.task && !term.desktopTask) return;
       if (term.desktopTask) {
-        if (op === 'exit') return term.finish?.(event.code, term.stopping !== undefined, event.error);
+        if (op === 'exit') {
+          await finishData(term);
+          return term.finish?.(event.code, term.stopping !== undefined, event.error);
+        }
         if (op === 'pid' && !term.finished) await term.processId(event.pid);
-        if (op === 'shellOutput' && typeof event.data === 'string') return term.output?.(event.data);
       }
       if (op === 'shellOutput') {
-        if (term.integration && typeof event.data === 'string') {
-          await term.integration.write(Buffer.from(event.data, 'base64'));
-        }
+        if (term.finished || term.custom || typeof event.data !== 'string') return;
+        if (term.integration) return term.integration.write(Buffer.from(event.data, 'base64'));
+        term.output?.(event.data);
+        if (!listeners.data) return;
+        const decoder = term.decoder ??= new StringDecoder();
+        const text = decoder.write(Buffer.from(event.data, 'base64'));
+        if (text) return listeners.data(term.id, text);
         return;
       }
       if (op === 'shellInput') return term.integration?.inputChanged();
@@ -304,6 +333,15 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
     service: {
       ...fixes.service,
       $registerProcessSupport() {},
+      $startSendingDataEvents() { setDataEvents(true); },
+      $stopSendingDataEvents() { setDataEvents(false); },
+      $startSendingCommandEvents() {
+        listeners.command ??= (id, command) => api.$acceptDidExecuteCommand(id, command);
+      },
+      $stopSendingCommandEvents() {
+        listeners.command = undefined;
+        for (const [id, term] of entries) if (id === term.id) term.integration?.discardCommandOutput();
+      },
       $startLinkProvider() { setLinkProvider(true); },
       $stopLinkProvider() { setLinkProvider(false); },
       $registerProfileProvider(id, owner) { profileProviders.set(id, owner); },
@@ -332,6 +370,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
         if (!term || term.finished) return;
         if (term.task) term.append(text);
         if (!term.task || term.desktopTask) emit(term, 'data', { text });
+        if (text) return listeners.data?.(term.id, text);
       },
       $sendProcessReady: (id, pid) => api.$acceptTerminalProcessId(id, pid > 0 ? pid : undefined),
       $sendProcessProperty(id, property) {

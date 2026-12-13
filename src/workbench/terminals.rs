@@ -527,6 +527,11 @@ impl Workbench {
                     terminal.update(cx, |term, cx| term.enable_links(enabled, cx));
                 }
             }
+            Action::DataEvents { enabled } => {
+                if let Some(Pane { terminal, .. }) = pane {
+                    terminal.read(cx).enable_data_events(enabled);
+                }
+            }
             Action::Links { session, links } => {
                 if let Some(Pane { terminal, .. }) = pane {
                     terminal.update(cx, |term, cx| term.accept_links(session, links, cx));

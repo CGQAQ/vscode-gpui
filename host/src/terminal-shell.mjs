@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setImmediate as immediate } from 'node:timers/promises';
 import { StringDecoder } from 'node:string_decoder';
+import { stripVTControlCharacters } from 'node:util';
 import { TerminalShellExecutionCommandLineConfidence as Confidence } from 'vs/workbench/api/common/extHostTypes.js';
 import bash from 'vs/workbench/contrib/terminal/common/scripts/shellIntegration-bash.sh';
 import zshenv from 'vs/workbench/contrib/terminal/common/scripts/shellIntegration-env.zsh';
@@ -13,7 +14,7 @@ import zlogin from 'vs/workbench/contrib/terminal/common/scripts/shellIntegratio
 
 // Inject the pinned Code - OSS startup scripts only into interactive system
 // shells. Never change arbitrary executables, -c scripts or strict environments.
-export function shellIntegration(term, config, env, api, input, fixes) {
+export function shellIntegration(term, config, env, api, input, fixes, listeners) {
   if (term.custom || config.strictEnv || process.platform === 'win32') return;
   const shell = config.shellPath || process.env.SHELL;
   if (!/^\/(?:usr\/)?bin\/(?:bash|zsh)$/.test(shell)) return;
@@ -43,7 +44,7 @@ export function shellIntegration(term, config, env, api, input, fixes) {
       vars.USER_ZDOTDIR = env.ZDOTDIR || process.env.ZDOTDIR || env.HOME || homedir();
       vars.ZDOTDIR = dir;
     }
-    return { launch: { shell, args, env: vars }, ...monitor(term, nonce, api, input, dispose, fixes) };
+    return { launch: { shell, args, env: vars }, ...monitor(term, nonce, api, input, dispose, fixes, listeners) };
   } catch (error) {
     dispose();
     throw error;
@@ -60,10 +61,19 @@ const decode = value => value.replace(/\\\\|(?:\\x(?:f{14})?[\da-f]{2})+/gi,
 // whole command. Ignore unfinished control strings beyond a bounded prefix.
 function scanner(osc, output) {
   const decoder = new StringDecoder();
-  let pending = '';
+  let pending = '', discarding = false;
   return data => {
     pending += data ? decoder.write(data) : decoder.end();
     while (pending) {
+      // An oversized frame can still carry a signature in a later chunk.
+      // Discard through the terminator without retaining or forwarding it.
+      if (discarding) {
+        const stop = pending.search(/[\x07\x1b]/);
+        if (stop < 0) { pending = ''; return; }
+        discarding = false;
+        pending = pending.slice(stop + Number(pending[stop] === '\x07'));
+        continue;
+      }
       const start = pending.indexOf(prefix);
       if (start < 0) {
         const tail = pending.lastIndexOf('\x1b');
@@ -75,21 +85,33 @@ function scanner(osc, output) {
       output(pending.slice(0, start));
       pending = pending.slice(start);
       const end = pending.slice(prefix.length).search(/[\x07\x1b]/);
-      if (end < 0 && data && pending.length <= 65536) return;
-      if (end < 0 || pending[end + prefix.length] !== '\x07') {
-        output(prefix);
-        pending = pending.slice(prefix.length);
+      if (end < 0) {
+        if (pending.length > 65536) { discarding = true; pending = ''; }
+        return;
+      }
+      if (pending[end + prefix.length] !== '\x07') {
+        pending = pending.slice(end + prefix.length);
         continue;
       }
-      osc(pending.slice(prefix.length, end + prefix.length));
+      if (end + prefix.length <= 65536) osc(pending.slice(prefix.length, end + prefix.length));
       pending = pending.slice(end + prefix.length + 1);
     }
   };
 }
 
-function monitor(term, nonce, api, input, dispose, fixes) {
+// The proposed command event expects plain text, unlike the streaming shell
+// execution API. Omit output rather than keeping an unbounded command buffer.
+const maxOutput = 128 * 1024;
+function plainOutput(text) {
+  if (!text) return;
+  return stripVTControlCharacters(text).replaceAll('\r\n', '\n')
+    .split('\n').map(line => line.split('\r').at(-1).trimEnd()).join('\n') || undefined;
+}
+
+function monitor(term, nonce, api, input, dispose, fixes, listeners) {
   const { id } = term;
   const queue = [];
+  let data = '';
   let cwd, requested, running, command, status, closed = false;
   function next() {
     if (!closed && cwd && !running && requested == null && queue.length) {
@@ -101,12 +123,28 @@ function monitor(term, nonce, api, input, dispose, fixes) {
     if (!running) return;
     const { line, trusted, capture } = running;
     if (!closed) fixes.finished(term, code, capture);
-    running = undefined;
     events.push(['$shellExecutionEnd', line, Confidence.High, trusted, code]);
+    // A command that exits the shell only triggers the normal shell execution
+    // end event. The proposed event requires the signed next prompt.
+    if (!closed && listeners.command) {
+      events.push([listeners.command, { commandLine: line, cwd: running.cwd,
+        exitCode: code, output: plainOutput(running.output) }]);
+    }
+    running = undefined;
   }
   const events = [];
   async function flush() {
-    for (const [method, ...args] of events.splice(0)) {
+    const batch = events.splice(0);
+    if (data) {
+      const text = data;
+      data = '';
+      await listeners.data?.(id, text);
+    }
+    for (const [method, ...args] of batch) {
+      if (typeof method === 'function') {
+        if (method === listeners.command) await method(id, ...args);
+        continue;
+      }
       await api[method](id, ...args);
       // The upstream API resolves $shellExecutionEnd before its data
       // iterators finish. Let those settle before the next start or close.
@@ -115,9 +153,13 @@ function monitor(term, nonce, api, input, dispose, fixes) {
   }
   function output(text) {
     if (!text) return;
+    if (listeners.data) data += text;
     status = command = undefined;
     if (running) {
       running.capture?.write(text);
+      if (running.output !== undefined) {
+        running.output = running.output.length + text.length <= maxOutput ? running.output + text : undefined;
+      }
       events.push(['$shellExecutionData', text]);
     }
   }
@@ -125,6 +167,9 @@ function monitor(term, nonce, api, input, dispose, fixes) {
     // Only accept the E+C and D+Cwd pairs emitted by this shell. OSC strings
     // from process output cannot request execution or select another terminal.
     const signed = value.endsWith(';' + nonce);
+    // The raw listener gets VT sequences, never the shell's authentication
+    // token. Reassemble split OSC frames before removing the signature.
+    if (listeners.data) data += prefix + (signed ? value.slice(0, -nonce.length - 1) : value) + '\x07';
     if (signed && value.startsWith('P;Cwd=')) {
       const path = decode(value.slice(6, -nonce.length - 1));
       if (!isAbsolute(path)) return;
@@ -140,7 +185,7 @@ function monitor(term, nonce, api, input, dispose, fixes) {
       const trusted = requested === line;
       requested = command = undefined;
       fixes.clear(term);
-      running = { line, trusted, capture: fixes.capture?.(line) };
+      running = { line, trusted, cwd, output: listeners.command ? '' : undefined, capture: fixes.capture?.(line) };
       events.push(['$shellExecutionStart', true, line, Confidence.High, trusted, cwd]);
     } else if (/^D;\d{1,3}$/.test(value) && running) {
       // A D marker alone is unauthenticated. Wait for the signed cwd update.
@@ -151,6 +196,9 @@ function monitor(term, nonce, api, input, dispose, fixes) {
   }, output);
 
   return {
+    discardCommandOutput() {
+      if (running) running.output = undefined;
+    },
     inputChanged() {
       if (running) running.capture = undefined;
       fixes.clear(term);

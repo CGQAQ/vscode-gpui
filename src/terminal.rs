@@ -19,7 +19,11 @@ use std::{
     io::{ErrorKind, Read, Write},
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
 };
 use vt100::{Parser, Screen};
@@ -93,8 +97,35 @@ impl Master {
     }
 }
 
+// Only ordinary extension-owned processes have a switchable output stream.
+// Private shells never forward bytes. Tasks and shell integration require the
+// stream even when the last proposed terminal data listener is removed.
+#[derive(Clone)]
+enum OutputStream {
+    Private,
+    Required,
+    Events(Arc<AtomicBool>),
+}
+
+impl OutputStream {
+    fn enabled(&self) -> bool {
+        match self {
+            Self::Private => false,
+            Self::Required => true,
+            Self::Events(flag) => flag.load(Ordering::Relaxed),
+        }
+    }
+
+    fn subscribe(&self, enabled: bool) {
+        if let Self::Events(flag) = self {
+            flag.store(enabled, Ordering::Relaxed);
+        }
+    }
+}
+
 struct Session {
     task: bool,
+    stream: OutputStream,
     master: Option<Master>,
     child: Option<Box<dyn Child + Send + Sync>>,
     input: mpsc::Sender<String>,
@@ -106,14 +137,19 @@ impl Session {
         root: &Path,
         size: PtySize,
     ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
-        Self::spawn(root, size, CommandBuilder::new_default_prog(), false)
+        Self::spawn(
+            root,
+            size,
+            CommandBuilder::new_default_prog(),
+            OutputStream::Private,
+        )
     }
 
     fn spawn(
         root: &Path,
         size: PtySize,
         mut command: CommandBuilder,
-        stream_output: bool,
+        stream: OutputStream,
     ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
         anyhow::ensure!(root.is_dir(), "Terminal working directory is unavailable");
         let pair = native_pty_system().openpty(size)?;
@@ -141,11 +177,12 @@ impl Session {
             writer,
             keys,
             parser.clone(),
-            stream_output,
+            stream.clone(),
         );
         Ok((
             Self {
                 task: false,
+                stream,
                 master: Some(master),
                 child: Some(child),
                 input,
@@ -163,20 +200,21 @@ impl Session {
         mut writer: Box<dyn Write + Send>,
         keys: mpsc::Receiver<String>,
         output: Arc<Mutex<Parser<Replies>>>,
-        stream_output: bool,
+        stream: OutputStream,
     ) -> async_channel::Receiver<Vec<u8>> {
-        let (invalidate, changed) = async_channel::bounded(if stream_output { 32 } else { 1 });
+        let (invalidate, changed) = async_channel::bounded(if stream.enabled() { 32 } else { 1 });
         thread::spawn(move || {
             let mut buf = [0; 8192];
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(len) => {
+                        let forward = stream.enabled();
                         output.lock().unwrap().process(&buf[..len]);
                         // Only opted-in extension PTYs stream bytes. Preserve
                         // boundaries and backpressure off the UI thread, without
                         // copying private terminal output to the extension host.
-                        if stream_output {
+                        if forward {
                             if invalidate.send_blocking(buf[..len].to_vec()).is_err() {
                                 break;
                             }
@@ -338,7 +376,7 @@ impl Terminal {
                 if this
                     .update(cx, |this, cx| {
                         this.refresh_find(false, cx);
-                        if !data.is_empty() {
+                        if !data.is_empty() && this.session.stream.enabled() {
                             cx.emit(TerminalEvent::ShellOutput(data));
                         }
                         cx.notify();
@@ -802,7 +840,8 @@ mod tests {
             command.args(["/d", "/q"]);
             command
         };
-        let (session, changed) = Session::spawn(&path, size, command, false).unwrap();
+        let (session, changed) =
+            Session::spawn(&path, size, command, OutputStream::Private).unwrap();
         #[cfg(windows)]
         session.input.send("cd\rexit\r".to_string()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -858,7 +897,7 @@ mod tests {
             pair.master.take_writer().unwrap(),
             keys,
             parser.clone(),
-            true,
+            OutputStream::Required,
         );
         let deadline = Instant::now() + Duration::from_secs(5);
         while !changed.is_closed() && Instant::now() < deadline {
@@ -875,6 +914,47 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn extension_pty_observes_only_subscribed_output() {
+        use std::os::unix::net::UnixStream;
+
+        let stream = OutputStream::Events(Arc::new(AtomicBool::new(false)));
+        let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+        let (input, keys) = mpsc::channel();
+        let parser = Arc::new(Mutex::new(Parser::new_with_callbacks(
+            24,
+            80,
+            0,
+            Replies(input),
+        )));
+        // Pace the reader explicitly, independent of shell and TTY settings.
+        let (reader, mut child) = UnixStream::pair().unwrap();
+        let changed = Session::pump(
+            pair.slave,
+            Box::new(reader),
+            Box::new(std::io::sink()),
+            keys,
+            parser.clone(),
+            stream.clone(),
+        );
+        for (enabled, byte) in [(false, b'a'), (true, b'b'), (false, b'c')] {
+            stream.subscribe(enabled);
+            child.write_all(&[byte]).unwrap();
+            let data = changed.recv_blocking().unwrap();
+            if enabled {
+                assert_eq!(data, [byte]);
+            } else {
+                assert!(data.is_empty());
+            }
+        }
+        assert_eq!(parser.lock().unwrap().screen().contents(), "abc");
+        OutputStream::Private.subscribe(true);
+        assert!(!OutputStream::Private.enabled());
+        OutputStream::Required.subscribe(false);
+        assert!(OutputStream::Required.enabled());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn extension_pty_delivers_raw_shell_output_before_eof() {
         use std::time::{Duration, Instant};
 
@@ -884,8 +964,13 @@ mod tests {
             "-c",
             r"printf '\033]633;C\007'; printf 'héllo'; printf '\033]633;D;7\007'",
         ]);
-        let (_session, changed) =
-            Session::spawn(root.path(), PtySize::default(), command, true).unwrap();
+        let (_session, changed) = Session::spawn(
+            root.path(),
+            PtySize::default(),
+            command,
+            OutputStream::Required,
+        )
+        .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut bytes = Vec::new();
         while Instant::now() < deadline {

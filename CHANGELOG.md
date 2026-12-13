@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.228.0
+
+Connect terminal data and command subscriptions in both directions. Gate PTY forwarding on active listeners, preserve streaming UTF-8 and keep shell integration signatures out of data events.
+
 ## 0.227.0
 
 Connect both data channel actors in the 1.150.0 protocol. Support proposal-gated link rules, lazy providers, shared watchers, cached presentations and opt-in document change metadata.
