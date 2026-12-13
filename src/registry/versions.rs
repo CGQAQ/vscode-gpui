@@ -1,0 +1,415 @@
+//! Open VSX v2 returns release metadata in pages. Do not trust or retain
+//! the download URLs in the catalogue. Re-resolve the exact chosen artifact.
+use super::*;
+use semver::Version;
+use std::{collections::BTreeMap, sync::OnceLock};
+
+#[derive(Deserialize)]
+pub(super) struct Engines {
+    vscode: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Batch {
+    offset: usize,
+    total_size: usize,
+    extensions: Vec<Candidate>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Candidate {
+    namespace: String,
+    name: String,
+    version: String,
+    target_platform: String,
+    engines: Option<Engines>,
+    #[serde(default)]
+    pre_release: bool,
+    deprecated: Option<bool>,
+    downloadable: Option<bool>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Choice {
+    pub version: Version,
+    pub target: &'static str,
+    pub pre_release: bool,
+}
+
+impl Choice {
+    fn resolve(
+        &self,
+        item: &Listing,
+        fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
+    ) -> Result<Release> {
+        ensure!(
+            self.version.to_string() == item.version,
+            "Selection changed"
+        );
+        let release = resolve_for(item, [self.target], fetch)?;
+        ensure!(
+            release.pre_release == self.pre_release && compatible(release.engines.as_ref()),
+            "The Open VSX release changed or requires a different editor version. Select the version again."
+        );
+        Ok(release)
+    }
+
+    pub fn download(&self, item: &Listing, dir: &Path) -> Result<(installed::Staged, String)> {
+        let release = self.resolve(item, |url| http::bytes(url, METADATA_LIMIT))?;
+        download_release(item, dir, release)
+    }
+}
+
+pub struct Catalog {
+    pub items: Vec<Choice>,
+    // Each target has its own result count. Offset tracks raw server
+    // entries, even when some releases fail compatibility checks.
+    next: Vec<(&'static str, usize)>,
+}
+
+impl Catalog {
+    pub fn new() -> Self {
+        let mut next = vec![(platform(), 0)];
+        if platform() != "universal" {
+            next.push(("universal", 0));
+        }
+        Self {
+            items: Vec::new(),
+            next,
+        }
+    }
+
+    pub fn more(&self) -> bool {
+        !self.next.is_empty()
+    }
+
+    pub fn load(&mut self, id: &str) -> Result<()> {
+        self.load_with(id, |url| http::bytes(url, METADATA_LIMIT))
+    }
+
+    fn load_with(
+        &mut self,
+        id: &str,
+        mut fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
+    ) -> Result<()> {
+        let (publisher, name) = split(id).context("Invalid extension ID")?;
+        let mut items = BTreeMap::new();
+        let mut next = Vec::new();
+        for &(target, offset) in &self.next {
+            let mut url = Url::parse(&format!("{API}/v2/-/query"))?;
+            url.query_pairs_mut()
+                .append_pair("extensionId", id)
+                .append_pair("includeAllVersions", "true")
+                .append_pair("targetPlatform", target)
+                .append_pair("size", "100")
+                .append_pair("offset", &offset.to_string());
+            let Some(bytes) = fetch(url.as_str())? else {
+                continue;
+            };
+            let batch: Batch =
+                serde_json::from_slice(&bytes).context("Invalid Open VSX version list")?;
+            ensure!(batch.offset == offset, "Unexpected Open VSX version page");
+            let end = offset.saturating_add(batch.extensions.len());
+            if end > offset && end < batch.total_size {
+                next.push((target, end));
+            }
+            for entry in batch.extensions {
+                ensure!(
+                    entry.namespace.eq_ignore_ascii_case(publisher)
+                        && entry.name.eq_ignore_ascii_case(name),
+                    "Open VSX returned a different extension"
+                );
+                if entry.target_platform != target
+                    || entry.deprecated == Some(true)
+                    || entry.downloadable == Some(false)
+                    || !is_version(&entry.version)
+                    || !compatible(entry.engines.as_ref())
+                {
+                    continue;
+                }
+                let Ok(version) = Version::parse(&entry.version) else {
+                    continue;
+                };
+                // Prefer the native release whenever the same version exists
+                // on both endpoints, even across different result pages.
+                items.entry(version.clone()).or_insert(Choice {
+                    version,
+                    target,
+                    pre_release: entry.pre_release,
+                });
+            }
+        }
+        for item in self.items.drain(..) {
+            if item.target != "universal" {
+                items.insert(item.version.clone(), item);
+            } else {
+                items.entry(item.version.clone()).or_insert(item);
+            }
+        }
+        self.items = items.into_values().rev().collect();
+        self.next = next;
+        Ok(())
+    }
+}
+
+// Mirror Code - OSS extensionValidator.isEngineValid as called by the
+// extension host (without a product date). These are not npm ranges.
+// The host still validates the actual VSIX manifest before publication.
+fn compatible(engines: Option<&Engines>) -> bool {
+    let Some(engine) = engines.and_then(|e| e.vscode.as_deref()) else {
+        return false;
+    };
+    if engine == "*" {
+        return true;
+    }
+    static HOST: OnceLock<Version> = OnceLock::new();
+    let host = HOST.get_or_init(|| {
+        let pin = include_str!("../../host/code-oss.mjs")
+            .lines()
+            .find_map(|line| line.strip_prefix("export const version = '"))
+            .and_then(|line| line.strip_suffix("';"))
+            .expect("Missing Code - OSS version pin");
+        Version::parse(pin).expect("Invalid Code - OSS version pin")
+    });
+    let requirement = engine.trim();
+    let minimum = requirement.starts_with(">=");
+    let caret = requirement.starts_with('^');
+    let value = requirement
+        .strip_prefix(">=")
+        .or_else(|| requirement.strip_prefix('^'))
+        .unwrap_or(requirement);
+    let version = value.split('-').next().unwrap_or_default();
+    let mut pieces = version.split('.');
+    let mut base = [0u64; 3];
+    let mut exact = [true; 3];
+    for i in 0..3 {
+        match pieces.next() {
+            Some("x") => exact[i] = false,
+            Some(text) if text.bytes().all(|b| b.is_ascii_digit()) => {
+                let Ok(number) = text.parse() else {
+                    return false;
+                };
+                base[i] = number;
+            }
+            _ => return false,
+        }
+    }
+    if pieces.next().is_some() || !exact[0] || (base[0] == 0 && !exact[1]) {
+        return false;
+    }
+    let current = [host.major, host.minor, host.patch];
+    if minimum {
+        return current >= base;
+    }
+    if caret {
+        if base[0] != 0 {
+            exact[1] = false;
+        }
+        exact[2] = false;
+    }
+    if host.major == 1 && base[0] == 0 && !exact[2] {
+        return true;
+    }
+    for i in 0..3 {
+        if current[i] != base[i] {
+            return current[i] > base[i] && !exact[i];
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn entry(version: &str, platform: &str) -> Value {
+        json!({
+            "namespace": "Pub", "name": "Tool", "version": version,
+            "targetPlatform": platform, "engines":{"vscode":"^1.80.0"},
+            "files":{"download":"https://untrusted.invalid/demo","sha256":"hash"}
+        })
+    }
+
+    #[test]
+    #[ignore = "uses the public Open VSX registry"]
+    fn live_open_vsx_versions() -> Result<()> {
+        let id = "llvm-vs-code-extensions.vscode-clangd";
+        let mut catalog = Catalog::new();
+        catalog.load(id)?;
+        ensure!(
+            catalog.items.len() >= 2,
+            "Expected multiple compatible clangd versions"
+        );
+        let choice = &catalog.items[1];
+        let item = Listing {
+            id: id.into(),
+            version: choice.version.to_string(),
+            display_name: String::new(),
+            description: String::new(),
+            downloads: 0,
+        };
+        let dir = tempfile::tempdir()?;
+        let (staged, verification) = choice.download(&item, dir.path())?;
+        assert_eq!(staged.version, item.version);
+        assert!(installed::list(dir.path())?.is_empty());
+        println!(
+            "{id} {} selected from {} versions. {verification}",
+            staged.version,
+            catalog.items.len()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pinned_code_oss_engine_syntax_and_bounds() {
+        for requirement in [
+            "*",
+            ">=1.99.0",
+            "1.x.x",
+            "1.150.x",
+            "1.150.0",
+            "^1.0.0",
+            "^0.9.0",
+            "0.1.x",
+            "^1.150.0-20260101",
+        ] {
+            assert!(
+                compatible(Some(&Engines {
+                    vscode: Some(requirement.into())
+                })),
+                "{requirement}"
+            );
+        }
+        for requirement in [
+            "",
+            "x.x.x",
+            "0.x.x",
+            "^1.151.0",
+            "^1.150.1",
+            "1.100.0",
+            "0.10.0",
+            "2.0.0",
+            ">=1.151.x",
+            "~1.0.0",
+            "^1.0.0 || ^2.0.0",
+        ] {
+            assert!(
+                !compatible(Some(&Engines {
+                    vscode: Some(requirement.into())
+                })),
+                "{requirement}"
+            );
+        }
+        assert!(!compatible(None));
+    }
+
+    #[test]
+    fn versions_page_per_target_and_prefer_native_after_filtering() -> Result<()> {
+        let native = "darwin-arm64";
+        let mut catalog = Catalog {
+            next: vec![(native, 0), ("universal", 0)],
+            items: vec![],
+        };
+        catalog.load_with("pub.tool", |url| {
+            let url = Url::parse(url)?;
+            assert_eq!(url.path(), "/api/v2/-/query");
+            let params = url.query_pairs().collect::<BTreeMap<_,_>>();
+            assert_eq!(params["extensionId"], "pub.tool");
+            assert_eq!(params["includeAllVersions"], "true");
+            assert_eq!(params["offset"], "0");
+            let page = if params["targetPlatform"] == native {
+                let mut future = entry("5.0.0", native);
+                future["engines"]["vscode"] = json!("^2.0.0");
+                let mut disabled = entry("6.0.0", native);
+                disabled["downloadable"] = json!(false);
+                let mut retired = entry("7.0.0", native);
+                retired["deprecated"] = json!(true);
+                let mut beta = entry("2.0.0", native);
+                beta["preRelease"] = json!(true);
+                json!({"totalSize":8,"offset":0,"extensions":[
+                    future, disabled, retired, beta, entry("1.10.0",native),
+                    entry("3.0.0","win32-arm64"),entry("../path",native)
+                ]})
+            } else {
+                json!({"totalSize":3,"offset":0,"extensions":[
+                    entry("1.9.0","universal"),entry("1.10.0","universal"),entry("1.5.0","universal")
+                ]})
+            };
+            Ok(Some(serde_json::to_vec(&page)?))
+        })?;
+        assert_eq!(catalog.next, [(native, 7)]);
+        assert!(catalog.items[0].pre_release);
+        assert_eq!(
+            catalog
+                .items
+                .iter()
+                .map(|c| c.version.to_string())
+                .collect::<Vec<_>>(),
+            ["2.0.0", "1.10.0", "1.9.0", "1.5.0"]
+        );
+        assert_eq!(catalog.items[1].target, native);
+        assert_eq!(catalog.items[2].target, "universal");
+        catalog.load_with("pub.tool", |url| {
+            assert!(url.ends_with("&offset=7"));
+            Ok(Some(serde_json::to_vec(
+                &json!({"totalSize":8,"offset":7,"extensions":[entry("1.9.0", native)]}),
+            )?))
+        })?;
+        assert!(!catalog.more());
+        assert_eq!(catalog.items[2].target, native);
+        assert_eq!(catalog.items.len(), 4);
+        Ok(())
+    }
+
+    #[test]
+    fn no_cross_extension_results_or_repeated_pages() {
+        let mut catalog = Catalog::new();
+        for batch in [
+            json!({"totalSize":1,"offset":0,"extensions":[entry("1.0.0","universal")]}),
+            json!({"totalSize":13,"offset":12,"extensions":[]}),
+        ] {
+            assert!(
+                catalog
+                    .load_with("pub.other", |_| Ok(Some(serde_json::to_vec(&batch)?)))
+                    .is_err()
+            );
+        }
+        assert!(catalog.load_with("bad./escape", |_| panic!()).is_err());
+    }
+
+    #[test]
+    fn exact_choice_is_resolved_again_without_target_or_channel_substitution() -> Result<()> {
+        let choice = Choice {
+            version: Version::parse("1.9.0")?,
+            target: "universal",
+            pre_release: false,
+        };
+        let release = entry("1.9.0", "universal");
+        let item = serde_json::from_value::<Entry>(release.clone())?
+            .listing()
+            .unwrap();
+        choice.resolve(&item, |url| {
+            assert_eq!(url, "https://open-vsx.org/api/Pub/Tool/universal/1.9.0");
+            Ok(Some(serde_json::to_vec(&release)?))
+        })?;
+        for (field, value) in [
+            ("targetPlatform", json!("darwin-arm64")),
+            ("version", json!("1.9.1")),
+            ("preRelease", json!(true)),
+            ("engines", json!({"vscode":"^2.0.0"})),
+        ] {
+            let mut changed = release.clone();
+            changed[field] = value;
+            assert!(
+                choice
+                    .resolve(&item, |_| Ok(Some(serde_json::to_vec(&changed)?)))
+                    .is_err()
+            );
+        }
+        assert!(choice.resolve(&item, |_| Ok(None)).is_err());
+        Ok(())
+    }
+}

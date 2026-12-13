@@ -1,0 +1,182 @@
+use super::*;
+use installed::plan::{VersionTarget, newer};
+use registry::{Listing, versions::Catalog};
+
+struct Versions {
+    target: VersionTarget,
+    catalog: Catalog,
+}
+
+pub(in crate::workbench) struct VersionMenu {
+    pub(in crate::workbench) prompt: String,
+    listing: Listing,
+    local: bool,
+    versions: Option<Versions>,
+    // Closing or replacing this picker drops delivery of outstanding pages.
+    _load: Task<()>,
+}
+
+impl VersionMenu {
+    pub(in crate::workbench) fn loading(&self) -> bool {
+        self.versions.is_none()
+    }
+
+    pub(in crate::workbench) fn more(&self) -> bool {
+        self.versions.as_ref().is_some_and(|v| v.catalog.more())
+    }
+
+    pub(in crate::workbench) fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
+        let Some(versions) = &self.versions else {
+            return;
+        };
+        for (i, choice) in versions.catalog.items.iter().enumerate() {
+            let version = choice.version.to_string();
+            let action = match versions.target.current() {
+                Some(current) if newer(current, &version) => "Downgrade",
+                Some(_) => "Update",
+                None => "Install",
+            };
+            let channel = if choice.pre_release || !choice.version.pre.is_empty() {
+                "Pre-release"
+            } else {
+                "Release"
+            };
+            add(
+                i,
+                &version,
+                &format!("{action} · {channel} · {}", choice.target),
+            );
+        }
+    }
+
+    pub(in crate::workbench) fn choose(
+        self,
+        app: &mut Workbench,
+        index: usize,
+        query: String,
+        w: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) {
+        let Some(versions) = self.versions else {
+            return;
+        };
+        let mut item = self.listing;
+        if !app.previewing(&item.id, self.local)
+            || app.disable_extensions
+            || app.gallery.installing.is_some()
+        {
+            return;
+        }
+        if index == usize::MAX && versions.catalog.more() {
+            app.load_versions(item, self.local, Some(versions), &query, w, cx);
+            return;
+        }
+        let Some(choice) = versions.catalog.items.get(index).cloned() else {
+            return;
+        };
+        item.version = choice.version.to_string();
+        app.install_package(
+            item.id.clone(),
+            Some((versions.target, item.version.clone())),
+            move |dir| choice.download(&item, dir),
+            w,
+            cx,
+        );
+    }
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn extension_versions(
+        &mut self,
+        listing: Listing,
+        local: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disable_extensions
+            || self.gallery.installing.is_some()
+            || !self.previewing(&listing.id, local)
+            || !self.can_restart_host(cx)
+        {
+            return;
+        }
+        self.load_versions(listing, local, None, "", w, cx);
+    }
+
+    fn load_versions(
+        &mut self,
+        listing: Listing,
+        local: bool,
+        previous: Option<Versions>,
+        query: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = listing.id.clone();
+        let project = self.workspace.project.clone();
+        let installed = self.installed_package(&id).cloned();
+        let current = self.local_info(&id).map(|e| e.version.clone());
+        let prefix = format!("Install Another Version of {id}");
+        let prompt = current.as_ref().map_or_else(
+            || prefix.clone(),
+            |version| format!("{prefix} · Installed {version}"),
+        );
+        let fetch = cx.background_spawn(async move {
+            let mut versions = match previous {
+                Some(versions) => versions,
+                None => Versions {
+                    catalog: Catalog::new(),
+                    target: VersionTarget::capture(&project.profile()?, &id, installed.as_deref())?,
+                },
+            };
+            ensure!(
+                current
+                    .as_ref()
+                    .is_none_or(|version| versions.target.current() == Some(version.as_str())),
+                "Installed extension changed. Reopen this workspace."
+            );
+            versions.catalog.load(&id)?;
+            if let Some(old) = versions.target.current() {
+                versions.catalog.items.retain(|choice| {
+                    let version = choice.version.to_string();
+                    newer(old, &version) || newer(&version, old)
+                });
+            }
+            ensure!(
+                !versions.catalog.items.is_empty() || versions.catalog.more(),
+                "No other compatible versions of {id} are available on Open VSX."
+            );
+            Ok::<_, anyhow::Error>(versions)
+        });
+        let load = cx.spawn_in(w, async move |this, cx| {
+            let result = fetch.await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                let Some(Picker::Versions(menu)) = &mut app.picker else {
+                    return;
+                };
+                match result {
+                    Ok(versions) => {
+                        menu.versions = Some(versions);
+                        app.filter(cx);
+                    }
+                    Err(error) => {
+                        app.dismiss(w, cx);
+                        app.message("warn", format!("Could not list versions. {error:#}"), cx);
+                    }
+                }
+            });
+        });
+        self.pick_with_query(
+            Picker::Versions(Box::new(VersionMenu {
+                prompt,
+                listing,
+                local,
+                versions: None,
+                _load: load,
+            })),
+            query,
+            w,
+            cx,
+        );
+    }
+}

@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.312.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.313.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Choose another release, review downgrades and retain the working installation if an update fails.
+**Next up** · Move the bottom panel, resize it and restore the position on restart.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.312.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.313.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Extension versions** — Choose another release, review downgrades and retain the working installation if an update fails.
-2. **Panel position** — Move the bottom panel, resize it and restore the position on restart.
-3. **Language settings** — Edit shared language groups, reset a single override and check the source for each language.
+1. **Panel position** — Move the bottom panel, resize it and restore the position on restart.
+2. **Language settings** — Edit shared language groups, reset a single override and check the source for each language.
+3. **Bulk extension updates** — Review compatible updates and their dependencies together. Roll back a failed replacement.
 
 ## Recent milestones
 
+- [x] **0.313** · [Install another extension version](README.md#install-another-extension-version) from Open VSX, review a downgrade and keep the existing package if verification or registration fails.
 - [x] **0.312** · [Resolve Git deletions and file modes](README.md#resolve-a-deletion-or-file-mode-change) independently of text conflicts. Confirm the result for one path and keep unrelated index entries intact.
 - [x] **0.311** · [Highlight extension languages](README.md#use-a-language-grammar) with TextMate rules, embedded scopes and injections. Apply semantic tokens over the syntax colors and use the active editor palette.
 - [x] **0.310** · [Move extension trees and webviews](README.md#move-an-extension-view) between side bars, retain the live view and restore the workspace layout on reopen.
@@ -154,7 +155,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Settings](src/workbench/settings.rs) | Combined language overrides and complex schemas still use JSON. Check settings and shortcut review on Windows. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
 | [Languages](src/workbench/syntax_tokens.rs) | Broaden theme selector support and handle injections targeting built-in languages without a contributed grammar. Verify on Windows. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
-| [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
+| [Extensions and webviews](src/webview.rs) | Profile installs, bulk updates, offline rollback and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
 | [Launch and recovery](src/main.rs) | Window routing and broader history across renames and bulk edits. Verify CLI merge on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
 For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. Windows verification remains open.

@@ -48,6 +48,43 @@ struct Package {
     stamp: Stamp,
 }
 
+/// Only a choice in Install Another Version can replace a newer package.
+/// Bind the choice to the copy that existed before the picker was shown.
+pub struct VersionTarget {
+    path: PathBuf,
+    current: Option<(String, Stamp)>,
+}
+
+impl VersionTarget {
+    pub fn capture(dir: &Path, id: &str, installed: Option<&Path>) -> Result<Self> {
+        let id = identity(id)?;
+        let path = dir.join(format!("{id}.vsix"));
+        let current = if let Some(installed) = installed {
+            ensure!(installed == path, "Installed extension path changed");
+            let before = stamp(&path)?;
+            let m = details::manifest(&path)?;
+            ensure!(
+                id.eq_ignore_ascii_case(&format!("{}.{}", m.publisher, m.name))
+                    && before == stamp(&path)?,
+                "Installed extension changed"
+            );
+            Version::parse(&m.version).context("Invalid installed extension version")?;
+            Some((m.version, before))
+        } else {
+            ensure!(
+                !path.try_exists()?,
+                "Extension is already installed. Reopen this workspace."
+            );
+            None
+        };
+        Ok(Self { path, current })
+    }
+
+    pub fn current(&self) -> Option<&str> {
+        self.current.as_ref().map(|(version, _)| version.as_str())
+    }
+}
+
 pub struct Plan {
     dir: PathBuf,
     disabled: enablement::Disabled,
@@ -67,6 +104,7 @@ impl Plan {
         session: BTreeSet<String>,
         package: Staged,
         source: String,
+        selection: Option<(VersionTarget, String)>,
     ) -> Result<Self> {
         let originals = installed
             .iter()
@@ -84,10 +122,23 @@ impl Plan {
             bytes: 0,
         };
         plan.check()?;
-        if let Some(current) = plan.current(&package.id)? {
+        let current = plan.current(&package.id)?;
+        let selected = selection.is_some();
+        if let Some((target, version)) = selection {
             ensure!(
-                newer(&package.version, &current.version),
-                "Select a newer version of {}.",
+                target.path == plan.path(&package.id)
+                    && version == package.version
+                    && target.current() == current.as_ref().map(|m| m.version.as_str())
+                    && target.current.map(|(_, stamp)| stamp)
+                        == plan.originals.get(&target.path).copied(),
+                "Selected package or installation changed. Select the version again."
+            );
+        }
+        if let Some(current) = current {
+            ensure!(
+                newer(&package.version, &current.version)
+                    || (selected && newer(&current.version, &package.version)),
+                "Select a different version of {} using Install Another Version.",
                 package.id
             );
             plan.previous = Some(current.version);
@@ -424,6 +475,7 @@ mod tests {
             Default::default(),
             stage(dir, "root", "2.0.0", deps)?,
             "local".into(),
+            None,
         )
     }
 
@@ -438,6 +490,91 @@ mod tests {
             let tmp = tempfile::tempdir()?;
             stage(tmp.path(), "root", old, &[])?.install()?;
             assert!(plan(tmp.path(), &[]).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_rollback_is_bound_to_the_chosen_version_and_installation() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let dir = dir.path();
+        let old = stage(dir, "root", "2.0.0", &[])?.install()?;
+        let paths = list(dir)?;
+        let snapshot = || VersionTarget::capture(dir, "LOCAL.Root", Some(&old));
+        let prepare = |target, name, version, chosen: &str| {
+            Plan::new(
+                dir,
+                &paths,
+                Default::default(),
+                stage(dir, name, version, &[])?,
+                "verified".into(),
+                Some((target, chosen.to_owned())),
+            )
+        };
+        assert!(prepare(snapshot()?, "root", "1.2.3", "1.2.4").is_err());
+        assert!(prepare(snapshot()?, "other", "1.2.3", "1.2.3").is_err());
+        for v in ["2.0.0", "2.0.0+build"] {
+            assert!(prepare(snapshot()?, "root", v, v).is_err());
+        }
+        let stale = snapshot()?;
+        let v = "1.2.3";
+        let mut plan = prepare(snapshot()?, "root", v, v)?;
+        assert_eq!(plan.previous.as_deref(), Some("2.0.0"));
+        assert_eq!(plan.testing_paths()?.len(), 1);
+        assert_eq!(details::manifest(&old)?.version, "2.0.0");
+        assert_eq!(
+            plan.commit(|id, version| id == "local.root" && version == v)?,
+            paths
+        );
+        assert_eq!(details::manifest(&old)?.version, v);
+        assert!(prepare(stale, "root", "1.1.0", "1.1.0").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn disabled_rollback_survives_cancellation_bad_dependency_and_host_rejection() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let dir = dir.path();
+        let id = "local.root";
+        let old = stage(dir, "root", "2.0.0", &[])?.install()?;
+        let bytes = fs::read(&old)?;
+        let disabled = enablement::change(dir, &Default::default(), id, false)?;
+        for scenario in ["cancel", "download", "host", "accept"] {
+            let mut plan = Plan::new(
+                dir,
+                &list(dir)?,
+                Default::default(),
+                stage(dir, "root", "1.0.0", &["local.required"])?,
+                "verified".into(),
+                Some((VersionTarget::capture(dir, id, Some(&old))?, "1.0.0".into())),
+            )?;
+            let missing = plan.missing()?;
+            assert_eq!(missing, ["local.required"]);
+            if scenario == "download" {
+                assert!(
+                    plan.download_with(&missing, |_, _| anyhow::bail!("unavailable"))
+                        .is_err()
+                );
+                drop(plan);
+            } else {
+                plan.download_with(&missing, |_, dir| {
+                    Ok((stage(dir, "required", "1.0.0", &[])?, "verified".into()))
+                })?;
+                plan.testing_paths()?;
+                match scenario {
+                    "cancel" => drop(plan),
+                    "host" => assert!(plan.commit(|candidate, _| candidate != id).is_err()),
+                    "accept" => assert_eq!(plan.commit(|_, _| true)?.len(), 2),
+                    _ => unreachable!(),
+                }
+            }
+            if scenario == "accept" {
+                assert_eq!(details::manifest(&old)?.version, "1.0.0");
+            } else {
+                assert_eq!(fs::read(&old)?, bytes);
+                assert_eq!(list(dir)?.as_slice(), std::slice::from_ref(&old));
+            }
+            assert_eq!(enablement::read(dir)?, disabled);
         }
         Ok(())
     }
@@ -497,6 +634,7 @@ mod tests {
                     ],
                 )?,
                 "local".into(),
+                None,
             )
         };
         let mut skipped = start()?;
@@ -559,7 +697,8 @@ mod tests {
             let dir = tmp.path();
             let staged =
                 pack_with_value(dir, "prior", "1.0.0", &["local.required"], members.clone())?;
-            let mut install = Plan::new(dir, &[], Default::default(), staged, "local".into())?;
+            let mut install =
+                Plan::new(dir, &[], Default::default(), staged, "local".into(), None)?;
             assert_eq!(install.missing()?, ["local.required"]);
             assert!(install.testing_paths().is_err());
             install.add(stage(dir, "required", "1.0.0", &[])?, "verified".into())?;
@@ -594,6 +733,7 @@ mod tests {
                 Default::default(),
                 pack(dir, "root", "1.0.0", &[], &ids)?,
                 "local".into(),
+                None,
             )?;
             assert!(plan.optional_members().is_err());
             assert_eq!(plan.testing_paths()?.len(), 1);
@@ -610,7 +750,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let dir = tmp.path();
         let (root, source) = crate::registry::download(item, dir)?;
-        let mut plan = Plan::new(dir, &[], Default::default(), root, source)?;
+        let mut plan = Plan::new(dir, &[], Default::default(), root, source, None)?;
         assert!(plan.missing()?.is_empty());
         let ids = plan.optional_members()?;
         assert!(ids.contains(&"redhat.java".to_owned()));

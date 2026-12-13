@@ -38,9 +38,28 @@ fn dropped(error: &Error) -> bool {
         ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::BrokenPipe))
 }
 
+#[cfg(feature = "smoke")]
+type Mock = Box<dyn Fn(&Url) -> Vec<u8> + Send + Sync>;
+#[cfg(feature = "smoke")]
+static MOCK: OnceLock<Mock> = OnceLock::new();
+
+#[cfg(feature = "smoke")]
+pub(crate) fn mock_requests(mock: impl Fn(&Url) -> Vec<u8> + Send + Sync + 'static) {
+    assert!(
+        std::env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == "--smoke-test")
+    );
+    assert!(MOCK.set(Box::new(mock)).is_ok());
+}
+
 pub(super) fn get(url: &str, max: u64) -> Result<Option<impl Read>> {
     static CLIENT: OnceLock<ureq::Agent> = OnceLock::new();
     get_with(url, max, |url, attempt| {
+        #[cfg(feature = "smoke")]
+        if let Some(mock) = MOCK.get() {
+            return Ok(Response::new(Body::builder().data(mock(url))));
+        }
         if attempt == 0 {
             return CLIENT.get_or_init(new_client).get(url.as_str()).call();
         }

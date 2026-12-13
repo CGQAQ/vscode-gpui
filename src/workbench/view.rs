@@ -3197,6 +3197,9 @@ impl Workbench {
                     ..
                 } => "Opening symbol…",
                 Picker::WorkspaceSymbols { .. } => "No matching workspace symbols",
+                Picker::Versions(menu) if menu.loading() => {
+                    "Loading compatible versions from Open VSX…"
+                }
                 Picker::DocumentSymbols { items: None, .. } => "Loading document symbols…",
                 Picker::DocumentSymbols {
                     items: Some(items), ..

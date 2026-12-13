@@ -222,7 +222,27 @@ impl Workbench {
                         cx.listener(move |app, _, w, cx| app.open_secondary(&id, w, cx)),
                     ));
         }
-        controls = controls.child(self.extension_action(page, cx)).child(
+        controls = controls.child(self.extension_action(page, cx));
+        if !self.disable_extensions
+            && self.gallery.installing.is_none()
+            && (self.is_installed(&item.id) || (!page.local && !self.is_loaded(&item.id)))
+        {
+            let listing = item.clone();
+            let local = page.local;
+            controls = controls.child(
+                action("Install Another Version…", colors)
+                    .tooltip(|w, cx| {
+                        Tooltip::new(
+                            "Look up this extension ID on Open VSX and select a compatible version",
+                        )
+                        .build(w, cx)
+                    })
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.extension_versions(listing.clone(), local, w, cx);
+                    })),
+            );
+        }
+        controls = controls.child(
             div()
                 .id("copy-extension-id")
                 .cursor_pointer()

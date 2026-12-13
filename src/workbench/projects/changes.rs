@@ -291,6 +291,7 @@ impl Workbench {
                     | Picker::TerminalProfile(_)
                     | Picker::Repositories(_)
                     | Picker::GitStashes(_)
+                    | Picker::Versions(_)
                     | Picker::Branches { .. }
             )
         ) {

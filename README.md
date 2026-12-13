@@ -77,6 +77,14 @@ Installed extensions live in the Code GPUI profile and load automatically when t
 
 Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save binary editors or wait for their backups, and stop tasks or debugging before changing extensions. With no user extensions, a task or a saved JavaScript or TypeScript file starts the host on demand.
 
+### Install another extension version
+
+In a trusted workspace, open the extension’s details and choose **Install Another Version…**. Type a version to filter the list, or select **Load More Versions…**. The picker checks platform and VS Code engine compatibility. It labels pre-releases and identifies native or universal packages.
+
+To roll back, select an older release and confirm **Downgrade for Workspace**. The release must still be available on Open VSX. Code GPUI checks the selected version and verifies the package before replacing the installed copy. A failed download or registration leaves the existing copy in place. Disabled extensions stay disabled.
+
+This action does not pin a version. The regular update command and local VSIX replacement still require a newer version.
+
 ### Extension language
 
 Extensions can display translated commands, views and messages. Code GPUI uses `CODE_GPUI_LOCALE` when set, then `LANG`, then the system locale. For example, use `CODE_GPUI_LOCALE=fr_CA cargo run --locked -- .` to try Canadian French. If a regional translation is missing, the host looks for the base language. An extension with no matching bundle uses its original strings. The native workbench menus remain in English.

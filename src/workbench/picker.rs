@@ -6,6 +6,7 @@ pub(super) enum Picker {
     Editors(editor_switch::Editors),
     Recent,
     LocalHistory(Vec<local_history::Entry>),
+    Versions(Box<installs::VersionMenu>),
     Transfer(Box<explorer::Review>),
     Repositories(Vec<usize>),
     GitStashes(Box<source_control::GitPlan>),
@@ -127,6 +128,7 @@ impl Picker {
             Self::Editors(editors) => editors.prompt(),
             Self::Transfer(review) => review.prompt(),
             Self::LocalHistory(_) => "Search local history by file or date to compare and restore",
+            Self::Versions(menu) => &menu.prompt,
             Self::Recent => "Search recently opened files, folders and workspaces",
             Self::WorkspaceSymbols { .. } => "Go to Symbol in Workspace",
             Self::DocumentSymbols { .. } => "Go to Symbol in Editor",
@@ -346,6 +348,7 @@ impl Workbench {
             Picker::Indent(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
             Picker::Transfer(review) => review.choices(&self.workspace, add),
+            Picker::Versions(menu) => menu.choices(add),
             Picker::LocalHistory(entries) => {
                 for (index, entry) in entries.iter().enumerate() {
                     let path = self.workspace.project.relative(&entry.path);
@@ -656,7 +659,19 @@ impl Workbench {
             }
             _ => {}
         }
-        if !matches!(
+        if let Picker::Versions(menu) = picker {
+            // Version pages accumulate so filtering can still reach older results.
+            list.sort_by_key(|c| c.score);
+            if menu.more() {
+                list.push(Choice {
+                    glyph: None,
+                    index: usize::MAX,
+                    title: "Load More Versions…".into(),
+                    detail: "Open VSX".into(),
+                    score: usize::MAX,
+                });
+            }
+        } else if !matches!(
             picker,
             Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. } | Picker::Coverage(_)
         ) {
@@ -741,7 +756,11 @@ impl Workbench {
         if item.is_none()
             && matches!(
                 self.picker,
-                Some(Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. })
+                Some(
+                    Picker::DocumentSymbols { .. }
+                        | Picker::WorkspaceSymbols { .. }
+                        | Picker::Versions(_)
+                )
             )
         {
             return;
@@ -759,6 +778,11 @@ impl Workbench {
                 }
             }
             Picker::Transfer(review) => self.choose_transfer(review, item, window, cx),
+            Picker::Versions(menu) => {
+                if let Some(index) = item {
+                    menu.choose(self, index, query.to_string(), window, cx);
+                }
+            }
             Picker::LocalHistory(entries) => {
                 if let Some(entry) = item.and_then(|index| entries.get(index)) {
                     self.preview_history(entry.clone(), window, cx);

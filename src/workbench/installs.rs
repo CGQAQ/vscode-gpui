@@ -4,6 +4,8 @@ use crate::{
     registry,
 };
 use anyhow::{Context as _, Result, ensure};
+mod versions;
+pub(super) use versions::VersionMenu;
 
 pub(super) struct PendingInstall {
     plan: Plan,
@@ -19,6 +21,7 @@ impl Workbench {
     ) {
         self.install_package(
             name(&path),
+            None,
             move |dir| {
                 Ok((
                     installed::stage(&path, dir)?,
@@ -41,6 +44,7 @@ impl Workbench {
         }
         self.install_package(
             item.id.clone(),
+            None,
             move |dir| crate::registry::download(&item, dir),
             window,
             cx,
@@ -92,6 +96,7 @@ impl Workbench {
     fn install_package(
         &mut self,
         label: String,
+        selection: Option<(installed::plan::VersionTarget, String)>,
         stage: impl FnOnce(&Path) -> anyhow::Result<(installed::Staged, String)> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -131,7 +136,7 @@ impl Workbench {
         let scan = cx.background_spawn(async move {
             let dir = project.profile()?;
             let (package, source) = stage(&dir)?;
-            let mut plan = Plan::new(&dir, &paths, session, package, source)?;
+            let mut plan = Plan::new(&dir, &paths, session, package, source, selection)?;
             let missing = plan.missing()?;
             Ok::<_, anyhow::Error>((plan, missing))
         });
@@ -184,10 +189,12 @@ impl Workbench {
                 }
                 let root = plan.root();
                 let (title, action) = if let Some(version) = &plan.previous {
-                    (
-                        format!("Update {} from {} to {}?", root.id, version, root.version),
-                        "Update for Workspace",
-                    )
+                    let (verb, button) = if installed::plan::newer(version, &root.version) {
+                        ("Downgrade", "Downgrade for Workspace")
+                    } else {
+                        ("Update", "Update for Workspace")
+                    };
+                    (format!("{verb} {} from {} to {}?", root.id, version, root.version), button)
                 } else {
                     (
                         format!("Trust and install {} {}?", root.id, root.version),
@@ -276,6 +283,7 @@ impl Workbench {
         };
         self.gallery.installing = None;
         let id = pending.plan.root().id.clone();
+        let version = pending.plan.root().version.clone();
         let result = ready
             .context("The extension host did not finish loading.")
             .and_then(|(loaded, inactive)| {
@@ -292,7 +300,11 @@ impl Workbench {
         match result {
             Ok(paths) => {
                 self.installed = paths;
-                if self.previewing(&id, true) {
+                if self.previewing(&id, false)
+                    && matches!(self.tabs.get(self.active), Some(Tab::Extension(page)) if page.listing.version != version)
+                {
+                    self.preview_local(&id, w, cx);
+                } else if self.previewing(&id, true) {
                     self.reload_preview(w, cx);
                 }
                 self.show_side(Sidebar::Extensions, w, cx);

@@ -135,6 +135,19 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                 assert_eq!(buttons[1], PromptButton::new(action));
                 n % 2
             }
+            (None, n) if std::env::var_os("CODE_GPUI_EXTENSION_VERSIONS_PROBE").is_some() => {
+                assert_eq!(
+                    text,
+                    "Downgrade code-gpui.workbench-extension from 0.1.0 to 0.0.8?"
+                );
+                assert!(detail.is_some_and(
+                    |s| s.contains("Open VSX (universal)") && s.contains("Unsigned package.")
+                ));
+                assert!(buttons[0].is_cancel());
+                assert_eq!(buttons[1], PromptButton::new("Downgrade for Workspace"));
+                assert!(n < 2);
+                n
+            }
             (None, n) if std::env::var_os("CODE_GPUI_GIT_PARTIAL_PROBE").is_some() => {
                 assert_eq!(
                     text,

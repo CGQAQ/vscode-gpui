@@ -4,6 +4,9 @@ pub mod changelog;
 pub mod details;
 mod http;
 mod signature;
+pub mod versions;
+#[cfg(feature = "smoke")]
+pub(crate) use http::mock_requests;
 
 use crate::{installed, vsix};
 use anyhow::{Context as _, Result, bail, ensure};
@@ -63,6 +66,7 @@ struct Release {
     files: Files,
     #[serde(default)]
     pre_release: bool,
+    engines: Option<versions::Engines>,
 }
 
 #[derive(Deserialize)]
@@ -209,17 +213,20 @@ fn platform() -> &'static str {
     }
 }
 
-fn resolve(
+fn resolve(item: &Listing, fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>) -> Result<Release> {
+    let native = platform();
+    let targets = [Some(native), (native != "universal").then_some("universal")];
+    resolve_for(item, targets.into_iter().flatten(), fetch)
+}
+
+fn resolve_for(
     item: &Listing,
+    targets: impl IntoIterator<Item = &'static str>,
     mut fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
 ) -> Result<Release> {
     let (publisher, name) = split(&item.id).context("Invalid extension ID")?;
     ensure!(is_version(&item.version), "Invalid extension version");
-    let native = platform();
-    for target in [Some(native), (native != "universal").then_some("universal")]
-        .into_iter()
-        .flatten()
-    {
+    for target in targets {
         let url = format!("{API}/{publisher}/{name}/{target}/{}", item.version);
         let Some(bytes) = fetch(&url)? else { continue };
         let release: Release = serde_json::from_slice(&bytes)
@@ -239,9 +246,10 @@ fn resolve(
         return Ok(release);
     }
     bail!(
-        "{} {} has no {native} or universal package on Open VSX.",
+        "No matching Open VSX package for {} {} on {}.",
         item.id,
-        item.version
+        item.version,
+        platform()
     )
 }
 
@@ -275,6 +283,14 @@ fn receive(mut body: impl Read, expected: &[u8], dir: &Path) -> Result<NamedTemp
 
 pub fn download(item: &Listing, dir: &Path) -> Result<(installed::Staged, String)> {
     let release = resolve(item, |url| http::bytes(url, METADATA_LIMIT))?;
+    download_release(item, dir, release)
+}
+
+fn download_release(
+    item: &Listing,
+    dir: &Path,
+    release: Release,
+) -> Result<(installed::Staged, String)> {
     let files = release.files;
     let digest = http::bytes(&files.sha256, 256)?.context("Missing Open VSX checksum")?;
     let body =
@@ -297,7 +313,9 @@ pub fn download(item: &Listing, dir: &Path) -> Result<(installed::Staged, String
         _ => bail!("Incomplete signing information from Open VSX"),
     };
     let package = inspect_download(item, file)?;
-    let channel = if release.pre_release {
+    let channel = if release.pre_release
+        || semver::Version::parse(&item.version).is_ok_and(|v| !v.pre.is_empty())
+    {
         ", pre-release"
     } else {
         ""

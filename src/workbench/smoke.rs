@@ -420,6 +420,11 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_PACK_PROBE").is_some() {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_EXTENSION_VERSIONS_PROBE").is_some() {
+        launch.extensions.clear();
+        modal::install(cx);
+        versions_probe::registry(&root);
+    }
     if std::env::var_os("CODE_GPUI_EDITOR_ACTIONS_PROBE").is_some() {
         launch.extensions = vec![
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-actions-fixture"),
@@ -1158,6 +1163,8 @@ mod sticky_probe;
 mod textmate_probe;
 #[path = "smoke/typography.rs"]
 mod typography_probe;
+#[path = "smoke/versions.rs"]
+mod versions_probe;
 #[path = "smoke/zen.rs"]
 mod zen_probe;
 
@@ -1478,6 +1485,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_PROFILES_PROBE").is_some() {
         terminals::profiles::probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_VERSIONS_PROBE").is_some() {
+        versions_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_SETTINGS_PROBE").is_some() {
@@ -2822,6 +2833,7 @@ async fn exercise(
             Default::default(),
             pack,
             "local".into(),
+            None,
         )
         .unwrap();
         assert!(plan.missing().unwrap().is_empty());
@@ -2950,6 +2962,7 @@ async fn exercise(
             Default::default(),
             staged,
             "local test".into(),
+            None,
         )
         .unwrap();
         view.downgrade()

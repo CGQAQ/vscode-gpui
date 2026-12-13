@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.313.0
+
+Add a searchable, paginated Open VSX version picker with native and universal platform filtering. Review the exact release and require separate downgrade confirmation. Preserve the existing package on download, validation or registration failure.
+
 ## 0.312.0
 
 Resolve modify/delete and executable-mode conflicts in the Git merge editor. Require an explicit decision, revalidate prepared files and publish the selected path without disturbing unrelated index changes.
