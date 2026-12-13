@@ -651,6 +651,10 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-diff-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_SCM_HISTORY_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-history-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_SCM_DIFF_PROBE").is_some() {
         launch
             .extensions
@@ -7749,6 +7753,55 @@ async fn exercise(
             wait_for!(|a: &Workbench, _: &App| a.tabs.is_empty());
             exercise_custom_editors(handle, &view, &root, cx).await;
         }
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SCM_HISTORY_PROBE").is_some() {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("scm"), w, cx))
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| app.scm.entries.values().any(|e| e
+                .model
+                .has_history_provider
+                && e.model.has_artifact_provider
+                && !e.model.input.visible)
+        );
+        let id = view.update(cx, |app, cx| {
+            let id = *app.scm.entries.keys().next().unwrap();
+            app.select_provider(Some(id), cx);
+            id
+        });
+        draw(cx, "scm-provider-history");
+        view.update(cx, |app, cx| app.browse_scm_provider(id, "history", cx));
+        for label in ["main", "Improve notes", "notes.txt"] {
+            wait_for!(|app: &Workbench, _: &App| matches!(&app.picker,
+                Some(Picker::Extension { items: Some(items), .. })
+                    if items.first().is_some_and(|item| item.label == label)));
+            key(cx, "enter");
+        }
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(d, _))
+            if d.original == "history-test:/notes.txt?old" && d.modified == "history-test:/notes.txt?new")
+        );
+        draw(cx, "scm-history-diff");
+        view.update(cx, |app, cx| app.browse_scm_provider(id, "artifacts", cx));
+        for label in ["Builds", "Build 42"] {
+            wait_for!(|app: &Workbench, _: &App| matches!(&app.picker,
+                Some(Picker::Extension { items: Some(items), .. })
+                    if items.first().is_some_and(|item| item.label == label)));
+            key(cx, "enter");
+        }
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Opened Build 42")));
+        view.read_with(cx, |app, _| app.execute("history.disable"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .scm
+            .entries
+            .get(&id)
+            .is_some_and(|e| !e.model.has_history_provider && !e.model.has_artifact_provider));
+        println!("Verified SCM history, a virtual diff, artifact commands and provider removal.");
         return;
     }
     if std::env::var_os("CODE_GPUI_SCM_DIFF_PROBE").is_some() {

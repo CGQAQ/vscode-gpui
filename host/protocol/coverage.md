@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 373/564 | 371/473 | 5 |
+| MainContext | 376/564 | 374/473 | 5 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -35,7 +35,7 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadPower | 0/7 | $getCurrentThermalState, $getSystemIdleState, $getSystemIdleTime, $isOnBatteryPower, $isPowerSaveBlockerStarted, $startPowerSaveBlocker, $stopPowerSaveBlocker |  |
 | MainThreadProfileContentHandlers | 0/2 | $registerProfileContentHandler, $unregisterProfileContentHandler |  |
 | MainThreadRemoteAgentHosts | 0/2 | $registerRemoteAgentHost, $unregisterRemoteAgentHost |  |
-| MainThreadSCM | 12/17 | $onDidChangeArtifacts, $onDidChangeHistoryProviderCurrentHistoryItemRefs, $onDidChangeHistoryProviderHistoryItemRefs, $setValidationProviderIsEnabled, $showValidationMessage |  |
+| MainThreadSCM | 15/17 | $setValidationProviderIsEnabled, $showValidationMessage |  |
 | MainThreadSearch | 5/8 | $handleKeywordResult, $handleTelemetry, $registerAITextSearchProvider |  |
 | MainThreadShare | 0/2 | $registerShareProvider, $unregisterShareProvider |  |
 | MainThreadSpeech | 0/6 | $emitKeywordRecognitionEvent, $emitSpeechToTextEvent, $emitTextToSpeechEvent, $registerProvider, $registerVoiceLiveSessionProvider, $unregisterProvider |  |

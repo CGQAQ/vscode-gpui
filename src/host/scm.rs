@@ -12,6 +12,10 @@ pub struct Provider {
     pub diff_version: u64,
     pub status: Vec<StatusCommand>,
     pub status_version: u64,
+    #[serde(default)]
+    pub has_history_provider: bool,
+    #[serde(default)]
+    pub has_artifact_provider: bool,
     pub groups: Vec<Group>,
     pub actions: Vec<Vec<super::MenuEntry>>,
     pub input: Input,

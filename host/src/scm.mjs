@@ -1,5 +1,6 @@
 // Keep command objects (including opaque, converted arguments) in Code - OSS.
 // Only provider/group/resource handles cross the native input boundary.
+import { createScmHistory } from './scm-history.mjs';
 import { createScmDiff } from './scm-diff.mjs';
 import { statusLabel } from './ui.mjs';
 import { createScmMenus, scmArgument } from './scm-menus.mjs';
@@ -37,6 +38,7 @@ function splice(provider, splices) {
 export function createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request, watchEditors }) {
   const providers = new Map();
   const api = ext.ExtHostSCM;
+  const history = createScmHistory({ api, providers, request, execute });
   const quick = createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch });
   function update(handle, change) {
     const p = providers.get(handle);
@@ -60,18 +62,22 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
       send({ type: 'scm', handle, provider: { label: p.label, root: p.root?.fsPath,
         primary: p.primary?.label, secondary: p.secondary?.label, diffVersion: p.diffVersion,
         status, statusVersion: p.statusVersion,
+        hasHistoryProvider: !!p.hasHistoryProvider, hasArtifactProvider: !!p.hasArtifactProvider,
         groups, count, actions, input: p.input, accept: p.accept?.title, commandVersion: p.commandVersion } });
     });
   }
 
   const service = {
+    ...history.service,
     $registerSourceControl(handle, _parent, id, label, root) {
       providers.set(handle, { id, handle, diffVersion: 0, status: [], statusVersion: 0, label: label || id, root: URI.revive(root), groups: new Map(),
         input: { text: '', placeholder: '', revision: 0, enabled: true, visible: true }, commandVersion: 0 });
       update(handle, () => {});
     },
     $unregisterSourceControl(handle) {
-      clearImmediate(providers.get(handle)?.pending);
+      const provider = providers.get(handle);
+      if (provider) history.cancel(provider);
+      clearImmediate(provider?.pending);
       providers.delete(handle);
       quick.info.schedule(true);
       quick.invalidate();
@@ -79,6 +85,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
     },
     $updateSourceControl(handle, features) {
       update(handle, p => {
+        history.update(p, features);
         quick.update(handle, p, features);
         if ('statusBarCommands' in features) {
           p.status = features.statusBarCommands ?? [];
@@ -142,6 +149,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
     const p = providers.get(handle);
     if (!p) return;
     if (op === 'select') return api.$setSelectedSourceControl(handle);
+    if (op === 'history' || op === 'artifacts') return history.open(p, op);
     if (op === 'menu') {
       const arg = scmArgument(p, event, menus);
       if (arg) return execute(event.command, [arg]);
@@ -182,5 +190,9 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
       send({ type: 'scmMenus', handle, actions });
     }
   }
-  return { service, action, refreshMenus, quick };
+  function shutdown() {
+    history.cancel();
+    quick.shutdown();
+  }
+  return { service, action, refreshMenus, quick, shutdown };
 }

@@ -128,6 +128,24 @@ impl Workbench {
         }
     }
 
+    pub(in crate::workbench) fn browse_scm_provider(
+        &mut self,
+        handle: usize,
+        op: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        if self.scm.active == Some(handle)
+            && self.scm.entries.get(&handle).is_some_and(|entry| match op {
+                "history" => entry.model.has_history_provider,
+                "artifacts" => entry.model.has_artifact_provider,
+                _ => false,
+            })
+            && self.require_trust(cx)
+        {
+            self.send(json!({"type":"scm","op":op,"handle":handle}));
+        }
+    }
+
     pub(in crate::workbench) fn scm_status_command(
         &mut self,
         handle: usize,

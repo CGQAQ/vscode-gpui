@@ -115,6 +115,36 @@ impl Workbench {
         let entry = &self.scm.entries[&handle];
         let model = &entry.model;
         let mut body = col().flex_1().min_h_0();
+        if model.has_history_provider || model.has_artifact_provider {
+            let mut controls = row().flex_shrink_0().px(px(12.)).gap(px(6.)).mb(px(6.));
+            for (visible, op, id, title) in [
+                (
+                    model.has_history_provider,
+                    "history",
+                    "scm-history",
+                    "History",
+                ),
+                (
+                    model.has_artifact_provider,
+                    "artifacts",
+                    "scm-artifacts",
+                    "Artifacts",
+                ),
+            ] {
+                if visible {
+                    controls = controls.child(
+                        button_base(id, title, cx)
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                app.browse_scm_provider(handle, op, cx)
+                            })),
+                    );
+                }
+            }
+            body = body.child(controls);
+        }
         if model.input.visible {
             let enabled = model.input.enabled;
             let mut controls = col()

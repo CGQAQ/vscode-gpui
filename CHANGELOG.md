@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.250.0
+
+Browse source control history and artifacts from extension providers. Navigate refs, pages and merge parents, compare branches, inspect file changes and open nested artifacts. Invalidate stale choices when a provider changes.
+
 ## 0.249.0
 
 Offer extension terminal completions at marked prompts, including trigger characters, keyboard selection, UTF-16 replacement ranges and file suggestions. Keep tasks and private shells out of provider requests and reflect process support in command contexts.

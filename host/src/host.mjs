@@ -693,7 +693,7 @@ docs.cancelQueries();
 languageModelTools.shutdown();
 languageModels.shutdown();
 tasks.shutdown();
-scm.quick.shutdown();
+scm.shutdown();
 testing.shutdown();
 timeline.shutdown();
 trees.shutdown();
