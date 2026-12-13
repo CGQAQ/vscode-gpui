@@ -319,6 +319,18 @@ Use **⇧⌘F** to find or **⇧⌘H** to replace. Toggle case sensitivity, whol
 
 Review the replacements, then confirm a single match or all matches. Changes open in text tabs for review and can be undone per file. Use **Save All** to write the batch. Auto Save resumes after further edits. When results exceed 5,000 hits, narrow your search to enable Replace All. Each replacement batch supports 100 files and 64 MiB of edits.
 
+## Filter Problems
+
+Open **View: Show Problems** with Cmd+Shift+M on macOS or Ctrl+Shift+M on Windows. Focus the filter with Cmd+F or Ctrl+F. Match text in a message, source or path. Separate alternatives with commas, use `!` to exclude a pattern and use `./` to match from each workspace root.
+
+- `*.ts, *.tsx, !**/generated/**` shows TypeScript files outside generated directories.
+- `@source:rustc` selects a diagnostic source. Use quotes for a source with spaces.
+- `!@source:"Example Checker"` hides that source.
+
+Toggle errors, warnings, information and hints, or restrict the list to the active file. The status bar and editor markers still show all reported diagnostics. **Problems: Clear All Filters** restores the full list. Filters last for this window.
+
+Use Down to move from the filter to the list, Enter to open a result and Ctrl+Enter to open beside it. F8 and Shift+F8 step through matching problems across files. With a row selected, use Cmd+C or Ctrl+C to copy its message and Cmd+. or Ctrl+. to request a Quick Fix. If the provider supplied a document version and the text has since changed, wait for fresh diagnostics before requesting a fix.
+
 ## JavaScript and TypeScript
 
 Open a saved JS, JSX, TS or TSX file to start the bundled TypeScript language service. Type a dot after an object or press **Control+Space** for members. Hover, signatures, definitions, references, rename, diagnostics, quick fixes, auto-import and Organize Imports work with unsaved edits. Each workspace folder uses its own root `tsconfig.json` or `jsconfig.json`. A nested workspace folder has its own project. Without a config, the service follows open files and their imports.

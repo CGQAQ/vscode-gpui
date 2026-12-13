@@ -299,6 +299,7 @@ impl Workbench {
         self.tree_scroll = Default::default();
         self.watch_project_settings(cx);
         self.refresh_recommendations(cx);
+        self.refresh_problems();
         self.run_search(cx);
         self.refresh_search_editors(cx);
         self.refresh_git(cx);

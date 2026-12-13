@@ -216,6 +216,10 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_PROBLEMS_PROBE").is_some() {
+        let launch = problems_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {
         let launch = search_editor_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1000,6 +1004,8 @@ mod multi_highlight_probe;
 mod panel_icon_probe;
 #[path = "smoke/ports.rs"]
 mod ports_probe;
+#[path = "smoke/problems.rs"]
+mod problems_probe;
 #[path = "smoke/review_comments.rs"]
 mod review_comments_probe;
 #[path = "smoke/search_editor.rs"]
@@ -1312,6 +1318,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_PROBLEMS_PROBE").is_some() {
+        problems_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {
         search_editor_probe::exercise(&view, cx, &root, draw, key, click_count).await;
         return;

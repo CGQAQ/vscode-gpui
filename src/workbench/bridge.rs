@@ -319,6 +319,7 @@ impl Workbench {
         self.contributed_themes.clear();
         self.refresh_color_themes(None, cx);
         self.problems.clear();
+        self.refresh_problems();
         self.comments = Default::default();
         if self.bottom == Bottom::Comments {
             self.bottom_visible = false;
@@ -757,7 +758,10 @@ impl Workbench {
             Event::LanguageStatus { revision, items } => self.language_status.replace(revision, items),
             Event::Status(entry) => self.update_status(*entry),
             Event::Diagnostics { items } => {
-                self.problems = items;
+                if self.problems != items {
+                    self.problems = items;
+                    self.refresh_problems();
+                }
                 self.sync_diagnostics(cx);
             }
             Event::Open {

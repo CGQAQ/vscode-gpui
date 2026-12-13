@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.279.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.280.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Filter Problems by text, severity, source or active file. Keep navigation and quick fixes tied to the selected diagnostic.
+**Next up** · Support third-party device authorization prompts. Check consent, cancellation and session renewal using a local provider.
 
 ## Where we stand
 
@@ -17,7 +17,7 @@
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.279.0**, integration tests called **443/473 workbench methods** and 355/428 extension-host methods. That leaves 19 missing handlers and 11 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+At **0.280.0**, integration tests called **443/473 workbench methods** and 355/428 extension-host methods. That leaves 19 missing handlers and 11 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
 The 11 untraced methods have separate service tests.
 
@@ -32,12 +32,13 @@ The 11 untraced methods have separate service tests.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Problems panel** — Filter by severity, file and text while preserving navigation and quick fixes as diagnostics change.
-2. **Extension authentication** — Handle generic registration, permission and renewal prompts for independently supplied accounts.
-3. **Proxy authentication** — Review the exact proxy before sharing credentials for a request and test cancellation with a local proxy.
+1. **Extension authentication** — Handle generic registration, permission and renewal prompts for independently supplied accounts.
+2. **Proxy authentication** — Review the exact proxy before sharing credentials for a request and test cancellation with a local proxy.
+3. **Search Editor files** — Save a search, reopen it after relaunch and rerun it with configurable context lines.
 
 ## Recent milestones
 
+- [x] **0.280** · [Filter Problems](README.md#filter-problems) by message, source, path, severity or active file. Navigate matches, copy diagnostics and request a Quick Fix for the selected range.
 - [x] **0.279** · [Open a Search Editor](README.md#open-a-search-editor) from the Search sidebar, rerun filtered queries in separate tabs and navigate grouped matches across workspace folders.
 - [x] **0.278** · [Inspect MCP servers](README.md#inspect-an-mcp-server) contributed by extensions. Review a launch, list available tools, prompts and resources, then stop the server without invoking tools.
 - [x] **0.277** · [Check a managed connection](README.md#check-a-managed-connection) through an extension, verify the server response and release the transport on completion or cancellation.
@@ -86,13 +87,13 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Managed connections](README.md#check-a-managed-connection) | Verify a transport once, with approval, through a resolver extension. | Tested with an in-memory transport. Opening and authenticating a remote workspace remain open. |
 | [Ports](README.md#forward-a-local-port) | Forward, list, copy and stop temporary local ports. Apply provider recommendations and review the destination first. | Local loopback only. Automatic discovery and remote sessions remain open. |
 | [Workspace services](README.md#workspace-identity) | Live folder changes, edit session comparisons, canonical URI lookup, local and virtual file watchers and read-only Git events | Git events cover workspace roots. Cloud session transfer remains open. |
-| [Editing tools](host/README.md#compatibility) | Completions, diagnostics, navigation, rename, formatting, code actions, snippets and semantic highlighting | Provider combinations and cancellation during rapid editing need broader testing. |
+| [Editing tools](host/README.md#compatibility) | Completions, [filtered Problems](README.md#filter-problems), navigation, rename, formatting, code actions, snippets and semantic highlighting | Provider combinations and cancellation during rapid editing need broader testing. |
 | [Run and debug](examples/counter-debug) | Launch configurations, breakpoints, stepping, watches, variable visualizers, [test profile selection](README.md#run-tests) and [tasks](docs/tasks.md) | Generated-source breakpoints and detailed coverage remain incomplete. |
 | [Notebooks](docs/notebooks.md) | Create, open, edit, execute and save notebooks with extension serializers and controllers | Save As requires a new destination and a filesystem that supports hard links. |
 
 ## Remaining protocol work
 
-At **0.279.0**, the [method list](host/protocol/coverage.md#main-thread) shows **19 missing handlers**. Of these, 15 are open and four fall under [scope exclusions](#scope).
+At **0.280.0**, the [method list](host/protocol/coverage.md#main-thread) shows **19 missing handlers**. Of these, 15 are open and four fall under [scope exclusions](#scope).
 
 | Remaining area | Methods | How to verify |
 | --- | ---: | --- |
@@ -117,7 +118,7 @@ These are open workflow checks. The protocol percentage above measures registrat
 | Area | Work remaining | How to verify |
 | --- | --- | --- |
 | [Layout and windows](src/workbench/view.rs) | Move views and panels, detach editors, persist layouts and reset them. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
-| [Editor and navigation](src/workbench) | Sticky scroll, minimap, saved Search Editor files, context lines and filtered Problems views. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
+| [Editor and navigation](src/workbench) | Sticky scroll, minimap, saved Search Editor files, context lines and grouped Problems views. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Multi-select, move and copy, configurable excludes and per-file replacement previews. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Fetch, pull, push, stash, partial staging and three-way conflict resolution. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |

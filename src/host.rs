@@ -623,10 +623,11 @@ pub struct CompletionEdit {
     pub text: String,
     pub position: Pos,
 }
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
     pub path: PathBuf,
+    pub model_version_id: Option<u64>,
     pub line: usize,
     pub character: usize,
     pub end_line: usize,

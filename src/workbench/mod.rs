@@ -51,6 +51,7 @@ mod notebook;
 mod output;
 mod paste;
 mod picker;
+mod problems;
 mod projects;
 mod quick_input;
 mod recent;
@@ -542,6 +543,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("problems", "View: Show Problems", "cmd-shift-m"),
+    (problems::FILTER, "Problems: Focus Filter", ""),
+    (problems::RESET, "Problems: Clear All Filters", ""),
+    (problems::ERRORS, "Problems: Toggle Errors", ""),
+    (problems::WARNINGS, "Problems: Toggle Warnings", ""),
+    (problems::INFO, "Problems: Toggle Information and Hints", ""),
+    (problems::ACTIVE, "Problems: Toggle Active File Only", ""),
+    (problems::NEXT, "Go to Next Problem in Files", "f8"),
+    (
+        problems::PREVIOUS,
+        "Go to Previous Problem in Files",
+        "shift-f8",
+    ),
+    (problems::FIX, "Problems: Quick Fix Selected Problem…", ""),
     ("workbench.panel.comments", "View: Show Comments", ""),
     (
         "workbench.action.addComment",
@@ -1529,6 +1543,7 @@ pub struct Workbench {
     comment_syntax: BTreeMap<String, host::CommentSyntax>,
     bracket_pairs: BTreeMap<String, Vec<[String; 2]>>,
     problems: Vec<host::Problem>,
+    problem_view: problems::Panel,
     status: Vec<StatusItem>,
     language_status: view::language_status::LanguageStatus,
     output: VecDeque<String>,
@@ -1674,6 +1689,7 @@ impl Workbench {
             comment_syntax: Default::default(),
             bracket_pairs: Default::default(),
             problems: vec![],
+            problem_view: problems::Panel::new(window, cx),
             status: Default::default(),
             language_status: view::language_status::LanguageStatus::load(),
             output: Default::default(),
@@ -1817,6 +1833,8 @@ impl Workbench {
                 return self.new_shell(window, cx);
             };
             window.focus(&terminal.focus_handle(cx), cx);
+        } else if tab == Bottom::Problems {
+            self.focus_problems(window, cx);
         } else if tab == Bottom::Debug && self.repl.enabled() {
             window.focus(&self.repl.input.focus_handle(cx), cx);
         } else {
@@ -2069,6 +2087,7 @@ impl Workbench {
             | "output.level"
             | "output.lock" => self.output_command(cmd.0, window, cx),
             "problems" => self.show_bottom(Bottom::Problems, window, cx),
+            id if problems::handles(id) => self.problem_command(id, window, cx),
             "workbench.panel.comments" => self.show_bottom(Bottom::Comments, window, cx),
             "workbench.action.addFileComment" => {
                 self.comment_command("workbench.action.addComment", true, window, cx)

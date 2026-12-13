@@ -10,6 +10,7 @@ mod hints;
 mod inline_toolbar;
 pub(super) mod language_status;
 mod preferences;
+mod problem_list;
 mod repl;
 mod search;
 mod search_results_editor;
@@ -2245,7 +2246,7 @@ impl Workbench {
                                 .bg(rgb(colors.accent))
                                 .rounded_full()
                                 .px(px(4.))
-                                .child(self.problems.len().to_string()),
+                                .child(self.problem_view.count_label(self.problems.len())),
                         )
                     })
                     .on_click(cx.listener(move |this, _, w, cx| this.show_bottom(tab, w, cx))),
@@ -2465,42 +2466,7 @@ impl Workbench {
                     )
                 })
                 .into_any_element(),
-            Bottom::Problems if self.problems.is_empty() => div()
-                .px(px(18.))
-                .child("No problems have been detected in the workspace.")
-                .into_any_element(),
-            Bottom::Problems => uniform_list(
-                "problems",
-                self.problems.len(),
-                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                    range
-                        .map(|ix| {
-                            let problem = &this.problems[ix];
-                            let path = problem.path.clone();
-                            let pos = Pos {
-                                line: problem.line,
-                                character: problem.character,
-                            };
-                            list_row(ix, false, colors)
-                                .pl(px(18.))
-                                .child(severity(&problem.severity))
-                                .child(div().truncate().child(problem.message.clone()))
-                                .child(div().text_color(rgb(colors.dim)).child(format!(
-                                    "{}  {}:{}:{}",
-                                    problem.source.as_deref().unwrap_or(""),
-                                    name(&path),
-                                    problem.line + 1,
-                                    problem.character + 1
-                                )))
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.open_file(&path, Some(pos), w, cx);
-                                }))
-                        })
-                        .collect()
-                }),
-            )
-            .size_full()
-            .into_any_element(),
+            Bottom::Problems => self.problems_panel(cx).into_any_element(),
         };
         col()
             .track_focus(&self.parts.panel)

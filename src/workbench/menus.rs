@@ -141,6 +141,7 @@ impl Contributions {
                     || wb.signature_key(&event.keystroke, window, cx)
                     || wb.snippet_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
+                    || wb.problem_key(&event.keystroke, window, cx)
                     // Input's own arrow keys run before view key listeners.
                     || wb.search_editor_key(&event.keystroke, window, cx)
                     || wb.console_cycle_key(&event.keystroke, window, cx)
@@ -873,6 +874,9 @@ impl Workbench {
             0
         } else if self.search.focused(window, cx)
             || matches!(self.tabs.get(self.active), Some(Tab::Search(page)) if page.search.focused(window, cx))
+            || (self.bottom_visible
+                && self.bottom == Bottom::Problems
+                && self.problem_view.query.focus_handle(cx).is_focused(window))
         {
             1
         } else if self

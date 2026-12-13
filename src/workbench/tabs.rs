@@ -448,6 +448,7 @@ impl Workbench {
 
     pub(super) fn sync_moved_tabs(&mut self, moved: Option<&str>) {
         self.groups.sync(self.tabs.len(), self.active);
+        self.sync_active_problem_file();
         // Native shortcuts also work without a running extension host.
         self.cursor_goals.retain(|id, _| {
             (0..self.groups.len())

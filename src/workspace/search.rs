@@ -61,25 +61,31 @@ pub struct Results {
 }
 
 // Split the filter field without breaking brace groups such as *.{ts,tsx}.
+pub(crate) fn split_patterns(field: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0usize;
+    let mut escaped = false;
+    field
+        .split(move |c| {
+            if std::mem::take(&mut escaped) {
+                return false;
+            }
+            match c {
+                '\\' => escaped = true,
+                '{' | '[' => depth += 1,
+                '}' | ']' => depth = depth.saturating_sub(1),
+                ',' => return depth == 0,
+                _ => {}
+            }
+            false
+        })
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
 fn globs(root: &Path, field: &str) -> Result<Gitignore> {
     let mut builder = GitignoreBuilder::new(root);
     builder.allow_unclosed_class(false);
-    let mut depth = 0usize;
-    let mut escaped = false;
-    let patterns = field.split(|c| {
-        if std::mem::take(&mut escaped) {
-            return false;
-        }
-        match c {
-            '\\' => escaped = true,
-            '{' | '[' => depth += 1,
-            '}' | ']' => depth = depth.saturating_sub(1),
-            ',' => return depth == 0,
-            _ => {}
-        }
-        false
-    });
-    for glob in patterns.map(str::trim).filter(|s| !s.is_empty()) {
+    for glob in split_patterns(field) {
         let line = if let Some(anchored) = glob.strip_prefix("./") {
             format!("/{anchored}")
         } else if glob.starts_with(['!', '#']) {

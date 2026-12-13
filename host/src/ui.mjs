@@ -89,7 +89,7 @@ function diagnostics(send) {
       for (const marker of markers) items.push({
         path, line: marker.startLineNumber - 1, character: marker.startColumn - 1,
         endLine: marker.endLineNumber - 1, endCharacter: marker.endColumn - 1,
-        message: marker.message, source: marker.source,
+        message: marker.message, source: marker.source, modelVersionId: marker.modelVersionId,
         severity: { 8: 'error', 4: 'warn', 2: 'info', 1: 'hint' }[marker.severity] ?? 'info',
       });
     }

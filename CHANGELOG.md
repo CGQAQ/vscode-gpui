@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.280.0
+
+Add a filterable Problems panel with active-file and severity controls, source and workspace path filters, counts, mouse and keyboard navigation, copy and Quick Fix actions. Preserve scroll through diagnostic updates and reject fixes for stale document versions.
+
 ## 0.279.0
 
 Add independent Search Editor tabs with sidebar handoff, multi-root filters, keyboard and mouse navigation, cancellation, stale result checks and in-window reopening. Keep search results read-only.

@@ -787,6 +787,7 @@ impl Workbench {
         });
         self.history_index = self.history_index.min(self.history.len().saturating_sub(1));
         self.problems.retain(|p| !p.path.starts_with(old));
+        self.refresh_problems();
         if self
             .debug
             .points
