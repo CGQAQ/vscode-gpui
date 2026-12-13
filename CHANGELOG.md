@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.227.0
+
+Connect both data channel actors in the 1.150.0 protocol. Support proposal-gated link rules, lazy providers, shared watchers, cached presentations and opt-in document change metadata.
+
 ## 0.226.0
 
 Handle MainThreadTextEditors.$tryShowEditor and $tryHideEditor for legacy extensions. Reopen a model in the selected group and close its exact local, comparison or provider tab through the normal workbench checks.

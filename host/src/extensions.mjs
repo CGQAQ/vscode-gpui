@@ -123,6 +123,9 @@ function loadExtension(root) {
   const events = new Set(manifest.activationEvents);
   for (const command of commands) events.add('onCommand:' + command.id);
   for (const provider of many(contributes.authentication)) events.add('onAuthenticationRequest:' + provider.id);
+  for (const provider of many(contributes.linkPresentationProviders)) {
+    if (typeof provider?.id === 'string' && provider.id) events.add('onLinkPresentation:' + provider.id);
+  }
   for (const tool of many(contributes.languageModelTools)) {
     if (typeof tool?.name !== 'string' || !tool.name) continue;
     events.add('onLanguageModelTool:' + tool.name);

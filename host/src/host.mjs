@@ -25,6 +25,7 @@ import { hierarchyCommands } from './hierarchies.mjs';
 import { createMenus } from './menus.mjs';
 import { createThemes } from './themes.mjs';
 import { createTabs } from './tabs.mjs';
+import { createDataChannels } from './data-channels.mjs';
 import { createDiff } from './diff.mjs';
 import { setup } from './extensions.mjs';
 import { createLanguageStatus } from './language-status.mjs';
@@ -410,7 +411,10 @@ async function execute(id, args = [], current) {
     if (args[0]?.scheme && args[0].scheme !== 'file') return docs.virtual.show(args[0], args[1], args[2]);
     return custom.open({ path: filePath(args[0]), options: args[1] });
   }
-  if (id === 'setContext' || id === '_setContext') return menus.setContext(...args);
+  if (id === 'setContext' || id === '_setContext') {
+    dataChannels.setContext(...args);
+    return menus.setContext(...args);
+  }
   if (terminalFind.has(id)) return terminals.find(id);
   if (id === 'workbench.action.terminal.showQuickFixes') return terminals.quickFixes();
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
@@ -501,10 +505,16 @@ const host = new ExtensionHostMain({
 }, null);
 
 await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
+// The link service publishes its initial rules when constructed. Wait for
+// the extension side to register and configure its receiver first.
+const dataChannels = createDataChannels({ activate, configuration, docs, ext,
+  extensions: init.extensions.allExtensions, log, storage });
+rpc.set(MainContext.MainThreadDataChannels, dataChannels.service);
 // Extensions may wait for the active editor group during activation, before
 // the workbench has opened its first document.
 await tabs.initialize();
 settings.start(ext.ExtHostConfiguration, () => {
+  dataChannels.refresh();
   menus.refresh();
   themes.refresh();
   docs.documentColors.refresh();
@@ -545,7 +555,7 @@ function menuCommand(resolve) {
 }
 
 const events = {
-  ...docs.events, ...ui.events,
+  ...docs.events, ...ui.events, ...dataChannels.events,
   languageStatusAction: languageStatus.click,
   timeline: timeline.handle,
   timelineMenuCommand: menuCommand(timeline.menuArguments),
@@ -655,6 +665,7 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
+dataChannels.shutdown();
 docs.cancelQueries();
 languageModelTools.shutdown();
 languageModels.shutdown();
