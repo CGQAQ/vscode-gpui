@@ -1,0 +1,20 @@
+# Timeline actions
+
+Open Explorer in a trusted workspace and select a file with extension history. The **Timeline** header can show extension buttons beside Pin and Refresh. Use **More Timeline Actions** (…) for additional commands. Hover over an extension entry to reveal its inline actions or right-click for its context menu. An entry can have menu actions even when clicking the entry itself does nothing.
+
+Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual rows without opening them. Shift-click to extend a range from the last anchor. **View: Focus on Timeline** also supports Shift with the arrow keys, Home and End. Commands on a row outside the selection apply to that row alone.
+
+## Extension contributions
+
+Declare commands in `contributes.commands` and add them to `contributes.menus`. The [test extension](../host/test/timeline-menus-fixture/package.json) demonstrates both menus, nested commands, enablement and product icons.
+
+| Menu | Primary group | Command arguments |
+| --- | --- | --- |
+| `timeline/title` | `navigation` | The displayed file URI or `undefined` for workspace history |
+| `timeline/item/context` | `inline` | The clicked `TimelineItem`, displayed URI or `undefined`, provider ID, and a selection array or `undefined` |
+
+The fourth argument contains only entries from the clicked provider when the target belongs to a multiple selection. The provider receives its original API objects. Other extensions receive read-only copies without commands or private fields. Built-in Git commits keep their native open action and do not expose Git objects to extensions.
+
+Use `view == timeline` and `timelineItem` to target an entry’s `contextValue`. The host evaluates `timelineForWorkspace`, `timelineFollowActiveEditor`, `timelineFocused`, `listMultiSelection`, `listDoubleSelection` and `timelineCanCompareSelection` for the current menu. The last key requires two selected entries with resource URIs. Each entry outside the selection gets single-item conditions. Command enablement and visibility are checked again after activation.
+
+Use a product icon such as `$(history)` for a primary button. Commands without a usable icon and entries that do not fit remain available in the title overflow or the row’s context menu.

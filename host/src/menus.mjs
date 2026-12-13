@@ -77,7 +77,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ info, init, configuration, send, activeDocument, activeNotebook, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged }) {
+export function createMenus({ info, init, configuration, send, activeDocument, activeNotebook, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged, timelineChanged }) {
   const custom = new Map();
   let debug = { inDebugMode: false, debugState: 'inactive', stepBackSupported: false };
   const expressions = new Map();
@@ -252,6 +252,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       secondary.push({ viewId, title, extensionId, actions: actions.length ? actions : undefined });
     }
     treeChanged?.();
+    timelineChanged?.();
     const serialized = JSON.stringify(secondary);
     if (publishedViews !== serialized) {
       publishedViews = serialized;
@@ -340,6 +341,8 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       return refresh(undefined, { name, values });
     },
     enabledCommand,
+    hasTimeline: menus.has('timeline/title') || menus.has('timeline/item/context'),
+    timeline: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     scm: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     changed() {
       if (changed(active())) refresh();

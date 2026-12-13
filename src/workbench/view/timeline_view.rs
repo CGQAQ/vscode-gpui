@@ -62,6 +62,10 @@ impl Workbench {
                         cx.notify();
                     })),
             )
+            .when_some(
+                state.actions(None, self.sidebar_width),
+                |header, actions| header.child(self.timeline_buttons(&actions, None, cx)),
+            )
             .child(tool(
                 "timeline.toggleFollowActiveEditor",
                 self.product_icons.get(pin, glyph),
@@ -179,8 +183,9 @@ impl Workbench {
             }
         };
         let version = state.version;
+        let selected = state.selection.contains(index);
         Some(
-            list_row(index, state.selected == Some(index), colors)
+            list_row(index, selected, colors)
                 .pl(px(12.))
                 .text_size(px(12.))
                 .text_color(rgb(colors.sidebar_text))
@@ -204,10 +209,14 @@ impl Workbench {
                         .text_color(rgb(colors.dim))
                         .child(age(now, entry.timestamp())),
                 )
+                .map(|row| match entry {
+                    Row::Provider(item) => self.timeline_row_actions(row, item.key, selected, cx),
+                    _ => row,
+                })
                 .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                .on_click(
-                    cx.listener(move |app, _, w, cx| app.open_timeline_item(version, index, w, cx)),
-                ),
+                .on_click(cx.listener(move |app, event, w, cx| {
+                    app.click_timeline_row(version, index, event, w, cx)
+                })),
         )
     }
 }

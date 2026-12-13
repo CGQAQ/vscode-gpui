@@ -97,7 +97,6 @@ const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const docs = createDocuments({ languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
-const timeline = createTimeline({ ext, send, activate, execute, dispatch, log });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });
@@ -116,7 +115,9 @@ const menus = createMenus({
   activeNotebook: notebooks.activeContext,
   info, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
+  timelineChanged: () => timeline.refreshMenus(),
 });
+const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate });
 const terminals = createTerminals({
   taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1',
@@ -373,6 +374,7 @@ const events = {
   ...docs.events, ...ui.events,
   languageStatusAction: languageStatus.click,
   timeline: timeline.handle,
+  timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,
   async tabs(event) {
     await tabs.sync(event);

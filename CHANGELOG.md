@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.174.0
+
+Expose Timeline title, inline and context actions from extensions. Support multiple selections, scoped command arguments and refresh-safe menu dispatch.
+
 ## 0.173.0
 
 Follow Git renames in Explorer Timeline. Compare each commit at its original paths, including moves with edits, and show both names in diff tabs and tooltips.

@@ -15,6 +15,7 @@ pub(super) mod status;
 mod suggestions;
 mod tab_drag;
 mod testing;
+mod timeline_actions;
 mod timeline_view;
 mod tree_actions;
 mod tree_drag;
@@ -2718,6 +2719,7 @@ impl Render for Workbench {
         self.sync_lenses(cx);
         self.sync_document_links(cx);
         self.sync_timeline(cx);
+        self.sync_timeline_context(window);
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
         let minimum = (57. + self.groups.layout.minimum()[1]).max(215.);
@@ -2763,6 +2765,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::run_notebook_toolbar))
             .on_action(cx.listener(Self::run_scm_menu))
             .on_action(cx.listener(Self::run_tree_menu))
+            .on_action(cx.listener(Self::run_timeline_menu))
             .on_action(cx.listener(Self::run_scm_compare))
             .on_action(
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),

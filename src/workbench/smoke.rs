@@ -262,6 +262,11 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_TIMELINE_MENUS_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/timeline-menus-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_TIMELINE_PROBE").is_some() {
         source_control::Repository::timeline_fixture(&root);
         launch.extensions =
@@ -824,6 +829,121 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_TIMELINE_MENUS_PROBE").is_some() {
+        let locate = |app: &Workbench, label: &str| {
+            app.timeline
+                .rows
+                .iter()
+                .enumerate()
+                .find_map(|(i, row)| match row {
+                    timeline::Row::Provider(item) if item.label == label => Some((i, item.key)),
+                    _ => None,
+                })
+        };
+        wait_for!(|app: &Workbench, _: &App| !app.timeline.loading()
+            && locate(app, "Saved four").is_some());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("timeline.focus"), w, cx))
+            .unwrap();
+        draw(cx, "");
+        let [(a, one), (b, two), (_, note)] = view.read_with(cx, |app, _| {
+            ["Saved one", "Saved two", "Saved three"].map(|label| locate(app, label).unwrap())
+        });
+        wait_for!(|app: &Workbench, _: &App| app
+            .timeline
+            .actions(Some(note), app.sidebar_width)
+            .is_some_and(|actions| !actions.context.is_empty()));
+        let button = |cx: &mut gpui::AsyncApp, id: u64, command: &str| {
+            let point = view.read_with(cx, |app, _| {
+                app.timeline.action_points[&format!("{id}:{command}")]
+            });
+            click(cx, point.x.into(), point.y.into());
+        };
+        draw(cx, "timeline-actions");
+        button(cx, 0, "clock.title");
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#"["title",true,"file",false]"#)));
+        let list = view.read_with(cx, |app, _| app.timeline.bounds[1]);
+        let row_y = |i: usize| f32::from(list.top()) + i as f32 * 22. + 11.;
+        modified_click(
+            cx,
+            f32::from(list.left()) + 40.,
+            row_y(a),
+            1,
+            gpui::Modifiers {
+                platform: cfg!(target_os = "macos"),
+                control: !cfg!(target_os = "macos"),
+                ..Default::default()
+            },
+        );
+        wait_for!(|app: &Workbench, _: &App| app
+            .timeline
+            .menus
+            .as_ref()
+            .is_some_and(|m| m.selection == [Some(one)]));
+        draw(cx, "timeline-actions-single");
+        button(cx, one, "clock.inspect");
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#"["inspect","one",true,true,"clock","file","single","#)));
+        let single = view.read_with(cx, |app, _| {
+            let actions = app.timeline.actions(Some(one), app.sidebar_width).unwrap();
+            assert!(!actions.menu().is_empty());
+            actions.command("clock.single")
+        });
+        // Dispatch the same action as the native popup without blocking
+        // the test window on an OS menu.
+        handle
+            .update(cx, |_, w, cx| {
+                w.dispatch_action(Box::new(single.clone()), cx)
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#"["single","one",true,true,"clock","#)));
+        modified_click(
+            cx,
+            f32::from(list.left()) + 40.,
+            row_y(b),
+            1,
+            gpui::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+        );
+        wait_for!(|app: &Workbench, _: &App| app
+            .timeline
+            .menus
+            .as_ref()
+            .is_some_and(|m| m.selection == [Some(one), Some(two)]));
+        draw(cx, "timeline-actions-pair");
+        handle
+            .update(cx, |_, w, cx| w.dispatch_action(Box::new(single), cx))
+            .unwrap();
+        button(cx, two, "clock.selection");
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains(r#"["selection","two",true,true,"clock","file",["one","two"]"#)));
+        view.read_with(cx, |app, _| {
+            assert!(!app.output.iter().any(|s| s.contains("opened row")));
+            assert_eq!(
+                app.output
+                    .iter()
+                    .filter(|s| s.contains(r#"["single","one""#))
+                    .count(),
+                1
+            );
+        });
+        println!(
+            "Verified Timeline title, inline and popup actions, range selection, original API items and stale command guards."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TIMELINE_PROBE").is_some() {
         let first = |app: &Workbench, label: &str| {
             !app.timeline.loading()

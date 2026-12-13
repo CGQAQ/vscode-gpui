@@ -577,7 +577,18 @@ pub struct PasteSupport {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TimelineMenus {
+    pub token: String,
+    pub pinned: bool,
+    pub selection: Vec<Option<u64>>,
+    pub rows: std::collections::BTreeMap<String, usize>,
+    pub tables: Vec<Vec<MenuEntry>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TimelineItem {
+    pub key: u64,
     pub label: String,
     pub timestamp: i64,
     pub description: String,
@@ -662,6 +673,11 @@ pub enum Event {
         loading: bool,
         more: bool,
         items: Vec<TimelineItem>,
+        menus: Option<Box<TimelineMenus>>,
+    },
+    TimelineMenus {
+        id: u64,
+        menus: Box<TimelineMenus>,
     },
     FileDecorationProviders {
         enabled: bool,

@@ -339,7 +339,8 @@ impl Workbench {
                 self.sync_file_decorations(f32::from(window.viewport_size().height));
             }
             Event::TimelineCommand { id, path } => self.timeline_command(&id, path, window, cx),
-            Event::Timeline { id, loading, more, items } => self.timeline.receive(id, loading, more, items),
+            Event::Timeline { id, loading, more, items, menus } => self.timeline.receive(id, loading, more, items, menus),
+            Event::TimelineMenus { id, menus } => self.timeline.receive_menus(id, menus),
             Event::FileDecorations { version, entries } => self.file_decorations.receive(version, entries),
             Event::RevealRange {
                 path,

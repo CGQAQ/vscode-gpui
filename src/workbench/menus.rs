@@ -199,7 +199,7 @@ impl Contributions {
         })
     }
 
-    fn build_menu<'a>(
+    pub(super) fn build_menu<'a>(
         entries: impl IntoIterator<Item = &'a MenuEntry>,
         mask: u32,
         make_action: &impl Fn(&MenuEntry, &str) -> (String, Box<dyn gpui::Action>),

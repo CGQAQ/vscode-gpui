@@ -71,6 +71,14 @@ await build({
           return { path: resolve(source, 'src/vs/workbench/api/common/extHostLoggerService.ts') };
         }
       });
+      // A cancelled provider can still resolve after the next page has
+      // reused a handle. Never let a late result replace a cached API item.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostTimeline\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const check = 'if (this._disposed || result === undefined || result === null)';
+        if (!source.includes(check)) throw new Error('Review Code - OSS Timeline provider cancellation');
+        return { loader: 'ts', contents: source.replace(check, 'if (token.isCancellationRequested || this._disposed || result == null)') };
+      });
       // The pinned debug service swaps the condition arguments on creation
       // and omits data points from changes. Keep extension objects in sync
       // with the native editor without modifying the cached upstream source.

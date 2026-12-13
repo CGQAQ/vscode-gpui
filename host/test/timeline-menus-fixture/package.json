@@ -1,0 +1,40 @@
+{
+  "name": "timeline-actions",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "activationEvents": ["onView:timeline"],
+  "main": "./extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "clock.title", "title": "Show File History", "icon": "$(history)" },
+      { "command": "clock.workspace", "title": "Workspace History", "icon": "$(archive)" },
+      { "command": "clock.pinned", "title": "Follow File" },
+      { "command": "clock.inspect", "title": "Inspect Snapshot", "icon": "$(search)", "enablement": "!clock.locked" },
+      { "command": "clock.selection", "title": "Inspect Selection", "icon": "$(list-selection)" },
+      { "command": "clock.compare", "title": "Compare Pair" },
+      { "command": "clock.single", "title": "Show Details" },
+      { "command": "clock.info", "title": "Copy Label" },
+      { "command": "clock.hidden", "title": "Hidden" }
+    ],
+    "submenus": [{ "id": "snapshot.tools", "label": "Snapshot Tools" }],
+    "menus": {
+      "timeline/title": [
+        { "command": "clock.title", "group": "navigation", "when": "view == timeline && !timelineForWorkspace" },
+        { "command": "clock.workspace", "group": "navigation", "when": "timelineForWorkspace && timelineHasWorkspaceProvider" },
+        { "command": "clock.pinned", "group": "other", "when": "!timelineFollowActiveEditor" }
+      ],
+      "timeline/item/context": [
+        { "command": "clock.inspect", "group": "inline@1", "when": "view == timeline && timelineItem == snapshot && !listMultiSelection" },
+        { "command": "clock.selection", "group": "inline@2", "when": "timelineItem == snapshot && listMultiSelection" },
+        { "command": "clock.compare", "group": "compare", "when": "listDoubleSelection && timelineCanCompareSelection" },
+        { "command": "clock.single", "when": "timelineItem == snapshot && !listMultiSelection" },
+        { "submenu": "snapshot.tools", "when": "timelineItem == note" }
+      ],
+      "snapshot.tools": [
+        { "command": "clock.info", "when": "timelineFocused" },
+        { "command": "clock.hidden", "when": "timelineItem == missing" }
+      ]
+    }
+  }
+}

@@ -1,5 +1,6 @@
 //! One Timeline follows the visible Explorer. Never mix a late provider page
 //! or a background Git read into a newer file or workspace.
+pub(super) mod actions;
 use super::*;
 use source_control::{Repository, Revision};
 use std::cmp::Reverse;
@@ -44,7 +45,11 @@ pub(super) struct Timeline {
     pub version: u64,
     pub rows: Vec<Row>,
     pub scroll: UniformListScrollHandle,
-    pub selected: Option<usize>,
+    pub selection: actions::Selection,
+    pub menus: Option<Box<host::TimelineMenus>>,
+    context: Option<actions::MenuContext>,
+    #[cfg(feature = "smoke")]
+    pub action_points: BTreeMap<String, gpui::Point<gpui::Pixels>>,
     pub focus: FocusHandle,
     #[cfg(feature = "smoke")]
     pub bounds: Vec<gpui::Bounds<gpui::Pixels>>,
@@ -69,7 +74,11 @@ impl Timeline {
             collapsed: false,
             rows: Vec::new(),
             scroll: UniformListScrollHandle::new(),
-            selected: None,
+            selection: Default::default(),
+            menus: None,
+            context: None,
+            #[cfg(feature = "smoke")]
+            action_points: BTreeMap::new(),
             focus: cx.focus_handle(),
             #[cfg(feature = "smoke")]
             bounds: Vec::new(),
@@ -104,14 +113,22 @@ impl Timeline {
 
     fn changed(&mut self) {
         self.version += 1;
-        self.selected = None;
+        self.selection = Default::default();
         self.rows.sort_by_key(|r| Reverse(r.timestamp()));
     }
 
-    pub fn receive(&mut self, id: u64, loading: bool, more: bool, items: Vec<host::TimelineItem>) {
+    pub fn receive(
+        &mut self,
+        id: u64,
+        loading: bool,
+        more: bool,
+        items: Vec<host::TimelineItem>,
+        menus: Option<Box<host::TimelineMenus>>,
+    ) {
         if self.id != id || self.target.is_none() || !self.host {
             return;
         }
+        self.menus = menus;
         self.loading = loading;
         self.provider_more = more;
         self.rows.retain(|row| matches!(row, Row::Commit(_)));
@@ -155,7 +172,9 @@ impl Workbench {
         state.target = target;
         state.rows.clear();
         state.scroll = UniformListScrollHandle::new();
-        state.selected = None;
+        state.selection = Default::default();
+        state.context = None;
+        state.menus = None;
         state.git_task = None;
         state.at_end = false;
         state.page = self
@@ -169,7 +188,7 @@ impl Workbench {
         state.provider_more = false;
         state.loading = host && state.target.is_some();
         let observe = json!({"type":"timeline", "op":"observe", "id":state.id,
-            "path":state.path(), "pageSize":state.page, "forWorkspace":matches!(state.target, Some(Target::Workspace))});
+            "path":state.path(), "pageSize":state.page, "pinned":state.pinned(), "forWorkspace":matches!(state.target, Some(Target::Workspace))});
         self.send(observe);
         self.load_file_history(cx);
     }
@@ -283,7 +302,7 @@ impl Workbench {
             return;
         };
         w.focus(&self.timeline.focus, cx);
-        self.timeline.selected = Some(index);
+        self.timeline.selection.select(index, false, false);
         cx.notify();
         let revision = match row {
             Row::Provider(item) => {
@@ -360,7 +379,7 @@ impl Workbench {
             "right" => state.collapsed = false,
             "enter" if state.collapsed => state.collapsed = false,
             "enter" => {
-                if let Some(index) = state.selected {
+                if let Some(index) = state.selection.focus {
                     let version = state.version;
                     self.open_timeline_item(version, index, w, cx);
                 }
@@ -370,10 +389,12 @@ impl Workbench {
                 let index = match event.keystroke.key.as_str() {
                     "home" => 0,
                     "end" => last,
-                    "up" => state.selected.unwrap_or(0).saturating_sub(1),
-                    _ => state.selected.map_or(0, |x| (x + 1).min(last)),
+                    "up" => state.selection.focus.unwrap_or(0).saturating_sub(1),
+                    _ => state.selection.focus.map_or(0, |x| (x + 1).min(last)),
                 };
-                state.selected = Some(index);
+                state
+                    .selection
+                    .select(index, false, event.keystroke.modifiers.shift);
                 state.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
             }
             _ => return,

@@ -3,6 +3,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { basename } from 'vs/base/common/resources.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { TimelineTriggerKind } from 'vs/workbench/contrib/timeline/common/timeline.js';
+import { timelineMenus } from './timeline-menus.mjs';
 import { codicon } from './extensions.mjs';
 
 export const timelineCommands = new Set(['timeline.focus', 'files.openTimeline', 'timeline.refresh',
@@ -12,7 +13,7 @@ const clean = (text, size) => typeof text === 'string' ? text.replace(/[\x00-\x1
 
 // File and workspace providers can share an id. Keep their cursors, caches,
 // cancellation and actions independent. Commands never cross the native pipe.
-export function createTimeline({ ext, send, activate, execute, dispatch, log }) {
+export function createTimeline({ ext, send, activate, execute, dispatch, log, menus }) {
   const files = new Map(), workspace = new Map();
   let current, sequence = 0, timer;
   function publish() {
@@ -32,8 +33,14 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log }) 
         }
       }
       items.sort((a, b) => b.timestamp - a.timestamp);
-      send({ type: 'timeline', id: current.id, loading, more, items });
+      send({ type: 'timeline', id: current.id, loading, more, items, menus: current.menu?.snapshot(true) });
     }, 0);
+  }
+
+  function refreshMenus() {
+    if (timer || !current?.menu) return;
+    const menus = current.menu.snapshot();
+    if (menus) send({ type: 'timelineMenus', id: current.id, menus });
   }
 
   function cancel(state) {
@@ -68,10 +75,12 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log }) 
         const date = new Date(item.timestamp).toLocaleString();
         const tooltip = [detail || title, description, label, date].filter(Boolean).join(' • ');
         const command = item.command;
-        const action = command?.id ? ++sequence : undefined;
+        const key = ++sequence;
+        const action = command?.id ? key : undefined;
         const icon = item.themeIcon && codicon('$(' + item.themeIcon.id + ')');
-        const data = { label: title, description, tooltip, timestamp: item.timestamp, action, ...icon };
-        state.entries.set(item.handle, { command, data });
+        const data = { key, label: title, description, tooltip, timestamp: item.timestamp, action, ...icon };
+        state.entries.set(item.handle, { command, data, state, handle: item.handle, source: id,
+          contextValue: item.contextValue, resource: !!item.resourceUri });
       }
       const next = result?.cursor;
       if (typeof next === 'string' && next && !state.cursors.has(next) && state.cursors.size < MAX && state.entries.size < MAX) {
@@ -104,10 +113,11 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log }) 
   function register(registry, provider) {
     registry.set(provider.id, provider);
     if (current?.registry === registry) add(provider);
+    else refreshMenus();
   }
   function unregister(registry, id) {
     registry.delete(id);
-    if (current?.registry !== registry) return;
+    if (current?.registry !== registry) return refreshMenus();
     const state = current.sources.get(id);
     if (!state) return;
     current.sources.delete(id);
@@ -136,19 +146,33 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log }) 
       $unregisterWorkspaceTimelineProvider: id => unregister(workspace, id),
       $emitWorkspaceTimelineChangeEvent: id => change(workspace, id),
     },
-    handle({ op, id, path, forWorkspace, action, pageSize }) {
+    refreshMenus,
+    menuArguments(event) {
+      if (current && current.id === event.id) return current.menu?.argument(event);
+    },
+    handle(event) {
+      const { op, id, path, forWorkspace, action } = event;
       if (op === 'observe') {
         clear();
         if (!forWorkspace && !(path && isAbsolute(path))) return;
         const registry = forWorkspace ? workspace : files;
-        pageSize = Number.isSafeInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, MAX) : 50;
+        const pageSize = Number.isSafeInteger(event.pageSize) && event.pageSize > 0 ? Math.min(event.pageSize, MAX) : 50;
         current = { id, pageSize, uri: forWorkspace ? undefined : URI.file(path), registry, sources: new Map() };
+        if (menus.hasTimeline) {
+          current.pinned = !!forWorkspace || !!event.pinned;
+          current.focused = !!event.focused;
+          current.menu = timelineMenus(current, menus, workspace);
+        }
         dispatch(activate('onView:timeline'));
         for (const provider of registry.values()) add(provider);
         publish();
         return;
       }
       if (!current || current.id !== id) return;
+      if (op === 'context') {
+        current.menu?.update(event);
+        return refreshMenus();
+      }
       if (op === 'refresh' || op === 'more') publish();
       for (const state of current.sources.values()) {
         if (op === 'refresh') dispatch(load(state, false, TimelineTriggerKind.Invoke));
