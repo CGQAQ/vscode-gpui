@@ -570,6 +570,57 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("git.viewCommit", "Git: View Commit for Current Line", ""),
     ("git.open", "Git: Open Changes", ""),
+    (source_control::merge::OPEN, "Git: Open Merge Editor", ""),
+    (
+        source_control::merge::CURRENT,
+        "Merge Conflict: Accept Current Change",
+        "",
+    ),
+    (
+        source_control::merge::INCOMING,
+        "Merge Conflict: Accept Incoming Change",
+        "",
+    ),
+    (
+        source_control::merge::BOTH,
+        "Merge Conflict: Accept Both Changes",
+        "",
+    ),
+    (
+        source_control::merge::NEXT,
+        "Merge Conflict: Next Conflict",
+        "",
+    ),
+    (
+        source_control::merge::PREVIOUS,
+        "Merge Conflict: Previous Conflict",
+        "",
+    ),
+    (
+        source_control::merge::INPUTS,
+        "Merge Editor: Compare Current with Incoming",
+        "",
+    ),
+    (
+        source_control::merge::BASE_CURRENT,
+        "Merge Editor: Compare Current with Base",
+        "",
+    ),
+    (
+        source_control::merge::BASE_INCOMING,
+        "Merge Editor: Compare Incoming with Base",
+        "",
+    ),
+    (
+        source_control::merge::ACCEPT,
+        "Merge Editor: Complete Merge…",
+        "",
+    ),
+    (
+        source_control::merge::ABORT,
+        "Merge Editor: Discard Draft…",
+        "",
+    ),
     ("git.openStaged", "Git: Open Staged Changes", ""),
     ("git.commitStaged", "Git: Commit Staged…", ""),
     ("git.stage", "Git: Stage Changes", ""),
@@ -1587,6 +1638,7 @@ pub struct Workbench {
     git_update: Option<PathBuf>,
     git_collapsed: [bool; 2],
     git_diff: Option<Task<()>>,
+    git_merges: BTreeMap<u64, source_control::merge::MergeEditor>,
     debug: debug::Debugger,
     repl: repl::Repl,
     comments: comment_threads::State,
@@ -1736,6 +1788,7 @@ impl Workbench {
             git_update: None,
             git_collapsed: [false; 2],
             git_diff: None,
+            git_merges: BTreeMap::new(),
             debug: Default::default(),
             repl: repl::Repl::new(window, cx),
             comments: Default::default(),
@@ -2056,7 +2109,14 @@ impl Workbench {
             "highlight.trigger" => self.request_highlights(None, cx),
             "navigate.next" | "navigate.prev" => {
                 let previous = cmd.0 == "navigate.prev";
-                if let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) {
+                if self.active_merge().is_some() {
+                    let id = if previous {
+                        source_control::merge::PREVIOUS
+                    } else {
+                        source_control::merge::NEXT
+                    };
+                    self.merge_command(id, window, cx);
+                } else if let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) {
                     editor.navigate(!previous);
                 } else {
                     self.navigate_highlight(previous, cx);
@@ -2156,6 +2216,7 @@ impl Workbench {
                 self.run_search(cx);
                 self.show_side(Sidebar::Search, window, cx);
             }
+            id if source_control::merge::handles(id) => self.merge_command(id, window, cx),
             id if id.starts_with("git.") => self.git_command(id, window, cx),
             "scm" => self.show_side(Sidebar::Git, window, cx),
             "workbench.action.editor.nextChange" => self.navigate_scm_change(false, cx),

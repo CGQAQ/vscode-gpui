@@ -3,6 +3,9 @@ mod actions;
 mod branches;
 mod commit;
 mod folders;
+pub(super) mod merge;
+#[cfg(feature = "smoke")]
+pub(super) use repository::partial::merge::fixture as merge_fixture;
 mod partial;
 pub(super) use repository::partial::PartialReview;
 mod providers;
@@ -188,6 +191,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if change.conflict {
+            return self.open_merge(change, w, cx);
+        }
         self.load_comparison(change, None, w, cx);
     }
 
@@ -275,26 +281,7 @@ impl Workbench {
             return;
         }
         if change.conflict {
-            self.git_update = Some(change.path.clone());
-            self.git_task = None;
-            let prompt = w.prompt(
-                PromptLevel::Warning,
-                &format!("Mark {} as resolved?", name(&change.path)),
-                Some("Check the saved file for conflict markers before staging this resolution."),
-                &["Stage Resolution", "Cancel"],
-                cx,
-            );
-            cx.spawn(async move |this, cx| {
-                let approved = matches!(prompt.await, Ok(0));
-                let _ = this.update(cx, |app, cx| {
-                    app.git_update = None;
-                    if approved {
-                        app.stage_change(change, cx);
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
+            self.open_merge(change, w, cx);
         } else {
             self.stage_change(change, cx);
         }

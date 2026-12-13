@@ -229,11 +229,13 @@ impl Workbench {
         let action = if change.staged {
             "Unstage Changes"
         } else if change.conflict {
-            "Stage Resolution…"
+            "Open Merge Editor"
         } else {
             "Stage Changes"
         };
-        let glyph = if change.staged {
+        let glyph = if change.conflict {
+            icons::DIFF
+        } else if change.staged {
             icons::DASH
         } else {
             icons::ADD

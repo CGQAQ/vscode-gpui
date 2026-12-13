@@ -571,6 +571,9 @@ impl Workbench {
         if let Some(path) = &doc.path {
             self.layers.cancel(path, self.host.as_ref());
         }
+        if let Some(merge) = self.git_merges.get_mut(&doc.editor.entity_id().as_u64()) {
+            merge.changed(&doc.text);
+        }
         self.decorations.edited(doc, cx);
         self.version += 1;
         doc.version = self.version;
@@ -671,6 +674,9 @@ impl Workbench {
             self.log(format!("Could not add local history entry. {err}"));
         }
         if renamed {
+            if let Some(doc) = self.tabs[ix].doc() {
+                self.git_merges.remove(&doc.editor.entity_id().as_u64());
+            }
             self.record_recent(recent::Entry::File(path.clone()), cx);
             self.cancel_inline(false, cx);
             self.detach_custom(ix, window, cx);
@@ -725,6 +731,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !save_as && self.active_merge().is_some() {
+            return self.merge_command(source_control::merge::ACCEPT, window, cx);
+        }
         if let Some(Tab::Search(page)) = self.tabs.get(self.active) {
             if save_as || page.path().is_none() {
                 self.prompt_search_file(self.active, window, cx);
@@ -936,6 +945,9 @@ impl Workbench {
             self.send(json!({"type":"notebook", "op":"close", "id":book.id}));
         }
         let tab = self.tabs.remove(ix);
+        if let Some(doc) = tab.doc() {
+            self.git_merges.remove(&doc.editor.entity_id().as_u64());
+        }
         tab.release_preview_images(window, cx);
         if let Some(view) = tab.pane() {
             self.send(json!({"type":"dispose","id":view.id}));

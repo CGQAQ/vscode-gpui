@@ -212,6 +212,7 @@ impl Workbench {
         } else {
             self.git_task = None;
             self.git_diff = None;
+            self.git_merges.clear();
             self.git = Default::default();
             self.close_history(w, cx);
             self.host_task = None;

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.298.0
+
+Add a native Git merge editor with base comparisons, per-block conflict choices and a normal editable result. Confirm before discarding a draft or saving and staging one resolved file. Preserve unrelated staged and unstaged work.
+
 ## 0.297.0
 
 Add a per-file replacement preview with match selection and keyboard navigation. Validate selected results again before applying edits. Preserve unsaved work, support cancellation and keep truncated results unchecked.

@@ -682,6 +682,14 @@ In **Changes**, open a modified file. Press **F7** or **Shift+F7** to move betwe
 
 Save the file first. These actions require a tracked, modified, regular UTF-8 file with a complete preview and no unresolved conflicts or custom conversion filters. Reopen the comparison after external edits.
 
+### Resolve a merge conflict
+
+Open a conflicted text file in Source Control or run **Git: Open Merge Editor**. Compare **Current** and **Incoming** or switch either comparison to **Base**. The editable result starts with the conflicted file. Use **F7** and **Shift+F7** to move between blocks, accept the current change, the incoming change or both, or edit the result yourself. Undo works in the result.
+
+**Complete Merge** or **⌘S** on macOS and **Ctrl+S** on Windows opens a confirmation to save and stage this file. Resolve any remaining markers first. **Abort** discards this file’s draft after confirmation. It leaves the repository merge in progress and preserves unrelated staged and unstaged changes.
+
+The editor handles regular UTF-8 text with consistent line endings, matching file modes and both current and incoming versions. Each side can contain up to 4 MiB and 100,000 lines. Use Git directly for binary files, custom filters, missing sides, rename and file-mode conflicts or to abort the entire repository merge.
+
 ### Sync a branch or save work in a stash
 
 Choose the repository in Source Control. Open the **…** menu or use the Command Palette. Review the exact worktree, branch and remote before confirming. **Git: Fetch** advances the tracking reference for the current branch. **Git: Pull (Fast-Forward Only)** also updates a clean local checkout if the branches have not diverged. **Git: Push** publishes one branch without force or tags. These commands use the configured upstream or the current branch at `origin`.

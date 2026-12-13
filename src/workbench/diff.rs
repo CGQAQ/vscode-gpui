@@ -39,6 +39,7 @@ pub(super) struct DiffEditor {
     pub version: u64,
     pub git: Option<(std::path::PathBuf, bool)>,
     pub timeline_path: Option<std::path::PathBuf>,
+    pub merge_labels: Option<(&'static str, &'static str)>,
     pub history: Option<Rc<super::local_history::Review>>,
     pub partial: Option<super::source_control::PartialReview>,
     state: Rc<State>,
@@ -105,6 +106,7 @@ impl DiffEditor {
             version: 0,
             git: None,
             timeline_path: None,
+            merge_labels: None,
             history: None,
             partial: None,
             state: Rc::new(State {
@@ -243,6 +245,8 @@ impl DiffEditor {
                             } else {
                                 "Deleted"
                             }
+                        } else if let Some((left, _)) = self.merge_labels {
+                            left
                         } else if self.original.starts_with("code-gpui-ours:") {
                             "Ours"
                         } else if let Some((_, staged)) = &self.git {
@@ -260,7 +264,7 @@ impl DiffEditor {
                             Some((_, true)) => "Index",
                             Some((_, false)) => "Working Tree",
                             None if self.history.is_some() => "Local History",
-                            None => "Modified",
+                            None => self.merge_labels.map_or("Modified", |(_, right)| right),
                         });
             } else {
                 right = right.child("Unified").child(removed);

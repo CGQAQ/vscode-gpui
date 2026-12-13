@@ -19,6 +19,9 @@ impl Workbench {
         self.git_task = None;
         self.git_diff = None;
         self.git = Default::default();
+        // Keep the unsaved result as a normal untitled draft if its root leaves.
+        self.git_merges
+            .retain(|_, editor| editor.in_project(project));
         let current = self.git_root().to_owned();
         if let Some(i) = project.folders.iter().position(|f| f.path == current) {
             self.git_folders.selected = i;

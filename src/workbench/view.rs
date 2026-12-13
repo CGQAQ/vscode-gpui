@@ -1988,6 +1988,9 @@ impl Workbench {
                 let doc = self.tabs[self.model_index(ix).unwrap()].doc().unwrap();
                 let editor = tab.editor().unwrap();
                 let linked = matches!(tab, Tab::Linked(_));
+                if !linked && let Some(merge) = self.merge_for(doc) {
+                    area = area.child(merge.render(doc, self.zen_option("hideLineNumbers"), cx));
+                }
                 let target = editor.entity_id();
                 let mut crumbs = row()
                     .h(px(23.))

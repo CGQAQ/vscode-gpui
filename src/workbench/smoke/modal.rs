@@ -69,6 +69,25 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     })
                     .unwrap_or(usize::MAX)
             }
+            (None, n) if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some() => {
+                let (question, action) = match n {
+                    0 | 1 => ("Discard this merge draft?", "Discard Draft"),
+                    2 | 3 => ("Complete this file's merge?", "Save and Stage"),
+                    _ => panic!("Unexpected merge question"),
+                };
+                assert_eq!(text, question);
+                assert!(
+                    detail
+                        .unwrap()
+                        .lines()
+                        .next()
+                        .unwrap()
+                        .ends_with("notes.txt")
+                );
+                assert!(buttons[0].is_cancel());
+                assert_eq!(buttons[1], PromptButton::new(action));
+                n % 2
+            }
             (None, n) if std::env::var_os("CODE_GPUI_GIT_PARTIAL_PROBE").is_some() => {
                 assert_eq!(
                     text,

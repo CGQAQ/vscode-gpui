@@ -1,5 +1,6 @@
 //! Derive replacements from exact, immutable diff sides. No fuzzy patches,
 //! command-line paths supplied by extensions or Git conversion filters.
+pub(in crate::workbench) mod merge;
 use super::*;
 use crate::{
     document::{FileContents, Stamp},
@@ -37,15 +38,19 @@ fn stamp(path: &Path) -> Result<Stamp> {
 
 impl Change {
     pub(in crate::workbench) fn partial_review(&self, root: &Path) -> Result<PartialReview> {
-        let path = self.relative()?;
         ensure!(
-            self.path.starts_with(root)
-                && !self.conflict
+            !self.conflict
                 && self.status == "M"
                 && self.index.is_some()
                 && (!self.staged || self.head.is_some()),
             "Partial changes require a modified, tracked text file."
         );
+        self.checked_review(root)
+    }
+
+    fn checked_review(&self, root: &Path) -> Result<PartialReview> {
+        let path = self.relative()?;
+        ensure!(self.path.starts_with(root), STALE);
         let repo = &self.repo;
         let status = Repository::status(repo, path)?;
         ensure!(status.changes.contains(self), STALE);
@@ -66,7 +71,7 @@ impl Change {
         for _ in 0..3 {
             ensure!(
                 matches!(attrs.next(), Some(b"unspecified" | b"unset")),
-                "Partial changes are unavailable for files with Git filters."
+                "Review operations are unavailable for files with Git filters."
             );
         }
         let dir = output(
@@ -108,7 +113,8 @@ pub(in crate::workbench) struct Update {
     lock: TempPath,
     locked: Stamp,
     disk_before: Option<String>,
-    revert: Option<(NamedTempFile, String)>,
+    replacement: Option<(NamedTempFile, String)>,
+    rollback: Option<NamedTempFile>,
 }
 
 impl PartialReview {
@@ -145,15 +151,7 @@ impl PartialReview {
         );
         let path = change.relative()?;
         ensure!(self == &change.partial_review(&self.root)?, STALE);
-        let index = self.git_dir.join("index");
-        let original = stamp(&index)?;
-        let lock = self.git_dir.join("index.lock");
-        File::options()
-            .write(true)
-            .create_new(true)
-            .open(&lock)
-            .context("Cannot lock the Git index. Finish other Git operations and try again.")?;
-        let lock = TempPath::try_from_path(lock)?;
+        let mut update = self.lock()?;
         let entry = change.index.as_ref().context(STALE)?;
         ensure!(
             Repository::index_entry(repo, path)?.as_ref() == Some(entry),
@@ -204,85 +202,134 @@ impl PartialReview {
             "The selection is unchanged."
         );
 
-        let revert = if operation == Operation::Revert {
-            let meta = fs::symlink_metadata(change.open_path()?)?;
-            ensure!(!meta.permissions().readonly(), "The file is read-only.");
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                ensure!(meta.nlink() == 1, "Refusing to replace a hard-linked file.");
-            }
-            let mut temp = NamedTempFile::new_in(change.path.parent().context(STALE)?)?;
-            temp.write_all(result.as_bytes())?;
-            temp.as_file().sync_all()?;
-            temp.as_file().set_permissions(meta.permissions())?;
-            Some((temp, result))
+        update.disk_before = (!change.staged).then_some(after);
+        if operation == Operation::Revert {
+            update.replacement = Some((self.temp_file(&result)?, result));
         } else {
-            let mut data = tempfile::tempfile()?;
-            data.write_all(result.as_bytes())?;
-            data.rewind()?;
-            let raw = output(
-                git(repo).args(["hash-object", "-w", "--stdin"]).stdin(data),
-                128,
-            )?;
-            let oid = std::str::from_utf8(&raw)?.trim_end();
-            ensure!(
-                oid.len() == entry.oid.len() && oid.bytes().all(|b| b.is_ascii_hexdigit()),
-                STALE
-            );
-            // Stage exact bytes only when Git agrees with the encoding and
-            // line endings, including attributes and core.autocrlf.
-            if operation == Operation::Stage && result.contains("\r\n") {
-                let mut data = tempfile::tempfile()?;
-                data.write_all(result.as_bytes())?;
-                data.rewind()?;
-                let normalized = output(
-                    local_git(repo)?
-                        .args(["hash-object", "--path"])
-                        .arg(path)
-                        .arg("--stdin")
-                        .stdin(data),
-                    128,
-                )?;
-                ensure!(
-                    raw == normalized,
-                    "Git would convert the line endings. Stage the whole file."
-                );
-            }
-            ensure!(
-                fs::metadata(&index)?.len() <= 128 * 1024 * 1024,
-                "Git index too large for partial staging."
-            );
-            fs::copy(&index, &lock)?;
-            let mut update = OsString::from(format!("{},{},", entry.mode, oid));
-            update.push(path);
-            output(
-                local_git(repo)?
-                    .env("GIT_INDEX_FILE", lock.as_os_str())
-                    .args(["update-index", "--cacheinfo"])
-                    .arg(update),
-                4096,
-            )
-            .context("Unable to prepare the new Git index")?;
-            fs::set_permissions(&lock, fs::metadata(&index)?.permissions())?;
-            None
-        };
+            let input = if operation == Operation::Stage {
+                IndexInput::PartialSelection
+            } else {
+                IndexInput::RestoredBlob
+            };
+            update.write_index(entry, &result, input)?;
+        }
         ensure!(self == &change.partial_review(&self.root)?, STALE);
+        Ok(update)
+    }
+
+    fn temp_file(&self, result: &str) -> Result<NamedTempFile> {
+        let change = &self.change;
+        let meta = fs::symlink_metadata(change.open_path()?)?;
+        ensure!(!meta.permissions().readonly(), "The file is read-only.");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            ensure!(meta.nlink() == 1, "Refusing to replace a hard-linked file.");
+        }
+        let mut temp = NamedTempFile::new_in(change.path.parent().context(STALE)?)?;
+        temp.write_all(result.as_bytes())?;
+        temp.as_file().sync_all()?;
+        temp.as_file().set_permissions(meta.permissions())?;
+        Ok(temp)
+    }
+
+    fn lock(&self) -> Result<Update> {
+        let index = self.git_dir.join("index");
+        let original = stamp(&index)?;
+        let lock = self.git_dir.join("index.lock");
+        File::options()
+            .write(true)
+            .create_new(true)
+            .open(&lock)
+            .context("Cannot lock the Git index. Finish other Git operations and try again.")?;
+        let lock = TempPath::try_from_path(lock)?;
         Ok(Update {
             review: self.clone(),
             index,
             original,
             locked: stamp(&lock)?,
             lock,
-            disk_before: (!change.staged).then_some(after),
-            revert,
+            disk_before: None,
+            replacement: None,
+            rollback: None,
         })
     }
 }
 
+enum IndexInput {
+    RestoredBlob,
+    PartialSelection,
+    MergeResult,
+}
+
 impl Update {
+    fn write_index(&mut self, entry: &Blob, result: &str, input: IndexInput) -> Result<()> {
+        let repo = &self.review.change.repo;
+        let path = self.review.change.relative()?;
+        let index = &self.index;
+        let lock = &self.lock;
+        let mut data = tempfile::tempfile()?;
+        data.write_all(result.as_bytes())?;
+        data.rewind()?;
+        let mut hash = local_git(repo)?;
+        hash.args(["hash-object", "-w", "--stdin"]);
+        if matches!(input, IndexInput::MergeResult) {
+            hash.arg("--path").arg(path);
+        }
+        let raw = output(hash.stdin(data), 128)?;
+        let oid = std::str::from_utf8(&raw)?.trim_end();
+        ensure!(
+            oid.len() == entry.oid.len() && oid.bytes().all(|b| b.is_ascii_hexdigit()),
+            STALE
+        );
+        // Stage exact bytes only when Git agrees with the encoding and
+        // line endings, including attributes and core.autocrlf.
+        if matches!(input, IndexInput::PartialSelection) && result.contains("\r\n") {
+            let mut data = tempfile::tempfile()?;
+            data.write_all(result.as_bytes())?;
+            data.rewind()?;
+            let normalized = output(
+                local_git(repo)?
+                    .args(["hash-object", "--path"])
+                    .arg(path)
+                    .arg("--stdin")
+                    .stdin(data),
+                128,
+            )?;
+            ensure!(
+                raw == normalized,
+                "Git would convert the line endings. Stage the whole file."
+            );
+        }
+        ensure!(
+            fs::metadata(index)?.len() <= 128 * 1024 * 1024,
+            "Git index too large for partial staging."
+        );
+        fs::copy(index, lock)?;
+        let mut update = OsString::from(format!("{},{},", entry.mode, oid));
+        update.push(path);
+        output(
+            local_git(repo)?
+                .env("GIT_INDEX_FILE", lock.as_os_str())
+                .args(["update-index", "--cacheinfo"])
+                .arg(update),
+            4096,
+        )
+        .context("Unable to prepare the new Git index")?;
+        fs::set_permissions(lock, fs::metadata(index)?.permissions())?;
+        self.locked = stamp(lock)?;
+        Ok(())
+    }
+
     // Called after the UI has rechecked trust, editor contents and selection.
     pub(in crate::workbench) fn publish(self) -> Result<Option<(FileContents, FileContents)>> {
+        self.publish_with(|lock, index| Ok(lock.persist(index)?))
+    }
+
+    fn publish_with(
+        self,
+        commit: impl FnOnce(TempPath, PathBuf) -> Result<()>,
+    ) -> Result<Option<(FileContents, FileContents)>> {
         let path = &self.review.change.path;
         self.review.change.relative()?;
         ensure!(
@@ -292,7 +339,7 @@ impl Update {
         if let Some(old) = &self.disk_before {
             ensure!(&self.review.read_disk()? == old, STALE);
         }
-        if let Some((temp, new)) = self.revert {
+        if let Some((temp, new)) = self.replacement {
             let old = self.disk_before.context(STALE)?;
             let meta = fs::symlink_metadata(path)?;
             #[cfg(unix)]
@@ -303,12 +350,29 @@ impl Update {
             );
             let new_stamp = Stamp::new(&temp.as_file().metadata()?);
             temp.persist(path)?;
+            // For merge results, publish the locked index only after replacing
+            // the file. Restore the reviewed working copy if publication fails,
+            // unless another writer has already taken over the path.
+            if let Some(rollback) = self.rollback
+                && let Err(error) = commit(self.lock, self.index)
+            {
+                ensure!(
+                    new_stamp.is_some()
+                        && stamp(path).ok() == new_stamp
+                        && fs::read(path)? == new.as_bytes(),
+                    "Result saved but not staged. The file changed during completion."
+                );
+                rollback
+                    .persist(path)
+                    .context("Result saved but not staged. Could not restore the conflict file.")?;
+                return Err(error);
+            }
             Ok(Some((
                 FileContents::from_disk(old, Encoding::Utf8, self.review.disk),
                 FileContents::from_disk(new, Encoding::Utf8, new_stamp),
             )))
         } else {
-            self.lock.persist(self.index)?;
+            commit(self.lock, self.index)?;
             Ok(None)
         }
     }

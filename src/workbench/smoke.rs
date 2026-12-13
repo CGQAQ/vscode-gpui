@@ -216,6 +216,10 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some() {
+        let launch = git_merge_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_GIT_PARTIAL_PROBE").is_some() {
         let launch = git_partial_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1070,6 +1074,8 @@ mod excludes_probe;
 mod explorer_selection;
 #[path = "smoke/git_actions.rs"]
 mod git_actions_probe;
+#[path = "smoke/git_merge.rs"]
+mod git_merge_probe;
 #[path = "smoke/git_partial.rs"]
 mod git_partial_probe;
 #[path = "smoke/guides.rs"]
@@ -1410,6 +1416,10 @@ async fn exercise(
     draw(cx, "");
     if std::env::var_os("CODE_GPUI_SHORTCUTS_PROBE").is_some() {
         menus::shortcuts::probe::exercise(&view, cx, draw, key);
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some() {
+        git_merge_probe::exercise(&view, &root, &file, cx, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_PARTIAL_PROBE").is_some() {

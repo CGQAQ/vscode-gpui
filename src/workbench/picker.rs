@@ -468,7 +468,7 @@ impl Workbench {
                     if browsers::handles(id) && !self.browser_available(id) {
                         continue;
                     }
-                    if !self.partial_available(id) {
+                    if !self.partial_available(id) || !self.merge_available(id) {
                         continue;
                     }
                     if !self.sizing_available(id) {
@@ -486,6 +486,10 @@ impl Workbench {
                         continue;
                     }
                     let title = match *id {
+                        "navigate.next" if self.active_merge().is_some() => "Go to Next Conflict",
+                        "navigate.prev" if self.active_merge().is_some() => {
+                            "Go to Previous Conflict"
+                        }
                         "navigate.next" if diff => "Go to Next Change",
                         "navigate.prev" if diff => "Go to Previous Change",
                         "highlight.trigger" if diff => continue,
