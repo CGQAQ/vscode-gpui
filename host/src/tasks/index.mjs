@@ -4,14 +4,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
 import { taskFolder, workspaceTasks } from './configuration.mjs';
+import { createTaskSystems } from './systems.mjs';
+import { completeCustomExecution } from './terminals.mjs';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { finishWatchers, matchTask, prepareGroup, preparePlans, runGroup, stopGroup } from './dependencies.mjs';
 
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-export function createTasks({ ext, activate, resolveInputs, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
+export function createTasks({ ext, menus, activate, resolveInputs, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
   send, request, report, dispatch }) {
   const api = ext.ExtHostTask;
+  const systems = createTaskSystems(api, workspace, menus);
   const providers = new Map();
   const known = new Map();
   const discovered = new WeakSet();
@@ -20,7 +23,9 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
   const completed = new Map(), repeating = new Map();
   let previous, generation = 0;
   const catalogs = new WeakMap();
-  const definitions = extensions.flatMap(e => e.contributes?.taskDefinitions ?? []);
+  const definitions = new Map(extensions.flatMap(e => e.contributes?.taskDefinitions ?? [])
+    .filter(d => typeof d?.type === 'string').map(d => [d.type, d.when]));
+  const enabled = type => menus.taskEnabled(definitions.get(type));
   const emit = event => send({ type: 'task', event });
   const warn = error => send({ type: 'message', level: 'warn', text: error.message });
   const matchers = createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn });
@@ -33,15 +38,17 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
 
   async function fetchTasks(filter, includeHidden = false) {
     const include = type => !filter?.type || type === filter.type;
-    let configured = await workspaceTasks(workspace, warn);
+    const jsonSupported = await systems.jsonSupported();
+    let configured = (await workspaceTasks(workspace, warn, systems))
+      .filter(task => enabled(task.definition.type) && (jsonSupported || !task.execution));
 
     const needed = configured.some(t => t.dependencies && include(t.definition.type)) ? () => true : include;
     configured = configured.filter(t => needed(t.definition.type));
-    const types = new Set(['*', ...definitions.map(d => d.type).filter(needed),
-      ...configured.map(t => t.definition.type)]);
-    if (filter?.type) types.add(filter.type);
+    const types = new Set(['*', ...configured.map(t => t.definition.type)]);
+    for (const type of definitions.keys()) if (needed(type) && enabled(type)) types.add(type);
+    if (filter?.type && enabled(filter.type)) types.add(filter.type);
     await Promise.all([...types].map(type => activate('onTaskType:' + type)));
-    const valid = Object.fromEntries([...types, ...providers.values()].map(type => [type, true]));
+    const valid = Object.fromEntries([...types, ...providers.values()].filter(enabled).map(type => [type, true]));
     const collected = [];
     for (let task of configured) {
       if (!task.execution && !task.compound) {
@@ -61,12 +68,13 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
       collected.push(task);
     }
     for (const [handle, type] of providers) {
-      if (!needed(type)) continue;
+      if (!needed(type) || !enabled(type)) continue;
       const provided = await api.$provideTasks(handle, valid).catch(warn);
       if (provided) collected.push(...provided.tasks.filter(t => needed(t.definition.type)));
     }
     const result = new Map();
     for (const task of collected) {
+      if (!systems.supports(task) || !enabled(task.definition.type)) continue;
       task._id ??= fingerprint(task);
       known.set(task._id, task);
       discovered.add(task);
@@ -106,6 +114,14 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
     }
   }
 
+  function checkAvailable(group) {
+    for (const { execution: { task } } of group.ordered) {
+      if (!systems.supports(task) || !enabled(task.definition.type)) {
+        throw new Error('Task execution is unavailable for ' + task.name);
+      }
+    }
+  }
+
   // Always bind consent to one immutable launch plan. Even executeTask calls
   // originating in an extension must go through the native review panel.
   async function prepare(value, debug) {
@@ -114,16 +130,19 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
     if (!task) throw new Error('Task is no longer available. Refresh the task list.');
     const group = prepareGroup(task, catalogs.get(task), workspace, fingerprint, debug?.phase);
     try {
+      checkAvailable(group);
       reserve(group);
       group.cancel = debug?.token.onCancellationRequested(() => stopGroup(group).catch(report));
       const file = debug ? debug.file : activeFile();
       const source = task => [debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)]
         .filter(Boolean).join(' · ');
-      const inputs = taskInputs(group.ordered, task => ({
-        run: group.run, name: task.name, source: source(task), cwd: (taskFolder(task, workspace) ?? workspace.folders[0]).uri.fsPath,
-      }));
+      const folder = task => (taskFolder(task, workspace) ?? workspace.folders[0]).uri;
+      const inputs = await taskInputs(group.ordered, task => ({
+        run: group.run, name: task.name, source: source(task), cwd: folder(task).fsPath,
+      }), (task, variables) => systems.resolveVariables(folder(task), variables));
       if (!await resolveInputs(inputs.prompts, group.consent.token) || disconnected || group.cancelled) return;
-      preparePlans(group, workspace, file, matchers, inputs.values);
+      await preparePlans(group, workspace, file, matchers, inputs.values, systems);
+      if (disconnected || group.cancelled) return;
       for (const [index, job] of group.reviews.entries()) {
         const { plan: prepared, execution: { task } } = job;
         const result = await request({
@@ -136,6 +155,8 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
         }, group.consent.token);
         if (!result.ok || result.value !== true || disconnected || group.cancelled) return;
       }
+      // Providers can lose execution support while a review is open.
+      checkAvailable(group);
       group.approved = true;
       return group;
     } finally {
@@ -353,7 +374,8 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
       stopAll(true).catch(report);
     },
     service: {
-      $registerTaskSystem() {}, $registerSupportedExecutions() {},
+      ...systems.service,
+      $customExecutionComplete: (id, result) => completeCustomExecution(groups, id, result),
       $registerTaskProvider(handle, type) { providers.set(handle, type); },
       $unregisterTaskProvider(handle) { providers.delete(handle); },
       $createTaskId: fingerprint,

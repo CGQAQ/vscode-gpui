@@ -18,17 +18,34 @@ function inputFields(execution) {
   return fields;
 }
 
-export function taskInputs(jobs, review) {
+// Snapshot editor and scoped configuration variables before an input
+// command can change focus. Never expand variables inside a user's answer.
+const hostVariables = new Set(['selectedText', 'lineNumber', 'columnNumber', 'config', 'extensionInstallFolder',
+  'fileDirnameBasename', 'fileWorkspaceFolderBasename', 'relativeFileDirname', 'cwd', 'workspaceRootFolderName']);
+
+export async function taskInputs(jobs, review, resolveVariables) {
   // Jobs share answers only within their own parsed configuration and run.
-  const answers = new Map();
+  const answers = new Map(), variables = new Map();
   const prompts = [];
   for (const { execution: { task } } of jobs) {
     const definitions = task[inputDefinitions];
     if (!answers.has(definitions)) answers.set(definitions, new Map());
     const values = answers.get(definitions);
-    collectInputs(inputFields(task.execution), {
+    const fields = inputFields(task.execution);
+    collectInputs(fields, {
       definitions, values, prompts, kind: 'task', review: () => review(task),
     });
+    const tokens = new Set();
+    for (const field of fields) {
+      if (typeof field !== 'string') continue;
+      for (const [token, name] of field.matchAll(/\$\{([^}:]+)(?::[^}]*)?}/g)) {
+        if (hostVariables.has(name)) tokens.add(token);
+      }
+    }
+    if (tokens.size) variables.set(task, await resolveVariables(task, [...tokens]));
   }
-  return { prompts, values: task => answers.get(task[inputDefinitions]) };
+  return { prompts, values(task) {
+    const values = answers.get(task[inputDefinitions]);
+    return variables.has(task) ? new Map([...values, ...variables.get(task)]) : values;
+  } };
 }

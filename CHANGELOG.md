@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.241.0
+
+Honor execution capabilities and task system registration, complete custom tasks by execution ID, and send problem matcher start and end events with the associated execution. Keep local task approvals tied to the resolved plan.
+
 ## 0.240.0
 
 Let extensions create and edit untitled documents before opening an editor. Keep mixed draft and file changes together, track language and encoding, and use native Save As with revision checks for the first save.

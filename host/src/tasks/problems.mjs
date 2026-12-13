@@ -174,6 +174,7 @@ const evaluate = new Script('patterns.map(pattern => lines.map(line => line == n
 export function createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn }) {
   const completed = new Map();
   const definition = definitions(extensions);
+  const reportStatus = extensions.some(e => e.enabledApiProposals?.includes('taskProblemMatcherStatus'));
   return (task, cwd) => {
     const folder = taskFolder(task, workspace);
     const root = (folder ?? workspace.folders[0]).uri.fsPath;
@@ -200,17 +201,17 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     }
     return {
       watching: !!monitors.length,
-      start(watch, cancelled) {
+      start(watch, cancelled, notify) {
         // Replace earlier completed runs only. Another live instance can
         // still append diagnostics and reset its own watcher independently.
         for (const owner of completed.get(key) ?? []) diagnostics.$clear(owner);
         completed.delete(key);
-        if (rules.length || monitors.length) return collect(key, rules, monitors, watch, cancelled);
+        if (rules.length || monitors.length) return collect(key, rules, monitors, watch, cancelled, reportStatus ? notify : undefined);
       },
     };
   };
 
-  function collect(key, rules, monitors, watch, cancelled) {
+  function collect(key, rules, monitors, watch, cancelled, notify) {
     const patterns = rules.flatMap(rule => rule.regexps);
     const monitorStart = patterns.length;
     const multiline = monitorStart > rules.length;
@@ -220,6 +221,9 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     const owner = Symbol();
     const markers = new Map();
     let count = 0, timer, disabled = false, errors = false;
+    // A foreground matcher has one processing cycle. For background tasks
+    // each transition between idle and active starts a separate cycle.
+    if (!monitors.length || monitors.some(m => m.active)) notify?.();
     // Complete lines follow arrival order, including diagnostics on stderr
     // before a readiness marker on stdout. Partial lines stay stream-local.
     const pending = ['', ''];
@@ -286,6 +290,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
           if (matches[monitorStart + 2 * i][j]) monitor.active = true;
         }
         if (idle && monitors.some(m => m.active)) {
+          notify?.();
           // A fresh build replaces this task's findings only.
           if (markers.size) diagnostics.$clear(owner);
           for (const rule of rules) {
@@ -321,7 +326,10 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
             ended = true;
           }
         }
-        if (ended && !monitors.some(m => m.active)) watch.ready(errors);
+        if (ended && !monitors.some(m => m.active)) {
+          notify?.(errors);
+          watch.ready(errors);
+        }
       }
       if (!changed.size) return;
       diagnostics.$changeMany(owner, [...changed].map(path => [URI.file(path), markers.get(path)]));
@@ -342,6 +350,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
       async finish() {
         flush(true);
         await work;
+        if (!monitors.length || monitors.some(m => m.active)) notify?.(errors);
         if (markers.size) {
           if (!completed.has(key)) completed.set(key, []);
           completed.get(key).push(owner);

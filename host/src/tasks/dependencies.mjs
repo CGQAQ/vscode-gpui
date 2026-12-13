@@ -57,13 +57,17 @@ export function prepareGroup(root, catalog, workspace, fingerprint, phase) {
 }
 
 // Resolve the complete graph once, before the first task review.
-export function preparePlans(group, workspace, file, matchers, inputs) {
+export async function preparePlans(group, workspace, file, matchers, inputs, systems) {
   const { phase } = group;
   group.reviews = [];
   for (const job of group.ordered) {
     const { task } = job.execution;
     if (!task.compound) {
       job.plan = plan(task, workspace, file, inputs(task));
+      if (task.execution?.process != null) {
+        await systems.resolveExecutable((taskFolder(task, workspace) ?? workspace.folders[0]).uri, job.plan);
+        if (group.cancelled) return;
+      }
       job.matcher = matchers(task, job.plan.cwd);
       group.reviews.push(job);
     }

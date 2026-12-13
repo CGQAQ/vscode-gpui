@@ -1,4 +1,4 @@
-import { createTaskTerminals } from './tasks/terminals.mjs';
+import { completeCustomTerminal, createTaskTerminals } from './tasks/terminals.mjs';
 import { TerminalExitReason as Reason } from 'vs/platform/terminal/common/terminal.js';
 import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
 import { basename, resolve } from 'node:path';
@@ -104,7 +104,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
       await finishData(term);
       await term.integration?.close(code);
       if (active === term) await select(undefined);
-      if (term.custom && !term.finished && reason !== Reason.Process) await api.$acceptProcessShutdown(term.id, true);
+      if (term.custom && !term.finished && !term.completing && reason !== Reason.Process) await api.$acceptProcessShutdown(term.id, true);
     } catch (error) { report(error); }
     if (!term.task || term.desktopTask && term.opened) emit(term, 'close');
     try { await api.$acceptTerminalClosed(term.id, code, reason); }
@@ -112,10 +112,11 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
   }
 
   async function start(term) {
-    if (term.closed) return;
+    if (term.closed || term.finished || term.completing) return;
     const dimensions = term.dimensions ?? { columns: 80, rows: 24 };
     const error = await api.$startExtensionTerminal(term.id, dimensions);
     if (error) throw new Error(error.message);
+    if (term.closed || term.finished || term.completing) return;
     term.started = true;
     for (const text of term.pending.splice(0)) await api.$acceptProcessInput(term.id, text);
   }
@@ -233,6 +234,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
     await api.$acceptTerminalOpened(term.id, undefined, name, { name });
     return {
       id: term.id,
+      complete: code => completeCustomTerminal(term, api, code, result => close(term, Reason.Process, result)),
       async run() { await start(term); return ended; },
       stop: () => close(term, Reason.User),
     };
@@ -381,6 +383,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
       },
       $sendProcessExit(id, code) {
         const term = entries.get(id);
+        if (term?.completing) return;
         if (term?.desktopTask) return term.finish?.(code);
         return close(term, Reason.Process, code);
       },

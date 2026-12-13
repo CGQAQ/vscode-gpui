@@ -72,7 +72,15 @@ export async function run(job, api, send, terminals) {
   const { execution, plan } = job;
   const { id, task } = execution;
   const buffer = outputBuffer(send);
-  const problems = job.matcher.start(job.watch, () => job.cancelled);
+  let problems, notifications = Promise.resolve();
+  function matcherStatus(hasErrors) {
+    // Queue status changes in output order. The extension host already has
+    // this execution, so avoid sending the whole task on every watch cycle.
+    const execution = { id };
+    notifications = notifications.then(() => hasErrors === undefined
+      ? api.$onDidStartTaskProblemMatchers({ execution })
+      : api.$onDidEndTaskProblemMatchers({ execution, hasErrors })).catch(err => { error ??= err.message; });
+  }
   function output(chunk, stream = 0) {
     buffer.append(chunk);
     problems?.append(chunk, stream);
@@ -97,6 +105,7 @@ export async function run(job, api, send, terminals) {
     const event = job.callback ? { id, task: { ...task, _id: id } } : execution;
     await api.$onDidStartTask(event, job.terminal?.id ?? -1, task.definition);
     if (job.cancelled) return;
+    problems = job.matcher.start(job.watch, () => job.cancelled, matcherStatus);
     if (job.terminal) {
       code = await job.terminal.run();
       return;
@@ -134,6 +143,7 @@ export async function run(job, api, send, terminals) {
     }
     job.exitFailed = !!error || !!code;
     job.hasErrors = await problems?.finish();
+    await notifications;
     try { await api.$OnDidEndTask(execution); }
     finally { send({ op: 'ended', code, error, cancelled: !!job.cancelled }); }
   }

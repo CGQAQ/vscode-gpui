@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 352/564 | 350/473 | 20 |
+| MainContext | 353/564 | 351/473 | 18 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -45,7 +45,6 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadShare | 0/2 | $registerShareProvider, $unregisterShareProvider |  |
 | MainThreadSpeech | 0/6 | $emitKeywordRecognitionEvent, $emitSpeechToTextEvent, $emitTextToSpeechEvent, $registerProvider, $registerVoiceLiveSessionProvider, $unregisterProvider |  |
 | MainThreadStorage | 2/3 | $registerExtensionStorageKeysToSync |  |
-| MainThreadTask | 9/10 | $customExecutionComplete | $registerSupportedExecutions (empty), $registerTaskSystem (empty) |
 | MainThreadTerminalService | 21/23 | $registerCompletionProvider, $unregisterCompletionProvider | $registerProcessSupport (empty) |
 | MainThreadTreeViews | 8/9 | $resolveDropFileData | $logResolveTreeNodeFailure (empty) |
 | MainThreadTunnelService | 0/11 | $closeTunnel, $getTunnels, $hasTunnelProvider, $onFoundNewCandidates, $openTunnel, $registerPortsAttributesProvider, $setCandidateFilter, $setCandidatePortSource, $setRemoteTunnelService, $setTunnelProvider, $unregisterPortsAttributesProvider |  |

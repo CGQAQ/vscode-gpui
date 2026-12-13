@@ -144,7 +144,7 @@ const terminals = createTerminals({
   report, activate, request, extensions: init.extensions.allExtensions,
 });
 const inputs = createInputResolver({ request, execute, send });
-const tasks = createTasks({ ext, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
+const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, send, request, report, dispatch });
 

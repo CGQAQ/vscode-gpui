@@ -1,5 +1,33 @@
 import { StringDecoder } from 'node:string_decoder';
 
+// The callback id may identify many launches. Only an active execution id
+// selects the exact PTY, including an individual dependency in a task group.
+export async function completeCustomExecution(groups, id, code) {
+  if (code !== undefined && (!Number.isInteger(code) || code < -2147483648 || code > 2147483647)) {
+    throw new Error('Invalid custom task exit code');
+  }
+  for (const group of groups.values()) {
+    if (group.cancelled || !group.ids.has(id)) continue;
+    for (const job of group.active) {
+      if (job.execution.id !== id || !job.plan.custom || job.cancelled || !job.terminal) continue;
+      return job.terminal.complete(code);
+    }
+  }
+  throw new Error('Task to mark as complete not found');
+}
+
+// Older clients complete through the task RPC. Current pseudoterminals
+// normally report their own exit. A synchronous onDidClose from pty.close()
+// must never replace the explicit result or finish the same task twice.
+export async function completeCustomTerminal(term, api, code, finish) {
+  if (!term.custom || term.closed || term.finished || term.completing) {
+    throw new Error('Custom task terminal is no longer active');
+  }
+  term.completing = true;
+  try { await api.$acceptProcessShutdown(term.id, true); }
+  finally { await finish(code); }
+}
+
 // The desktop owns PTYs. Only the reviewed executable, argv and explicit
 // overrides need to cross the bridge. Independent shells never feed the log.
 export function createTaskTerminals({ allocate, api, close, emit, start, input, reason }) {
@@ -42,7 +70,7 @@ export function createTaskTerminals({ allocate, api, close, emit, start, input, 
       term.append = term.output = term.processId = undefined;
       if (cancelled) job.cancelled = true;
       if (!term.closed) {
-        if (options.close === true || job.cancelled || error) {
+        if (!term.opened || options.close === true || job.cancelled || error) {
           await close(term, term.stopping ?? reason.Process, code);
         } else {
           const message = code ? 'Exited with code ' + code : 'Completed';
@@ -60,8 +88,9 @@ export function createTaskTerminals({ allocate, api, close, emit, start, input, 
     await api.$acceptTerminalOpened(term.id, undefined, term.name, { name: term.name });
     return {
       id: term.id,
+      complete: code => completeCustomTerminal(term, api, code, term.finish),
       async run() {
-        if (term.closed) return ended.promise;
+        if (term.closed || term.finished || term.completing) return ended.promise;
         const env = Object.fromEntries(plan.keys.map(key => [key, plan.env[key] ?? null]));
         emit(term, 'open', {
           name: term.name, custom: term.custom, task: true, cwd: plan.cwd,

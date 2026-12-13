@@ -7,21 +7,20 @@ import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { inputDefinitions } from './inputs.mjs';
 import { containingFolder, namedFolder } from '../workspace.mjs';
 
-const platform = { darwin: 'osx', linux: 'linux', win32: 'windows' }[process.platform];
+const platforms = { darwin: 'osx', linux: 'linux', win32: 'windows' };
 const generic = new Set([
   'label', 'detail', 'group', 'options', 'presentation', 'problemMatcher', 'runOptions',
   'isBackground', 'dependsOn', 'dependsOrder', 'windows', 'linux', 'osx', 'hide',
 ]);
-const override = item => ({ ...item, ...item?.[platform] });
 const list = value => value == null ? [] : Array.isArray(value) ? value : [value];
 
 // Use the upstream JSONC parser. No runOn mode is acted on, including folderOpen.
-export async function workspaceTasks(workspace, warn) {
-  const sources = workspace.folders.map(folder => ({
+export async function workspaceTasks(workspace, warn, systems) {
+  const sources = workspace.folders.filter(folder => folder.uri.scheme === 'file').map(folder => ({
     path: join(folder.uri.fsPath, '.vscode', 'tasks.json'),
     label: '.vscode/tasks.json', scope: folder.uri,
   }));
-  const file = workspace.configuration?.fsPath;
+  const file = workspace.configuration?.scheme === 'file' && workspace.configuration.fsPath;
   if (file) sources.push({ path: file, label: basename(file), scope: TaskScope.Workspace });
   const tasks = [];
   for (const { path, ...source } of sources) {
@@ -32,7 +31,8 @@ export async function workspaceTasks(workspace, warn) {
       if (errors.length) throw new Error('Invalid JSONC');
       const config = source.scope === TaskScope.Workspace ? data?.tasks : data;
       if (config == null && source.scope === TaskScope.Workspace) continue;
-      tasks.push(...configuredTasks(config, source));
+      const platform = systems.platform(source.scope === TaskScope.Workspace ? undefined : source.scope);
+      tasks.push(...configuredTasks(config, source, platforms[platform] ?? platforms[process.platform]));
     } catch (error) {
       // One malformed tasks file must not hide tasks in the other folders.
       if (error.code !== 'ENOENT') warn(new Error(path + ': ' + error.message));
@@ -41,9 +41,10 @@ export async function workspaceTasks(workspace, warn) {
   return tasks;
 }
 
-function configuredTasks(config, source) {
+function configuredTasks(config, source, platform) {
   if (!Array.isArray(config?.tasks)) throw new Error('Expected a tasks array');
   if (config.version && config.version !== '2.0.0') throw new Error('Only tasks.json version 2.0.0 is supported');
+  const override = item => ({ ...item, ...item?.[platform] });
   const defaults = override(config);
   const inputs = defaults.inputs ?? [];
   return defaults.tasks.map(override).map(task => {
@@ -173,7 +174,7 @@ export function plan(task, layout, file, inputs) {
     executable = sub(execution.process);
     args = (execution.args ?? []).map(sub);
   } else {
-    executable = sub(options.executable || (platform === 'windows' ? 'powershell.exe' : process.env.SHELL || '/bin/sh'));
+    executable = sub(options.executable || (process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/sh'));
     const powershell = /^(powershell|pwsh)(?:\.exe)?$/.exec(basename(executable).toLowerCase())?.[1];
     const defaults = powershell ? ['-NoProfile', '-NonInteractive', '-Command'] : ['-c'];
     const line = shellCommand(execution, sub, powershell);

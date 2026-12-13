@@ -2,6 +2,8 @@
 
 Use **Tasks: Run Task** to choose a task. **Tasks: Run Build Task** (⇧⌘B) and **Tasks: Run Test Task** filter the list by group. The host starts on demand even if you have no extensions loaded.
 
+The host checks registered task capabilities and task-definition conditions before review and again before starting a task. It resolves local executable locations and editor variables before showing the plan. Extensions using the `taskProblemMatcherStatus` proposal receive start and end events for each watch cycle. Custom terminal execution can finish through a process exit or an explicit completion for the matching task ID.
+
 The **Tasks** panel previews the executable and arguments, working directory and names of overridden environment variables. For a custom execution it shows the extension and task definition. Review them and click **Run** or **Cancel**. This also applies to calls from the VS Code tasks API. Opening a workspace never runs its tasks automatically.
 
 On the desktop, each approved process or shell task runs in a real terminal. Click its pane to type, paste, resize or send **Ctrl+C**. Extension pseudoterminals receive keyboard input and resize events too. Closing a running task terminal cancels that task. Parallel steps have separate terminals. The **Tasks** panel combines the log for the whole group, and problem matchers read the same output.
