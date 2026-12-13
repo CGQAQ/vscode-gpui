@@ -20,6 +20,113 @@ async function events(h) {
   return h.message();
 }
 
+function runCursor(h, ...args) {
+  h.send({ type: 'command', id: 'test.cursorCommands', args });
+}
+
+test('extensions discover core cursor commands and forward only their supported arguments', async t => {
+  const { h, doc } = await setup(t);
+  runCursor(h);
+  const ids = new Set(await h.message());
+  assert.ok(ids.has('cursorMove'));
+  runCursor(h, 'cursorHome'); // no active editor
+  assert.deepEqual(await h.message(), { ok: true });
+  h.send(doc);
+  const options = { pageSize: 8, sticky: false, value: 7, to: 'up', select: true };
+  for (const name of ['Left', 'Right', 'Up', 'Down', 'PageUp', 'PageDown', 'Home', 'End', 'LineStart', 'LineEnd', 'Top', 'Bottom']) {
+    for (const suffix of ['', 'Select']) {
+      const command = 'cursor' + name + suffix;
+      assert.ok(ids.has(command), command);
+      runCursor(h, command, options);
+      const { requestId, ...event } = await h.next('editorCommand');
+      const expected = { type: 'editorCommand', path: doc.path, version: doc.version, command };
+      if (name.startsWith('Page')) expected.args = { pageSize: 8 };
+      if (name === 'End') expected.args = { sticky: false };
+      assert.deepEqual(event, expected);
+      h.result({ requestId });
+      assert.deepEqual(await h.message(), { ok: true });
+    }
+  }
+  await h.stop();
+});
+
+test('cursorMove honors defaults and rejects invalid arguments without dispatching editor actions', async t => {
+  const { h, doc } = await setup(t);
+  h.send({ ...doc, tabId: 'single' });
+  for (const [command, input, args] of [
+    ['cursorMove', { to: 'left', value: 0, by: 'constructor', extra: 1 }, { to: 'left' }],
+    ['cursorMove', { to: 'wrappedLineColumnCenter', source: 'mouse', constructor: 'ignored' }, { to: 'wrappedLineColumnCenter' }],
+    ['cursorMove', { to: 'viewPortIfOutside', select: false }, { to: 'viewPortIfOutside', select: false }],
+    ['cursorPageUp', { pageSize: 0 }, undefined],
+    ['cursorEnd', { sticky: true }, { sticky: true }],
+  ]) {
+    runCursor(h, command, input);
+    const event = await h.next('editorCommand');
+    assert.equal(event.tabId, 'single');
+    assert.deepEqual(event.args, args);
+    h.result(event);
+    assert.deepEqual(await h.message(), { ok: true });
+  }
+  for (const args of [[], [{ to: 'wrong' }], [{ to: 'constructor' }]]) {
+    runCursor(h, 'cursorMove', ...args);
+    assert.deepEqual(await h.message(), { ok: true });
+  }
+  for (const arg of [null, 'left', [], {}, { to: 1 }, { to: 'left', value: -1 }, { to: 'up', value: 2 ** 31 },
+    { to: 'right', select: 1 }, { to: 'right', by: {} }, { to: 'right', noHistory: 'yes' }]) {
+    runCursor(h, 'cursorMove', arg);
+    assert.match((await h.message()).error, /Invalid cursorMove/);
+  }
+  runCursor(h, 'cursorPageDown', { pageSize: 1.5 });
+  assert.match((await h.message()).error, /Invalid cursorPageDown/);
+  runCursor(h, 'cursorEndSelect', { sticky: 1 });
+  assert.match((await h.message()).error, /Invalid cursorEndSelect/);
+  assert.ok(!h.pendingTypes().includes('editorCommand'));
+  await h.stop();
+});
+
+test('cursorMove targets the active split and resolves after the native multi-selection update', async t => {
+  const { h, doc } = await setup(t);
+  await events(h);
+  const tabs = ['first', 'second'].map(id => ({ id, kind: 'text', title: 'test.js', path: doc.path }));
+  const layout = { type: 'tabs', tabs, groups: tabs.map((_, i) => ({ id: i + 1, active: i, indices: [i] })) };
+  h.send({ ...layout, active: 1 });
+  h.send({ ...doc, tabId: 'second' });
+  h.send({ ...doc, tabId: 'first', active: false, version: 15 });
+  const args = { to: 'up', by: 'foldedLine', value: 2, select: true, noHistory: true };
+  h.send({ type: 'command', id: 'test.inspectCursors', args: ['cursorMove', { ...args, sticky: true }] });
+  const { requestId, ...action } = await h.next('editorCommand');
+  assert.deepEqual(action, { type: 'editorCommand', path: doc.path, version: 15, tabId: 'second', command: 'cursorMove', args });
+  h.send({ type: 'selection', path: doc.path, tabId: 'second', version: 15, anchor: pos(0, 6), activePosition: pos(0, 4),
+    secondary: [[pos(0, 0), pos(0, 3)]], selectionSource: 'command' });
+  h.result({ requestId });
+  assert.deepEqual((await h.message()).selected, ['😀', 'red']);
+  assert.deepEqual((await events(h)).at(-1), [2, 15, 'Command', [[0, 6, 0, 4], [0, 0, 0, 3]]]);
+  h.send({ ...layout, active: 0 });
+  runCursor(h, 'cursorLineStart');
+  const first = await h.next('editorCommand');
+  assert.equal(first.tabId, 'first');
+  h.result(first);
+  assert.deepEqual(await h.message(), { ok: true });
+  await h.stop();
+});
+
+test('read-only virtual documents accept cursor commands with the current URI, model and version', async t => {
+  const { h } = await setup(t, resolve('test/virtual-fixture'));
+  h.command('test.virtual');
+  const open = await h.next('virtualDocument');
+  const { uri, model, version } = open;
+  h.send({ type: 'tabs', active: 0, tabs: [{ id: 'snapshot', kind: 'virtual', uri, title: 'notes.txt' }] });
+  h.result(open);
+  await h.message();
+  h.send({ type: 'command', id: 'test.inspectCursors', args: ['cursorDownSelect'] });
+  const { requestId, ...action } = await h.next('editorCommand');
+  assert.deepEqual(action, { type: 'editorCommand', uri, model, version, command: 'cursorDownSelect' });
+  h.send({ type: 'virtualSelection', uri, model, version, anchor: pos(0, 10), activePosition: pos(1, 8), selectionSource: 'command' });
+  h.result({ requestId });
+  assert.deepEqual((await h.message()).selected, ['😀\nOriginal']);
+  await h.stop();
+});
+
 test('selection kinds reflect the native source, including command echoes and secondary-only changes', async t => {
   const { h, doc } = await setup(t);
   assert.deepEqual(await events(h), []);

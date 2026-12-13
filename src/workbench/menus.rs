@@ -768,6 +768,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if cursor_motion::handles(id) {
+            self.move_cursor(id, arg.as_ref().unwrap_or(&Value::Null), false, window, cx);
+            return;
+        }
         if id == "tab" {
             self.editor_tab(window, cx);
             return;
@@ -930,10 +934,22 @@ impl Workbench {
             } else {
                 let id = shortcut.binding.id.clone();
                 let arg = shortcut.binding.args.clone();
-                if custom.is_some()
+                if cursor_motion::handles(&id) && kind == 0 {
+                    return self.move_cursor(
+                        &id,
+                        arg.as_ref().unwrap_or(&Value::Null),
+                        false,
+                        window,
+                        cx,
+                    );
+                } else if custom.is_some()
                     && let Some(action) = user::input_action(&id)
                 {
                     window.dispatch_action(action, cx);
+                } else if cursor_motion::handles(&id) {
+                    // Editor-only shortcuts must not move a background file
+                    // while a terminal, picker or search field has focus.
+                    return false;
                 } else if id == "editor.action.selectToBracket" {
                     let exclude_brackets =
                         arg.as_ref().is_some_and(|v| v["selectBrackets"] == false);

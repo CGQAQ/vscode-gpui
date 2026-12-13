@@ -27,7 +27,7 @@ pub(in crate::workbench) fn clip(top: f32, bottom: f32, count: usize) -> Range<u
     first..end.max(first)
 }
 
-fn visible_bytes(editor: &EditorState) -> Vec<Range<usize>> {
+pub(in crate::workbench) fn visible_bytes(editor: &EditorState) -> Vec<Range<usize>> {
     let mut blocks: Vec<Range<usize>> = Vec::new();
     let (Some(rows), Some(height)) = (editor.visible_row_range(), editor.line_height()) else {
         return blocks;

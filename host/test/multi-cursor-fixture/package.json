@@ -2,11 +2,12 @@
   "publisher": "test", "name": "multi-cursor-fixture", "version": "1.0.0",
   "engines": { "vscode": "^1.100.0" },
   "main": "extension.cjs",
-  "activationEvents": ["onCommand:test.selectCursors", "onCommand:test.inspectCursors", "onCommand:test.selectionEvents"],
+  "activationEvents": ["onCommand:test.selectCursors", "onCommand:test.inspectCursors", "onCommand:test.selectionEvents", "onCommand:test.cursorCommands"],
   "contributes": {
     "commands": [
       { "command": "test.selectCursors", "title": "Select Cursors" },
       { "command": "test.selectionEvents", "title": "Inspect Selection Changes" },
+      { "command": "test.cursorCommands", "title": "Run Cursor Commands" },
       { "command": "test.inspectCursors", "title": "Inspect Cursors", "enablement": "editorHasMultipleSelections" }
     ],
     "menus": {

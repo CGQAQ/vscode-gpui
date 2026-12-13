@@ -15,6 +15,16 @@ exports.activate = context => {
         event.kind === undefined ? null : TextEditorSelectionChangeKind[event.kind], last]);
     }),
     commands.registerCommand('test.selectionEvents', () => window.showInformationMessage(JSON.stringify(events.splice(0)))),
+    commands.registerCommand('test.cursorCommands', async (id, ...args) => {
+      const respond = data => window.showInformationMessage(JSON.stringify(data));
+      if (!id) return respond((await commands.getCommands(true)).filter(command => command.startsWith('cursor')));
+      try {
+        await commands.executeCommand(id, ...args);
+        return respond({ ok: true });
+      } catch (error) {
+        return respond({ error: error.message });
+      }
+    }),
     commands.registerCommand('test.selectCursors', () => {
       window.activeTextEditor.selections = [
         new Selection(1, 3, 1, 0), new Selection(0, 0, 0, 3), new Selection(0, 6, 0, 4),

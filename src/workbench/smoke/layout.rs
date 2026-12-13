@@ -180,6 +180,290 @@ pub(super) async fn selection_source(
 
 const VIEWPORTS: &str = "test.layoutVisibleRanges";
 
+async fn motion(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    commands: Value,
+) -> Vec<Vec<[usize; 4]>> {
+    let report = run_test(view, cx, "test.layoutMotion", commands).await;
+    assert!(report.get("error").is_none(), "{report}");
+    let steps: Vec<Vec<[usize; 4]>> = serde_json::from_value(report["steps"].clone()).unwrap();
+    view.read_with(cx, |a, cx| {
+        assert_eq!(report["focused"], a.groups.focused() + 1);
+        let editor = group_editor(a, a.groups.focused()).read(cx);
+        let (first, rest) = document::selections(editor);
+        let native = std::iter::once(first)
+            .chain(rest)
+            .map(|(from, to)| [from.line, from.character, to.line, to.character])
+            .collect::<Vec<_>>();
+        assert_eq!(steps.last(), Some(&native), "{report}");
+        assert!(!a.tabs[a.active].dirty());
+    });
+    steps
+}
+
+async fn check_motion(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    expected: &[(Value, [usize; 4])],
+) {
+    let commands = Value::Array(expected.iter().map(|(id, _)| id.clone()).collect());
+    let steps = motion(view, cx, commands).await;
+    assert_eq!(steps.len(), expected.len());
+    for (actual, (command, target)) in steps.iter().zip(expected) {
+        assert_eq!(actual.as_slice(), &[*target], "immediately after {command}");
+    }
+}
+
+pub(super) async fn cursor_motion(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+    click: impl Fn(&mut AsyncApp, f32, f32),
+) {
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let command = |cx: &mut AsyncApp, id| {
+        view.downgrade()
+            .update_in(cx, |a, w, cx| a.command(&Cmd(id), w, cx))
+            .unwrap()
+    };
+    let at = |line, column| [line, column, line, column];
+    let to = |direction: &str| json!(["cursorMove", {"to": direction}]);
+
+    // A contributed shortcut must retain its arguments and keyboard origin.
+    run_test(view, cx, SELECTIONS, json!([])).await;
+    draw(cx, "");
+    key(cx, "ctrl-shift-9");
+    expect_selection(view, cx, 1, "Keyboard", &[[0, 0, 3, 0]]).await;
+    check_motion(view, cx, &[(json!("cursorTop"), at(0, 0))]).await;
+
+    // The first line has both a combining sequence and a surrogate pair.
+    // Each selection is captured by the extension as executeCommand resolves.
+    check_motion(
+        view,
+        cx,
+        &[
+            (json!("cursorLeft"), at(0, 0)),
+            (json!("cursorRight"), at(0, 1)),
+            (json!("cursorRight"), at(0, 3)),
+            (json!("cursorRightSelect"), [0, 3, 0, 5]),
+            (json!("cursorRight"), at(0, 5)),
+            (json!("cursorLeftSelect"), [0, 5, 0, 3]),
+            (json!("cursorLeft"), at(0, 3)),
+            (json!("cursorLeft"), at(0, 1)),
+            (to("unknown"), at(0, 1)),
+            (json!("cursorTop"), at(0, 0)),
+            (json!("cursorRightSelect"), [0, 0, 0, 1]),
+            (
+                json!(["cursorMove", {"to":"up","by":"foldedLine"}]),
+                [0, 0, 0, 1],
+            ),
+        ],
+    )
+    .await;
+    // Reset the preferred column with a click on the very same offset.
+    split_state(view, cx, json!(["select", 1, 1, 8, 1, 8])).await;
+    check_motion(view, cx, &[(json!("cursorDown"), at(2, 1))]).await;
+    draw(cx, "");
+    let point = view.read_with(cx, |app, cx| {
+        let state = group_editor(app, 0).read(cx);
+        state
+            .range_to_bounds(&state.selected_range())
+            .unwrap()
+            .center()
+    });
+    click(cx, point.x.into(), point.y.into());
+    check_motion(view, cx, &[(json!("cursorDown"), at(3, 1))]).await;
+    split_state(view, cx, json!(["select", 1, 1, 8, 1, 8])).await;
+    check_motion(
+        view,
+        cx,
+        &[
+            (json!("cursorDown"), at(2, 1)),
+            (json!("cursorDown"), at(3, 8)),
+            (json!("cursorUpSelect"), [3, 8, 2, 1]),
+            (json!("cursorUpSelect"), [3, 8, 1, 8]),
+            (json!("cursorDownSelect"), [3, 8, 2, 1]),
+            (json!("cursorDownSelect"), at(3, 8)),
+            (json!("cursorUp"), at(2, 1)),
+            (json!("cursorLineStart"), at(2, 0)),
+            (json!(["cursorEnd", {"sticky": true}]), at(2, 1)),
+            (json!("cursorDown"), at(3, 16)),
+            (json!("cursorUp"), at(2, 1)),
+            (json!("cursorUp"), at(1, 12)),
+        ],
+    )
+    .await;
+    check_motion(
+        view,
+        cx,
+        &[
+            (json!("cursorHome"), at(1, 2)),
+            (json!("cursorHomeSelect"), [1, 2, 1, 0]),
+            (json!("cursorLineEndSelect"), [1, 2, 1, 12]),
+            (json!("cursorLineStart"), at(1, 0)),
+            (json!("cursorEndSelect"), [1, 0, 1, 12]),
+            (json!("cursorLineStartSelect"), at(1, 0)),
+            (json!("cursorLineEnd"), at(1, 12)),
+            (to("wrappedLineLastNonWhitespaceCharacter"), at(1, 10)),
+            (to("wrappedLineFirstNonWhitespaceCharacter"), at(1, 2)),
+            (json!("cursorBottomSelect"), [1, 2, 100, 3]),
+            (json!("cursorTop"), at(0, 0)),
+            (json!("cursorBottom"), at(100, 3)),
+            (json!("cursorTopSelect"), [100, 3, 0, 0]),
+            (json!("cursorTop"), at(0, 0)),
+        ],
+    )
+    .await;
+    split_state(view, cx, json!(["select", 1, 99, 8, 99, 8])).await;
+    check_motion(
+        view,
+        cx,
+        &[
+            (json!("cursorDown"), at(100, 3)),
+            (json!("cursorDown"), at(100, 3)),
+            (json!("cursorUp"), at(99, 3)),
+            (json!("cursorTop"), at(0, 0)),
+            (json!(["cursorPageDown", {"pageSize":12}]), at(12, 0)),
+            (
+                json!(["cursorPageDownSelect", {"pageSize":4}]),
+                [12, 0, 16, 0],
+            ),
+            (json!(["cursorPageUpSelect", {"pageSize":4}]), at(12, 0)),
+            (json!(["cursorPageUp", {"pageSize":3}]), at(9, 0)),
+            (to("nextBlankLine"), at(10, 0)),
+            (to("prevBlankLine"), at(5, 0)),
+            (
+                json!(["cursorMove", {"to":"nextBlankLine","select":true}]),
+                [5, 0, 10, 0],
+            ),
+            (json!("cursorLeft"), at(5, 0)),
+            (json!(["cursorMove", {"to":"down","by":"line"}]), at(6, 0)),
+        ],
+    )
+    .await;
+
+    command(cx, "editor.fold");
+    wait_until!(view, cx, |a: &Workbench, cx: &App| group_editor(a, 0)
+        .read(cx)
+        .display_map()
+        .is_folded_at(6));
+    draw(cx, "cursor-motion-fold");
+    check_motion(
+        view,
+        cx,
+        &[
+            (
+                json!(["cursorMove", {"to":"down","by":"foldedLine"}]),
+                at(9, 0),
+            ),
+            (
+                json!(["cursorMove", {"to":"up","by":"foldedLine"}]),
+                at(6, 0),
+            ),
+            (json!("cursorDown"), at(9, 0)),
+            (json!("cursorUp"), at(6, 0)),
+        ],
+    )
+    .await;
+    command(cx, "editor.unfold");
+    draw(cx, "");
+    run_test(view, cx, VIEWPORTS, json!([1, 38, true])).await;
+    let viewport = read_viewports(view, cx, &draw, "cursor-motion-viewport").await;
+    let last = viewport["views"][0]["ranges"][0][2].as_u64().unwrap() as usize;
+    let edges = motion(
+        view,
+        cx,
+        json!([
+            ["cursorMove", {"to":"viewPortTop","value":3}],
+            ["cursorMove", {"to":"viewPortBottom","value":2}],
+        ]),
+    )
+    .await;
+    assert_eq!(edges[0], [at(40, 2)]);
+    // visibleRanges can include one partially displayed row at the bottom.
+    let bottom = edges[1][0][0];
+    assert!((last - 2..last).contains(&bottom), "{viewport} {edges:?}");
+    assert_eq!(edges[1], [at(bottom, 2)]);
+
+    split_state(view, cx, json!(["select", 1, 12, 4, 12, 4])).await;
+    let multi = motion(
+        view,
+        cx,
+        json!([
+            "editor.action.insertCursorBelow",
+            "cursorRightSelect",
+            "cursorLeft",
+            "removeSecondaryCursors"
+        ]),
+    )
+    .await;
+    assert_eq!(multi[0], [at(13, 4), at(12, 4)]);
+    assert_eq!(multi[1], [[13, 4, 13, 5], [12, 4, 12, 5]]);
+    assert_eq!(multi[2], multi[0]);
+    assert_eq!(multi[3], [at(13, 4)]);
+    key(cx, "cmd-\\");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 2);
+    draw(cx, "");
+    check_motion(
+        view,
+        cx,
+        &[
+            (
+                json!(["cursorMove", {"to":"right","by":"character","value":3,"select":true}]),
+                [13, 4, 13, 7],
+            ),
+            (json!("cursorLineStart"), at(13, 0)),
+            (json!("cursorLeft"), at(12, 10)),
+            (json!("cursorRight"), at(13, 0)),
+        ],
+    )
+    .await;
+    let split = split_state(view, cx, json!([])).await;
+    assert_eq!(split["active"], 2);
+    assert_eq!(split["views"][0]["cursor"], json!([13, 4]));
+    assert_eq!(split["views"][1]["cursor"], json!([13, 0]));
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 1);
+
+    let opened = run_test(view, cx, VIEWPORTS, json!(["mixed"])).await;
+    assert_eq!(opened["focused"], 1, "{opened}");
+    view.read_with(cx, |a, _| {
+        assert!(matches!(&a.tabs[a.active], Tab::Virtual(doc) if !doc.writable))
+    });
+    if !view.read_with(cx, |a, _| a.wrap) {
+        command(cx, "wrap");
+    }
+    draw(cx, "");
+    draw(cx, "cursor-motion-wrap");
+    let wrapped = motion(
+        view,
+        cx,
+        json!([
+            "cursorDown", "cursorUp", ["cursorMove", {"to":"down","by":"wrappedLine"}],
+            "cursorLineStart", ["cursorMove", {"to":"wrappedLineEnd"}], "cursorLineEnd",
+            "cursorTop", "cursorDown", ["cursorMove", {"to":"down","by":"line"}],
+        ]),
+    )
+    .await;
+    let next = wrapped[0][0][1];
+    assert!((1..30000).contains(&next), "{wrapped:?}");
+    assert_eq!(wrapped[0], [at(0, next)]);
+    assert_eq!(wrapped[1], [at(0, 0)]);
+    assert_eq!(wrapped[2], wrapped[0]);
+    assert_eq!(wrapped[3], [at(0, 0)]);
+    assert!((1..30000).contains(&wrapped[4][0][1]), "{wrapped:?}");
+    assert_eq!(wrapped[5], [at(0, 30000)]);
+    assert_eq!(wrapped[6], [at(0, 0)]);
+    assert_eq!(wrapped[7], wrapped[0]);
+    assert_eq!(wrapped[8], [at(1, 10)]);
+    println!(
+        "Verified immediate extension cursor motion, selections, graphemes, sticky columns, pages, folds, viewport, split and wrapped provider editors."
+    );
+}
+
 async fn read_viewports(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,

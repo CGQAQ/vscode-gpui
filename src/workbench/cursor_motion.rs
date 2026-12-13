@@ -1,0 +1,387 @@
+//! VS Code cursor commands run synchronously. Publish the final selections
+//! before acknowledging executeCommand, even for read-only provider text.
+mod columns;
+mod rows;
+
+use super::*;
+use gpui_kit::component::input::RopeExt;
+use rows::Rows;
+use std::ops::Range;
+
+type Selection = (Range<usize>, bool);
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Goal {
+    // Retain only the columns lost to short lines and tab/grapheme snapping.
+    // The same offset can have different logical and wrapped columns.
+    leftover: isize,
+    sticky: bool,
+    // A soft wrap has two caret positions at the same document offset.
+    trailing: bool,
+}
+
+impl Goal {
+    fn target(self, visible: usize) -> usize {
+        if self.sticky {
+            usize::MAX
+        } else {
+            visible.saturating_add_signed(self.leftover)
+        }
+    }
+
+    fn remember(&mut self, column: usize, actual: usize) {
+        self.sticky = column == usize::MAX;
+        if !self.sticky {
+            self.leftover = column as isize - actual as isize;
+        }
+    }
+}
+
+pub(super) struct Memory {
+    version: u64,
+    selections: Vec<Selection>,
+    goals: Vec<Goal>,
+}
+
+#[derive(Debug, PartialEq)]
+enum Unit {
+    Logical,
+    Wrapped,
+    Folded,
+}
+
+#[derive(Debug, PartialEq)]
+enum Destination {
+    Horizontal { right: bool, half: bool },
+    Vertical { down: bool, unit: Unit },
+    Blank { down: bool, wrapped: bool },
+    Home,
+    End { sticky: bool },
+    LineStart,
+    LineEnd,
+    Top,
+    Bottom,
+    WrapStart,
+    WrapEnd,
+    WrapFirst,
+    WrapLast,
+    WrapCenter,
+    ViewTop,
+    ViewBottom,
+    ViewCenter,
+    ViewOutside,
+}
+
+struct Motion {
+    to: Destination,
+    count: usize,
+    select: bool,
+}
+
+fn direction(id: &str) -> Option<&str> {
+    let name = id.strip_prefix("cursor")?;
+    let name = name.strip_suffix("Select").unwrap_or(name);
+    matches!(
+        name,
+        "Left"
+            | "Right"
+            | "Up"
+            | "Down"
+            | "PageUp"
+            | "PageDown"
+            | "Home"
+            | "End"
+            | "LineStart"
+            | "LineEnd"
+            | "Top"
+            | "Bottom"
+    )
+    .then_some(name)
+}
+
+pub(super) fn handles(id: &str) -> bool {
+    id == "cursorMove" || direction(id).is_some()
+}
+
+impl Motion {
+    fn parse(id: &str, args: &Value, page: usize) -> Option<Self> {
+        use Destination::*;
+        let count = |key: &str, default| match &args[key] {
+            Value::Null => Some(default),
+            value => value
+                .as_u64()
+                .filter(|&n| n <= i32::MAX as u64)
+                .map(|n| if n == 0 { default } else { n as usize }),
+        };
+        if id == "cursorMove" {
+            let name = args["to"].as_str()?;
+            let by = args["by"].as_str().unwrap_or("");
+            let to = match name {
+                "left" | "right" => Horizontal {
+                    right: name == "right",
+                    half: by == "halfLine",
+                },
+                "up" | "down" => Vertical {
+                    down: name == "down",
+                    unit: match by {
+                        "wrappedLine" => Unit::Wrapped,
+                        "foldedLine" => Unit::Folded,
+                        _ => Unit::Logical,
+                    },
+                },
+                "prevBlankLine" | "nextBlankLine" => Blank {
+                    down: name == "nextBlankLine",
+                    wrapped: by == "wrappedLine",
+                },
+                "wrappedLineStart" => WrapStart,
+                "wrappedLineEnd" => WrapEnd,
+                "wrappedLineFirstNonWhitespaceCharacter" => WrapFirst,
+                "wrappedLineLastNonWhitespaceCharacter" => WrapLast,
+                "wrappedLineColumnCenter" => WrapCenter,
+                "viewPortTop" => ViewTop,
+                "viewPortBottom" => ViewBottom,
+                "viewPortCenter" => ViewCenter,
+                "viewPortIfOutside" => ViewOutside,
+                _ => return None,
+            };
+            return Some(Self {
+                to,
+                count: count("value", 1)?,
+                select: args["select"] == true,
+            });
+        }
+        let name = direction(id)?;
+        let to = match name {
+            "Left" | "Right" => Horizontal {
+                right: name == "Right",
+                half: false,
+            },
+            "Up" | "PageUp" | "Down" | "PageDown" => Vertical {
+                down: name.ends_with("Down"),
+                unit: Unit::Wrapped,
+            },
+            "Home" => Home,
+            "End" => End {
+                sticky: args["sticky"] == true,
+            },
+            "LineStart" => LineStart,
+            "LineEnd" => LineEnd,
+            "Top" => Top,
+            "Bottom" => Bottom,
+            _ => return None,
+        };
+        let count = if name.starts_with("Page") {
+            count("pageSize", page)?
+        } else {
+            1
+        };
+        Some(Self {
+            to,
+            count,
+            select: id.ends_with("Select"),
+        })
+    }
+
+    fn apply(&self, rows: &Rows, selection: &Selection, previous: Goal) -> (Selection, Goal) {
+        use Destination::*;
+        let (range, reversed) = selection;
+        let (anchor, head) = if *reversed {
+            (range.end, range.start)
+        } else {
+            (range.start, range.end)
+        };
+        let mut goal = Goal::default();
+        let line = rows.line(head);
+        let wrap = rows.wrap(head, previous.trailing);
+        let at = match self.to {
+            Horizontal { right, half } => {
+                if !self.select && !range.is_empty() {
+                    if right { range.end } else { range.start }
+                } else {
+                    rows.horizontal(wrap, head, right, self.count, half)
+                }
+            }
+            Vertical { down, ref unit } => {
+                let origin = if self.select {
+                    head
+                } else if down {
+                    range.end
+                } else {
+                    range.start
+                };
+                let start = if origin == head {
+                    previous
+                } else {
+                    Goal::default()
+                };
+                let Some(at) = rows.vertical(origin, start, down, self.count, unit, &mut goal)
+                else {
+                    return (selection.clone(), previous);
+                };
+                at
+            }
+            Blank { down, wrapped } => rows.blank(head, previous.trailing, down, wrapped),
+            Home => {
+                let first = rows.first(&wrap);
+                let indent = rows.first(&line);
+                if wrap.start != line.start && head != first {
+                    first
+                } else if head == indent {
+                    line.start
+                } else {
+                    indent
+                }
+            }
+            End { sticky } => {
+                goal.sticky = sticky;
+                goal.trailing = true;
+                if head == wrap.end { line.end } else { wrap.end }
+            }
+            LineStart => line.start,
+            LineEnd => line.end,
+            Top => 0,
+            Bottom => rows.text.len(),
+            WrapStart => wrap.start,
+            WrapEnd => {
+                goal.trailing = true;
+                wrap.end
+            }
+            WrapFirst => rows.first(&wrap),
+            WrapLast => {
+                let end = wrap.start + rows.text[wrap.clone()].trim_end_matches([' ', '\t']).len();
+                goal.trailing = end == wrap.end;
+                end
+            }
+            WrapCenter => wrap.start + columns::center(&rows.text[wrap]),
+            ViewTop | ViewBottom | ViewCenter => rows.view_line(&self.to, self.count),
+            ViewOutside => {
+                let Some(at) = rows.clamp_to_view(head, previous, &mut goal) else {
+                    return (selection.clone(), previous);
+                };
+                at
+            }
+        };
+        let anchor = if self.select { anchor } else { at };
+        ((at.min(anchor)..at.max(anchor), at < anchor), goal)
+    }
+}
+
+impl Workbench {
+    pub(super) fn move_cursor(
+        &mut self,
+        id: &str,
+        args: &Value,
+        from_host: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return false;
+        };
+        let (editor, text, version, tab_size) = match tab {
+            Tab::Doc(doc) => (
+                &doc.editor,
+                doc.text.as_ref(),
+                doc.version,
+                doc.indent.tab_size,
+            ),
+            Tab::Virtual(doc) => (
+                &doc.editor,
+                doc.text.as_ref(),
+                doc.version,
+                self.settings.tab_size(None, &doc.language).tab_size,
+            ),
+            _ => return false,
+        };
+        let state = editor.read(cx);
+        if state.is_composing() || state.text().len() != text.len() {
+            return false;
+        }
+        let page = state
+            .line_height()
+            .filter(|h| *h > gpui::px(0.))
+            .map_or(1, |height| {
+                ((state.input_bounds().size.height / height) as usize)
+                    .saturating_sub(2)
+                    .max(1)
+            });
+        let Some(motion) = Motion::parse(id, args, page) else {
+            return false;
+        };
+        let tab_id = tab.tab_id();
+        let selections = state.selections();
+        let memory = self
+            .cursor_goals
+            .get(&tab_id)
+            .filter(|memory| memory.version == version && memory.selections == selections);
+        let rows = Rows::new(state, text, tab_size);
+        let primary_only = matches!(
+            motion.to,
+            Destination::ViewTop | Destination::ViewBottom | Destination::ViewCenter
+        );
+        let (next, goals): (Vec<_>, Vec<_>) = selections
+            .iter()
+            .take(if primary_only { 1 } else { selections.len() })
+            .enumerate()
+            .map(|(i, selection)| {
+                motion.apply(
+                    &rows,
+                    selection,
+                    memory
+                        .and_then(|m| m.goals.get(i))
+                        .copied()
+                        .unwrap_or_default(),
+                )
+            })
+            .unzip();
+        if from_host {
+            self.selection_input.command(editor);
+        }
+        let moved = next != selections;
+        if moved {
+            editor.update(cx, |state, cx| {
+                for (range, reversed) in &next {
+                    let head = if *reversed { range.start } else { range.end };
+                    let point = state.text().offset_to_point(head);
+                    if state.display_map().is_buffer_line_hidden(point.row) {
+                        state.unfold_at(lsp_types::Position::new(point.row as u32, 0), cx);
+                    }
+                }
+                state.set_selections(next.clone(), cx);
+            });
+        }
+        match &mut self.tabs[self.active] {
+            Tab::Doc(doc) => {
+                if doc.capture_selections(cx)
+                    && doc.path.is_some()
+                    && let Some(host) = &self.host
+                {
+                    host.send(doc.selection_event(self.selection_input.source(&doc.editor)));
+                }
+            }
+            Tab::Virtual(_) => self.virtual_selection(self.active, cx),
+            _ => unreachable!(),
+        }
+        // Only reuse these goals if GPUI kept all selections in this order.
+        // Merging overlaps invalidates the saved list on the next command.
+        self.cursor_goals.insert(
+            tab_id,
+            Memory {
+                version,
+                selections: next,
+                goals,
+            },
+        );
+        if moved {
+            if let Some(doc) = self.tabs[self.active].doc() {
+                self.check_smart_select(doc.selection);
+            }
+            self.refresh_signature(None, window, cx);
+            self.refresh_highlights(false, cx);
+            self.cancel_inline(false, cx);
+            self.cancel_completion(cx);
+        }
+        cx.notify();
+        true
+    }
+}

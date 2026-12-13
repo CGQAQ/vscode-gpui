@@ -19,6 +19,7 @@ import { createWatchers, fileOperation } from './watchers.mjs';
 import { createLanguageModelTools } from './language-model-tools.mjs';
 import { createLanguageModels } from './language-models.mjs';
 import { createAccounts } from './accounts.mjs';
+import { movementCommands, moveCursor } from './cursor-move.mjs';
 import { foldingCommands } from './folding.mjs';
 import { hierarchyCommands } from './hierarchies.mjs';
 import { createMenus } from './menus.mjs';
@@ -331,6 +332,7 @@ async function execute(id, args = [], current) {
     if (doc?.path) await request({ type: 'indentation', command: id, path: doc.path, version: doc.version });
     return;
   }
+  if (movementCommands.has(id)) return moveCursor(id, args[0], docs.activeDocument(), request);
   if (cursorCommands.has(id)) {
     const doc = docs.activeDocument();
     if (doc?.path || doc?.uri) await request({
@@ -442,7 +444,7 @@ const services = {
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
-      ...indentationCommands, ...cursorCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands,
+      ...indentationCommands, ...cursorCommands, ...movementCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands,
       ...foldingCommands, ...hierarchyCommands,
       'editor.action.linkedEditing', 'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',

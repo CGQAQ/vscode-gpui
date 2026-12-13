@@ -2,6 +2,7 @@ mod activity;
 mod bridge;
 mod centered;
 mod completions;
+mod cursor_motion;
 mod custom;
 mod debug;
 #[cfg(feature = "smoke")]
@@ -1288,6 +1289,7 @@ struct StatusItem {
 pub struct Workbench {
     activity: activity::Activity,
     selection_input: selection_input::Input,
+    cursor_goals: BTreeMap<String, cursor_motion::Memory>,
     focus: FocusHandle,
     parts: group_sizing::Parts,
     workspace: Workspace,
@@ -1429,6 +1431,7 @@ impl Workbench {
         let mut this = Self {
             activity: Default::default(),
             selection_input: Default::default(),
+            cursor_goals: Default::default(),
             focus,
             parts: group_sizing::Parts::new(cx),
             workspace: Workspace::from_project(launch.project),

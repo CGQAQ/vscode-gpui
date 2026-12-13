@@ -65,6 +65,28 @@ fn default_matches(shortcut: &Shortcut, os: OperatingSystem) -> bool {
             .iter()
             .any(|(command, _, keys)| *command == id && matches(keys))
         || matches(match id {
+            "cursorLeft" => "left",
+            "cursorRight" => "right",
+            "cursorUp" => "up",
+            "cursorDown" => "down",
+            "cursorLeftSelect" => "shift-left",
+            "cursorRightSelect" => "shift-right",
+            "cursorUpSelect" => "shift-up",
+            "cursorDownSelect" => "shift-down",
+            "cursorPageUp" => "pageup",
+            "cursorPageDown" => "pagedown",
+            "cursorHome" => "home",
+            "cursorEnd" => "end",
+            "cursorHomeSelect" => "shift-home",
+            "cursorEndSelect" => "shift-end",
+            "cursorTop" if os == OperatingSystem::Mac => "cmd-up",
+            "cursorBottom" if os == OperatingSystem::Mac => "cmd-down",
+            "cursorTopSelect" if os == OperatingSystem::Mac => "cmd-shift-up",
+            "cursorBottomSelect" if os == OperatingSystem::Mac => "cmd-shift-down",
+            "cursorTop" => "ctrl-home",
+            "cursorBottom" => "ctrl-end",
+            "cursorTopSelect" => "ctrl-shift-home",
+            "cursorBottomSelect" => "ctrl-shift-end",
             "tab" => "tab",
             "undo" => "cmd-z",
             "redo" if os == OperatingSystem::Windows => "ctrl-y",
@@ -531,8 +553,8 @@ pub(super) fn input_action(id: &str) -> Option<Box<dyn gpui::Action>> {
         "editor.action.clipboardPasteAction" => Box::new(input::Paste),
         "actions.find" => Box::new(input::Search),
         "editor.action.startFindReplaceAction" => Box::new(input::Replace),
-        "cursorHome" => Box::new(input::MoveToStartOfLine),
-        "cursorEnd" => Box::new(input::MoveToEndOfLine),
+        "cursorHome" => Box::new(input::MoveHome),
+        "cursorEnd" => Box::new(input::MoveEnd),
         "cursorWordLeft" => Box::new(input::MoveToPreviousWord),
         "cursorWordRight" => Box::new(input::MoveToNextWord),
         "deleteWordLeft" => Box::new(input::DeleteToPreviousWordStart),
@@ -608,6 +630,29 @@ mod tests {
             assert!(linked::is_split(action));
             assert!(!actions[..index].contains(action));
         }
+    }
+
+    #[test]
+    fn cursor_commands_keep_arguments_and_removals_scoped_to_the_editor() {
+        let args = json!({"to":"down","by":"wrappedLine","value":3,"select":true});
+        let map = bindings(json!([
+            {"key":"shift+down", "command":"-cursorDownSelect","when":"editorTextFocus"},
+            {"key":"ctrl+j","command":"cursorMove","args":args,"when":"editorTextFocus"}
+        ]));
+        let down = parse_strokes("shift-down", MAC).unwrap();
+        let chord = parse_strokes("ctrl-j", MAC).unwrap();
+        let editor = Keys::default();
+        let search = Keys {
+            focus: 1,
+            ..Default::default()
+        };
+        assert_eq!(map.blocked(&editor, |k| k == down), Some(1));
+        assert_eq!(map.blocked(&search, |k| k == down), None);
+        assert_eq!(
+            map.matched(&editor, |k| k == chord).unwrap().binding.args,
+            Some(args)
+        );
+        assert!(map.matched(&search, |k| k == chord).is_none());
     }
 
     #[test]

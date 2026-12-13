@@ -132,6 +132,13 @@ Press **⌘,** or click the gear to search common settings. Choose **User** or *
 ]
 ```
 
+Use `cursorMove` to navigate by logical lines, wrapped rows, visible lines across folds, blank lines or viewport positions. For example, this entry extends the selection down three wrapped rows in the focused editor.
+
+```json
+{ "key": "ctrl+shift+9", "command": "cursorMove", "when": "editorTextFocus",
+  "args": { "to": "down", "by": "wrappedLine", "value": 3, "select": true } }
+```
+
 User shortcuts can override native and extension bindings. Use a leading minus on the command ID to remove a matching binding. Common focus, language, selection, dirty state, resource and OS conditions work in `when`. Scan codes and the full set of VS Code context expressions are unavailable.
 
 ## Save automatically

@@ -77,9 +77,19 @@ impl Workbench {
             .line_height(px(metrics.height))
             .gutter_style(built_in);
         let target = state.entity_id();
-        let input = self.selection_input.clone();
         let content = div()
-            .capture_any_mouse_down(move |_, _, _| input.mouse(target))
+            .capture_any_mouse_down(cx.listener(move |app, _, _, _| {
+                app.selection_input.mouse(target);
+                // Clicking the same caret also clears the sticky column.
+                if !app.cursor_goals.is_empty()
+                    && let Some(tab) = app
+                        .tabs
+                        .iter()
+                        .find(|t| t.editor().is_some_and(|e| e.entity_id() == target))
+                {
+                    app.cursor_goals.remove(&tab.tab_id());
+                }
+            }))
             .relative()
             .size_full()
             .child(editor)

@@ -743,7 +743,7 @@ impl Workbench {
                 let ok = current && self.indent_command(&command,window,cx);
                 self.reply(request_id,ok,Value::Null);
             }
-            Event::EditorCommand { auto_save, exclude_brackets, path, uri, model, version, command, request_id } => {
+            Event::EditorCommand { tab_id, args, auto_save, exclude_brackets, path, uri, model, version, command, request_id } => {
                 let current = match self.tabs.get(self.active) {
                     Some(Tab::Doc(doc)) => doc.path.is_some() && doc.path == path
                         && doc.version == version && doc.editor.read(cx).value() == doc.text,
@@ -751,7 +751,10 @@ impl Workbench {
                         && doc.version == version && doc.editor.read(cx).value() == doc.text,
                     _ => false,
                 };
-                let ok = current && if command == "tab" {
+                let matched = tab_id.is_none_or(|id| self.tabs.get(self.active).is_some_and(|tab| tab.tab_id() == id));
+                let ok = current && matched && if cursor_motion::handles(&command) {
+                    self.move_cursor(&command, &args, true, window, cx)
+                } else if command == "tab" {
                     self.editor_tab(window, cx)
                 } else if super::line_commands::is_command(&command) {
                     self.line_command(&command, super::line_commands::Options { auto_save, exclude_brackets }, window, cx)

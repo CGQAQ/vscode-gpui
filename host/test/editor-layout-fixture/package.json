@@ -5,12 +5,17 @@
   "engines": { "vscode": "^1.100.0" },
   "main": "extension.cjs",
   "contributes": {
+    "keybindings": [
+      { "command": "cursorMove", "key": "ctrl+shift+9", "when": "editorTextFocus",
+        "args": { "to": "down", "by": "line", "value": 3, "select": true } }
+    ],
     "commands": [
       { "command": "test.layoutCommands", "title": "List editor layouts" },
       { "command": "test.layoutSettings", "title": "Read editor group settings" },
       { "command": "test.layoutFocus", "title": "Inspect editor group focus" },
       { "command": "test.layoutSplit", "title": "Inspect and edit split views" },
       { "command": "test.layoutSelectionSource", "title": "Inspect editor selection event sources" },
+      { "command": "test.layoutMotion", "title": "Run cursor commands and inspect each result" },
       { "command": "test.layoutVisibleRanges", "title": "Inspect and scroll editor viewports" },
       { "command": "test.layoutDiff", "title": "Open a provider-backed comparison" },
       { "command": "test.layoutDiffDocument", "title": "Inspect the modified file of a comparison" },

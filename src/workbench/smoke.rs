@@ -625,7 +625,26 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_SELECTION_SOURCE_PROBE").is_some() {
         fs::write(&file, "alpha 😀 beta\nsecond line\nthird").unwrap();
     }
-    if std::env::var_os("CODE_GPUI_SELECTION_SOURCE_PROBE").is_some()
+    if std::env::var_os("CODE_GPUI_CURSOR_MOTION_PROBE").is_some() {
+        let mut lines = vec!["  row text"; 101];
+        lines[..11].copy_from_slice(&[
+            "Ae\u{301}😀Z",
+            "  abcdefgh  ",
+            "x",
+            "0123456789abcdef",
+            "",
+            "  ",
+            "fold",
+            "  child",
+            "  child",
+            "after",
+            "",
+        ]);
+        lines[100] = "end";
+        fs::write(&file, lines.join("\n")).unwrap();
+    }
+    if std::env::var_os("CODE_GPUI_CURSOR_MOTION_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_SELECTION_SOURCE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DIFF_DOCUMENT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DIFF_VIEWPORT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_COPY_EDITOR_PROBE").is_some()
@@ -1069,6 +1088,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SELECTION_SOURCE_PROBE").is_some() {
         layout_probe::selection_source(&view, cx, draw, key, click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CURSOR_MOTION_PROBE").is_some() {
+        layout_probe::cursor_motion(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_VISIBLE_RANGES_PROBE").is_some() {

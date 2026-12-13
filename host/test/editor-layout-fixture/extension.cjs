@@ -60,6 +60,40 @@ exports.activate = context => {
         return respond({ error: error.message });
       }
     }),
+    commands.registerCommand('test.layoutMotion', async (...moves) => {
+      const editor = window.activeTextEditor;
+      let observed = [];
+      const changes = window.onDidChangeTextEditorSelection(event => observed.push(event));
+      try {
+        const steps = [];
+        for (const move of moves) {
+          const [id, ...args] = Array.isArray(move) ? move : [move];
+          const before = selections(editor.selections);
+          observed = [];
+          const result = await commands.executeCommand(id, ...args);
+          // Read synchronously at command completion, before yielding to the
+          // next extension event or querying the native workbench.
+          const after = selections(editor.selections);
+          const changed = JSON.stringify(before) !== JSON.stringify(after);
+          if (result !== undefined || window.activeTextEditor !== editor) {
+            throw new Error(id + ' returned a value or changed editors');
+          }
+          if (observed.length !== Number(changed) || observed.some(event =>
+            event.textEditor !== editor || event.kind !== TextEditorSelectionChangeKind.Command
+            || JSON.stringify(selections(event.selections)) !== JSON.stringify(after))) {
+            throw new Error(id + ' selection event mismatch: ' + JSON.stringify({
+              before, after, events: observed.map(event => [event.kind, selections(event.selections)]),
+            }));
+          }
+          steps.push(after);
+        }
+        return respond({ focused: editor.viewColumn, steps });
+      } catch (error) {
+        return respond({ error: error.message });
+      } finally {
+        changes.dispose();
+      }
+    }),
     window.onDidChangeTextEditorVisibleRanges(({ textEditor, visibleRanges }) => {
       const previous = events.get(textEditor);
       const last = viewport(visibleRanges);
@@ -73,6 +107,7 @@ exports.activate = context => {
     workspace.registerTextDocumentContentProvider('layout-viewport', {
       provideTextDocumentContent(uri) {
         if (uri.path === '/wrap.txt') return 'ab😀 '.repeat(6000);
+        if (uri.path === '/mixed.txt') return 'ab😀 '.repeat(6000) + '\nrow 001 😀';
         const rows = Array.from({ length: 200 }, (_, i) => 'row ' + String(i).padStart(3, '0') + ' 😀');
         if (uri.path === '/before.txt') {
           // One pure deletion and one replacement. Splice in reverse so both
@@ -133,8 +168,9 @@ exports.activate = context => {
     }),
     commands.registerCommand('test.layoutVisibleRanges', async (column, line, atTop = false) => {
       try {
-        if (column === 'provider') {
-          const editor = await window.showTextDocument(Uri.parse('layout-viewport:/wrap.txt'));
+        if (column === 'provider' || column === 'mixed') {
+          const file = column === 'provider' ? 'wrap' : 'mixed';
+          const editor = await window.showTextDocument(Uri.parse('layout-viewport:/' + file + '.txt'));
           return respond({ focused: editor.viewColumn });
         }
         const editors = window.visibleTextEditors.slice().sort((a, b) => a.viewColumn - b.viewColumn);

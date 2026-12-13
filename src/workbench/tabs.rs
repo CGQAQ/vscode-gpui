@@ -433,6 +433,12 @@ impl Workbench {
 
     pub(super) fn sync_tabs(&mut self) {
         self.groups.sync(self.tabs.len(), self.active);
+        // Native shortcuts also work without a running extension host.
+        self.cursor_goals.retain(|id, _| {
+            (0..self.groups.len())
+                .filter_map(|group| self.groups.selected(group))
+                .any(|ix| self.tabs[ix].tab_id() == *id)
+        });
         let Some(host) = &self.host else { return };
         let tabs = self.tabs.iter().map(Tab::tab_snapshot).collect::<Vec<_>>();
         let active = if self.active >= tabs.len() {

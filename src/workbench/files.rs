@@ -431,6 +431,7 @@ impl Workbench {
             if !doc.capture_selections(cx) {
                 return;
             }
+            this.cursor_goals.remove(&doc.tab_id());
             if let Some(host) = &this.host
                 && doc.path.is_some()
             {

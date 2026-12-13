@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.224.0
+
+Add cursorMove and 24 directional movement and selection commands for extensions and keybindings. Respect graphemes, preferred columns, wrapped rows, collapsed regions and viewport boundaries. Apply all cursors in the active pane and publish the resulting selections before completing the command.
+
 ## 0.223.0
 
 Report mouse, keyboard and command selection changes to extensions across local files, split panes and provider documents. Keep the input source when typing and moving cursors quickly, including secondary selections and reversed UTF-16 ranges.

@@ -1142,6 +1142,9 @@ pub enum Event {
     },
     #[serde(alias = "multiCursor")]
     EditorCommand {
+        tab_id: Option<String>,
+        #[serde(default)]
+        args: Value,
         #[serde(default)]
         auto_save: bool,
         #[serde(default)]

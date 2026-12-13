@@ -175,6 +175,7 @@ impl Workbench {
             }
             view.selection = first;
             view.secondary = others;
+            app.cursor_goals.remove(&format!("text:{}", view.view_id));
             if let Some(host) = &app.host
                 && view.path.is_some()
             {
