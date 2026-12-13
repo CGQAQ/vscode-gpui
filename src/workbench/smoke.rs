@@ -488,7 +488,9 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture")];
     }
-    if std::env::var_os("CODE_GPUI_MULTI_CURSOR_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_MULTI_CURSOR_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_LINE_COMMANDS_PROBE").is_some()
+    {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/multi-cursor-fixture")];
         fs::write(&file, "red 😀\nred").unwrap();
@@ -4628,6 +4630,53 @@ async fn exercise(
         });
         println!(
             "Verified multi-file snippets, transformed variables, linked edits, Tab and unsaved buffers."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LINE_COMMANDS_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.read_with(cx, |app, _| app.execute("test.selectCursors"));
+        let editor = view.read_with(cx, |app, _| {
+            app.tabs[app.active].doc().unwrap().editor.clone()
+        });
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).selections().len() == 3);
+        view.read_with(cx, |app,_| app.send(json!({
+            "type":"command","id":"test.inspectCursors","args":["editor.action.transformToUppercase"]
+        })));
+        wait_for!(
+            |app: &Workbench, cx: &App| editor.read(cx).value().as_str() == "RED 😀\nRED"
+                && app
+                    .output
+                    .iter()
+                    .any(|s| s.contains(r#""selected":["RED","RED","😀"]"#))
+        );
+        assert_eq!(
+            view.read_with(cx, |_, cx| editor.read(cx).selections()),
+            vec![(9..12, true), (0..3, false), (4..8, true)]
+        );
+        draw(cx, "line-commands");
+        key(cx, "cmd-z");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "red 😀\nred");
+        view.update(cx, |app, cx| {
+            app.set_selection(app.active, Pos::default(), Pos::default(), cx)
+        });
+        key(cx, "alt-down");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "red\nred 😀");
+        key(cx, "cmd-enter");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "red\nred 😀\n");
+        key(cx, "cmd-z");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "red\nred 😀");
+        key(cx, "cmd-z");
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "red 😀\nred");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("editor.action.joinLines"), w, cx)
+            })
+            .unwrap();
+        wait_for!(|_: &Workbench, cx: &App| editor.read(cx).value().as_str() == "red 😀 red");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "red 😀\nred");
+        println!(
+            "Verified extension-driven Unicode case changes, cursor direction, line movement, insertion, joining and atomic undo."
         );
         return;
     }

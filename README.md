@@ -264,6 +264,10 @@ Numbered fields can also transform individual copies when you leave the field. F
 
 With a matching language extension loaded, type a trigger such as `(` in a saved file, or press **⇧⌘Space** to run **Trigger Parameter Hints**. The popup highlights the current argument and shows its documentation. Use **↑** and **↓** or the arrow buttons to cycle overloads. The popup updates as you edit arguments and move the caret. If a suggestion list is also open, **Escape** closes it first. Press **Escape** again to close the hint.
 
+## Edit lines and selections
+
+Use the Selection menu or the Command Palette to [move, copy, sort and join lines, transform text or transpose characters](docs/line-commands.md).
+
 ## Change indentation
 
 Click **Spaces** or **Tab Size** in the status bar to change how the current file is indented. Choose **Indent Using Spaces** or **Indent Using Tabs** and select a width. These options apply to the open document. **Convert Indentation to Spaces** and **Convert Indentation to Tabs** rewrite only leading whitespace as an undoable edit.

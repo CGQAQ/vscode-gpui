@@ -300,7 +300,7 @@ impl Workbench {
         self.virtual_changed(ix, edit.reload, w, cx);
     }
 
-    fn virtual_changed(
+    pub(super) fn virtual_changed(
         &mut self,
         ix: usize,
         reload: Option<u64>,

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.182.0
+
+Add 24 line and selection commands to the editor, menus and extension host. Move and duplicate lines, join, sort, deduplicate, trim, transform case and transpose Unicode characters.
+
 ## 0.181.0
 
 Make indentation selectable in the status bar. Detect indentation per file, convert tabs and spaces with undo, and share editor options with extensions and formatters.

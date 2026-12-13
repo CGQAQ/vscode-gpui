@@ -1084,7 +1084,10 @@ pub enum Event {
         command: String,
         request_id: u64,
     },
-    MultiCursor {
+    #[serde(alias = "multiCursor")]
+    EditorCommand {
+        #[serde(default)]
+        auto_save: bool,
         path: Option<PathBuf>,
         uri: Option<String>,
         model: Option<u64>,

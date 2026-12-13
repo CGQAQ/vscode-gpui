@@ -640,7 +640,7 @@ impl Workbench {
                 let ok = current && self.indent_command(&command,window,cx);
                 self.reply(request_id,ok,Value::Null);
             }
-            Event::MultiCursor { path, uri, model, version, command, request_id } => {
+            Event::EditorCommand { auto_save, path, uri, model, version, command, request_id } => {
                 let current = match self.tabs.get(self.active) {
                     Some(Tab::Doc(doc)) => doc.path.is_some() && doc.path == path
                         && doc.version == version && doc.editor.read(cx).value() == doc.text,
@@ -648,7 +648,11 @@ impl Workbench {
                         && doc.version == version && doc.editor.read(cx).value() == doc.text,
                     _ => false,
                 };
-                let ok = current && self.multi_cursor(&command, window, cx);
+                let ok = current && if super::line_commands::is_command(&command) {
+                    self.line_command(&command, auto_save, window, cx)
+                } else {
+                    self.multi_cursor(&command, window, cx)
+                };
                 self.reply(request_id,ok,Value::Null);
             }
             Event::SaveAsRequest { target, request_id } => {

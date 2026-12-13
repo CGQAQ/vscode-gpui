@@ -12,8 +12,8 @@ exports.activate = context => {
         new Selection(1, 3, 1, 0), new Selection(0, 0, 0, 3), new Selection(0, 6, 0, 4),
       ];
     }),
-    commands.registerCommand('test.inspectCursors', async command => {
-      if (command) await commands.executeCommand(command);
+    commands.registerCommand('test.inspectCursors', async (command, ...args) => {
+      if (command) await commands.executeCommand(command, ...args);
       const editor = window.activeTextEditor;
       await window.showInformationMessage(JSON.stringify({
         cursors: asList(editor.selections), count, last,

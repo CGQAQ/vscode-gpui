@@ -1579,6 +1579,7 @@ impl Workbench {
                         .min_h_0()
                         .pl(px(10.))
                         .overflow_hidden()
+                        .key_context("CodeTextEditor")
                         .child(
                             Editor::new(&doc.editor)
                                 .readonly(!doc.writable)

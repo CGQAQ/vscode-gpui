@@ -29,6 +29,7 @@ mod installs;
 mod language;
 mod layers;
 mod lenses;
+pub(crate) mod line_commands;
 mod menus;
 mod multi_cursor;
 mod notebook;
@@ -187,6 +188,118 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.action.insertCursorAbove", "Add Cursor Above", ""),
     ("editor.action.insertCursorBelow", "Add Cursor Below", ""),
     ("removeSecondaryCursors", "Remove Secondary Cursors", ""),
+    ("editor.action.moveLinesUpAction", "Move Line Up", "alt-up"),
+    (
+        "editor.action.moveLinesDownAction",
+        "Move Line Down",
+        "alt-down",
+    ),
+    (
+        "editor.action.copyLinesUpAction",
+        "Copy Line Up",
+        if cfg!(target_os = "linux") {
+            "ctrl-alt-shift-up"
+        } else {
+            "alt-shift-up"
+        },
+    ),
+    (
+        "editor.action.copyLinesDownAction",
+        "Copy Line Down",
+        if cfg!(target_os = "linux") {
+            "ctrl-alt-shift-down"
+        } else {
+            "alt-shift-down"
+        },
+    ),
+    (
+        "editor.action.duplicateSelection",
+        "Duplicate Selection",
+        "",
+    ),
+    ("editor.action.deleteLines", "Delete Line", "cmd-shift-k"),
+    (
+        "editor.action.insertLineBefore",
+        "Insert Line Above",
+        "cmd-shift-enter",
+    ),
+    (
+        "editor.action.insertLineAfter",
+        "Insert Line Below",
+        "cmd-enter",
+    ),
+    (
+        "editor.action.joinLines",
+        "Join Lines",
+        if cfg!(target_os = "macos") {
+            "ctrl-j"
+        } else {
+            ""
+        },
+    ),
+    (
+        "editor.action.sortLinesAscending",
+        "Sort Lines Ascending",
+        "",
+    ),
+    (
+        "editor.action.sortLinesDescending",
+        "Sort Lines Descending",
+        "",
+    ),
+    ("editor.action.reverseLines", "Reverse Lines", ""),
+    (
+        "editor.action.removeDuplicateLines",
+        "Delete Duplicate Lines",
+        "",
+    ),
+    (
+        "editor.action.trimTrailingWhitespace",
+        "Trim Trailing Whitespace",
+        "cmd-k cmd-x",
+    ),
+    (
+        "editor.action.transpose",
+        "Transpose Characters around the Cursor",
+        "",
+    ),
+    ("deleteAllLeft", "Delete All Left", ""),
+    ("deleteAllRight", "Delete All Right", ""),
+    (
+        "editor.action.transformToUppercase",
+        "Transform to Uppercase",
+        "",
+    ),
+    (
+        "editor.action.transformToLowercase",
+        "Transform to Lowercase",
+        "",
+    ),
+    (
+        "editor.action.transformToTitlecase",
+        "Transform to Title Case",
+        "",
+    ),
+    (
+        "editor.action.transformToCamelcase",
+        "Transform to Camel Case",
+        "",
+    ),
+    (
+        "editor.action.transformToPascalcase",
+        "Transform to Pascal Case",
+        "",
+    ),
+    (
+        "editor.action.transformToSnakecase",
+        "Transform to Snake Case",
+        "",
+    ),
+    (
+        "editor.action.transformToKebabcase",
+        "Transform to Kebab Case",
+        "",
+    ),
     ("gotoSymbol", "Go to Symbol in Editor…", "cmd-shift-o"),
     ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
@@ -1144,6 +1257,9 @@ impl Workbench {
             self.dismiss(window, cx);
         }
         match cmd.0 {
+            id if line_commands::is_command(id) => {
+                self.line_command(id, false, window, cx);
+            }
             id if multi_cursor::is_command(id) => {
                 self.multi_cursor(id, window, cx);
             }

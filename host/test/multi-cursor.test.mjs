@@ -53,3 +53,28 @@ test('document snapshots preserve multiple selections and awaited commands see n
   assert.deepEqual((await h.message()).cursors, selections.slice(0, 1));
   await h.stop();
 });
+
+test('native line commands publish edited documents before resolving executeCommand', async t => {
+  const { h, doc } = await setup(t);
+  const secondary = [[pos(0, 0), pos(0, 3)], [pos(0, 6), pos(0, 4)]];
+  h.send({ ...doc, secondary });
+  const command = 'editor.action.transformToUppercase';
+  h.send({ type: 'command', id: 'test.inspectCursors', args: [command] });
+  const action = await h.next('editorCommand');
+  assert.equal(action.path, doc.path);
+  assert.equal(action.command, command);
+  assert.equal(action.version, doc.version);
+  h.send({ ...doc, version: 15, secondary, text: 'RED 😀\r\nRED' });
+  h.result(action);
+  const result = await h.message();
+  assert.deepEqual(result.cursors, selections);
+  assert.deepEqual(result.selected, ['RED', 'RED', '😀']);
+  h.send({ type: 'command', id: 'test.inspectCursors',
+    args: ['editor.action.trimTrailingWhitespace', { reason: 'auto-save' }] });
+  const trim = await h.next('editorCommand');
+  assert.equal(trim.autoSave, true);
+  assert.equal(trim.version, 15);
+  h.result(trim);
+  assert.deepEqual((await h.message()).cursors, selections);
+  await h.stop();
+});

@@ -159,6 +159,32 @@ const cursorCommands = new Set([
   'editor.action.selectHighlights', 'editor.action.insertCursorAtEndOfEachLineSelected',
   'editor.action.insertCursorAbove', 'editor.action.insertCursorBelow', 'removeSecondaryCursors',
 ]);
+const lineCommands = new Set([
+  'editor.action.moveLinesUpAction',
+  'editor.action.moveLinesDownAction',
+  'editor.action.copyLinesUpAction',
+  'editor.action.copyLinesDownAction',
+  'editor.action.duplicateSelection',
+  'editor.action.deleteLines',
+  'editor.action.insertLineBefore',
+  'editor.action.insertLineAfter',
+  'editor.action.joinLines',
+  'editor.action.sortLinesAscending',
+  'editor.action.sortLinesDescending',
+  'editor.action.reverseLines',
+  'editor.action.removeDuplicateLines',
+  'editor.action.trimTrailingWhitespace',
+  'editor.action.transpose',
+  'deleteAllLeft',
+  'deleteAllRight',
+  'editor.action.transformToUppercase',
+  'editor.action.transformToLowercase',
+  'editor.action.transformToTitlecase',
+  'editor.action.transformToCamelcase',
+  'editor.action.transformToPascalcase',
+  'editor.action.transformToSnakecase',
+  'editor.action.transformToKebabcase',
+]);
 const editorPickers = new Set([
   'workbench.action.showAllEditors', 'workbench.action.showAllEditorsByMostRecentlyUsed',
   'workbench.action.showEditorsInActiveGroup', 'workbench.action.quickOpenPreviousRecentlyUsedEditor',
@@ -207,6 +233,14 @@ async function execute(id, args = [], current) {
     const doc = docs.activeDocument();
     if (doc?.path || doc?.uri) await request({
       type: 'multiCursor', command: id, path: doc.path, uri: doc.uri?.toString(), model: doc.model, version: doc.version,
+    });
+    return;
+  }
+  if (lineCommands.has(id)) {
+    const doc = docs.activeDocument();
+    if (doc?.path || doc?.uri) await request({
+      type: 'editorCommand', command: id, path: doc.path, uri: doc.uri?.toString(), model: doc.model, version: doc.version,
+      autoSave: id === 'editor.action.trimTrailingWhitespace' && args[0]?.reason === 'auto-save',
     });
     return;
   }
@@ -287,6 +321,7 @@ const services = {
       'editor.action.formatDocument', 'editor.action.formatSelection',
       ...indentationCommands, ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
+      ...lineCommands,
       ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],

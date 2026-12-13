@@ -46,7 +46,7 @@ pub(super) fn set(
     });
 }
 
-fn word(text: &str, at: usize) -> Range<usize> {
+pub(super) fn word(text: &str, at: usize) -> Range<usize> {
     let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
     let start = text[..at].trim_end_matches(is_word).len();
     let end = text.len() - text[at..].trim_start_matches(is_word).len();

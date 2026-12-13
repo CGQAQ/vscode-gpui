@@ -129,19 +129,24 @@ fn main() -> Result<()> {
                     } else {
                         key.replace("cmd-", "ctrl-")
                     };
-                    let editor = matches!(
+                    let context = if workbench::line_commands::is_command(id) {
+                        // Match at the same depth as the editor's Enter binding.
+                        Some("CodeTextEditor > Input")
+                    } else if matches!(
                         id,
                         "editor.action.addSelectionToNextFindMatch"
                             | "editor.action.selectHighlights"
                             | "editor.action.insertCursorAtEndOfEachLineSelected"
-                    );
+                    ) {
+                        Some("CodeTextEditor")
+                    } else {
+                        None
+                    };
                     cx.bind_keys([KeyBinding::load(
                         &key,
                         Box::new(Cmd(id)),
-                        editor.then(|| {
-                            gpui::KeyBindingContextPredicate::parse("CodeTextEditor")
-                                .unwrap()
-                                .into()
+                        context.map(|key| {
+                            gpui::KeyBindingContextPredicate::parse(key).unwrap().into()
                         }),
                         false,
                         None,
@@ -299,6 +304,11 @@ fn main() -> Result<()> {
                     ),
                     item("Select All Occurrences", "editor.action.selectHighlights"),
                     item("Remove Secondary Cursors", "removeSecondaryCursors"),
+                    item("Move Line Up", "editor.action.moveLinesUpAction"),
+                    item("Move Line Down", "editor.action.moveLinesDownAction"),
+                    item("Copy Line Up", "editor.action.copyLinesUpAction"),
+                    item("Copy Line Down", "editor.action.copyLinesDownAction"),
+                    item("Duplicate Selection", "editor.action.duplicateSelection"),
                 ]),
                 Menu::new("View").items([
                     item("Explorer", "explorer"),
