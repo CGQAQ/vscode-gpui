@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.319.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.320.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Keep a dirty file editable in a separate window and verify save, close and return to the main window.
+**Next up** · Verify staged runtimes and prepare a portable Windows bundle.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.319.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.320.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Detached editors** — Keep a dirty file editable in a separate window and verify save, close and return to the main window.
-2. **Windows packaging** — Verify staged runtimes and prepare a portable Windows bundle.
-3. **Protocol tests** — Exercise the remaining workbench methods over RPC. Separate direct contract checks from extension-driven calls.
+1. **Windows packaging** — Verify staged runtimes and prepare a portable Windows bundle.
+2. **Protocol tests** — Exercise the remaining workbench methods over RPC. Separate direct contract checks from extension-driven calls.
+3. **Window routing** — Open files in an existing workspace or a new window and verify wait ownership.
 
 ## Recent milestones
 
+- [x] **0.320** · [Move an editor into its own window](README.md#move-a-file-into-another-window) with unsaved changes. Keep one recovery draft and preserve both versions if edits conflict.
 - [x] **0.319** · [Follow file history](README.md#restore-local-file-history) across Explorer renames and moves, search by previous names and restore earlier versions at the new location.
 - [x] **0.318** · [Restore a cached extension version](README.md#restore-an-extension-offline) without a registry request. Check installed dependencies, signature evidence, checksums and the active profile before switching.
 - [x] **0.317** · [Switch extension profiles](README.md#share-an-extension-profile) across trusted workspaces. Check the exact packages again when a shared profile changes.
@@ -153,7 +154,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 | Area | Work remaining | How to verify |
 | --- | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | Move built-in views, detach editors and restore window layouts. Check panel placement on Windows. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
+| [Layout and windows](src/workbench/view.rs) | Move built-in views, detach split editors and restore separate window layouts. Check panel placement and window focus on Windows. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
 | [Editor and navigation](src/workbench) | Check Sticky Scroll and the minimap with diagnostics and edits on both desktops. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Verify transfers, excludes and replacement previews on Windows. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Group related paths in rename conflicts. Verify SSH and HTTPS transfers and conflict resolution on Windows. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |

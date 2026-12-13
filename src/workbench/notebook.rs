@@ -738,7 +738,7 @@ impl Workbench {
                     return;
                 }
                 // Deserialization is asynchronous. The user may have started editing meanwhile.
-                if self.tabs[ix].dirty() {
+                if self.tabs[ix].dirty() || self.detached_unsynced(ix, cx) {
                     self.send(json!({"type":"notebook","op":"close","id":id}));
                     self.message("warn", "Save your changes before opening the notebook.", cx);
                     return;

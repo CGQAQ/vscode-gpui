@@ -418,7 +418,7 @@ impl Bindings {
 
 pub(super) fn alias(id: &str) -> Option<&'static str> {
     Some(match id {
-        id if browsers::handles(id) || panel_position::handles(id) => {
+        id if browsers::handles(id) || panel_position::handles(id) || detached::handles(id) => {
             return COMMANDS
                 .iter()
                 .find(|entry| entry.0 == id)

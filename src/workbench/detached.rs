@@ -1,0 +1,466 @@
+//! A detached editor is another input surface, never a second Workbench.
+//! The original Document, editor history, extension host and recovery store
+//! stay in the first window. GPUI focus and IME handlers are window-local.
+use super::*;
+use gpui::{AnyWindowHandle, App, Bounds, Subscription, WindowBounds, WindowOptions, px, size};
+use linked::Position;
+
+#[cfg(feature = "smoke")]
+pub(super) mod probe;
+mod window;
+
+pub(super) const MOVE: &str = "workbench.action.moveEditorToNewWindow";
+pub(super) const FOCUS: &str = "codeGPUI.action.focusDetachedEditor";
+pub(super) const RETURN: &str = "codeGPUI.action.returnEditorToMainWindow";
+
+pub(super) fn handles(id: &str) -> bool {
+    matches!(id, MOVE | FOCUS | RETURN)
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    next: u64,
+    opening: Option<u64>,
+    live: Option<Link>,
+}
+
+struct Link {
+    id: u64,
+    revision: u64,
+    source: Entity<EditorState>,
+    input: Entity<EditorState>,
+    window: AnyWindowHandle,
+    active: bool,
+    // Last text known to be identical on both sides. Only one side may
+    // advance independently. Never overwrite a pending IME or editor edit.
+    shared: SharedString,
+    _changes: Subscription,
+    _composition: Subscription,
+}
+
+impl State {
+    pub(super) fn busy(&self) -> bool {
+        self.opening.is_some() || self.live.is_some()
+    }
+
+    pub(super) fn active(&self) -> bool {
+        self.live.as_ref().is_some_and(|link| link.active)
+    }
+
+    fn get(&self, id: u64) -> Option<&Link> {
+        self.live.as_ref().filter(|link| link.id == id)
+    }
+
+    pub(super) fn release(&mut self, cx: &mut App) {
+        self.opening = None;
+        if let Some(link) = self.live.take() {
+            // The peer may currently be handling the Close/Return action.
+            cx.defer(move |cx| {
+                let _ = link.window.update(cx, |_, w, _| w.remove_window());
+            });
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Sync {
+    Wait,
+    Equal,
+    ToOwner,
+    ToWindow,
+    Conflict,
+}
+
+fn reconcile(shared: &str, owner: &str, input: &str, composing: bool) -> Sync {
+    if composing {
+        Sync::Wait
+    } else if owner == input {
+        Sync::Equal
+    } else if owner == shared {
+        Sync::ToOwner
+    } else if input == shared {
+        Sync::ToWindow
+    } else {
+        Sync::Conflict
+    }
+}
+
+impl Workbench {
+    pub(super) fn detachable_file(&self, ix: usize) -> bool {
+        matches!(self.tabs.get(ix), Some(Tab::Doc(d)) if d.path.is_some() && !d.preloaded
+            && self.merge_for(d).is_none() && self.sibling_view(ix).is_none())
+    }
+
+    pub(super) fn detaching_tab(&self, ix: usize) -> bool {
+        (self.detached.opening.is_some() && ix == self.active) || self.detached_tab(ix)
+    }
+
+    pub(super) fn detached_tab(&self, ix: usize) -> bool {
+        self.detached
+            .live
+            .as_ref()
+            .is_some_and(|link| self.tabs.get(ix).and_then(Tab::editor) == Some(&link.source))
+    }
+
+    // Gate even low-level and already-prepared saves. GPUI may have mutated
+    // a text rope before its Change subscriber gets the chance to run.
+    pub(super) fn detached_unsynced(&self, ix: usize, cx: &App) -> bool {
+        let Some(link) = self
+            .detached
+            .live
+            .as_ref()
+            .filter(|_| self.detached_tab(ix))
+        else {
+            return false;
+        };
+        let source = link.source.read(cx);
+        let input = link.input.read(cx);
+        link.revision != self.folder_changes.revision
+            || source.is_composing()
+            || input.is_composing()
+            || self.tabs[ix].doc().is_none_or(|d| d.text != link.shared)
+            || source.text() != link.shared.as_ref()
+            || input.text() != link.shared.as_ref()
+    }
+
+    pub(super) fn window_editor(
+        &mut self,
+        id: &str,
+        ix: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if id == RETURN {
+            self.finish_detached(true, w, cx);
+            return;
+        }
+        if id == MOVE && self.detached.live.is_some() && !self.detached_tab(ix) {
+            self.message(
+                "info",
+                "Return the current detached editor before moving another file.",
+                cx,
+            );
+            return;
+        }
+        if let Some(link) = &self.detached.live {
+            let input = link.input.clone();
+            let _ = link.window.update(cx, |_, w, cx| {
+                w.activate_window();
+                w.focus(&input.focus_handle(cx), cx);
+            });
+            return;
+        }
+        if id != MOVE || self.detached.busy() {
+            return;
+        }
+        if !self.detachable_file(ix) {
+            self.message(
+                "info",
+                "Select an unsplit local text file to move into a new window.",
+                cx,
+            );
+            return;
+        }
+        if self.active != ix {
+            self.activate(ix, true, w, cx);
+        }
+        let ix = self.active;
+        let revision = self.folder_changes.revision;
+        if !self.can_detach(ix, cx) {
+            self.message(
+                "info",
+                "Finish editing or saving before moving this file.",
+                cx,
+            );
+            return;
+        }
+
+        let source = self.tabs[ix].doc().unwrap().editor.clone();
+        self.detached.next += 1;
+        let id = self.detached.next;
+        self.detached.opening = Some(id);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(880.), px(620.)),
+                cx,
+            ))),
+            window_min_size: Some(size(px(380.), px(240.))),
+            ..Default::default()
+        };
+        let owner = cx.weak_entity();
+        let open = gpui_kit::open_window(options, cx, move |w, cx| {
+            cx.new(|cx| window::EditorWindow::new(owner, id, w, cx))
+        });
+        cx.spawn(async move |owner, cx| {
+            let outcome = open.await;
+            let attached = owner.update_in(cx, |app, w, cx| {
+                if app.detached.opening != Some(id) {
+                    return false;
+                }
+                app.detached.opening = None;
+                let Ok((handle, view)) = &outcome else {
+                    app.message("error", "Could not open the editor window.", cx);
+                    return false;
+                };
+                // Resolve the original editor by lifetime, never by path or
+                // tab slot, and capture the latest text after window creation.
+                let Some(ix) = app.editor_index(&source).filter(|&ix| {
+                    revision == app.folder_changes.revision
+                        && app.active == ix
+                        && app.can_detach(ix, cx)
+                }) else {
+                    return false;
+                };
+                let doc = app.tabs[ix].doc().unwrap();
+                let shared = doc.text.clone();
+                let Ok((input, active)) = handle.update(cx, |_, child, cx| {
+                    let input = view.update(cx, |view, cx| view.attach(doc, app, child, cx));
+                    (input, child.is_window_active())
+                }) else {
+                    return false;
+                };
+                let changes = cx.subscribe_in(
+                    &input,
+                    w,
+                    move |app, _, event: &InputEvent, w, cx| match event {
+                        InputEvent::Change => {
+                            app.pull_input(id, w, cx);
+                        }
+                        InputEvent::Blur => app.window_auto_save(id, saving::Reason::Blur, w, cx),
+                        _ => {}
+                    },
+                );
+                // Unmarking or cancelling an IME can finish without an
+                // additional text change. No string allocation on cursor blink.
+                let mut composing = false;
+                let composition = cx.observe_in(&input, w, move |app, input, w, cx| {
+                    let current = input.read(cx).is_composing();
+                    if std::mem::replace(&mut composing, current) && !current {
+                        app.pull_input(id, w, cx);
+                    }
+                });
+                app.detached.live = Some(Link {
+                    id,
+                    revision,
+                    window: *handle,
+                    source,
+                    input,
+                    shared,
+                    active,
+                    _changes: changes,
+                    _composition: composition,
+                });
+                app.send(json!({"type":"windowState","focused":w.is_window_active() || active}));
+                app.keep_preview(ix, cx);
+                app.cancel_inline(false, cx);
+                app.cancel_completion(cx);
+                app.dismiss_signature(cx);
+                app.focus_editor(w, cx);
+                app.sync_tabs();
+                cx.notify();
+                true
+            });
+            if !matches!(attached, Ok(true))
+                && let Ok((handle, _)) = outcome
+            {
+                let _ = handle.update(cx, |_, w, _| w.remove_window());
+            }
+        })
+        .detach();
+    }
+
+    fn can_detach(&self, ix: usize, cx: &App) -> bool {
+        self.detachable_file(ix)
+            && !self.changing_files()
+            && !self.folder_changes.pending
+            && self.tabs[ix].doc().is_some_and(|doc| {
+                let state = doc.editor.read(cx);
+                doc.snippet.is_none() && !state.is_composing() && state.text() == doc.text.as_ref()
+            })
+    }
+
+    fn window_auto_save(
+        &mut self,
+        id: u64,
+        reason: saving::Reason,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(link) = self.detached.get(id)
+            && let Some(ix) = self.editor_index(&link.source)
+            && !self.detached_unsynced(ix, cx)
+        {
+            self.auto_save(ix, reason, w, cx);
+        }
+    }
+
+    fn pull_input(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) -> Option<usize> {
+        let link = self.detached.get(id)?;
+        if link.input.read(cx).is_composing() || link.source.read(cx).is_composing() {
+            return None;
+        }
+        let source = link.source.clone();
+        let input = link.input.clone();
+        let shared = link.shared.clone();
+        let text = input.read(cx).value();
+        let Some(ix) = self.editor_index(&source).filter(|&ix| {
+            link.revision == self.folder_changes.revision && matches!(self.tabs[ix], Tab::Doc(_))
+        }) else {
+            self.recover_input(text, shared, w, cx);
+            return None;
+        };
+
+        // An extension edit may already be in the owner editor while its
+        // notification is still queued. Flush that edit before comparing.
+        if source.read(cx).text() != self.tabs[ix].doc().unwrap().text.as_ref() {
+            self.changed(ix, w, cx);
+        }
+        let current = self.tabs[ix].doc().unwrap().text.clone();
+        match reconcile(&shared, &current, &text, false) {
+            Sync::Wait => return None,
+            Sync::ToWindow => {
+                cx.notify();
+                return Some(ix);
+            }
+            Sync::Conflict => {
+                self.recover_input(text, shared, w, cx);
+                return None;
+            }
+            Sync::ToOwner => {
+                let position = Position::capture(input.read(cx));
+                let (old, new) = linked::splice(&current, &text);
+                source.update(cx, |editor, cx| {
+                    editor.set_selected_range(old, cx);
+                    editor.replace(text[new].to_owned(), w, cx);
+                    position.restore(editor, cx);
+                });
+                if source.read(cx).text() != text.as_ref() {
+                    self.changed(ix, w, cx);
+                    self.recover_input(text, shared, w, cx);
+                    return None;
+                }
+            }
+            Sync::Equal => {}
+        }
+        if current != text {
+            self.changed(ix, w, cx);
+        }
+        self.detached.live.as_mut()?.shared = self.tabs[ix].doc()?.text.clone();
+        self.note_activity(cx);
+        Some(ix)
+    }
+
+    fn recover_input(
+        &mut self,
+        text: SharedString,
+        shared: SharedString,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.detached.release(cx);
+        if text != shared {
+            self.new_file(w, cx);
+            let editor = self.tabs[self.active].editor().unwrap().clone();
+            editor.update(cx, |state, cx| state.replace_all(text, w, cx));
+            self.changed(self.active, w, cx);
+            self.message("warn", "The file changed in both windows. The detached edits are in a new untitled editor.", cx);
+        }
+        cx.notify();
+    }
+
+    // Both native close buttons, Cmd+W, Return, and owner shutdown converge
+    // here before the regular dirty prompt or recovery snapshot is taken.
+    pub(super) fn finish_detached(
+        &mut self,
+        focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.reattach(focus, true, w, cx)
+    }
+
+    fn reattach(
+        &mut self,
+        focus: bool,
+        close_peer: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.detached.opening = None;
+        let Some(link) = &self.detached.live else {
+            return true;
+        };
+        let id = link.id;
+        let Some(ix) = self.pull_input(id, w, cx) else {
+            if self.detached.live.is_some() {
+                self.message(
+                    "info",
+                    "Finish composing text before closing the editor window.",
+                    cx,
+                );
+            }
+            return false;
+        };
+        let link = self.detached.get(id).unwrap();
+        if self.tabs[ix].doc().unwrap().text == link.shared {
+            let pos = Position::capture(link.input.read(cx));
+            link.source.update(cx, |editor, cx| pos.restore(editor, cx));
+        }
+        if close_peer {
+            self.detached.release(cx);
+        } else {
+            // A child-initiated close already has a native window removal
+            // in flight. Never reenter its window from that callback.
+            self.detached.live = None;
+        }
+        if focus {
+            w.activate_window();
+            self.activate(ix, true, w, cx);
+        } else if self.active == ix {
+            self.focus_editor(w, cx);
+        }
+        self.send(json!({"type":"windowState","focused":w.is_window_active()}));
+        cx.notify();
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_one_side_may_advance_independently() {
+        assert_eq!(reconcile("one", "one", "one", false), Sync::Equal);
+        assert_eq!(reconcile("one", "two", "two", false), Sync::Equal);
+        assert_eq!(reconcile("one", "one", "two", false), Sync::ToOwner);
+        assert_eq!(reconcile("one", "two", "one", false), Sync::ToWindow);
+        assert_eq!(reconcile("one", "two", "六", false), Sync::Conflict);
+        assert_eq!(reconcile("one", "two", "", false), Sync::Conflict);
+    }
+
+    #[test]
+    fn composition_always_precedes_text_reconciliation() {
+        for text in ["draft", "draft 你", ""] {
+            for owner in ["draft", "external"] {
+                assert_eq!(reconcile("draft", owner, text, true), Sync::Wait);
+            }
+        }
+    }
+
+    #[test]
+    fn owner_edits_use_minimal_valid_unicode_splices() {
+        for (old, new) in [
+            ("😀x", "😁x"),
+            ("before 🙂 after", "before 🌸 after"),
+            ("", "draft"),
+            ("abc", ""),
+            ("abc", "aa\nbc"),
+        ] {
+            let mut text = old.to_owned();
+            let (before, after) = linked::splice(old, new);
+            text.replace_range(before, &new[after]);
+            assert_eq!(text, new);
+        }
+    }
+}

@@ -729,6 +729,14 @@ Use **…** in the panel header or a **View: Move Panel** command to dock Proble
 
 The workspace remembers the selected panel, visibility, position and separate width and height. Set `workbench.panel.defaultLocation` to `bottom`, `top`, `left` or `right`. **View: Reset Panel Position and Size** uses that default. Moving the panel keeps live sessions running. Restoring its position after a restart leaves processes stopped.
 
+## Move a file into another window
+
+Right-click a local text file’s tab and choose **Move Editor into New Window**, or use the command with the same name. You can move a file with unsaved edits. The tab in the main window lets you focus the separate editor or bring it back. Save in the separate window with **⌘S** or **Ctrl+S**. Close that window or choose **Return Editor to Main Window** to continue editing in the original tab.
+
+The main window owns the document, saves and recovery. If both views change before edits can synchronize, the separate editor’s changes are preserved in an untitled draft. Finish composing text with the input method before saving or closing. Session recovery opens the file in the main window.
+
+You can move one unsplit local text file per workbench. The separate window has its own undo history, which starts when you move the file and resets if the main document changes externally. Extension panels stay in the main window. Return the editor before changing workspace folders.
+
 ## Work in editor groups
 
 Choose **View → Editor Layout** to arrange your groups as a single column, two or three columns or rows, a 2×2 grid, two rows on the right, or two columns at the bottom. The layout reuses existing groups in order. Extra slots stay empty until you open or drop a tab there. Reducing the group count moves all remaining tabs into the last group, keeping pinned tabs at the front. The workspace remembers the grid, including intentionally empty slots.

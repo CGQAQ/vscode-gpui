@@ -2046,6 +2046,24 @@ impl Workbench {
             ),
             Tab::Doc(_) | Tab::Linked(_) => {
                 let ix = self.groups.selected(group).unwrap();
+                if self.detached_tab(ix) {
+                    return area.child(
+                        col()
+                            .flex_1()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(12.))
+                            .text_color(rgb(colors.dim))
+                            .text_size(px(14.))
+                            .child("This editor is open in another window.")
+                            .child(
+                                row()
+                                    .gap(px(8.))
+                                    .child(button(detached::FOCUS, "Focus Window", cx))
+                                    .child(button(detached::RETURN, "Return Editor Here", cx)),
+                            ),
+                    );
+                }
                 let doc = self.tabs[self.model_index(ix).unwrap()].doc().unwrap();
                 let editor = tab.editor().unwrap();
                 let linked = matches!(tab, Tab::Linked(_));

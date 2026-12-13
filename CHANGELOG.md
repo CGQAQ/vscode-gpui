@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.320.0
+
+Edit an unsaved local text file in a separate GPUI window. Keep document ownership and recovery in the main window, guard incomplete input and preserve conflicting edits as a draft.
+
 ## 0.319.0
 
 Keep eligible local history entries when Explorer renames or moves a file or folder. Search earlier names and restore at the current path without transferring history on copies.

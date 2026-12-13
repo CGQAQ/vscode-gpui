@@ -23,6 +23,10 @@ impl Workbench {
         }
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.detached_tab(self.active) {
+            window.focus(&self.focus, cx);
+            return;
+        }
         if let Some(Tab::Terminal(page)) = self.tabs.get(self.active)
             && let Some(terminal) = self.editor_terminal(page)
         {
@@ -313,7 +317,7 @@ impl Workbench {
                     .find(|&slot| self.model_index(slot) == Some(ix))
             }) {
                 view = found;
-            } else if column >= 0 || column == -2 {
+            } else if (column >= 0 || column == -2) && !self.detached_tab(ix) {
                 self.keep_preview(ix, cx);
                 view = self.add_linked_view(ix, window, cx);
             }
@@ -427,7 +431,7 @@ impl Workbench {
                     InputEvent::Change => {
                         this.changed(ix, window, cx);
                         let typed = typing.take();
-                        if ix == this.active {
+                        if ix == this.active && !this.detached_tab(ix) {
                             this.refresh_signature(typed.map(|(_, ch)| ch), window, cx);
                             if let Some((end, ch)) = typed {
                                 this.typed(end, ch, window, cx);
@@ -435,7 +439,9 @@ impl Workbench {
                         }
                     }
                     InputEvent::Blur => {
-                        this.auto_save(ix, saving::Reason::Blur, window, cx);
+                        if !this.detaching_tab(ix) {
+                            this.auto_save(ix, saving::Reason::Blur, window, cx);
+                        }
                         if ix == this.active {
                             this.cancel_inline(false, cx);
                             this.cancel_completion(cx);
@@ -652,6 +658,10 @@ impl Workbench {
             return self.save_notebook(ix, false);
         }
         let ix = self.model_index(ix).context("No document selected")?;
+        ensure!(
+            !self.detached_unsynced(ix, cx),
+            "Finish editing in the detached window before saving."
+        );
         let doc = self.tabs[ix].doc().unwrap();
         let target = destination
             .as_deref()
@@ -889,6 +899,9 @@ impl Workbench {
     }
 
     pub(super) fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.detached_tab(ix) && !self.finish_detached(false, window, cx) {
+            return;
+        }
         let Some(tab) = self.tabs.get(ix) else { return };
         if self.sibling_view(ix).is_some() {
             self.remove(ix, window, cx);
@@ -969,6 +982,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        if self.detached_tab(ix)
+            && (self.detached_unsynced(ix, cx) || !self.finish_detached(false, window, cx))
+        {
+            return self.active;
+        }
         if matches!(self.tabs[ix], Tab::Doc(_))
             && let Some(other) = self.sibling_view(ix)
         {

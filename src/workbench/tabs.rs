@@ -8,6 +8,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 pub(super) enum TabAction {
     Pin(String, bool),
     Keep(String),
+    Window(String, bool),
     Close(String),
     MoveTerminalToPanel(String),
     CloseSaved(String),
@@ -150,6 +151,17 @@ impl Workbench {
                 Box::new(TabAction::MoveTerminalToPanel(id.clone())),
             );
         }
+        if self.detachable_file(ix) {
+            let returning = self.detached_tab(ix);
+            menu = menu.menu(
+                if returning {
+                    "Return Editor to Main Window"
+                } else {
+                    "Move Editor into New Window"
+                },
+                Box::new(TabAction::Window(id.clone(), returning)),
+            );
+        }
         if self.groups.is_preview(ix) {
             menu = menu.menu("Keep Open", Box::new(TabAction::Keep(id.clone())));
         }
@@ -168,6 +180,7 @@ impl Workbench {
         // The tab order can change while a native context menu is open.
         let id = match action {
             TabAction::Pin(id, _)
+            | TabAction::Window(id, _)
             | TabAction::Keep(id)
             | TabAction::Close(id)
             | TabAction::MoveTerminalToPanel(id)
@@ -183,6 +196,20 @@ impl Workbench {
                     && let Some(tab) = self.tab_context(ix, cx)
                 {
                     self.send(json!({"type":"tabCommand", "command":command, "tab":tab}));
+                }
+            }
+            TabAction::Window(_, returning) => {
+                if self.detached_tab(ix) == *returning {
+                    self.window_editor(
+                        if *returning {
+                            detached::RETURN
+                        } else {
+                            detached::MOVE
+                        },
+                        ix,
+                        w,
+                        cx,
+                    )
                 }
             }
             TabAction::Close(_) => self.close(ix, w, cx),
@@ -270,7 +297,7 @@ impl Workbench {
                 == "down";
             self.groups.place_column(ix, column, down);
         }
-        if placement.preview == Some(false) {
+        if self.detached_tab(ix) || placement.preview == Some(false) {
             self.groups.keep(ix);
         } else if placement.preview == Some(true)
             && matches!(self.tabs[ix], Tab::Doc(_) | Tab::Virtual(_))
@@ -537,7 +564,8 @@ impl Workbench {
                 return false;
             };
             let tab = &self.tabs[ix];
-            if matches!(tab, Tab::Terminal(page) if self.terminal_running(page,cx))
+            if self.detached_unsynced(ix, cx)
+                || matches!(tab, Tab::Terminal(page) if self.terminal_running(page,cx))
                 || matches!(tab, Tab::Virtual(doc) if doc.saving())
                 || matches!(tab, Tab::Notebook(book) if book.saving())
             {

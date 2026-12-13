@@ -87,7 +87,7 @@ impl Workbench {
             } else {
                 app.selection_input.clear();
             }
-            app.send(json!({"type":"windowState","focused":w.is_window_active()}));
+            app.send(json!({"type":"windowState","focused":w.is_window_active() || app.detached.active()}));
         })
         .detach();
         self.note_activity(cx);

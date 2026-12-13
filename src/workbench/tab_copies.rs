@@ -12,6 +12,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if target >= self.groups.len()
+            || self.detached_tab(source)
             || !matches!(self.tabs.get(source), Some(Tab::Doc(_) | Tab::Linked(_)))
         {
             return;
@@ -61,7 +62,9 @@ impl Workbench {
         let eligible = tabs
             .iter()
             .copied()
-            .filter(|&ix| matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_)))
+            .filter(|&ix| {
+                !self.detached_tab(ix) && matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_))
+            })
             .collect::<Vec<_>>();
         // Single-instance tabs (for example extension webviews) must stay
         // mounted in their original pane. An empty group can still be cloned.

@@ -173,6 +173,7 @@ impl Workbench {
             || (!custom.binary && ix.is_none())
             || ix.is_some_and(|i| {
                 !matches!(self.tabs[i], Tab::Doc(_))
+                    || self.detached_tab(i)
                     || self.sibling_view(i).is_some()
                     || (custom.binary && self.tabs[i].dirty())
             })

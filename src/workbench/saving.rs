@@ -63,7 +63,9 @@ impl Workbench {
         cx.observe_window_activation(window, |this, w, cx| {
             if !w.is_window_active() {
                 for ix in 0..this.tabs.len() {
-                    this.auto_save(ix, Reason::Window, w, cx);
+                    if !this.detaching_tab(ix) {
+                        this.auto_save(ix, Reason::Window, w, cx);
+                    }
                 }
             }
         })
@@ -339,6 +341,18 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let ix = self.model_index(ix).unwrap_or(ix);
+        if self.detached_unsynced(ix, cx) {
+            match reason {
+                Reason::Extension(id) => self.reply(id, false, Value::Null),
+                Reason::Manual | Reason::Close => self.message(
+                    "info",
+                    "Finish editing in the detached window before saving.",
+                    cx,
+                ),
+                _ => {}
+            }
+            return;
+        }
         if self.groups.is_preview(ix) {
             self.keep_preview(ix, cx);
             self.sync_tabs();

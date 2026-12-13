@@ -1,0 +1,289 @@
+use super::*;
+use gpui::{WeakEntity, div, rgb};
+use gpui_kit::component::input::Editor;
+
+pub(super) struct EditorWindow {
+    owner: WeakEntity<Workbench>,
+    id: u64,
+    input: Option<Entity<EditorState>>,
+    title: String,
+    dirty: bool,
+    language: String,
+    indent: Option<document::indentation::Indent>,
+    metrics: typography::Metrics,
+    wrap: bool,
+    path: Option<PathBuf>,
+}
+
+impl EditorWindow {
+    pub(super) fn new(
+        owner: WeakEntity<Workbench>,
+        id: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let weak = cx.weak_entity();
+        w.on_window_should_close(cx, move |_, cx| {
+            weak.update(cx, |view, cx| view.close(false, cx))
+                .unwrap_or(true)
+        });
+        cx.observe_window_activation(w, |view, w, cx| {
+            let _ = view.owner.update_in(cx, |app, main, cx| {
+                if let Some(link) = app.detached.live.as_mut().filter(|link| link.id == view.id) {
+                    link.active = w.is_window_active();
+                    let focused = w.is_window_active() || main.is_window_active();
+                    app.send(json!({"type":"windowState","focused":focused}));
+                    if !w.is_window_active() {
+                        app.window_auto_save(view.id, saving::Reason::Window, main, cx);
+                    }
+                }
+            });
+        })
+        .detach();
+        if let Some(entity) = owner.upgrade() {
+            cx.observe_in(&entity, w, |view, entity, w, cx| {
+                if view.input.is_some() {
+                    entity.update(cx, |app, cx| view.refresh(app, w, cx));
+                }
+            })
+            .detach();
+        }
+        cx.observe_global::<theme::Active>(|_, cx| cx.notify())
+            .detach();
+        // Platform teardown can also occur outside on_window_should_close.
+        cx.on_release(|view, cx| {
+            let owner = view.owner.clone();
+            let id = view.id;
+            cx.defer(move |cx| {
+                let _ = owner.update_in(cx, |app, w, cx| {
+                    // A delayed release must never reattach a newer window.
+                    if app.detached.get(id).is_none() {
+                        return;
+                    }
+                    if !app.reattach(false, false, w, cx) && app.detached.get(id).is_some() {
+                        // The OS already destroyed the IME surface.
+                        // Keep the last committed edit and drop preedit.
+                        app.detached.live = None;
+                        app.focus_editor(w, cx);
+                        cx.notify();
+                    }
+                });
+            });
+        })
+        .detach();
+        Self {
+            owner,
+            id,
+            input: None,
+            title: String::new(),
+            dirty: false,
+            language: String::new(),
+            indent: None,
+            metrics: typography::Metrics {
+                font: 13.,
+                height: 20.,
+            },
+            wrap: false,
+            path: None,
+        }
+    }
+
+    pub(super) fn attach(
+        &mut self,
+        doc: &Document,
+        app: &Workbench,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<EditorState> {
+        let pos = Position::capture(doc.editor.read(cx));
+        let input = cx.new(|cx| {
+            let mut state = EditorState::new(w, cx)
+                .language(document::grammar(doc.language()))
+                .indent_guides(false)
+                .soft_wrap(app.wrap)
+                .tab_size(doc.indent.editor())
+                .default_value(doc.text.clone());
+            pos.restore(&mut state, cx);
+            state
+        });
+        self.input = Some(input.clone());
+        self.wrap = app.wrap;
+        self.metrics = app.metrics(doc.path.as_deref(), doc.language());
+        self.language = doc.language().to_owned();
+        self.indent = Some(doc.indent);
+        self.title(doc, w);
+        w.activate_window();
+        w.focus(&input.focus_handle(cx), cx);
+        cx.notify();
+        input
+    }
+
+    fn title(&mut self, doc: &Document, w: &mut Window) {
+        self.title.clone_from(&doc.title);
+        self.path.clone_from(&doc.path);
+        self.dirty = doc.dirty();
+        w.set_window_title(&format!("{} — Code GPUI", self.title));
+        w.set_document_path(doc.path.as_deref());
+        w.set_window_edited(self.dirty);
+    }
+
+    fn refresh(&mut self, app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>) {
+        let Some(link) = app.detached.get(self.id) else {
+            return;
+        };
+        let Some(ix) = app
+            .editor_index(&link.source)
+            .filter(|_| link.revision == app.folder_changes.revision)
+        else {
+            return;
+        };
+        let doc = app.tabs[ix].doc().unwrap();
+        if self.title != doc.title || self.dirty != doc.dirty() || self.path != doc.path {
+            self.title(doc, w);
+            w.refresh();
+        }
+        let metrics = app.metrics(doc.path.as_deref(), doc.language());
+        if self.metrics != metrics {
+            self.metrics = metrics;
+            w.refresh();
+        }
+        if self.wrap != app.wrap {
+            self.wrap = app.wrap;
+            link.input
+                .update(cx, |state, cx| state.set_soft_wrap(app.wrap, w, cx));
+        }
+        if self.language != doc.language() || self.indent != Some(doc.indent) {
+            link.input.update(cx, |state, cx| {
+                state.set_highlighter(document::grammar(doc.language()).to_owned(), cx);
+                state.set_tab_size(doc.indent.editor(), cx);
+            });
+            self.language = doc.language().to_owned();
+            self.indent = Some(doc.indent);
+        }
+        if link.shared == doc.text {
+            return;
+        }
+        let state = link.input.read(cx);
+        // External changes (formatter, reload, undo in the main window)
+        // replace only a clean projection, never an in-flight edit.
+        match reconcile(
+            &link.shared,
+            &doc.text,
+            &state.value(),
+            state.is_composing(),
+        ) {
+            Sync::Equal => {}
+            Sync::ToWindow => {
+                link.input.update(cx, |state, cx| {
+                    state.set_value(doc.text.clone(), w, cx);
+                    Position::capture(doc.editor.read(cx)).restore(state, cx);
+                });
+            }
+            _ => return,
+        }
+        app.detached.live.as_mut().unwrap().shared = doc.text.clone();
+    }
+
+    fn close(&self, quit: bool, cx: &mut Context<Self>) -> bool {
+        self.owner
+            .update_in(cx, |app, w, cx| {
+                if app.detached.get(self.id).is_none() {
+                    return true;
+                }
+                if !app.reattach(true, false, w, cx) {
+                    return false;
+                }
+                if quit {
+                    app.request_close(w, cx);
+                }
+                true
+            })
+            .unwrap_or_else(|_| self.owner.upgrade().is_none())
+    }
+
+    fn command(&mut self, cmd: &Cmd, w: &mut Window, cx: &mut Context<Self>) {
+        match cmd.0 {
+            "save" => {
+                let _ = self.owner.update_in(cx, |app, main, cx| {
+                    if let Some(ix) = app.pull_input(self.id, main, cx)
+                        && !app.detached_unsynced(ix, cx)
+                    {
+                        app.request_save(ix, saving::Reason::Manual, main, cx);
+                    }
+                });
+            }
+            "close" | "quit" | RETURN => {
+                if self.close(cmd.0 == "quit", cx) {
+                    w.remove_window();
+                }
+            }
+            _ => cx.propagate(),
+        }
+    }
+}
+
+impl Render for EditorWindow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = theme::palette(cx);
+        let root = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_hidden()
+            .key_context("Workbench")
+            .on_action(cx.listener(Self::command))
+            .bg(rgb(colors.editor))
+            .text_color(rgb(colors.text));
+        let Some(input) = &self.input else {
+            return root;
+        };
+        let mut bar = div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .h(px(35.))
+            .px(px(10.))
+            .gap(px(8.))
+            .bg(rgb(colors.tab))
+            .border_b_1()
+            .border_color(rgb(colors.border))
+            .text_size(px(13.))
+            .child(div().flex_1().min_w_0().truncate().child(format!(
+                "{}{}",
+                self.title,
+                if self.dirty { "  ●" } else { "" }
+            )));
+        for (id, label) in [("save", "Save"), (RETURN, "Return to Main Window")] {
+            bar = bar.child(
+                div()
+                    .id(id)
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .rounded(px(4.))
+                    .px(px(7.))
+                    .py(px(3.))
+                    .text_color(rgb(colors.link))
+                    .hover(|s| s.bg(rgb(colors.hover)))
+                    .child(label)
+                    .on_click(cx.listener(move |view, _, w, cx| view.command(&Cmd(id), w, cx))),
+            );
+        }
+        root.child(bar).child(
+            div().flex_1().min_h_0().child(
+                Editor::new(input)
+                    .appearance(false)
+                    .bordered(false)
+                    .size_full()
+                    .text_color(rgb(colors.editor_text))
+                    .text_size(px(self.metrics.font))
+                    .line_height(px(self.metrics.height))
+                    .gutter_style(
+                        gpui_kit::component::input::GutterStyle::default()
+                            .with_line_number_color(rgb(colors.line_number).into())
+                            .with_active_line_number_color(rgb(colors.text).into()),
+                    ),
+            ),
+        )
+    }
+}

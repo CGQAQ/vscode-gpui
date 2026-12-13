@@ -371,6 +371,19 @@ impl Workbench {
         bounded_panels(live.chain(self.pending_webviews.iter().cloned()))
     }
 
+    #[cfg(feature = "smoke")]
+    pub(super) fn assert_recovery_draft(&self, path: &Path, draft: Option<&str>) {
+        let snap = self.snapshot_session(false);
+        let entries = snap
+            .panes
+            .iter()
+            .flatten()
+            .filter(|e| e.path.as_deref() == Some(path))
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].draft.as_ref().map(|d| d.text.as_ref()), draft);
+    }
+
     fn snapshot_session(&self, discard: bool) -> Snapshot {
         let mut slots = vec![None; self.tabs.len()];
         let mut models = vec![None; self.tabs.len()];
@@ -853,6 +866,9 @@ impl Workbench {
     }
 
     pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.finish_detached(false, w, cx) {
+            return false;
+        }
         if self
             .tabs
             .iter()
@@ -892,7 +908,7 @@ impl Workbench {
             let discard = answer == if can_keep { 2 } else { 1 };
             if discard || (can_keep && answer == 0) {
                 let _ = this.update_in(cx, |app, w, cx| {
-                    if !discard && !app.can_keep_drafts() {
+                    if app.detached.busy() || (!discard && !app.can_keep_drafts()) {
                         return;
                     }
                     match app.finish_session(discard) {

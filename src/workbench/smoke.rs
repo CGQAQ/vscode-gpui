@@ -216,6 +216,15 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_DETACH_PROBE").is_some() {
+        let launch = Launch::from_args([
+            "--disable-extensions".into(),
+            root.as_os_str().into(),
+            file.as_os_str().into(),
+        ])
+        .unwrap();
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PANEL_POSITION_PROBE").is_some() {
         let launch = panel_position::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1499,6 +1508,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_DETACH_PROBE").is_some() {
+        detached::probe::exercise(&view, &file, cx, draw).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_PANEL_POSITION_PROBE").is_some() {
         panel_position::probe::exercise(&view, cx, draw, key, drag);
         return;

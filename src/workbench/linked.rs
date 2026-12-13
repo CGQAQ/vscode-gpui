@@ -22,14 +22,14 @@ pub(super) struct View {
     _selection: gpui::Subscription,
 }
 
-struct Position {
+pub(super) struct Position {
     ranges: Vec<(Range<usize>, bool)>,
     offset: gpui::Point<gpui::Pixels>,
     y: f64,
 }
 
 impl Position {
-    fn capture(editor: &EditorState) -> Self {
+    pub(super) fn capture(editor: &EditorState) -> Self {
         Self {
             ranges: editor.selections(),
             offset: editor.scroll_offset(),
@@ -37,7 +37,7 @@ impl Position {
         }
     }
 
-    fn restore(self, state: &mut EditorState, cx: &mut Context<EditorState>) {
+    pub(super) fn restore(self, state: &mut EditorState, cx: &mut Context<EditorState>) {
         state.set_selections(self.ranges, cx);
         state.set_scroll_offset(self.offset, cx);
         state.set_scroll_y_f64(self.y, cx);
@@ -46,7 +46,7 @@ impl Position {
 
 // GPUI uses byte offsets. Even where changed scalars share a UTF-8 prefix
 // or suffix, never place the splice or a restored caret inside a scalar.
-fn splice(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
+pub(super) fn splice(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
     let prefix = old
         .bytes()
         .zip(new.bytes())
@@ -95,7 +95,7 @@ impl Workbench {
         let source = self
             .groups
             .selected(focused)
-            .filter(|&ix| matches!(self.tabs[ix], Tab::Doc(_)));
+            .filter(|&ix| !self.detached_tab(ix) && matches!(self.tabs[ix], Tab::Doc(_)));
         let down = self
             .settings
             .get("workbench.editor.openSideBySideDirection", "")

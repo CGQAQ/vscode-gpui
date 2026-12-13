@@ -15,6 +15,7 @@ pub(crate) use debug::EditorAssets;
 mod blame;
 mod comment_threads;
 pub(crate) mod decorations;
+mod detached;
 mod details;
 mod diagnostics;
 mod diff;
@@ -672,6 +673,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-b",
     ),
     ("secondary", "View: Toggle Secondary Side Bar", "cmd-alt-b"),
+    (detached::MOVE, "View: Move Editor into New Window", ""),
+    (detached::FOCUS, "View: Focus Detached Editor", ""),
+    (detached::RETURN, "View: Return Editor to Main Window", ""),
     (panel_position::TOP, "View: Move Panel To Top", ""),
     (panel_position::LEFT, "View: Move Panel Left", ""),
     (panel_position::RIGHT, "View: Move Panel Right", ""),
@@ -1698,6 +1702,7 @@ pub struct Workbench {
     selection_input: selection_input::Input,
     cursor_goals: BTreeMap<String, cursor_motion::Memory>,
     focus: FocusHandle,
+    detached: detached::State,
     parts: group_sizing::Parts,
     workspace: Workspace,
     folder_changes: projects::FolderChanges,
@@ -1836,6 +1841,7 @@ impl Workbench {
         })
         .detach();
         let weak = cx.weak_entity();
+        cx.on_release(|app, cx| app.detached.release(cx)).detach();
         window.on_window_should_close(cx, move |window, cx| {
             let Some(view) = weak.upgrade() else {
                 return true;
@@ -1866,6 +1872,7 @@ impl Workbench {
             selection_input: Default::default(),
             cursor_goals: Default::default(),
             focus,
+            detached: Default::default(),
             parts: group_sizing::Parts::new(cx),
             workspace: Workspace::from_project(launch.project),
             folder_changes: Default::default(),
@@ -2489,6 +2496,7 @@ impl Workbench {
                 }
             }
             id if group_navigation::handles(id) => self.navigate_group(id, window, cx),
+            id if detached::handles(id) => self.window_editor(id, self.active, window, cx),
             id if panel_position::handles(id) => self.position_panel(id, cx),
             id if group_sizing::handles(id) => self.size_command(id, window, cx),
             id if editor_layout::handles(id) => {
