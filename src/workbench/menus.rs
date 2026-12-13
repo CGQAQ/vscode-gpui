@@ -120,6 +120,8 @@ impl Contributions {
             }
             let _ = owner.update(cx, |wb, cx| {
                 if wb.console_key(&event.keystroke, window, cx)
+                    // Tab accepts a visible suggestion or advances a snippet
+                    // before an extension binding (e.g. Emmet) can claim it.
                     || wb.inline_key(&event.keystroke, window, cx)
                     || wb.completion_key(&event.keystroke, window, cx)
                     || wb.signature_key(&event.keystroke, window, cx)
@@ -736,6 +738,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if id == "tab" {
+            self.editor_tab(window, cx);
+            return;
+        }
         if id == "editor.action.pasteAs" {
             self.paste_action(false, arg, window, cx);
             return;
@@ -791,6 +797,35 @@ impl Workbench {
         }
     }
 
+    // Extensions can invoke the built-in "tab" command when expansion fails.
+    // Dispatch the input action directly: replaying the key would re-enter the
+    // extension binding, and a deferred action could run after the host reply.
+    pub(super) fn editor_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let editor = match self.tabs.get(self.active) {
+            Some(Tab::Doc(doc)) => &doc.editor,
+            Some(Tab::Virtual(doc)) if doc.writable => &doc.editor,
+            _ => return false,
+        };
+        let focus = editor.focus_handle(cx);
+        let state = editor.read(cx);
+        if !focus.is_focused(window)
+            || !focus.is_rendered(window)
+            || !state.is_editable()
+            || state.is_composing()
+        {
+            return false;
+        }
+        // A late inline result should not be accepted by IndentInline.
+        self.cancel_inline(false, cx);
+        focus.dispatch_action(&input::IndentInline, window, cx);
+        if matches!(self.tabs[self.active], Tab::Virtual(_)) {
+            self.virtual_changed(self.active, None, window, cx);
+        } else {
+            self.changed(self.active, window, cx);
+        }
+        true
+    }
+
     fn extension_key(
         &mut self,
         key: &Keystroke,
@@ -806,6 +841,16 @@ impl Workbench {
         }
         let focus = window.focused(cx);
         let kind = self.binding_focus(window, cx);
+        if kind == 0
+            && key.key == "tab"
+            && !key.modifiers.modified()
+            && self.tabs[self.active]
+                .editor()
+                .is_some_and(|editor| editor.read(cx).is_composing())
+        {
+            self.contributions.pending = None;
+            return false;
+        }
         let mask = self.menu_mask(kind, cx);
         let bindings = &self.contributions.user;
         let ctx = if bindings.is_empty() {

@@ -196,7 +196,7 @@ async function checkBuiltIn(languageId, filename, text, expected, triggerCharact
     '--experimental-vm-modules', join(contents, 'Resources/host/dist/host.mjs'), folder,
   ], {
     cwd: folder, env: { HOME: folder, PATH: '', CODE_GPUI_BUILTIN_TYPESCRIPT: '1', CODE_GPUI_BUILTIN_JSON: '1',
-      CODE_GPUI_BUILTIN_CSS: '1',
+      CODE_GPUI_BUILTIN_CSS: '1', CODE_GPUI_BUILTIN_EMMET: '1',
       CODE_GPUI_BUILTIN_HTML: '1', CODE_GPUI_BUILTIN_MARKDOWN: '1',
       CODE_GPUI_DATA_DIR: join(folder, 'state') },
     stdio: ['pipe', 'pipe', 'inherit'], timeout: 20000,
@@ -240,5 +240,6 @@ await checkBuiltIn('json', 'config.json', '{"$schema":"./local.json", "en', 'ena
 await checkBuiltIn('css', 'style.css', '.card { display: gri', 'grid');
 await checkBuiltIn('markdown', 'notes.md', '[home](', 'notes.md');
 await checkBuiltIn('html', 'page.html', '<arti', 'article');
+await checkBuiltIn('html', 'emmet.html', 'ul>li.item$*2', 'ul>li.item$*2');
 await checkBuiltIn('html', 'style.html', '<style>.card { display: gri', 'grid');
 await checkBuiltIn('html', 'script.html', '<script>document.', 'getElementById', '.');

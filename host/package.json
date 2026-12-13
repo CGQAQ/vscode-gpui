@@ -1,6 +1,6 @@
 {
   "name": "gpui-extension-host",
-  "version": "0.194.0",
+  "version": "0.195.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
@@ -10,9 +10,14 @@
     "test:upstream": "node --test test/upstream.mjs"
   },
   "dependencies": {
+    "@emmetio/css-parser": "0.4.1",
+    "@emmetio/html-matcher": "0.3.3",
+    "@emmetio/math-expression": "1.0.5",
+    "@vscode/emmet-helper": "2.11.0",
     "@vscode/proxy-agent": "0.46.0",
     "http-proxy-agent": "7.0.2",
     "https-proxy-agent": "7.0.6",
+    "image-size": "1.2.1",
     "markdown-it": "14.2.0",
     "minimist": "1.2.8",
     "typescript": "5.9.3",

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.195.0
+
+Bundle the Code OSS Emmet extension for markup and stylesheet suggestions, snippet expansion, wrapping and structural edits. Add Show Emmet Commands and opt-in Tab expansion with native indentation fallback.
+
 ## 0.194.0
 
 Add Go to Bracket, Select to Bracket and Remove Brackets with multi-cursor editing, undo, language settings and extension-provided delimiters.

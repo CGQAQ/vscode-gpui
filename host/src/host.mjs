@@ -258,7 +258,7 @@ async function execute(id, args = [], current) {
     });
     return;
   }
-  if (lineCommands.has(id)) {
+  if (id === 'tab' || lineCommands.has(id)) {
     const doc = docs.activeDocument();
     if (doc?.path || doc?.uri) await request({
       type: 'editorCommand', command: id, path: doc.path, uri: doc.uri?.toString(), model: doc.model, version: doc.version,
@@ -266,6 +266,9 @@ async function execute(id, args = [], current) {
       autoSave: id === 'editor.action.trimTrailingWhitespace' && args[0]?.reason === 'auto-save',
     });
     return;
+  }
+  if (id === 'workbench.action.quickOpen') {
+    return send({ type: 'quickOpen', query: typeof args[0] === 'string' ? args[0] : '' });
   }
   if (editorPickers.has(id)) return send({ type: 'editorPicker', id });
   if (id === 'workbench.action.reopenClosedEditor') return send({ type: 'reopenClosedEditor' });
@@ -344,7 +347,7 @@ const services = {
       'editor.action.formatDocument', 'editor.action.formatSelection', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
       ...indentationCommands, ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
-      ...lineCommands,
+      ...lineCommands, 'tab', 'workbench.action.quickOpen',
       ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',
       'editor.action.insertSnippet', 'editor.action.triggerParameterHints'])],

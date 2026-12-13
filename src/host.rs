@@ -1145,6 +1145,9 @@ pub enum Event {
         items: Vec<TextRange>,
     },
     TriggerSuggest,
+    QuickOpen {
+        query: String,
+    },
     ShowAllSymbols,
     ReopenClosedEditor,
     EditorPicker {
@@ -1242,6 +1245,7 @@ pub struct BuiltinLanguages {
     pub css: bool,
     pub html: bool,
     pub markdown: bool,
+    pub emmet: bool,
 }
 
 pub struct Host {
@@ -1304,6 +1308,10 @@ impl Host {
         command.env(
             "CODE_GPUI_BUILTIN_HTML",
             if builtins.html { "1" } else { "0" },
+        );
+        command.env(
+            "CODE_GPUI_BUILTIN_EMMET",
+            if builtins.emmet { "1" } else { "0" },
         );
         command.env(
             "CODE_GPUI_BUILTIN_MARKDOWN",

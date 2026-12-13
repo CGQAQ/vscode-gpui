@@ -65,6 +65,7 @@ fn default_matches(shortcut: &Shortcut, os: OperatingSystem) -> bool {
             .iter()
             .any(|(command, _, keys)| *command == id && matches(keys))
         || matches(match id {
+            "tab" => "tab",
             "undo" => "cmd-z",
             "redo" if os == OperatingSystem::Windows => "ctrl-y",
             "redo" => "cmd-shift-z",
@@ -577,6 +578,37 @@ mod tests {
         assert!(b.label(&ctx, "save").is_some());
         std::fs::write(&path, r#"[{"bad":1}"#).unwrap();
         assert!(Bindings::load(&path, MAC).is_err());
+    }
+
+    #[test]
+    fn tab_overrides_distinguish_extension_bindings_from_native_indent() {
+        let emmet = "editor.emmet.action.expandAbbreviation";
+        let shortcut = Rule::parse(&json!({"key":"tab","command":emmet}), MAC)
+            .unwrap()
+            .shortcut;
+        let tab = Keystroke::parse("tab").unwrap();
+        let matches = |keys: &[KeybindingKeystroke]| tab.should_match(&keys[0]);
+        assert!(matches(&shortcut.strokes));
+        assert!(
+            !Keystroke::parse("shift-tab")
+                .unwrap()
+                .should_match(&shortcut.strokes[0])
+        );
+
+        let editor = Keys::default();
+        let remove_emmet = bindings(json!([{"key":"tab","command":format!("-{emmet}")}]));
+        assert!(remove_emmet.removed(&editor, &shortcut));
+        assert_eq!(remove_emmet.blocked(&editor, matches), None);
+
+        let remove_indent =
+            bindings(json!([{"key":"tab","command":"-tab","when":"editorTextFocus"}]));
+        assert!(!remove_indent.removed(&editor, &shortcut));
+        assert_eq!(remove_indent.blocked(&editor, matches), Some(1));
+        let search = Keys {
+            focus: 1,
+            ..Default::default()
+        };
+        assert_eq!(remove_indent.blocked(&search, matches), None);
     }
 
     #[test]

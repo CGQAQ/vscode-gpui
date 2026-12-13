@@ -193,7 +193,9 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
     };
     try {
       if (!fresh(state)) return;
-      await activate('onLanguage:' + doc.languageId);
+      // Match document opening. Generic providers such as Emmet can still
+      // be registering when a completion is requested on the first line.
+      await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
       const pos = { lineNumber: position.line + 1, column: position.character + 1 };
       const items = [];
       const handles = providers(registry, doc);

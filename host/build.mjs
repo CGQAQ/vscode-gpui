@@ -1,5 +1,6 @@
 // Bundle both sides of Code - OSS's private RPC protocol from the same release.
 import { build } from 'esbuild';
+import { buildEmmet } from './build-emmet.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -25,12 +26,12 @@ if (digest.digest('hex') !== sha256) {
   throw new Error(`Unexpected SHA-256 for ${input}. Verify the Code - OSS release before rebuilding.`);
 }
 if (input !== archive) renameSync(input, archive);
-const marker = source + '/.extracted-' + sha256;
+const marker = source + '/.extracted-with-emmet-' + sha256;
 if (!existsSync(marker)) {
   // Windows bsdtar otherwise decodes UTF-8 archive names with the system code page.
   const utf8 = process.platform === 'win32' && execFileSync('tar', ['--version'], { encoding: 'utf8' }).startsWith('bsdtar')
     ? ['--options', 'hdrcharset=UTF-8'] : [];
-  execFileSync('tar', ['xzf', archive, ...utf8, '-C', '.cache', root + '/src'], { stdio: 'inherit' });
+  execFileSync('tar', ['xzf', archive, ...utf8, '-C', '.cache', root + '/src', root + '/extensions/emmet'], { stdio: 'inherit' });
   writeFileSync(marker, '');
 }
 
@@ -42,6 +43,7 @@ const diffWorker = await build({
   platform: 'node', format: 'cjs', target: 'node24',
 });
 const license = readFileSync('CODE-OSS-LICENSE.txt', 'utf8');
+await buildEmmet(source + '/extensions/emmet', license);
 await build({
   // Isolate the loader for tests with the same Code - OSS JSONC and glob
   // implementations. The app only ships the self-contained host.

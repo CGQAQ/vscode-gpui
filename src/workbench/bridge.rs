@@ -89,14 +89,17 @@ impl Workbench {
         host::BuiltinLanguages {
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE"),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
-            css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE"),
+            css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE")
+                || enabled("codeGPUI.css.enabled", "CODE_GPUI_EMMET_PROBE"),
+            emmet: enabled("codeGPUI.emmet.enabled", "CODE_GPUI_EMMET_PROBE"),
             markdown: enabled("codeGPUI.markdown.enabled", "CODE_GPUI_MARKDOWN_PROBE")
                 || enabled(
                     "codeGPUI.markdown.enabled",
                     "CODE_GPUI_MARKDOWN_PREVIEW_PROBE",
                 ),
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
-                || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE"),
+                || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE")
+                || enabled("codeGPUI.html.enabled", "CODE_GPUI_EMMET_PROBE"),
         }
     }
 
@@ -111,17 +114,47 @@ impl Workbench {
             return true;
         }
         self.tabs.iter().filter_map(Tab::doc).any(|doc| {
-            doc.path.is_some()
-                && match doc.language() {
-                    "javascript" | "javascriptreact" | "typescript" | "typescriptreact" => {
-                        builtins.typescript
-                    }
-                    "json" | "jsonc" => builtins.json,
-                    "css" | "scss" | "less" => builtins.css,
-                    "html" => builtins.html,
-                    "markdown" => builtins.markdown,
-                    _ => false,
+            let Some(path) = doc.path.as_deref() else {
+                return false;
+            };
+            let language = doc.language();
+            if builtins.emmet
+                && (matches!(
+                    language,
+                    "html"
+                        | "jade"
+                        | "pug"
+                        | "slim"
+                        | "haml"
+                        | "xml"
+                        | "xsl"
+                        | "css"
+                        | "scss"
+                        | "sass"
+                        | "less"
+                        | "stylus"
+                        | "javascriptreact"
+                        | "typescriptreact"
+                        | "php"
+                        | "handlebars"
+                ) || self
+                    .settings
+                    .at(Some(path), "emmet.includeLanguages", language)
+                    .get(language)
+                    .is_some_and(Value::is_string))
+            {
+                return true;
+            }
+            match language {
+                "javascript" | "javascriptreact" | "typescript" | "typescriptreact" => {
+                    builtins.typescript
                 }
+                "json" | "jsonc" => builtins.json,
+                "css" | "scss" | "less" => builtins.css,
+                "html" => builtins.html,
+                "markdown" => builtins.markdown,
+                _ => false,
+            }
         })
     }
 
@@ -689,7 +722,9 @@ impl Workbench {
                         && doc.version == version && doc.editor.read(cx).value() == doc.text,
                     _ => false,
                 };
-                let ok = current && if super::line_commands::is_command(&command) {
+                let ok = current && if command == "tab" {
+                    self.editor_tab(window, cx)
+                } else if super::line_commands::is_command(&command) {
                     self.line_command(&command, super::line_commands::Options { auto_save, exclude_brackets }, window, cx)
                 } else {
                     self.multi_cursor(&command, window, cx)
@@ -927,6 +962,13 @@ impl Workbench {
             Event::ReopenClosedEditor => self.reopen_closed(window, cx),
             Event::EditorPicker { id } => {
                 self.editor_switch_command(&id, window, cx);
+            }
+            Event::QuickOpen {query} => {
+                if let Some(filter) = query.strip_prefix('>') {
+                    self.pick_with_query(Picker::Commands, filter.trim_start(), window, cx);
+                } else {
+                    self.quick_open(&query, window, cx);
+                }
             }
             Event::ShowAllSymbols => self.workspace_symbols("#", window, cx),
             Event::WorkspaceSymbols { session, items } => {

@@ -212,6 +212,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_JSON_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_CSS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_HTML_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_EMMET_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_MARKDOWN_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_HTML_EMBEDDED_PROBE").is_some();
@@ -267,6 +268,14 @@ pub(crate) fn run(cx: &mut App) {
     };
     if builtin {
         launch.extensions.clear();
+    }
+    if std::env::var_os("CODE_GPUI_EMMET_PROBE").is_some() {
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/settings.json"),
+            r#"{"emmet.triggerExpansionOnTab":true,"editor.tabSize":2,"editor.insertSpaces":true}"#,
+        )
+        .unwrap();
     }
     if std::env::var_os("CODE_GPUI_TIMELINE_MENUS_PROBE").is_some() {
         launch.extensions = vec![
@@ -6350,6 +6359,83 @@ async fn exercise(
         assert_eq!(fs::read_to_string(&path).unwrap(), source);
         println!(
             "Verified Markdown activation, heading completion and outline navigation in an unsaved document."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EMMET_PROBE").is_some() {
+        let path = root.join("links.html");
+        let source = "a.cta\n\nul>li.item$*2";
+        fs::write(&path, source).unwrap();
+        view.downgrade()
+            .update_in(cx, |a, w, cx| {
+                assert!(a.host.is_none());
+                assert!(a.open_file(
+                    &path,
+                    Some(Pos {
+                        line: 0,
+                        character: 5
+                    }),
+                    w,
+                    cx
+                ));
+            })
+            .unwrap();
+        wait_for!(|a: &Workbench, cx: &App| a
+            .palette_entries(cx)
+            .any(|(c, key)| c.id == "editor.emmet.action.expandAbbreviation" && key.is_some()));
+        view.read_with(cx, |a, _| a.execute("workbench.action.showEmmetCommands"));
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Commands))
+                && a.choices
+                    .iter()
+                    .any(|c| c.title == "Emmet: Expand Abbreviation")
+                && a.choices
+                    .iter()
+                    .any(|c| c.title.contains("Wrap with Abbreviation"))
+        );
+        draw(cx, "emmet-commands");
+        key(cx, "escape");
+        key(cx, "tab");
+        wait_for!(
+            |a: &Workbench, cx: &App| a.tabs[a.active].doc().is_some_and(|d| d
+                .text
+                .starts_with("<a href=\"\" class=\"cta\"></a>")
+                && d.snippet.is_some()
+                && d.current_selection(cx).1.character == 9)
+        );
+        key(cx, "tab");
+        wait_for!(|a: &Workbench, cx: &App| a.tabs[a.active]
+            .doc()
+            .is_some_and(|d| d.snippet.is_none() && d.current_selection(cx).1.character == 23));
+        key(cx, "down");
+        key(cx, "tab");
+        wait_for!(|a: &Workbench, _: &App| a.tabs[a.active]
+            .doc()
+            .is_some_and(|d| d.text.contains("\n  \n")));
+        key(cx, "cmd-z");
+        wait_for!(|a: &Workbench, _: &App| a.tabs[a.active]
+            .doc()
+            .is_some_and(|d| d.text.contains("\n\nul>")));
+        key(cx, "down");
+        key(cx, "cmd-right");
+        key(cx, "ctrl-space");
+        wait_for!(
+            |a: &Workbench, _: &App| a.completion.menu().is_some_and(|m| m
+                .items
+                .first()
+                .is_some_and(|item| item.label == "ul>li.item$*2"))
+        );
+        draw(cx, "emmet-completion");
+        key(cx, "enter");
+        wait_for!(
+            |a: &Workbench, _: &App| a.tabs[a.active].doc().is_some_and(|d| d.snippet.is_some()
+                && d.text.contains("<li class=\"item1\"></li>")
+                && d.text.contains("<li class=\"item2\"></li>"))
+        );
+        draw(cx, "emmet-expanded");
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        println!(
+            "Verified Emmet command filtering, opt-in Tab expansion, snippet navigation, indent fallback, undo and nested HTML suggestions."
         );
         return;
     }
