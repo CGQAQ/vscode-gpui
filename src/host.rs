@@ -1069,6 +1069,11 @@ pub enum Event {
     },
     CompletionEdit(CompletionEdit),
     Completions(CompletionList),
+    SnippetTransformed {
+        session: u64,
+        values: Option<Vec<String>>,
+        error: Option<String>,
+    },
     AcceptSuggestion {
         alternative: bool,
     },

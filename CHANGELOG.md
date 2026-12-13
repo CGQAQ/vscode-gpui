@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.160.0
+
+Apply numbered snippet transformations when leaving a placeholder. Keep mirrored occurrences linked on reentry and validate the active document, selection and snippet session before replacing text. Bound regex work, result size and the reply wait.
+
 ## 0.159.0
 
 Add Paste As and Paste as Text, including extension-provided text actions, command preferences, on-demand resolution, snippets and additional workspace edits. Respect clipboard consent, cancellation and changed selections.

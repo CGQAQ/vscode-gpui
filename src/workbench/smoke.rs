@@ -421,7 +421,9 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/paste-fixture")];
     }
-    if std::env::var_os("CODE_GPUI_WORKSPACE_SNIPPET_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_WORKSPACE_SNIPPET_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_SNIPPET_PLACEHOLDER_PROBE").is_some()
+    {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/snippet-fixture")];
     }
@@ -3702,6 +3704,63 @@ async fn exercise(
         assert_eq!(fs::read_to_string(file).unwrap(), "old");
         println!(
             "Verified Paste As, provider choice, lazy resolution, additional edits and linked fields."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SNIPPET_PLACEHOLDER_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let file = root.join("transform.js");
+        fs::write(&file, "").unwrap();
+        view.downgrade().update_in(cx, |app, window, cx| {
+            assert!(app.open_file(&file, None, window, cx));
+            app.focus_editor(window, cx);
+            app.send(json!({"type":"command","id":"test.insertTemplate",
+                "args":["${1|foo-bar,side-pane|} / ${1/(.*)/${1:/pascalcase}/} / ${1/(.*)/${1:/upcase}/} / ${2:note}$0"]
+            }));
+        }).unwrap();
+        let choices =
+            |app: &Workbench, _: &App| app.completion.menu().is_some_and(|m| m.snippet_choice);
+        wait_for!(choices);
+        key(cx, "down");
+        key(cx, "enter");
+        let note = |app: &Workbench, cx: &App, expected: &str| {
+            app.tabs[app.active].doc().is_some_and(|doc| {
+                doc.text.as_str() == expected
+                    && doc.snippet.is_some()
+                    && doc.editor.read(cx).selected_range() == (expected.len() - 4..expected.len())
+            })
+        };
+        wait_for!(|app: &Workbench, cx: &App| note(
+            app,
+            cx,
+            "side-pane / SidePane / SIDE-PANE / note"
+        ));
+        draw(cx, "snippet-placeholder-transform");
+        key(cx, "shift-tab");
+        wait_for!(choices);
+        view.read_with(cx, |app, cx| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert_eq!(doc.editor.read(cx).selections().len(), 3);
+            assert_eq!(app.completion.menu().unwrap().selected, 1);
+        });
+        key(cx, "escape");
+        key(cx, "q");
+        key(cx, "tab");
+        wait_for!(|app: &Workbench, cx: &App| note(app, cx, "q / Q / Q / note"));
+        key(cx, "tab");
+        view.read_with(cx, |app, cx| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert!(doc.snippet.is_none());
+            assert_eq!(doc.editor.read(cx).cursor(), doc.text.len());
+        });
+        key(cx, "cmd-z");
+        wait_for!(
+            |app: &Workbench, _: &App| app.tabs[app.active].doc().unwrap().text.as_str()
+                == "q / q / q / note"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "");
+        println!(
+            "Verified transformed choices, reverse navigation, linked typing, final caret and single-step transform undo."
         );
         return;
     }

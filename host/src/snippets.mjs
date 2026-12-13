@@ -4,7 +4,7 @@ import {
   RandomBasedVariableResolver, TimeBasedVariableResolver, WorkspaceBasedVariableResolver,
 } from 'vs/editor/contrib/snippet/browser/snippetVariables.js';
 import { containingFolder } from './workspace.mjs';
-import { CheckedParser, timedRender, transformVariable } from './snippet-transforms.mjs';
+import { CheckedParser, describeTransform, padLines, replaceMatches, timedRender } from './snippet-transforms.mjs';
 
 const lf = text => text.replace(/\r\n|\r/g, '\n');
 const maxBytes = 16 * 1024 * 1024;
@@ -108,7 +108,7 @@ function renderSnippet(snippet, boundaries) {
   const parts = [];
   const tabstops = [];
   const seen = new Set();
-  let choiceBudget = 64 * 1024;
+  let choiceBudget = 64 * 1024, transformBudget = 64 * 1024;
   function addChoices(stop, choice) {
     if (!stop.index || seen.has(stop.index)) return;
     seen.add(stop.index);
@@ -129,19 +129,8 @@ function renderSnippet(snippet, boundaries) {
 
   let offset = 0, bytes = 0, valid = true, final = false;
   let whitespace = '', leading = true;
-  function padded(value, padding) {
-    let size = Buffer.byteLength(value);
-    if (padding && value.includes('\n')) {
-      for (let i = value.indexOf('\n'); i >= 0; i = value.indexOf('\n', i + 1)) {
-        size += padding.length; // Only spaces and tabs.
-        if (size > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
-      }
-      value = value.replace(/\n/g, '\n' + padding);
-    }
-    return value;
-  }
   function append(value, padding) {
-    if (padding) value = padded(value, padding);
+    if (padding) value = padLines(value, padding, maxBytes - bytes);
     bytes += Buffer.byteLength(value);
     if (bytes > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
     const lineStart = value.lastIndexOf('\n') + 1;
@@ -165,17 +154,14 @@ function renderSnippet(snippet, boundaries) {
       let value;
       if (marker.name === 'TM_SELECTED_TEXT' || marker.name === 'SELECTION') {
         // Pad before matching, without duplicating the original indentation.
-        if (selection) value = padded(selection, whitespace.startsWith(indent) ? whitespace.slice(indent.length) : whitespace);
+        if (selection) value = padLines(selection, whitespace.startsWith(indent) ? whitespace.slice(indent.length) : whitespace, maxBytes);
       } else if (Object.hasOwn(values, marker.name)) {
         value = values[marker.name];
       } else {
         value = time.resolve(marker) ?? random.resolve(marker) ?? workspace?.resolve(marker);
       }
-      if (marker.transform) value = transformVariable(marker.transform, value ?? '', maxBytes - bytes);
+      if (marker.transform) value = replaceMatches(marker.transform, value ?? '', maxBytes - bytes);
       if (value !== undefined) return append(value);
-    } else if (marker.transform) {
-      // A live placeholder transform needs to run after leaving the field.
-      valid = false;
     }
     let stop;
     if (valid && marker instanceof Placeholder) {
@@ -185,6 +171,13 @@ function renderSnippet(snippet, boundaries) {
       } else {
         if (index === 0) final = true;
         stop = { index, start: offset };
+        // Keep transformed occurrences linked while the field is active.
+        // The native editor sends their current text back on Tab/Shift+Tab.
+        if (index && marker.transform) {
+          stop.transform = describeTransform(marker.transform, indent);
+          transformBudget -= Buffer.byteLength(JSON.stringify(stop.transform));
+          if (transformBudget < 0) throw new Error('Snippet placeholder transforms exceed 64 KiB');
+        }
         addChoices(stop, marker.choice);
         tabstops.push(stop);
       }

@@ -192,7 +192,9 @@ To try a snippet pack, choose **Extensions: Load Extension Directory…** and se
 
 Use **Tab** and **Shift+Tab** to move between snippet fields. Typing in one field updates linked copies. To try a choice list, type `loglevel` in the same file and accept the snippet. Use **↑** and **↓**, then **Enter** or **Tab** to select a value and advance. You can also click a choice or type your own value. **Escape** closes the list and **Control+Space** reopens it. With the list closed, **Escape** ends snippet editing and keeps your text.
 
-Snippets can transform selections, filenames and other variables while keeping fields linked. For example, `${TM_SELECTED_TEXT/(.*)/${1:/upcase}/}` uppercases a selected line. Invalid or overly expensive variable transforms cancel the edit. Nested placeholders and transforms on numbered fields still use the default text.
+Snippets can transform selections, filenames and other variables while keeping fields linked. For example, `${TM_SELECTED_TEXT/(.*)/${1:/upcase}/}` uppercases a selected line. Invalid or overly expensive variable transforms cancel the edit.
+
+Numbered fields can also transform individual copies when you leave the field. For example, `${1:user-name} → ${1/(.*)/${1:/pascalcase}/}` starts with two linked copies of `user-name`. Type `team-name` and press **Tab** to get `team-name → TeamName`. **Shift+Tab** returns to earlier fields while snippet editing is active. Nested placeholders still use their default text.
 
 ## See function parameters
 

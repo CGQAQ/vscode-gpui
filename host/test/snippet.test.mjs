@@ -132,7 +132,6 @@ test('Complex snippets and multiple ranges fall back to plain rendered edits', a
   const { h, insert } = await setup(t, 'ab');
   for (const [template, expected, positions] of [
     ['${1:${2:inner}}', 'innerab'],
-    ['${1:abc} ${1/(.+)/$1/}', 'abc abcab'],
     ['x' + '$1'.repeat(512), 'xab'],
     ['${1:x}', 'xabx', [[0, 0], [0, 2]]],
   ]) {
@@ -260,5 +259,101 @@ test('transform output is bounded before the edit reaches the workbench', async 
   const { h } = await setup(t, text, pos(0, text.length), pos(0, 0));
   h.send({ type: 'command', id: 'test.insertTemplate', args: ['${TM_SELECTED_TEXT/(.+)/' + '$1'.repeat(257) + '/}'] });
   assert.match(await h.message(), /Expanded snippet exceeds 16 MiB/);
+  await h.stop();
+});
+
+function transforms(h, edit, text, session = 1) {
+  const fields = edit.tabstops.filter(stop => stop.transform).map(({ transform }) => ({ text, transform }));
+  h.send({ type: 'snippetTransform', fields, session });
+  return h.next('snippetTransformed');
+}
+
+test('numbered transforms leave the initial linked choice intact and use live text on exit', async t => {
+  const { h, insert } = await setup(t);
+  const edit = await insert('${1|foo,bar|} $1 ${1/(.*)/${1:/pascalcase}/} ${1/(foo)?(bar)?/${1:?hit:miss}/i} ${2:end}$0');
+  assert.equal(edit.text, 'foo foo foo foo end');
+  assert.deepEqual(edit.tabstops.map(({ transform, ...s }) => s), [
+    { ...stop(1, 0, 3), choices: ['foo', 'bar'] }, stop(1, 4, 7), stop(1, 8, 11),
+    stop(1, 12, 15), stop(2, 16, 19), stop(0, 19),
+  ]);
+  assert.deepEqual(edit.tabstops.map(s => !!s.transform), [false, false, true, true, false, false]);
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  assert.deepEqual((await transforms(h, edit, 'bar')).values, ['Bar', 'miss']);
+  assert.deepEqual((await transforms(h, edit, 'FOO')).values, ['FOO', 'hit']);
+  await h.stop();
+});
+
+test('forward transformed mirrors preserve escaped delimiters, Unicode, flags, indentation and literals', async t => {
+  const { h, insert } = await setup(t, '  ', pos(0, 2));
+  const edit = await insert('${1/^(.+)/${1:/upcase}\\/x/gmu} ${1:seed} ${1/(?=)/-/gu} $0');
+  assert.equal(edit.text, '  seed seed seed ');
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  assert.deepEqual(await transforms(h, edit, '🐈\na$1', 72), {
+    type: 'snippetTransformed', session: 72, values: ['🐈/x\n  A$1/x', '-🐈-\n  -a-$-1-'],
+  });
+  await h.stop();
+});
+
+test('workspace snippet edits preserve placeholder transforms and apply conditional fallbacks', async t => {
+  const { h } = await setup(t, 'x\n  tail');
+  h.send({ type: 'command', id: 'test.workspaceTemplate', args: [{
+    indent: true, template: '${1:$TM_SELECTED_TEXT}:${1/(missing)/${1:-fallback}/}$0',
+  }] });
+  const edit = await h.next('edit');
+  assert.equal(edit.text, 'x\n  tail:tail');
+  h.result(edit);
+  assert.deepEqual(await h.message(), { workspaceSnippet: true });
+  assert.deepEqual((await transforms(h, edit, 'tail')).values, ['fallback']);
+  await h.stop();
+});
+
+test('a pathological placeholder times out atomically and the next request still completes', async t => {
+  const { h, insert } = await setup(t);
+  const edit = await insert('${1:x} ${1/./ok/} ${1/^(a+)+$/yes/}$0');
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  const result = await transforms(h, edit, 'a'.repeat(4096) + '!');
+  assert.match(result.error, /placeholder transform timed out/);
+  assert.equal(result.values, undefined);
+  assert.deepEqual((await transforms(h, edit, 'a', 2)).values, ['ok', 'yes']);
+  await h.stop();
+});
+
+test('invalid or oversized placeholder transforms are refused before replacing a selection', async t => {
+  const { h } = await setup(t, 'selection', pos(0, 9), pos(0, 0));
+  for (const [template, error] of [
+    ['${1/(/bad/}', /Invalid snippet placeholder transform/],
+    ['${1/' + 'a'.repeat(1025) + '/bad/}', /Snippet pattern is too long/],
+    ['${1/./' + 'x'.repeat(65536) + '/}', /placeholder transforms exceed 64 KiB/],
+  ]) {
+    h.send({ type: 'command', id: 'test.insertTemplate', args: [template] });
+    assert.match(await h.message(), error);
+  }
+  await h.stop();
+});
+
+test('completion edits keep deferred transforms with the rebased UTF-16 tabstops', async t => {
+  const { h, complete } = await setup(t, '🐈\r\nfield', pos(1, 5));
+  const edit = await complete('field');
+  assert.equal(edit.text, '🐈\r\ntitle = title;');
+  assert.deepEqual(edit.tabstops.map(({ transform, ...s }) => s), [
+    stop(1, 3, 8), stop(1, 11, 16), stop(0, 17),
+  ]);
+  h.result(edit);
+  assert.deepEqual((await transforms(h, edit, 'café')).values, ['CAFÉ']);
+  await h.stop();
+});
+
+test('multiple transformed mirrors share one output budget', async t => {
+  const { h, insert } = await setup(t);
+  const mirror = ' ${1/(.*)/' + '$1'.repeat(129) + '/}';
+  const edit = await insert('${1:ok}' + mirror + mirror);
+  h.result(edit);
+  assert.equal(await h.message(), true);
+  const reply = await transforms(h, edit, 'z'.repeat(65536));
+  assert.match(reply.error, /exceeds 16 MiB/);
+  assert.equal(reply.values, undefined);
   await h.stop();
 });

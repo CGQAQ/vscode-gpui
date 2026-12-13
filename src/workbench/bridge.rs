@@ -918,6 +918,9 @@ impl Workbench {
                 self.accept_signature(session, &path, version, help, window, cx);
             }
             Event::Completions(list) => self.suggestions(list, window, cx),
+            Event::SnippetTransformed {session, values, error} => {
+                self.finish_snippet_transform(session, values, error, window, cx);
+            }
             Event::AcceptSuggestion { alternative } => {
                 if let Some(menu) = self.completion.menu().filter(|menu| !menu.snippet_choice) {
                     self.choose_completion(menu.session, menu.selected, alternative, window, cx);

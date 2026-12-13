@@ -107,6 +107,7 @@ pub(super) struct Completions {
     next: u64,
     current: Option<Request>,
     timer: Option<Task<()>>,
+    transform_timer: Option<(u64, Task<()>)>,
 }
 
 enum Phase {
@@ -451,7 +452,7 @@ impl Workbench {
                     return None;
                 }
                 let value = snippet.choices()?.get(index)?;
-                let changed = snippet.current_text(&doc.text)? != value;
+                let changed = snippet.needs_replacement(&doc.text, value);
                 Some((snippet.selections(), value.clone(), changed))
             });
             self.cancel_completion(cx);
@@ -511,13 +512,24 @@ impl Workbench {
         if text.len() > 16 * 1024 * 1024 || text.contains('\0') {
             return false;
         }
+        let text = text.replace("\r\n", "\n");
+        let snippet = Snippet::new(&text, stops);
+        self.apply_snippet_text(text, position, snippet, window, cx)
+    }
+
+    fn apply_snippet_text(
+        &mut self,
+        text: String,
+        position: Option<Pos>,
+        snippet: Option<Snippet>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.cancel_inline(false, cx);
         self.cancel_completion(cx);
-        let text = text.replace("\r\n", "\n");
         let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
             return false;
         };
-        let snippet = Snippet::new(&text, stops);
         let changed = doc.text.as_ref() != text;
         let selections = if let Some(snippet) = &snippet {
             snippet.selections()
@@ -615,6 +627,98 @@ impl Workbench {
     }
 
     fn advance_snippet(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let session = self.completion.next + 1;
+        if let Some(host) = &self.host
+            && let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active)
+            && let Some(snippet) = &mut doc.snippet
+            && let Some(event) = snippet.transform_request(
+                &doc.text,
+                doc.version,
+                doc.editor.read(cx).selections(),
+                session,
+                backwards,
+            )
+        {
+            self.completion.next = session;
+            host.send(event);
+            self.completion.transform_timer = Some((
+                session,
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    let _ = this.update_in(cx, |app, window, cx| {
+                        app.finish_snippet_transform(
+                            session,
+                            None,
+                            Some("Snippet transform timed out".into()),
+                            window,
+                            cx,
+                        );
+                    });
+                }),
+            ));
+            return;
+        }
+        self.move_snippet(backwards, window, cx);
+    }
+
+    pub(super) fn finish_snippet_transform(
+        &mut self,
+        session: u64,
+        values: Option<Vec<String>>,
+        error: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Consume the timer even when the user switched tabs. Its fallback
+        // must not move the caret after that tab is later reactivated.
+        if self
+            .completion
+            .transform_timer
+            .take_if(|(id, _)| *id == session)
+            .is_none()
+        {
+            return;
+        }
+        let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let Some(snippet) = &mut doc.snippet else {
+            return;
+        };
+        let state = doc.editor.read(cx);
+        let Some(backwards) = snippet.take_transform(session, doc.version, &state.selections())
+        else {
+            return;
+        };
+        if !doc.editor.focus_handle(cx).is_focused(window)
+            || state.is_composing()
+            || !state.is_editable()
+            || state.value() != doc.text
+            || self.picker.is_some()
+        {
+            return;
+        }
+        if error.is_none()
+            && let Some(values) = values
+            && let Some(text) = snippet.transformed(&doc.text, &values)
+        {
+            snippet.advance(backwards);
+            let snippet = doc.snippet.take();
+            // One GPUI replacement and one undo step for all affected mirrors.
+            self.apply_snippet_text(text, None, snippet, window, cx);
+        } else {
+            // Keep the user's original text and allow navigation out of a
+            // field even when the extension's expression exceeded its limits.
+            self.move_snippet(backwards, window, cx);
+            self.message(
+                "warn",
+                error.unwrap_or_else(|| "Invalid snippet transform result".into()),
+                cx,
+            );
+        }
+    }
+
+    fn move_snippet(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Tab::Doc(doc)) = self.tabs.get_mut(self.active) else {
             return;
         };

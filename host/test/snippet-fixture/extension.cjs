@@ -38,6 +38,11 @@ exports.activate = context => {
     }),
     languages.registerCompletionItemProvider({ language: 'javascript', pattern: '**/snippets.js' }, {
       provideCompletionItems(document, position) {
+        if (document.lineAt(position.line).text === 'field') {
+          const item = new CompletionItem('field', CompletionItemKind.Snippet);
+          item.insertText = new SnippetString('${1:title} = ${1/(.*)/${1:/upcase}/};$0');
+          return [item];
+        }
         if (document.lineAt(position.line).text === 'var') {
           const item = new CompletionItem('variable', CompletionItemKind.Snippet);
           item.insertText = new SnippetString('${1:${TM_FILENAME_BASE/(.+)/${1:/capitalize}/}}.$1$0');

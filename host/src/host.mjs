@@ -27,6 +27,7 @@ import { setup } from './extensions.mjs';
 import { createLanguageStatus } from './language-status.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { createDocuments, filePath } from './documents.mjs';
+import { transformPlaceholders } from './snippet-transforms.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
 import { createTrees } from './trees.mjs';
 import { createCustomEditors } from './custom-editors.mjs';
@@ -436,6 +437,7 @@ const events = {
   acceptInlineCompletion(event) { dispatch(docs.inline.accept(event)); },
   shownInlineCompletion: docs.inline.shown,
   dismissInlineCompletions: docs.inline.dismiss,
+  snippetTransform(event) { send(transformPlaceholders(event)); },
   complete(event) { dispatch(docs.completions.complete(event)); },
   acceptCompletion(event) { dispatch(docs.completions.accept(event)); },
   dismissCompletion: docs.completions.dismiss,
