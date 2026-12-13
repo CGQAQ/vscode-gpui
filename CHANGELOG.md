@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.265.0
+
+Support independent extension embedding providers with per-request approval, optional text preview, shape validation and cancellation. Compare two typed samples using one selected provider without collecting editor or clipboard contents.
+
 ## 0.264.0
 
 Approve extension resource downloads from HTTPS or trusted local files, stream into bounded temporary files, cancel by progress ID and remove partial or unchanged copies on normal shutdown.

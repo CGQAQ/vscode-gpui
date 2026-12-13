@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 403/564 | 401/473 | 0 |
+| MainContext | 408/564 | 406/473 | 0 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -18,14 +18,12 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 
 | Actor | Registered | Missing | Review |
 | --- | ---: | --- | --- |
-| MainThreadAiEmbeddingVector | 0/2 | $registerAiEmbeddingVectorProvider, $unregisterAiEmbeddingVectorProvider |  |
 | MainThreadAiRelatedInformation | 0/3 | $getAiRelatedInformation, $registerAiRelatedInformationProvider, $unregisterAiRelatedInformationProvider |  |
 | MainThreadAiSettingsSearch | 0/3 | $handleSearchResult, $registerAiSettingsSearchProvider, $unregisterAiSettingsSearchProvider |  |
 | MainThreadAuthentication | 7/14 | $promptForClientRegistration, $promptForResourceClientSecret, $registerDynamicAuthenticationProvider, $sendDidChangeDynamicProviderInfo, $setSessionsForDynamicAuthProvider, $showContinueNotification, $showDeviceCodeModal |  |
 | MainThreadBrowserTunnelProxy | 0/5 | $closeNetworkConnection, $endNetworkConnection, $openNetworkConnection, $readNetworkConnection, $writeNetworkConnection |  |
 | MainThreadBrowsers | 0/5 | $closeBrowserTab, $closeCDPSession, $openBrowserTab, $sendCDPMessage, $startCDPSession |  |
 | MainThreadEditorInsets | 0/5 | $createEditorInset, $disposeEditorInset, $postMessage, $setHtml, $setOptions |  |
-| MainThreadEmbeddings | 0/3 | $computeEmbeddings, $registerEmbeddingProvider, $unregisterEmbeddingProvider |  |
 | MainThreadGitExtension | 0/1 | $onDidChangeRepository |  |
 | MainThreadManagedSockets | 0/5 | $onDidManagedSocketClose, $onDidManagedSocketEnd, $onDidManagedSocketHaveData, $registerSocketFactory, $unregisterSocketFactory |  |
 | MainThreadMcp | 0/9 | $checkMcpServerAllowed, $deleteMcpCollection, $getTokenForProviderId, $getTokenFromServerMetadata, $logMcpAuthSetup, $onDidChangeState, $onDidPublishLog, $onDidReceiveMessage, $upsertMcpCollection |  |

@@ -87,7 +87,10 @@ await build({
         // rejection instead of handing a malformed URL back to the caller.
         const fallback = /if \(matchesScheme\(uri, Schemas.http\) \|\| matchesScheme\(uri, Schemas.https\)\) \{\s*return uri;\s*\}/;
         if (!fallback.test(source)) throw new Error('Review Code - OSS asExternalUri fallback');
-        return { loader: 'ts', contents: source.replace(chat, '').replace(interactive, '').replace(fallback, '') };
+        const compute = 'extHostEmbeddings.computeEmbeddings(embeddingsModel, input, token)';
+        if (source.split(compute).length !== 3) throw new Error('Review Code - OSS embedding request identity');
+        return { loader: 'ts', contents: source.replace(chat, '').replace(interactive, '').replace(fallback, '')
+          .replaceAll(compute, 'extHostEmbeddings.computeEmbeddings(embeddingsModel, input, token, extension.identifier.value)') };
       });
       // The upstream proxy agent's debug output can include credentials,
       // request URLs and headers. Scope the silent logger to this adapter.
@@ -137,6 +140,32 @@ await build({
             .replace(reject, 'if (this._unconfirmedWorkspace !== optimistic) return;\n' +
               'for (const { folder, name, index } of original) { folder.name = name; folder.index = index; }\n' + reject)
             .replace(accept, accept + '\nconst optimistic = this._unconfirmedWorkspace;')) };
+      });
+      // Pinned embedding RPCs omit both extension identities. Bind the
+      // prompt to the actual requester and provider. Check the size of text
+      // and vectors before serialization. Keep the cancellation token last.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostEmbedding(Vector)?\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const legacy = path.endsWith('EmbeddingVector.ts');
+        const register = legacy ? '$registerAiEmbeddingVectorProvider(model, handle)' : '$registerEmbeddingProvider(handle, embeddingsModel)';
+        const allocate = legacy ? 'const handle = this._nextHandle;' : 'const handle = this._handlePool++;';
+        const reply = 'return result;';
+        const compute = 'this._proxy.$computeEmbeddings(embeddingsModel, input, token)';
+        const signature = 'input: string | string[], token?: vscode.CancellationToken)';
+        if (![register, allocate, ...(legacy ? [] : [compute, signature])].every(marker => source.split(marker).length === 2)
+            || source.split(reply).length !== (legacy ? 2 : 3)) {
+          throw new Error('Review Code - OSS embedding provider adapters');
+        }
+        const adapter = JSON.stringify(resolve('src/embedding-data.mjs'));
+        const index = source.lastIndexOf(reply);
+        const checked = source.slice(0, index) + (legacy
+          ? 'return embeddingResult(result, strings.length, true);'
+          : 'return embeddingResult(result, input.length, false);') + source.slice(index + reply.length);
+        return { loader: 'ts', contents: `import { embeddingInput, embeddingModel, embeddingResult } from ${adapter};\n` +
+          checked.replace(allocate, (legacy ? 'embeddingModel(model);' : 'embeddingModel(embeddingsModel);') + allocate)
+            .replace(register, register.slice(0, -1) + (legacy ? ', extension.identifier.value)' : ', _extension.identifier.value)'))
+            .replace(signature, signature.slice(0, -1) + ', requester?: string)')
+            .replace(compute, 'this._proxy.$computeEmbeddings(embeddingModel(embeddingsModel), embeddingInput(input).texts, requester, token)') };
       });
       // The tool registration RPC only identifies a tool by name. Keep a
       // duplicate from replacing its callback, and bind consent to the exact

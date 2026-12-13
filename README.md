@@ -132,6 +132,12 @@ When an extension opens a multi-select Quick Pick, click a row or use **Space** 
 
 When an extension requests a temporary download, check the HTTPS origin or local file in the prompt. **Allow Once** covers a single transfer of up to 16 MiB. Use **Cancel** in progress notifications to stop it. The workbench leaves the file closed and removes unchanged temporary copies on normal exit. A forced quit can leave a temporary file behind.
 
+## Compare text embeddings
+
+If an installed extension provides embeddings, run **Compare Text Embeddings...** and choose the provider. Type two short samples, then review the provider, model and amount of text. **Preview Text** shows up to 1,024 characters. **Allow Once** sends both samples to that provider, which may use an external service. Code GPUI displays their cosine similarity. A score near 1 means that the provider gave the samples very similar vectors.
+
+The command uses only the text you type. It does not read open files or the clipboard. Code GPUI includes no model or built-in Chat.
+
 ## Workspace identity
 
 With a matching extension installed, use **Workspace: Copy Canonical URI...** to choose the active file or a workspace folder and enter a target scheme. Review the result before approving clipboard access. The workbench leaves the link closed.

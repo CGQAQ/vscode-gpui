@@ -21,6 +21,7 @@ import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createLanguageModelTools } from './language-model-tools.mjs';
+import { createEmbeddings, compareEmbeddings } from './embeddings.mjs';
 import { createLanguageModels } from './language-models.mjs';
 import { createAccounts } from './accounts.mjs';
 import { movementCommands, moveCursor } from './cursor-move.mjs';
@@ -129,6 +130,8 @@ const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEd
   openLink: (uri, beside, token) => openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, workspace: init.workspace, execute, dispatch, extensions: init.extensions.allExtensions });
+const embeddings = createEmbeddings({ ext, extensions: init.extensions.allExtensions, activate, request, send, ui, report });
+builtinCommands.push(...embeddings.contributions);
 const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report, ui });
 const languageModelTools = createLanguageModelTools({ ext, activate, extensions: init.extensions.allExtensions, ui, report });
 const fileDecorations = createFileDecorations({ ext, send, report });
@@ -337,6 +340,7 @@ function editorLayout(layout) {
 
 async function execute(id, args = [], current) {
   if (profiles.commands.has(id)) return profiles.commands.get(id)();
+  if (id === compareEmbeddings && embeddings.contributions.length) return embeddings.compare();
   if (runtime.commands.has(id)) return runtime.commands.get(id)();
   if (notebooks.commands.has(id)) return notebooks.commands.get(id)(args[0]);
   if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
@@ -551,6 +555,7 @@ const services = {
   MainThreadErrors: { $onUnexpectedError: report },
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
   // Registration notifications sent by the host at startup.
+  ...embeddings.services,
   MainThreadLanguageModels: languageModels.service,
   MainThreadLanguageModelTools: languageModelTools.service,
   MainThreadSCM: scm.service,
@@ -640,6 +645,7 @@ const events = {
   timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,
   cancelProgress(event) {
+    if (embeddings.cancelProgress(event.id)) return;
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },
   async tabs(event) {
@@ -765,6 +771,7 @@ profiles.shutdown();
 dataChannels.shutdown();
 docs.cancelQueries();
 languageModelTools.shutdown();
+embeddings.shutdown();
 languageModels.shutdown();
 tasks.shutdown();
 scm.shutdown();

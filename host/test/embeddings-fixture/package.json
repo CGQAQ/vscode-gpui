@@ -1,0 +1,9 @@
+{
+  "name": "vectors",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./provider.cjs",
+  "activationEvents": ["onCommand:test.provider", "onCommand:workbench.action.compareTextEmbeddings"],
+  "enabledApiProposals": ["embeddings", "aiRelatedInformation"]
+}
