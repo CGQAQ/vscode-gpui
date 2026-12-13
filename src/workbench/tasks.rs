@@ -1,6 +1,8 @@
 //! Keep reviewed task graphs separate, including nested requests from debug
 //! launches. Picker and toolbar callbacks refer to stable run keys, never rows.
+mod configure;
 mod view;
+pub(super) use configure::{CONFIGURE, Config, DEFAULT_BUILD, DEFAULT_TEST};
 
 use super::*;
 use host::tasks::{Review, TaskEvent};
@@ -122,6 +124,7 @@ pub(super) struct Tasks {
     items: Vec<Run>,
     selected: Option<u64>,
     next: u64,
+    discovery: u64,
 }
 
 impl Tasks {
@@ -242,6 +245,7 @@ impl Tasks {
 
     fn update(&mut self, event: TaskEvent) {
         match event {
+            TaskEvent::Detected { .. } => {}
             TaskEvent::Reveal { run } => {
                 if let Some(id) = run
                     && let Some(item) = self.find_mut(&id)
@@ -530,6 +534,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let TaskEvent::Detected { token, items } = event {
+            return self.detected_tasks(token, items, window, cx);
+        }
         let reveal = matches!(event, TaskEvent::Reveal { .. });
         let ended = matches!(event, TaskEvent::Ended { .. });
         self.tasks.update(event);

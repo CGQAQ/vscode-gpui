@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.304.0
+
+Add native task configuration and default build and test task selection for folders and saved workspaces. Preserve comments, review edits before saving and reject changed files or unsaved configurations.
+
 ## 0.303.0
 
 Support reviewed DAP runInTerminal requests in a private integrated terminal. Pass literal arguments and environment changes, return the process ID and cancel pending approvals or running sessions on stop.

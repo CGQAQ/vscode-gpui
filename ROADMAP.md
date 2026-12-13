@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.303.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.304.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Configure workspace tasks and choose a default build or test task without starting it.
+**Next up** · Review folder-open tasks in trusted workspaces and make sure declining never starts a process.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.303.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.304.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Task configuration** — Configure tasks and default build or test tasks for a selected workspace folder.
-2. **Automatic tasks** — Review folder-open tasks in trusted workspaces and make sure declining never starts a process.
-3. **Generated sources** — Bind breakpoints to the current debug session and discard them when their source disappears.
+1. **Automatic tasks** — Review folder-open tasks in trusted workspaces and make sure declining never starts a process.
+2. **Generated sources** — Bind breakpoints to the current debug session and discard them when their source disappears.
+3. **Editor terminals** — Move a live terminal between editor and panel without restarting its process.
 
 ## Recent milestones
 
+- [x] **0.304** · [Configure tasks](docs/tasks.md#configure-tasks) for a folder or saved workspace, jump to an existing definition and choose a default build or test task without running it.
 - [x] **0.303** · [Review a debugger’s terminal request](README.md#review-a-debug-terminal) and run its program in an integrated terminal. Declining cancels the request. Stopping the session closes its private terminal.
 - [x] **0.302** · [Choose local terminal profiles](README.md#choose-a-terminal-profile) and a default shell. Keep existing sessions open and check the selected workspace folder and environment before restarting.
 - [x] **0.301** · [Inspect test coverage in the editor](README.md#inspect-test-coverage) with statement highlights, hit counts and navigation to uncovered lines. Discard stale reports on rerun, edits and provider disposal.
@@ -144,7 +145,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Debugging and testing](host/src/debug) | Generated-source breakpoints and coverage filtering by test. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
 | [Settings](src/workbench/settings.rs) | Combined language overrides and complex schemas still use JSON. Check settings and shortcut review on Windows. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
 | [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
-| [Tasks and terminals](docs/tasks.md) | Task configuration, approved folder-open tasks and editor terminals. | Verify the selected folder, environment and shell. A declined task must never start. |
+| [Tasks and terminals](docs/tasks.md) | Approved folder-open tasks and editor terminals. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
 | [Launch and recovery](src/main.rs) | CLI merge, window routing and broader history across renames and bulk edits. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 

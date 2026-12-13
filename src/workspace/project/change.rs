@@ -1,14 +1,16 @@
 //! A folder edit may span a trust prompt. Guard both the roots being removed
 //! and the incoming paths, including the link spellings supplied by the caller.
 use super::{Folder, Project, basename};
-use crate::workspace::canonicalize;
+use crate::{
+    jsonc::{end, member, skip},
+    workspace::canonicalize,
+};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
     fs,
     io::{Read, Write},
-    ops::Range,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -236,47 +238,6 @@ fn read_config(path: &Path) -> Result<(Identity, String)> {
         .read_to_string(&mut text)?;
     ensure!(text.len() as u64 <= LIMIT, "Workspace file exceeds 2 MiB");
     Ok((Identity::read(path, &meta)?, text))
-}
-
-// Decode only keys. serde_json walks values, so quotes, escapes, nested
-// structures and property names in strings do not confuse byte offsets.
-fn skip(plain: &[u8], mut at: usize) -> usize {
-    while plain.get(at).is_some_and(u8::is_ascii_whitespace) {
-        at += 1;
-    }
-    at
-}
-
-fn end(plain: &[u8], at: usize) -> Result<usize> {
-    let mut values =
-        serde_json::Deserializer::from_slice(&plain[at..]).into_iter::<serde::de::IgnoredAny>();
-    values.next().context("Expected a workspace value")??;
-    Ok(at + values.byte_offset())
-}
-
-fn member(plain: &[u8], key: &str) -> Result<Option<Range<usize>>> {
-    let mut at = skip(plain, 0);
-    ensure!(plain.get(at) == Some(&b'{'), "Expected a workspace object");
-    let mut found = None;
-    loop {
-        at = skip(plain, at + 1);
-        if plain.get(at) == Some(&b'}') {
-            break;
-        }
-        let key_end = end(plain, at)?;
-        let name = serde_json::from_slice::<String>(&plain[at..key_end])?;
-        let start = skip(plain, skip(plain, key_end) + 1);
-        let stop = end(plain, start)?;
-        if name == key {
-            ensure!(found.is_none(), "Ambiguous duplicate workspace key: {key}");
-            found = Some(start..stop);
-        }
-        at = skip(plain, stop);
-        if plain.get(at) != Some(&b',') {
-            break;
-        }
-    }
-    Ok(found)
 }
 
 impl Config {

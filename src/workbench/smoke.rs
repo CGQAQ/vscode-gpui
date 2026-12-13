@@ -272,6 +272,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = replacement_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TASK_CONFIG_PROBE").is_some() {
+        let launch = configure_task_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXCLUDES_PROBE").is_some() {
         let launch = excludes_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1081,6 +1085,8 @@ macro_rules! wait_until {
 mod browser_probe;
 #[path = "smoke/cli.rs"]
 mod cli_probe;
+#[path = "smoke/task_config.rs"]
+mod configure_task_probe;
 #[path = "smoke/coverage.rs"]
 mod coverage_probe;
 #[path = "smoke/custom_navigation.rs"]
@@ -1507,6 +1513,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {
         replacement_probe::exercise(&view, &root, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TASK_CONFIG_PROBE").is_some() {
+        configure_task_probe::exercise(&view, &root, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXCLUDES_PROBE").is_some() {

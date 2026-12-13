@@ -735,6 +735,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("output.level", "Output: Set Log Level…", ""),
     ("output.lock", "Output: Toggle Auto Scrolling", ""),
+    (tasks::CONFIGURE, "Tasks: Configure Task", ""),
+    (
+        tasks::DEFAULT_BUILD,
+        "Tasks: Configure Default Build Task",
+        "",
+    ),
+    (
+        tasks::DEFAULT_TEST,
+        "Tasks: Configure Default Test Task",
+        "",
+    ),
     ("runTask", "Tasks: Run Task", ""),
     ("rerunTask", "Tasks: Rerun Last Task", ""),
     ("restartTask", "Tasks: Restart Running Task", ""),
@@ -2308,6 +2319,9 @@ impl Workbench {
                 self.bottom_visible = false;
                 self.sync_terminal_selection();
                 self.focus_editor(window, cx);
+            }
+            tasks::CONFIGURE | tasks::DEFAULT_BUILD | tasks::DEFAULT_TEST => {
+                self.configure_task(cmd.0, window, cx)
             }
             "runTask" | "rerunTask" | "restartTask" | "buildTask" | "testTask" | "stopTask"
             | "showTasks" | "switchTask" | "stopTasks" | "runningTasks" | "restartTasks" => {

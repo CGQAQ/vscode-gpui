@@ -57,7 +57,9 @@ test('JSONC workspace tasks stay inert until explicit review, with variables, en
     },
   ]);
   const h = await launch(t, p);
-  const cancelled = await review(h, 'Process', 'build');
+  h.send({ type: 'task', op: 'pick', group: 'build' });
+  const cancelled = await h.next('taskConfirm');
+  assert.equal(cancelled.name, 'Process');
   assert.equal(cancelled.cwd, p.root);
   assert.deepEqual(cancelled.environment, ['GREETING']);
   assert.equal(cancelled.command.at(-1), 'project');
@@ -83,6 +85,10 @@ test('Task provider activation, resolveTask, fetchTasks, and approved extension 
   const p = project(t);
   configure(p, [{ label: 'Custom', type: 'gpui-greeting', text: 'Configured greeting' }]);
   const h = await launch(t, p, greeting);
+  h.send({ type: 'task', op: 'detect', token: 7, folder: 0 });
+  assert.deepEqual((await h.next('task')).event, { op: 'detected', token: 7, items: [
+    { label: 'Say hello', definition: { type: 'gpui-greeting', text: 'Hello from a VS Code task!' } },
+  ] });
   const custom = await result(h, await review(h, 'Custom'));
   assert.equal(custom.output, 'Configured greeting\n');
   h.command('gpui.runGreeting');

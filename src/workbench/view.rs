@@ -3098,7 +3098,8 @@ impl Workbench {
                 | Picker::Breakpoint(_)
                 | Picker::Debug(_)
                 | Picker::Extension { items: None, .. }
-        ) {
+        ) && !matches!(picker, Picker::TaskConfig(menu) if menu.is_input())
+        {
             let message = match picker {
                 Picker::Branches { list: None, .. } => "Reading local branches…",
                 Picker::WorkspaceSymbols {

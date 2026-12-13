@@ -24,6 +24,7 @@ pub(super) enum Picker {
     TerminalProfile(Box<terminals::profiles::Menu>),
     DebugConsoles(Vec<(String, String, String)>),
     TaskRuns(tasks::Menu),
+    TaskConfig(Box<tasks::Config>),
     OutputChannels(Vec<Option<String>>),
     LogLevel(String),
     Themes,
@@ -102,6 +103,7 @@ impl Picker {
             Self::TerminalFolder(_) => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
             Self::TaskRuns(menu) => menu.prompt(),
+            Self::TaskConfig(menu) => menu.prompt(),
             Self::DebugConsoles(_) => "Select Debug Console",
             Self::OutputChannels(_) => "Show Output Channel",
             Self::LogLevel(_) => "Set Log Level",
@@ -524,6 +526,11 @@ impl Workbench {
                     add(i, &item.label, &format!("{mark}{}", item.detail));
                 }
             }
+            Picker::TaskConfig(menu) => {
+                for (index, (name, detail)) in menu.choices().enumerate() {
+                    add(index, name, detail);
+                }
+            }
             Picker::TaskRuns(menu) => {
                 for (index, (_, name, detail)) in menu.items.iter().enumerate() {
                     add(index, name, detail);
@@ -628,7 +635,10 @@ impl Workbench {
             Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. }
         ) {
             list.sort_by_key(|c| c.score);
-            if !matches!(picker, Picker::Editors(_) | Picker::Extension { .. }) {
+            if !matches!(
+                picker,
+                Picker::Editors(_) | Picker::TaskConfig(_) | Picker::Extension { .. }
+            ) {
                 list.truncate(200);
             }
         }
@@ -806,6 +816,7 @@ impl Workbench {
                     self.select_icon_theme(kind, choice, cx);
                 }
             }
+            Picker::TaskConfig(menu) => menu.submit(self, item, &query, window, cx),
             Picker::TaskRuns(menu) => {
                 if let Some((key, _, _)) = item.and_then(|i| menu.items.get(i)) {
                     self.choose_task_run(menu.action, *key, window, cx);

@@ -24,6 +24,10 @@ pub struct Review {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum TaskEvent {
+    Detected {
+        token: u64,
+        items: Vec<serde_json::Value>,
+    },
     Reveal {
         run: Option<String>,
     },

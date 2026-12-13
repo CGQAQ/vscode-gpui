@@ -14,6 +14,14 @@ Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, a
 
 On Windows, shell tasks default to Windows PowerShell without a startup profile. Use a process task to pass arguments directly to an executable. **Stop** uses Windows taskkill to end the running task and its child processes. If taskkill is unavailable, only the launched process is stopped.
 
+## Configure tasks
+
+In a trusted workspace, run **Tasks: Configure Task** and choose a folder or the saved workspace. Pick an existing task to jump to its definition. To add one, create a shell or process task, or use **Configure Detected Task** to choose a definition from an enabled provider. Review the destination and proposed change before choosing **Save Task Configuration**.
+
+Use **Tasks: Configure Default Build Task** or **Tasks: Configure Default Test Task** to choose a default for that file. **Clear Default** leaves the tasks in place. Saving preserves comments and defaults in other files. Running the task still requires a separate review.
+
+Save any edits to the configuration before you begin. If the file changes during review, reopen the command. Automatic edits support UTF-8 JSON with comments up to 2 MiB and 4,096 tasks. Edit conditional defaults and complex provider definitions directly in the configuration file.
+
 ## Run tasks together
 
 Use **Tasks: Run Task** again while a build or watcher is running. Each run has its own approvals, output, exit status and terminal. If another request arrives while you are reading a command, the current review stays on screen. Use the selector in the Tasks panel to switch between pending reviews, running tasks and recent results. Each entry includes its run number and source.

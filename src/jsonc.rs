@@ -1,6 +1,6 @@
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
-use std::{fs, path::Path};
+use std::{fs, ops::Range, path::Path};
 
 // Strip JSONC comments and trailing commas outside strings. Preserve offsets so
 // that a syntax error still identifies the original location.
@@ -77,4 +77,45 @@ pub fn read(path: &Path, default: Value) -> Result<Value> {
         return Ok(default);
     }
     jsonc(&raw).with_context(|| format!("Invalid JSONC in {}", path.display()))
+}
+
+// Decode only keys. serde_json walks values, so quotes, escapes, nested
+// structures and property names in strings do not confuse byte offsets.
+pub(crate) fn skip(plain: &[u8], mut at: usize) -> usize {
+    while plain.get(at).is_some_and(u8::is_ascii_whitespace) {
+        at += 1;
+    }
+    at
+}
+
+pub(crate) fn end(plain: &[u8], at: usize) -> Result<usize> {
+    let mut values =
+        serde_json::Deserializer::from_slice(&plain[at..]).into_iter::<serde::de::IgnoredAny>();
+    values.next().context("Expected a JSON value")??;
+    Ok(at + values.byte_offset())
+}
+
+pub(crate) fn member(plain: &[u8], key: &str) -> Result<Option<Range<usize>>> {
+    let mut at = skip(plain, 0);
+    ensure!(plain.get(at) == Some(&b'{'), "Expected a JSON object");
+    let mut found = None;
+    loop {
+        at = skip(plain, at + 1);
+        if plain.get(at) == Some(&b'}') {
+            break;
+        }
+        let key_end = end(plain, at)?;
+        let name = serde_json::from_slice::<String>(&plain[at..key_end])?;
+        let start = skip(plain, skip(plain, key_end) + 1);
+        let stop = end(plain, start)?;
+        if name == key {
+            ensure!(found.is_none(), "Ambiguous duplicate JSON key: {key}");
+            found = Some(start..stop);
+        }
+        at = skip(plain, stop);
+        if plain.get(at) != Some(&b',') {
+            break;
+        }
+    }
+    Ok(found)
 }

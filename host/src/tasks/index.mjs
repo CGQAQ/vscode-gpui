@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
 import { taskFolder, workspaceTasks } from './configuration.mjs';
+import { containingFolder } from '../workspace.mjs';
 import { createTaskSystems } from './systems.mjs';
 import { completeCustomExecution } from './terminals.mjs';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
@@ -18,6 +19,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   const providers = new Map();
   const known = new Map();
   const discovered = new WeakSet();
+  const detected = new WeakSet();
   const groups = new Map();
   const aliases = new Map();
   const completed = new Map(), repeating = new Map();
@@ -71,7 +73,10 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     for (const [handle, type] of providers) {
       if (!needed(type) || !enabled(type)) continue;
       const provided = await api.$provideTasks(handle, valid).catch(warn);
-      if (provided) collected.push(...provided.tasks.filter(t => needed(t.definition.type)));
+      for (const task of provided?.tasks ?? []) {
+        if (task.definition.type === type) detected.add(task);
+        if (needed(task.definition.type)) collected.push(task);
+      }
     }
     if (started !== generation) return [];
     const result = new Map();
@@ -322,6 +327,27 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       .map(group => repeat(group)));
   }
 
+  // Discovery is opt-in. Return provider definitions, never the execution
+  // object, and let the trusted native picker validate and review each edit.
+  async function detect({ token, folder }) {
+    const items = [];
+    try {
+      const requested = folder == null ? undefined : workspace.folders[folder];
+      if (!requested && folder != null) return;
+      for (const task of await fetchTasks()) {
+        if (!detected.has(task) || ['shell', 'process'].includes(task.definition.type)) continue;
+        const scope = taskFolder(task, workspace);
+        if (scope ? scope !== requested :
+          task.source.scope !== TaskScope.Workspace || (multi() && requested)) continue;
+        const item = { label: task.name, definition: task.definition };
+        if (JSON.stringify(item).length <= 2048) items.push(item);
+        if (items.length >= 200) break;
+      }
+    } finally {
+      if (!disconnected) emit({ op: 'detected', token, items });
+    }
+  }
+
   async function choose(group, filter) {
     const selectionGeneration = generation;
     let available = (await fetchTasks()).filter(task => !group || task.group?._id === group);
@@ -337,11 +363,15 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       send({ type: 'message', level: 'info', text: 'No matching tasks. Add tasks to .vscode/tasks.json or load a task provider.' });
       return;
     }
-    if (multi() && group) {
-      const defaults = available.filter(task => task.group.isDefault === true);
-      if (defaults.length === 1) {
-        return launch(defaults[0]);
+    if (group && !filter) {
+      let defaults = available.filter(task => task.group.isDefault === true);
+      if (defaults.length > 1) {
+        const file = activeFile();
+        const folder = file && containingFolder(workspace.folders, file);
+        if (folder) defaults = defaults.filter(task => taskFolder(task, workspace) === folder);
       }
+      // launch always goes through review. Ambiguities retain the task picker.
+      if (defaults.length === 1) return launch(defaults[0]);
     }
     const selection = await request({
       type: 'pick', title: 'Run Task', placeholder: 'Select a task to review',
@@ -388,6 +418,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       if (event.op === 'restartAll') dispatch(restartAll());
       if (event.op === 'rerun') dispatch(repeat(undefined, event.run));
       if (event.op === 'pick') dispatch(choose(event.group));
+      if (event.op === 'detect') dispatch(detect(event));
     },
     shutdown() {
       disconnected = true;

@@ -123,3 +123,17 @@ test('same-name problem matchers keep diagnostics separate across folders', asyn
   }
   await h.stop();
 });
+
+test('folder-local test defaults follow the active editor and still require review', async t => {
+  const unit = command('unit', { group: { kind: 'test', isDefault: true } });
+  const p = fixture(t, [unit], [unit], []);
+  const h = await launch(t, p);
+  const path = join(p.second, 'source.js');
+  h.send({ type: 'document', path, version: 1, languageId: 'javascript', text: '', active: true, dirty: false });
+  h.send({ type: 'task', op: 'pick', group: 'test' });
+  const review = await h.next('taskConfirm');
+  assert.equal(review.name, 'unit');
+  assert.equal(review.cwd, p.second);
+  h.result(review, false);
+  await h.stop();
+});

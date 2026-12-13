@@ -141,6 +141,10 @@ In a trusted workspace, run **Test: Run All Tests with Coverage** using an exten
 
 **Test: Close Test Coverage** removes the overlay. Detailed coverage follows the latest retained, non-continuous run. Editing a covered file, rerunning or removing the provider invalidates old results. Rerun after saving. Filtering coverage to a single test remains open.
 
+## Configure workspace tasks
+
+Use **Tasks: Configure Task** to open a task definition or add a shell, process or detected task in a trusted folder or saved workspace. [Configure a default build or test task](docs/tasks.md#configure-tasks) and review the change before saving. Execution requires separate approval.
+
 ## Review a debug terminal
 
 A debugger can ask to run a program in the integrated terminal. In a trusted workspace, review the executable, individual arguments, working directory and environment changes. Approve the launch once or decline. Each request requires its own approval. The working directory must be inside the workspace. The debugger receives the process ID, and extensions cannot read this terminal through terminal data events.
