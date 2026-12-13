@@ -25,6 +25,7 @@ impl Tab {
             Self::Custom(editor) => format!("custom:{}", editor.pane.id),
             Self::Web(pane) => format!("web:{}", pane.id),
             Self::Browser(page) => page.id.clone(),
+            Self::Search(page) => format!("search:{}", page.id()),
             Self::Notebook(book) => format!("notebook:{}", book.id),
             Self::Settings(_) => "settings".into(),
             Self::Extension(page) => format!("extension:{}", page.listing.id),
@@ -50,6 +51,7 @@ impl Tab {
                 json!({"kind":"notebook","path":book.path,"uri":book.untitled_uri,"viewType":book.view_type,"notebookId":book.id})
             }
             Self::Settings(_) => json!({"kind":"settings"}),
+            Self::Search(_) => json!({"kind":"searchEditor"}),
             Self::Extension(_) => json!({"kind":"extension"}),
         };
         item["id"] = self.tab_id().into();
@@ -316,6 +318,9 @@ impl Workbench {
                     #[cfg(any(target_os = "macos", windows))]
                     if let Some(pane) = tab.pane() {
                         return pane.panel.focus_handle(cx).is_focused(w);
+                    }
+                    if let Tab::Search(page) = tab {
+                        return page.focus.is_focused(w) || page.search.focused(w, cx);
                     }
                     if let Tab::Browser(page) = tab {
                         return page.browser.focus_handle(cx).is_focused(w)

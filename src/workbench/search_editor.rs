@@ -1,0 +1,452 @@
+//! A Search Editor owns a query and a read-only result list. The only text
+//! edits happen in the source documents, never in a synthetic text buffer.
+use super::*;
+use crate::workspace::search::{Match, Query};
+use search::Search;
+
+pub(super) const NEW: &str = "search.action.openNewEditor";
+pub(super) const OPEN: &str = "search.action.openEditor";
+pub(super) const SIDE: &str = "search.action.openNewEditorToSide";
+pub(super) const HANDOFF: &str = "search.action.openInEditor";
+pub(super) const RERUN: &str = "rerunSearchEditorSearch";
+pub(super) const FOCUS: &str = "search.action.focusQueryEditorWidget";
+pub(super) const INCLUDE: &str = "search.action.focusFilesToInclude";
+pub(super) const EXCLUDE: &str = "search.action.focusFilesToExclude";
+pub(super) const CASE: &str = "toggleSearchEditorCaseSensitive";
+pub(super) const WORD: &str = "toggleSearchEditorWholeWord";
+pub(super) const REGEX: &str = "toggleSearchEditorRegex";
+pub(super) const FILTERS: &str = "searchEditor.details";
+pub(super) const CANCEL: &str = "searchEditor.cancel";
+
+pub(super) fn in_editor(cmd: &str) -> bool {
+    matches!(
+        cmd,
+        RERUN | FOCUS | INCLUDE | EXCLUDE | CASE | WORD | REGEX | FILTERS | CANCEL
+    )
+}
+
+pub(super) fn handles(cmd: &str) -> bool {
+    in_editor(cmd) || matches!(cmd, NEW | OPEN | SIDE | HANDOFF)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Row {
+    File { first: usize, count: usize },
+    Hit(usize),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Select {
+    Highlight,
+    Open,
+    Beside,
+}
+
+fn result_rows(matches: &[Match]) -> Vec<Row> {
+    let mut rows = Vec::with_capacity(matches.len());
+    let mut first = 0;
+    for file in matches.chunk_by(|a, b| a.path == b.path) {
+        rows.push(Row::File {
+            first,
+            count: file.len(),
+        });
+        rows.extend((first..first + file.len()).map(Row::Hit));
+        first += file.len();
+    }
+    rows
+}
+
+fn next_row(rows: &[Row], current: Option<usize>, backwards: bool, wrap: bool) -> Option<usize> {
+    let hit = |&i: &usize| matches!(rows[i], Row::Hit(_));
+    let mut all = 0..rows.len();
+    if backwards {
+        (0..current.unwrap_or(rows.len()))
+            .rev()
+            .find(hit)
+            .or_else(|| if wrap { all.rev().find(hit) } else { current })
+    } else {
+        (current.map_or(0, |i| i + 1)..rows.len())
+            .find(hit)
+            .or_else(|| if wrap { all.find(hit) } else { current })
+    }
+}
+
+fn title(query: &str) -> String {
+    if query.is_empty() {
+        return "Search".to_owned();
+    }
+    let mut chars = query.chars();
+    let mut label = format!("Search: {}", chars.by_ref().take(40).collect::<String>());
+    if chars.next().is_some() {
+        label.push('…');
+    }
+    label
+}
+
+pub(super) struct Editor {
+    pub title: String,
+    pub search: Search,
+    pub focus: FocusHandle,
+    pub last_input: Option<FocusHandle>,
+    pub rows: Vec<Row>,
+    pub selected: Option<usize>,
+    pub scroll: UniformListScrollHandle,
+    pub cancelled: bool,
+    #[cfg(feature = "smoke")]
+    pub bounds: Vec<gpui::Bounds<gpui::Pixels>>,
+}
+
+impl Editor {
+    pub fn id(&self) -> u64 {
+        self.search.id()
+    }
+
+    pub fn focus_target(&self, cx: &gpui::App) -> FocusHandle {
+        if let Some(input) = &self.last_input {
+            input.clone()
+        } else if self.selected.is_some() {
+            self.focus.clone()
+        } else {
+            self.search.query.focus_handle(cx)
+        }
+    }
+
+    pub fn index_results(&mut self) {
+        self.rows = result_rows(&self.search.matches);
+    }
+
+    fn focus_input(&mut self, cmd: &str, w: &mut Window, cx: &mut Context<Workbench>) {
+        let field = match cmd {
+            INCLUDE => &self.search.include,
+            EXCLUDE => &self.search.exclude,
+            _ => &self.search.query,
+        };
+        self.search.filters |= cmd != FOCUS;
+        let focus = field.focus_handle(cx);
+        self.last_input = Some(focus.clone());
+        w.focus(&focus, cx);
+    }
+
+    fn select(&mut self, row: usize, w: &mut Window, cx: &mut Context<Workbench>) {
+        self.selected = Some(row);
+        self.last_input = None;
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        w.focus(&self.focus, cx);
+        cx.notify();
+    }
+}
+
+impl Workbench {
+    pub(super) fn search_editor_mut(&mut self, id: u64) -> Option<&mut Editor> {
+        self.tabs.iter_mut().find_map(|tab| match tab {
+            Tab::Search(page) if page.id() == id => Some(page.as_mut()),
+            _ => None,
+        })
+    }
+
+    pub(super) fn search_editor_command(
+        &mut self,
+        cmd: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if cmd == OPEN
+            && let Some(ix) = self
+                .groups
+                .editor_order(editor_switch::Order::Recent)
+                .into_iter()
+                .find(|&ix| matches!(self.tabs[ix], Tab::Search(_)))
+        {
+            self.activate(ix, false, w, cx);
+            if let Tab::Search(page) = &mut self.tabs[ix] {
+                page.focus_input(FOCUS, w, cx);
+            }
+            return;
+        }
+        if in_editor(cmd) {
+            let Some(Tab::Search(page)) = self.tabs.get_mut(self.active) else {
+                return;
+            };
+            let id = page.id();
+            match cmd {
+                FOCUS | INCLUDE | EXCLUDE => page.focus_input(cmd, w, cx),
+                FILTERS => {
+                    page.search.filters = !page.search.filters;
+                    if !page.search.filters {
+                        page.focus_input(FOCUS, w, cx);
+                    }
+                }
+                CANCEL if page.search.searching => {
+                    page.search.cancel();
+                    page.cancelled = true;
+                }
+                CASE | WORD | REGEX | RERUN => {
+                    match cmd {
+                        CASE => page.search.case ^= true,
+                        WORD => page.search.word ^= true,
+                        REGEX => page.search.regex ^= true,
+                        _ => {}
+                    }
+                    self.rerun_search_editor(id, cx);
+                }
+                _ => return,
+            }
+            cx.notify();
+            return;
+        }
+
+        let mut query = Query::default();
+        if cmd == HANDOFF {
+            query = self.search.settings(cx);
+            query.replace = None;
+        } else if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) {
+            let selection = editor.read(cx).selected_text();
+            if selection.len() <= 4096 && !selection.chars().any(|ch| matches!(ch, '\n' | '\r')) {
+                query.term = selection.to_string();
+            }
+        }
+        self.open_search_editor(query, cmd == SIDE, w, cx);
+    }
+
+    pub(super) fn open_search_editor(
+        &mut self,
+        query: Query,
+        beside: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let page = Editor {
+            title: title(&query.term),
+            search: Search::from_query(query, w, cx),
+            focus: cx.focus_handle(),
+            last_input: None,
+            rows: vec![],
+            selected: None,
+            scroll: UniformListScrollHandle::new(),
+            cancelled: false,
+            #[cfg(feature = "smoke")]
+            bounds: vec![],
+        };
+        let id = page.id();
+        self.tabs.push(Tab::Search(Box::new(page)));
+        self.place_tab(
+            self.tabs.len() - 1,
+            host::Placement {
+                column: beside.then_some(-2),
+                preview: Some(false),
+                ..Default::default()
+            },
+            false,
+            w,
+            cx,
+        );
+        self.rerun_search_editor(id, cx);
+    }
+
+    pub(super) fn search_editor_changed(
+        &mut self,
+        id: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(page) = self.search_editor_mut(id) else {
+            return;
+        };
+        let label = title(&page.search.query.read(cx).value());
+        if page.title != label {
+            page.title = label;
+            self.title(w);
+        }
+        self.rerun_search_editor(id, cx);
+    }
+
+    fn rerun_search_editor(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(page) = self.search_editor_mut(id) else {
+            return;
+        };
+        page.selected = None;
+        page.rows.clear();
+        page.cancelled = false;
+        page.scroll = UniformListScrollHandle::new();
+        self.run_query(id, cx);
+    }
+
+    pub(super) fn refresh_search_editors(&mut self, cx: &mut Context<Self>) {
+        let editors = self
+            .tabs
+            .iter()
+            .filter_map(|tab| match tab {
+                Tab::Search(page) if !page.cancelled => Some(page.id()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        for id in editors {
+            self.rerun_search_editor(id, cx);
+        }
+    }
+
+    pub(super) fn search_editor_key(
+        &mut self,
+        event: &gpui::Keystroke,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(Tab::Search(page)) = self.tabs.get_mut(self.active) else {
+            return false;
+        };
+        let in_list = page.focus.is_focused(w);
+        if !in_list
+            && (!page.search.focused(w, cx)
+                || [
+                    &page.search.query,
+                    &page.search.include,
+                    &page.search.exclude,
+                ]
+                .iter()
+                .any(|input| input.read(cx).is_composing()))
+        {
+            return false;
+        }
+        let key = event.key.as_str();
+        let modifiers = event.modifiers;
+        let plain = modifiers == Default::default();
+        let beside = modifiers == gpui::Modifiers::secondary_key(cx);
+        match key {
+            "escape" if plain && page.search.searching => self.search_editor_command(CANCEL, w, cx),
+            "escape" if plain && in_list => self.search_editor_command(FOCUS, w, cx),
+            "enter" if in_list && (plain || beside) => {
+                let Some(row) = page.selected else {
+                    return false;
+                };
+                let (id, generation) = (page.id(), page.search.generation);
+                let action = if beside { Select::Beside } else { Select::Open };
+                self.select_search_result(id, generation, row, action, w, cx);
+            }
+            "up" | "down" | "home" | "end" | "f4"
+                if (plain || (key == "f4" && modifiers == gpui::Modifiers::shift()))
+                    && (in_list || matches!(key, "down" | "up" | "f4")) =>
+            {
+                let current = if matches!(key, "home" | "end") {
+                    None
+                } else {
+                    page.selected
+                };
+                let backwards = matches!(key, "up" | "end") || modifiers.shift;
+                let Some(row) = next_row(&page.rows, current, backwards, key == "f4") else {
+                    return false;
+                };
+                page.select(row, w, cx);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn select_search_result(
+        &mut self,
+        id: u64,
+        generation: u64,
+        row: usize,
+        action: Select,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Search(page)) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if page.id() != id || page.search.generation != generation {
+            return;
+        }
+        let Some(Row::Hit(index)) = page.rows.get(row).copied() else {
+            return;
+        };
+        page.select(row, w, cx);
+        if matches!(action, Select::Highlight) {
+            return;
+        }
+        let hit = page.search.matches[index].clone();
+        if self.workspace.project.folder(&hit.path).is_none()
+            || workspace::canonicalize(&hit.path).ok().as_ref() != Some(&hit.path)
+        {
+            self.rerun_search_editor(id, cx);
+            self.message(
+                "warn",
+                "This file has moved. Refreshing search results.",
+                cx,
+            );
+            return;
+        }
+        let placement = host::Placement {
+            preview: Some(false),
+            column: matches!(action, Select::Beside).then_some(-2),
+            ..Default::default()
+        };
+        // A stale result must not take focus from a newer unsaved draft.
+        let buffer = self.index(&hit.path).and_then(|ix| self.tabs[ix].doc());
+        if buffer.is_some_and(|doc| !hit.matches_text(&doc.text)) {
+            self.rerun_search_editor(id, cx);
+            self.message("warn", "The source changed. Refreshing search results.", cx);
+            return;
+        }
+        let verified = buffer.is_some();
+        if let Some(ix) = self.open_file_as(&hit.path, None, false, placement, w, cx) {
+            if let Some(doc) = self.tabs.get(ix).and_then(Tab::doc)
+                && (verified || hit.matches_text(&doc.text))
+            {
+                self.set_selection(ix, hit.start, hit.end, cx);
+            } else {
+                self.rerun_search_editor(id, cx);
+                self.message("warn", "The source changed. Refreshing search results.", cx);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::search::{Buffers, find};
+    use std::fs;
+
+    #[test]
+    fn keyboard_navigation_skips_headers_and_cycles_only_for_find_next() {
+        let rows = [
+            Row::File { first: 0, count: 1 },
+            Row::Hit(0),
+            Row::File { first: 1, count: 2 },
+            Row::Hit(1),
+            Row::Hit(2),
+        ];
+        assert_eq!(next_row(&[], None, false, true), None);
+        assert_eq!(next_row(&rows, None, false, false), Some(1));
+        assert_eq!(next_row(&rows, None, true, false), Some(4));
+        assert_eq!(next_row(&rows, Some(1), false, false), Some(3));
+        assert_eq!(next_row(&rows, Some(3), true, false), Some(1));
+        assert_eq!(next_row(&rows, Some(1), true, false), Some(1));
+        assert_eq!(next_row(&rows, Some(1), true, true), Some(4));
+        assert_eq!(next_row(&rows, Some(4), false, true), Some(1));
+    }
+
+    #[test]
+    fn rows_preserve_distinct_matches_and_detect_stale_drafts() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = workspace::canonicalize(temp.path())?;
+        let path = root.join("example.txt");
+        fs::write(&path, "unchanged on disk")?;
+        let draft = "😀 word word";
+        let buffers = Buffers::from([(path, (7, draft.into()))]);
+        let query = Query {
+            term: "word".to_owned(),
+            ..Default::default()
+        };
+        let hits = find(&root, &query, &buffers, || false)?.hits;
+        assert_eq!(
+            result_rows(&hits),
+            [Row::File { first: 0, count: 2 }, Row::Hit(0), Row::Hit(1)]
+        );
+        assert_eq!((hits[0].start.character, hits[1].start.character), (3, 8));
+        assert!(hits[1].matches_text(draft));
+        assert!(!hits[1].matches_text("word word"));
+        Ok(())
+    }
+}

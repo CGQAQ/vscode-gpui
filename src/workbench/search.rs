@@ -1,4 +1,4 @@
-//! Query and preview state for the native Search sidebar.
+//! Independent query state for the Search sidebar and each Search Editor.
 use super::*;
 use crate::workspace::search::{self, Buffers, Match, Query};
 use std::sync::Arc;
@@ -25,26 +25,54 @@ pub(super) struct Search {
 
 impl Search {
     pub fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let mut field = |placeholder| {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-            cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
-                    this.run_search(cx);
-                }
+        Self::from_query(Query::default(), window, cx)
+    }
+
+    pub fn from_query(settings: Query, window: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let mut field = |placeholder, value: String| {
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(placeholder)
+                    .default_value(value)
             })
-            .detach();
-            input
         };
+        let query = field("Search", settings.term);
+        let replacement = field("Replace", settings.replace.unwrap_or_default());
+        let filters = !settings.include.is_empty() || !settings.exclude.is_empty();
+        let include = field("files to include", settings.include);
+        let exclude = field("files to exclude", settings.exclude);
+        let id = query.entity_id().as_u64();
+        for input in [&query, &replacement, &include, &exclude] {
+            cx.subscribe_in(
+                input,
+                window,
+                move |this, field, event: &InputEvent, w, cx| {
+                    if matches!(event, InputEvent::Focus)
+                        && let Some(page) = this.search_editor_mut(id)
+                    {
+                        page.last_input = Some(field.focus_handle(cx));
+                    }
+                    if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
+                        if this.search.id() == id {
+                            this.run_search(cx);
+                        } else {
+                            this.search_editor_changed(id, w, cx);
+                        }
+                    }
+                },
+            )
+            .detach();
+        }
         Self {
-            query: field("Search"),
-            replacement: field("Replace"),
-            include: field("files to include"),
-            exclude: field("files to exclude"),
+            query,
+            replacement,
+            include,
+            exclude,
             replacing: false,
-            filters: false,
-            case: false,
-            word: false,
-            regex: false,
+            filters,
+            case: settings.case,
+            word: settings.word,
+            regex: settings.regex,
             matches: vec![],
             files: 0,
             truncated: false,
@@ -62,7 +90,27 @@ impl Search {
             .any(|input| input.focus_handle(cx).is_focused(window))
     }
 
-    fn settings(&self, cx: &gpui::App) -> Query {
+    pub fn id(&self) -> u64 {
+        self.query.entity_id().as_u64()
+    }
+
+    pub fn cancel(&mut self) {
+        self.task = None;
+        self.generation += 1;
+        self.searching = false;
+    }
+
+    pub fn result_summary(&self) -> String {
+        let count = self.matches.len();
+        format!(
+            "{count} {} in {} {}",
+            if count == 1 { "result" } else { "results" },
+            self.files,
+            if self.files == 1 { "file" } else { "files" }
+        )
+    }
+
+    pub fn settings(&self, cx: &gpui::App) -> Query {
         Query {
             term: self.query.read(cx).value().to_string(),
             include: self.include.read(cx).value().to_string(),
@@ -89,23 +137,38 @@ impl Workbench {
     }
 
     pub(super) fn run_search(&mut self, cx: &mut Context<Self>) {
-        let state = &mut self.search;
+        self.run_query(self.search.id(), cx);
+    }
+
+    // The query entity survives tab moves. Never route a late result by active
+    // editor, group or index, which may now belong to another query.
+    fn search_state(&mut self, id: u64) -> Option<&mut Search> {
+        if self.search.id() == id {
+            Some(&mut self.search)
+        } else {
+            Some(&mut self.search_editor_mut(id)?.search)
+        }
+    }
+
+    pub(super) fn run_query(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(state) = self.search_state(id) else {
+            return;
+        };
         let query = state.settings(cx);
-        state.task = None;
+        state.cancel();
         state.matches.clear();
         state.files = 0;
         state.error = None;
         state.truncated = false;
         state.applying = false;
         state.searching = !query.term.is_empty();
-        state.generation += 1;
         let generation = state.generation;
         cx.notify();
         if !state.searching {
             return;
         }
         let root = self.workspace.project.clone();
-        self.search.task = Some(cx.spawn(async move |this, cx| {
+        let task = cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(220))
                 .await;
@@ -114,7 +177,7 @@ impl Workbench {
             else {
                 return;
             };
-            // Dropping the task also asks an in-flight walk to stop at the next file.
+            // Dropping the task also asks an in-flight walk to stop.
             let guard = Arc::new(());
             let weak = Arc::downgrade(&guard);
             let result = cx
@@ -130,7 +193,9 @@ impl Workbench {
                 .await;
             drop(guard);
             let _ = this.update(cx, |this, cx| {
-                let state = &mut this.search;
+                let Some(state) = this.search_state(id) else {
+                    return;
+                };
                 if generation != state.generation {
                     return;
                 }
@@ -143,9 +208,15 @@ impl Workbench {
                     }
                     Err(error) => state.error = Some(error.to_string()),
                 }
+                if let Some(page) = this.search_editor_mut(id) {
+                    page.index_results();
+                }
                 cx.notify();
             });
-        }));
+        });
+        if let Some(state) = self.search_state(id) {
+            state.task = Some(task);
+        }
     }
 
     pub(super) fn replace_matches(
@@ -223,6 +294,9 @@ impl Workbench {
                     Ok(changes) => {
                         let count = changes.len();
                         if this.replace_edit(changes, window, cx) {
+                            if count > 0 {
+                                this.refresh_search_editors(cx);
+                            }
                             this.message(
                                 "info",
                                 match count {

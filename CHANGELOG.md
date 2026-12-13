@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.279.0
+
+Add independent Search Editor tabs with sidebar handoff, multi-root filters, keyboard and mouse navigation, cancellation, stale result checks and in-window reopening. Keep search results read-only.
+
 ## 0.278.0
 
 Review extension-provided MCP servers and inspect their capabilities independently of built-in Chat. Check policy and workspace trust, request separate consent for existing accounts, cancel stalled providers and verify process shutdown.

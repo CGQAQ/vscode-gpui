@@ -67,6 +67,10 @@ fn main() -> Result<()> {
                     };
                     let context = if id.starts_with("workbench.action.browser.") {
                         Some("IntegratedBrowser")
+                    } else if id == "search.action.openInEditor" {
+                        Some("SearchSidebar > Input")
+                    } else if id == "rerunSearchEditorSearch" {
+                        Some("SearchEditor")
                     } else if workbench::line_commands::is_command(id) {
                         // Match at the same depth as the editor's Enter binding.
                         Some("CodeTextEditor > Input")

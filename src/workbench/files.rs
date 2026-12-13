@@ -23,6 +23,10 @@ impl Workbench {
         }
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Tab::Search(page)) = self.tabs.get(self.active) {
+            window.focus(&page.focus_target(cx), cx);
+            return;
+        }
         if let Some(Tab::Browser(page)) = self.tabs.get(self.active) {
             window.focus(&page.browser.focus_handle(cx), cx);
             return;
@@ -221,7 +225,7 @@ impl Workbench {
 
     // Pending custom editor resolution has no text tab yet. Otherwise
     // return the exact tab opened, including unfocused split views.
-    fn open_file_as(
+    pub(super) fn open_file_as(
         &mut self,
         path: &Path,
         position: Option<Pos>,
@@ -856,7 +860,7 @@ impl Workbench {
     }
     pub(super) fn remove(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.sibling_view(ix).is_none() {
-            self.remember_closed(ix);
+            self.remember_closed(ix, cx);
         }
         let next = self.discard_tab(ix, window, cx);
         self.activate(next, false, window, cx)

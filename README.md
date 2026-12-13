@@ -305,6 +305,14 @@ When a compatible extension is installed, run **Search: Find with AI Text Provid
 
 Choose a match to open the file at the selected range. Choosing a suggested keyword asks for separate approval. The workbench limits results to 100 matches and 10 keywords. If a file changed after the search, run it again.
 
+## Open a Search Editor
+
+Choose **Search: New Search Editor** to start with the current single-line selection or **Search: Open Search Editor** to return to an existing search. From Search in the sidebar, run **Search: Open Results in Editor** or press Cmd+Enter on macOS or Alt+Enter on Windows. The new tab copies your query and filters without applying replacements. To compare searches, use **Search: Open New Search Editor to the Side**.
+
+Each tab can search all local workspace folders, including unsaved edits in open files. Change the query, match options or include and exclude patterns to search again. Press Cmd+Shift+R on macOS or Ctrl+Shift+R on Windows to rerun, or Escape to cancel. Use Up and Down to select matches. F4 and Shift+F4 wrap at the ends. Press Enter or double-click to open the source. Cmd+click or Ctrl+click opens it beside the results.
+
+Results are read-only. Reopen a closed search in the same window with **Reopen Closed Editor**. Queries are not restored on relaunch. Saved `.code-search` files and context lines remain unsupported.
+
 ## Search and replace across files
 
 Use **⇧⌘F** to find or **⇧⌘H** to replace. Toggle case sensitivity, whole words or regular expressions. The **…** menu shows include and exclude fields for comma-separated globs such as `**/*.{ts,tsx}, *.js`. Searches use open buffers, including unsaved changes. In regex mode, use `\n` for a line break and `$1` or `${name}` for captures.

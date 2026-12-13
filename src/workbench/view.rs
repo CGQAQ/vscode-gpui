@@ -12,6 +12,7 @@ pub(super) mod language_status;
 mod preferences;
 mod repl;
 mod search;
+mod search_results_editor;
 mod secondary;
 mod source_control;
 mod source_editor;
@@ -678,6 +679,14 @@ impl Workbench {
                             cx,
                         ))
                     })
+                    .when(self.sidebar == Sidebar::Search, |s| {
+                        s.child(tool(
+                            search_editor::HANDOFF,
+                            self.product_icons.get("go-to-file", icons::GO_TO_FILE),
+                            "Open Results in Editor",
+                            cx,
+                        ))
+                    })
                     .when(self.sidebar == Sidebar::Testing, |s| {
                         let s = s.when(self.testing.history_size > 0, |s| {
                             s.child(tool(
@@ -1110,6 +1119,12 @@ impl Workbench {
         match tab {
             Tab::Diff(..) => icon(
                 self.product_icons.get("diff", icons::DIFF),
+                16.,
+                colors.link,
+            )
+            .into_any_element(),
+            Tab::Search(_) => icon(
+                self.product_icons.get("search", icons::SEARCH),
                 16.,
                 colors.link,
             )
@@ -1813,6 +1828,7 @@ impl Workbench {
                             cx,
                         )),
                 ),
+            Tab::Search(page) => area.child(self.search_editor_view(page, width, cx)),
             Tab::Settings(page) => area.child(self.preferences_view(page, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Custom(editor) => {

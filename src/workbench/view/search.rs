@@ -1,6 +1,20 @@
 use super::*;
 use gpui::{HighlightStyle, StyledText, rgba};
 
+pub(super) fn snippet(hit: &workspace::search::Match, colors: theme::Palette) -> StyledText {
+    let mut code = StyledText::new(hit.text.clone());
+    if !hit.highlight.is_empty() {
+        code = code.with_highlights([(
+            hit.highlight.clone(),
+            HighlightStyle {
+                background_color: Some(rgba(colors.modified << 8 | 0x60).into()),
+                ..Default::default()
+            },
+        )]);
+    }
+    code
+}
+
 impl Workbench {
     pub(super) fn search_results(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
@@ -18,12 +32,7 @@ impl Workbench {
         } else if state.truncated {
             format!("First {count} results. Narrow the search to replace all.")
         } else {
-            format!(
-                "{count} {} in {} {}",
-                if count == 1 { "result" } else { "results" },
-                state.files,
-                if state.files == 1 { "file" } else { "files" }
-            )
+            state.result_summary()
         };
         let mut tools = row().mx(px(8.)).gap(px(2.)).text_size(px(12.));
         for (id, title, short, active) in [
@@ -140,6 +149,7 @@ impl Workbench {
                 );
         }
         col()
+            .key_context("SearchSidebar")
             .flex_1()
             .min_h_0()
             .child(controls)
@@ -164,18 +174,7 @@ impl Workbench {
                                 let relative = app.workspace.project.relative(&path);
                                 let start = hit.start;
                                 let end = hit.end;
-                                let mut code = StyledText::new(hit.text.clone());
-                                if !hit.highlight.is_empty() {
-                                    code = code.with_highlights([(
-                                        hit.highlight.clone(),
-                                        HighlightStyle {
-                                            background_color: Some(
-                                                rgba(colors.modified << 8 | 0x60).into(),
-                                            ),
-                                            ..Default::default()
-                                        },
-                                    )]);
-                                }
+                                let code = snippet(hit, colors);
                                 let mut head = row()
                                     .gap(px(4.))
                                     .child(app.file_icons.file(

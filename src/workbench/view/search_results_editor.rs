@@ -1,0 +1,238 @@
+use super::*;
+use crate::workbench::search_editor::{self as editor, Row};
+use gpui_kit::component::ActiveTheme;
+
+const LINE_HEIGHT: f32 = 24.;
+
+impl Workbench {
+    pub(super) fn search_editor_view(
+        &self,
+        page: &editor::Editor,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let state = &page.search;
+        let id = page.id();
+        let generation = state.generation;
+        let count = state.matches.len();
+        let mut tools = row().flex_shrink_0().gap(px(2.)).text_size(px(12.));
+        for (command, hint, text, active) in [
+            (editor::CASE, "Match Case", "Aa", state.case),
+            (editor::WORD, "Match Whole Word", "ab", state.word),
+            (editor::REGEX, "Use Regular Expression", ".*", state.regex),
+        ] {
+            tools = tools.child(
+                tool_button(command, hint, cx)
+                    .when(active, |s| {
+                        s.bg(rgb(colors.selected))
+                            .border_1()
+                            .border_color(rgb(colors.accent))
+                    })
+                    .child(
+                        div()
+                            .when(command == editor::WORD, |s| s.underline())
+                            .child(text),
+                    )
+                    .on_click(
+                        cx.listener(move |app, _, w, cx| app.search_editor_command(command, w, cx)),
+                    ),
+            );
+        }
+        let filtered = !state.include.read(cx).value().is_empty()
+            || !state.exclude.read(cx).value().is_empty();
+        tools = tools
+            .child(
+                tool(
+                    editor::FILTERS,
+                    icons::ELLIPSIS,
+                    "Toggle Search Details",
+                    cx,
+                )
+                .when(filtered || state.filters, |s| s.bg(rgb(colors.selected))),
+            )
+            .child(if state.searching {
+                tool(editor::CANCEL, icons::CLOSE, "Cancel Search (Esc)", cx)
+            } else {
+                tool(editor::RERUN, icons::REFRESH, "Search Again", cx)
+            });
+        let query = div()
+            .min_w_0()
+            .flex_1()
+            .child(Input::new(&state.query).cleanable(true));
+        let mut controls = col()
+            .flex_shrink_0()
+            .gap(px(5.))
+            .px(px(14.))
+            .pt(px(10.))
+            .pb(px(7.))
+            .border_b_1()
+            .border_color(rgb(colors.border));
+        if width < 400. {
+            controls = controls.child(row().child(query)).child(tools);
+        } else {
+            controls = controls.child(row().gap(px(5.)).child(query).child(tools));
+        }
+        if state.filters {
+            let include = div()
+                .min_w_0()
+                .flex_1()
+                .child(Input::new(&state.include).cleanable(true));
+            let exclude = div()
+                .min_w_0()
+                .flex_1()
+                .child(Input::new(&state.exclude).cleanable(true));
+            controls = if width < 460. {
+                controls
+                    .child(row().child(include))
+                    .child(row().child(exclude))
+            } else {
+                controls.child(row().gap(px(6.)).child(include).child(exclude))
+            };
+        }
+        let status = if state.searching {
+            "Searching…".to_owned()
+        } else if page.cancelled {
+            "Search cancelled".to_owned()
+        } else if let Some(error) = &state.error {
+            error.clone()
+        } else if state.query.read(cx).value().is_empty() {
+            "Type a query to search the workspace".to_owned()
+        } else if state.truncated {
+            format!("Showing the first {count} results")
+        } else {
+            state.result_summary()
+        };
+        controls = controls.child(
+            row()
+                .text_size(px(12.))
+                .text_color(rgb(colors.dim))
+                .child(div().min_w_0().flex_1().line_clamp(3).child(status))
+                .when(count != 0 && width >= 480., |s| {
+                    s.child("Double-click or press Enter to open")
+                }),
+        );
+        let section = col().flex_1().min_h_0().min_w_0().child(controls).child(
+            uniform_list(
+                ("search-editor-results", generation),
+                page.rows.len(),
+                cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                    let Some(Tab::Search(page)) = app
+                        .tabs
+                        .iter()
+                        .find(|tab| matches!(tab, Tab::Search(page) if page.id() == id))
+                    else {
+                        return Vec::new();
+                    };
+                    if page.search.generation != generation {
+                        return Vec::new();
+                    }
+                    range
+                        .filter_map(|i| app.search_editor_row(page, i, cx))
+                        .collect()
+                }),
+            )
+            .track_scroll(&page.scroll)
+            .flex_1()
+            .min_h_0(),
+        );
+        #[cfg(feature = "smoke")]
+        let section = section.on_children_prepainted(cx.processor(move |app, bounds, _, _| {
+            if let Some(page) = app.search_editor_mut(id) {
+                page.bounds = bounds;
+            }
+        }));
+        section
+            .id(("search-editor", id))
+            .key_context("SearchEditor")
+            .track_focus(&page.focus)
+    }
+
+    fn search_editor_row(
+        &self,
+        page: &editor::Editor,
+        i: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let colors = theme::palette(cx);
+        let id = page.id();
+        let generation = page.search.generation;
+        let line = row()
+            .w_full()
+            .h(px(LINE_HEIGHT))
+            .px(px(14.))
+            .gap(px(7.))
+            .overflow_hidden();
+        let element = match *page.rows.get(i)? {
+            Row::File { first, count } => {
+                let path = &page.search.matches[first].path;
+                let display = self
+                    .workspace
+                    .project
+                    .relative(path)
+                    .to_string_lossy()
+                    .into_owned();
+                line.bg(rgb(colors.line))
+                    .child(self.file_icons.file(path, document::language(path), cx))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(display),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(colors.dim))
+                            .child(count.to_string()),
+                    )
+            }
+            Row::Hit(index) => {
+                let hit = &page.search.matches[index];
+                let location = format!("{}:{}", hit.start.line + 1, hit.start.character + 1);
+                let tooltip = format!("{}:{location}", hit.path.display());
+                line.child(
+                    row()
+                        .id(("search-editor-hit", i))
+                        .size_full()
+                        .gap(px(10.))
+                        .cursor_pointer()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_color(rgb(colors.editor_text))
+                        .when(page.selected == Some(i), |s| s.bg(rgb(colors.selection)))
+                        .when(page.selected != Some(i), |s| {
+                            s.hover(|s| s.bg(rgb(colors.hover)))
+                        })
+                        .child(
+                            div()
+                                .min_w(px(64.))
+                                .text_right()
+                                .text_size(px(12.))
+                                .text_color(rgb(colors.line_number))
+                                .child(location),
+                        )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .truncate()
+                                .child(search::snippet(hit, colors)),
+                        )
+                        .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                        .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                            let action = if event.modifiers().secondary(cx) {
+                                editor::Select::Beside
+                            } else if event.click_count() > 1 {
+                                editor::Select::Open
+                            } else {
+                                editor::Select::Highlight
+                            };
+                            app.select_search_result(id, generation, i, action, w, cx);
+                        })),
+                )
+            }
+        };
+        Some(element)
+    }
+}

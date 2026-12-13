@@ -21,7 +21,7 @@ const MAX_EDIT_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_MATCHES: usize = 5_000;
 pub type Buffers = HashMap<PathBuf, (u64, SharedString)>;
 
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Query {
     pub term: String,
     pub regex: bool,
@@ -44,6 +44,13 @@ pub struct Match {
     digest: [u8; 32],
     version: Option<u64>,
     disk: Option<(Encoding, [u8; 32])>,
+}
+
+impl Match {
+    /// The source may have changed since the results were captured.
+    pub fn matches_text(&self, text: &str) -> bool {
+        self.digest == <[u8; 32]>::from(Sha256::digest(text.as_bytes()))
+    }
 }
 
 #[derive(Default, Debug)]
@@ -236,6 +243,9 @@ pub fn find_all(
             let mut pos = Pos::default();
             let mut previous = 0;
             for captures in regex.captures_iter(&text) {
+                if cancelled() {
+                    return Ok(result);
+                }
                 if result.hits.len() == MAX_MATCHES {
                     result.truncated = true;
                     return Ok(result);
@@ -331,8 +341,7 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
             (None, file.text.clone(), Some(file))
         };
         ensure!(
-            first.version.is_none_or(|v| version == Some(v))
-                && first.digest == <[u8; 32]>::from(Sha256::digest(source.as_bytes())),
+            first.version.is_none_or(|v| version == Some(v)) && first.matches_text(&source),
             "{} changed. Refresh Search before replacing.",
             path.display()
         );

@@ -57,6 +57,10 @@ enum Editor {
         mode: Option<String>,
     },
     Settings,
+    // Re-run the query against current buffers and roots. Search text and
+    // results are never persisted in session history.
+    #[serde(skip)]
+    Search(workspace::search::Query),
     // Provider-backed views must be opened by a live host, never restored
     // from persisted extension identifiers.
     #[serde(skip)]
@@ -92,6 +96,7 @@ impl Editor {
     fn same_as(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Settings, Self::Settings) => true,
+            (Self::Search(a), Self::Search(b)) => a == b,
             (Self::Extension { id, .. }, Self::Extension { id: other, .. }) => {
                 id.eq_ignore_ascii_case(other)
             }
@@ -190,7 +195,7 @@ impl History {
 }
 
 impl Workbench {
-    pub(super) fn remember_closed(&mut self, ix: usize) {
+    pub(super) fn remember_closed(&mut self, ix: usize, cx: &gpui::App) {
         let Some(slot) = Slot::capture(&self.groups, ix) else {
             return;
         };
@@ -204,6 +209,7 @@ impl Workbench {
                 }
             }
             Tab::Settings(_) => Editor::Settings,
+            Tab::Search(page) => Editor::Search(page.search.settings(cx)),
             Tab::Extension(page) => Editor::Extension {
                 id: page.listing.id.clone(),
                 name: page.listing.display_name.clone(),
@@ -278,6 +284,7 @@ impl Workbench {
                 }
                 self.set_selection(self.active, anchor, caret, cx);
             }
+            Editor::Search(query) => self.open_search_editor(query, false, w, cx),
             Editor::Settings => {
                 if self.tabs.iter().any(|tab| matches!(tab, Tab::Settings(_))) {
                     return false;
@@ -408,8 +415,16 @@ mod tests {
             },
             slot(),
         );
+        history.push(
+            Editor::Search(workspace::search::Query {
+                term: "private-query".to_owned(),
+                ..Default::default()
+            }),
+            slot(),
+        );
         let raw = serde_json::to_string(&history.snapshot()).unwrap();
         assert!(!raw.contains("provider"));
+        assert!(!raw.contains("private-query"));
         let mut restored: History = serde_json::from_str(&raw).unwrap();
         assert!(restored.pop_batch().unwrap()[0].editor == text("a"));
         assert!(restored.pop_batch().is_none());

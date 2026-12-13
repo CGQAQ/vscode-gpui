@@ -300,6 +300,7 @@ impl Workbench {
         self.watch_project_settings(cx);
         self.refresh_recommendations(cx);
         self.run_search(cx);
+        self.refresh_search_editors(cx);
         self.refresh_git(cx);
         self.refresh_git_gutters(cx);
         self.sync_blame(true, cx);

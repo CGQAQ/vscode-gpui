@@ -61,6 +61,7 @@ mod review;
 mod saving;
 mod scm_gutter;
 mod search;
+mod search_editor;
 mod secondary;
 mod selection_input;
 mod services;
@@ -434,6 +435,53 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
     ("search", "Search: Find in Files", "cmd-shift-f"),
     ("search.replace", "Search: Replace in Files", "cmd-shift-h"),
+    (search_editor::NEW, "Search: New Search Editor", ""),
+    (search_editor::OPEN, "Search: Open Search Editor", ""),
+    (
+        search_editor::SIDE,
+        "Search: Open New Search Editor to the Side",
+        "",
+    ),
+    (
+        search_editor::HANDOFF,
+        "Search: Open Results in Editor",
+        if cfg!(target_os = "macos") {
+            "cmd-enter"
+        } else {
+            "alt-enter"
+        },
+    ),
+    (
+        search_editor::RERUN,
+        "Search Editor: Search Again",
+        "cmd-shift-r",
+    ),
+    (
+        search_editor::FOCUS,
+        "Search Editor: Focus Search Editor Input",
+        "",
+    ),
+    (
+        search_editor::INCLUDE,
+        "Search Editor: Focus Files to Include",
+        "",
+    ),
+    (
+        search_editor::EXCLUDE,
+        "Search Editor: Focus Files to Exclude",
+        "",
+    ),
+    (search_editor::CASE, "Search Editor: Toggle Match Case", ""),
+    (
+        search_editor::WORD,
+        "Search Editor: Toggle Match Whole Word",
+        "",
+    ),
+    (
+        search_editor::REGEX,
+        "Search Editor: Toggle Use Regular Expression",
+        "",
+    ),
     ("scm", "View: Show Source Control", "ctrl-shift-g"),
     (
         "scm.openChanges",
@@ -1315,6 +1363,7 @@ struct WebPane {
 }
 enum Tab {
     Browser(Box<browsers::Page>),
+    Search(Box<search_editor::Editor>),
     Doc(Box<Document>),
     Linked(Box<linked::View>),
     Virtual(Box<virtual_editor::ProviderTab>),
@@ -1341,6 +1390,7 @@ impl Tab {
             | Self::Linked(_)
             | Self::Virtual(_)
             | Self::Browser(_)
+            | Self::Search(_)
             | Self::Web(_)
             | Self::Notebook(_)
             | Self::Extension(_)
@@ -1355,6 +1405,7 @@ impl Tab {
             Self::Virtual(doc) => &doc.title,
             Self::Extension(page) => &page.title,
             Self::Settings(_) => "Settings",
+            Self::Search(page) => &page.title,
             Self::Web(view) => &view.title,
             Self::Browser(page) => &page.title,
             Self::Notebook(book) => &book.title,
@@ -1943,6 +1994,7 @@ impl Workbench {
                 }
             }
             "search" => self.show_side(Sidebar::Search, window, cx),
+            id if search_editor::handles(id) => self.search_editor_command(id, window, cx),
             "search.replace" => {
                 self.search.replacing = true;
                 self.run_search(cx);
