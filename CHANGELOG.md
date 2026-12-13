@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.184.0
+
+Enable embedded CSS, JavaScript and TypeScript in HTML. Map completions, diagnostics, hover, navigation, rename, signatures and CSS color tools back to the source page.
+
 ## 0.183.0
 
 Run independent debugging sessions and compounds together, switch the active session and stop a group. Support parent-managed lifecycles and reviewed adapter requests to start child sessions.

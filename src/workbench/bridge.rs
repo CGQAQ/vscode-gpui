@@ -90,7 +90,8 @@ impl Workbench {
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE"),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE"),
-            html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE"),
+            html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
+                || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE"),
         }
     }
 

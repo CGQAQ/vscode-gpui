@@ -1,13 +1,19 @@
 const v = require('vscode');
 const { join } = require('node:path');
 const registerLanguage = require('../language.cjs');
+const stylesheetSettings = require('../css/settings.cjs');
 
 const config = doc => v.workspace.getConfiguration('html', doc);
 function snapshot(doc) {
   const cfg = config(doc);
   const value = cfg.get('completion.attributeDefaultValue');
   const attributeDefaultValue = ['empty', 'singlequotes'].includes(value) ? value : 'doublequotes';
+  const builtins = v.workspace.getConfiguration('codeGPUI', doc);
+  const scripts = builtins.get('typescript.enabled', true) !== false;
+  const css = builtins.get('css.enabled', true) !== false && stylesheetSettings(v.workspace.getConfiguration('css', doc));
+  if (css) css.validate = css.validate && cfg.get('validate.styles', true);
   return { settings: {
+    css, scripts, validateScripts: scripts && cfg.get('validate.scripts', true),
     root: v.workspace.getWorkspaceFolder(doc.uri)?.uri.toString(),
     completion: {
       attributeDefaultValue,
@@ -45,9 +51,10 @@ function format(doc) {
 }
 
 exports.activate = context => {
-  const { selector, query, range, position, edit } = registerLanguage(v, context, {
-    languages: ['html'], triggers: ['<', '=', ' ', '/', '"', "'", ':'],
-    workerPath: join(__dirname, 'service.mjs'), snapshot, format, colors: false,
+  const { selector, query, range, position } = registerLanguage(v, context, {
+    languages: ['html'], triggers: ['<', '=', ' ', '/', '"', "'", ':', '.', '-'],
+    workerPath: join(__dirname, 'service.mjs'), snapshot, format,
+    localFeatures: true, validate: () => true, validationSettings: ['html', 'css', 'codeGPUI'],
   });
   context.subscriptions.push(
     // A pure query. The workbench rechecks the version and caret before
@@ -64,37 +71,21 @@ exports.activate = context => {
         if (items?.length) return new v.LinkedEditingRanges(items.map(range));
       },
     }),
-    v.languages.registerDocumentHighlightProvider(selector, {
-      async provideDocumentHighlights(doc, pos, token) {
-        const items = await query(doc, 'highlights', { position: position(pos) }, token);
-        return items?.map(item => new v.DocumentHighlight(range(item.range), item.kind - 1));
-      },
-    }),
-    v.languages.registerReferenceProvider(selector, {
-      async provideReferences(doc, pos, { includeDeclaration }, token) {
-        const items = await query(doc, 'highlights', { position: position(pos) }, token);
-        return items?.slice(includeDeclaration ? 0 : 1).map(item => new v.Location(doc.uri, range(item.range)));
-      },
-    }),
-    v.languages.registerDefinitionProvider(selector, {
-      async provideDefinition(doc, pos, token) {
-        const target = await query(doc, 'definition', { position: position(pos) }, token);
-        if (target) return new v.Location(doc.uri, range(target));
-      },
-    }),
-    v.languages.registerRenameProvider(selector, {
-      async prepareRename(doc, pos, token) {
-        const items = await query(doc, 'highlights', { position: position(pos) }, token);
-        return items?.map(item => range(item.range)).find(r => r.contains(pos));
-      },
-      async provideRenameEdits(doc, pos, newName, token) {
-        const edits = await query(doc, 'rename', { position: position(pos), newName }, token);
-        if (!edits?.length) return;
-        const result = new v.WorkspaceEdit();
-        result.set(doc.uri, edits.map(edit));
+    v.languages.registerSignatureHelpProvider(selector, {
+      async provideSignatureHelp(doc, pos, token) {
+        const data = await query(doc, 'signature', { position: position(pos) }, token);
+        if (!data) return;
+        const result = new v.SignatureHelp();
+        result.activeSignature = data.activeSignature;
+        result.activeParameter = data.activeParameter;
+        result.signatures = data.signatures.map(item => {
+          const sig = new v.SignatureInformation(item.label, item.documentation);
+          sig.parameters = item.parameters.map(p => new v.ParameterInformation(p.label, p.documentation));
+          return sig;
+        });
         return result;
       },
-    }),
+    }, '(', ','),
     v.languages.registerDocumentLinkProvider(selector, {
       async provideDocumentLinks(doc, token) {
         const items = await query(doc, 'links', {}, token);

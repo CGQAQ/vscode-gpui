@@ -232,7 +232,9 @@ Open a saved `.html` or `.htm` file in a trusted workspace. Type `<arti`, press 
 
 Use **Go to Definition** on a tag to find its partner or on a local `#id` link to reach the target. Run **Start Linked Editing** on a tag name to type in both places, then press **Tab** to finish. **Rename Symbol** also updates both tags. Hover for HTML documentation, use **Go to Symbol in Editor** to navigate the page and run **Format Document** or **Format Selection** to indent markup.
 
-The service analyzes the current document without fetching links or running scripts. Embedded JavaScript and CSS language features are outside its scope. Set `"codeGPUI.html.enabled": false` and reopen the folder to disable it.
+Inside a `<style>` block or a `style` attribute, complete CSS properties and values, inspect colors or use **Quick Fix** on a misspelled property. **Rename Symbol** can update a CSS custom property in a stylesheet and its uses in inline styles. Inside `<script>` blocks and event handlers such as `onclick`, type `document.` for DOM completions. JavaScript also supports signature help, hover and navigation between calls and local declarations. **Go to Symbol in Editor** lists selectors and functions under their tags.
+
+The editor analyzes the current buffer without fetching imports, loading external scripts or running page code. Module scripts keep their own scope. Formatting the HTML preserves embedded script and style bodies. To keep suggestions while hiding diagnostics, set `"html.validate.styles": false` or `"html.validate.scripts": false`. Disabling `codeGPUI.css.enabled` or `codeGPUI.typescript.enabled` also disables the corresponding embedded features. Set `"codeGPUI.html.enabled": false` and reopen the folder to disable the full HTML service.
 
 ## Drop files into an editor
 

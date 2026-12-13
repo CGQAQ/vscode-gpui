@@ -96,7 +96,7 @@ function validate(v, context, options, request, range) {
       dependencies.set(doc, response?.dependencies ?? new Set());
       diagnostics.set(doc.uri, (response?.result ?? []).map(item => {
         const d = new v.Diagnostic(range(item.range), item.message, (item.severity ?? 1) - 1);
-        d.source = doc.languageId;
+        d.source = item.embeddedLanguage ?? doc.languageId;
         d.code = item.code;
         return d;
       }));
@@ -118,7 +118,9 @@ function validate(v, context, options, request, range) {
     v.workspace.onDidOpenTextDocument(update),
     v.workspace.onDidChangeTextDocument(event => update(event.document)),
     v.workspace.onDidChangeConfiguration(event => {
-      if (languages.some(id => event.affectsConfiguration(id))) v.workspace.textDocuments.forEach(schedule);
+      if ((options.validationSettings ?? languages).some(id => event.affectsConfiguration(id))) {
+        v.workspace.textDocuments.forEach(schedule);
+      }
     }),
     v.workspace.onDidCloseTextDocument(doc => {
       clearTimeout(timers.get(doc));
@@ -129,6 +131,57 @@ function validate(v, context, options, request, range) {
     { dispose() { for (const timer of timers.values()) clearTimeout(timer); timers.clear(); } },
   );
   v.workspace.textDocuments.forEach(schedule);
+}
+
+// CSS and HTML expose locations and workspace edits confined to the
+// current document. Both workers return ranges in the original buffer.
+function localFeatures(v, context, { selector, query, range, edit }) {
+  function changes(doc, edits) {
+    if (!edits?.length) return;
+    const result = new v.WorkspaceEdit();
+    result.set(doc.uri, edits.map(edit));
+    return result;
+  }
+  context.subscriptions.push(
+    v.languages.registerDefinitionProvider(selector, {
+      async provideDefinition(doc, pos, token) {
+        const result = await query(doc, 'definition', { position: position(pos) }, token);
+        if (result) return new v.Location(doc.uri, range(result));
+      },
+    }),
+    v.languages.registerReferenceProvider(selector, {
+      async provideReferences(doc, pos, { includeDeclaration }, token) {
+        const items = await query(doc, 'references', { position: position(pos), includeDeclaration }, token);
+        return items?.map(item => new v.Location(doc.uri, range(item.range)));
+      },
+    }),
+    v.languages.registerDocumentHighlightProvider(selector, {
+      async provideDocumentHighlights(doc, pos, token) {
+        const items = await query(doc, 'highlights', { position: position(pos) }, token);
+        return items?.map(item => new v.DocumentHighlight(range(item.range), item.kind - 1));
+      },
+    }),
+    v.languages.registerRenameProvider(selector, {
+      async prepareRename(doc, pos, token) {
+        const result = await query(doc, 'prepareRename', { position: position(pos) }, token);
+        if (result) return range(result);
+      },
+      async provideRenameEdits(doc, pos, newName, token) {
+        return changes(doc, await query(doc, 'rename', { position: position(pos), newName }, token));
+      },
+    }),
+    v.languages.registerCodeActionsProvider(selector, {
+      async provideCodeActions(doc, selection, context, token) {
+        if (context.only && !context.only.contains(v.CodeActionKind.QuickFix)) return;
+        const actions = await query(doc, 'actions', { range: span(selection) }, token);
+        return actions?.map(({ title, edits }) => {
+          const action = new v.CodeAction(title, v.CodeActionKind.QuickFix);
+          action.edit = changes(doc, edits);
+          return action;
+        });
+      },
+    }, { providedCodeActionKinds: [v.CodeActionKind.QuickFix] }),
+  );
 }
 
 module.exports = function registerLanguage(v, context, options) {
@@ -227,5 +280,7 @@ module.exports = function registerLanguage(v, context, options) {
       },
     }),
   );
-  return { selector, query, range, position, span, edit };
+  const adapter = { selector, query, range, position, edit };
+  if (options.localFeatures) localFeatures(v, context, adapter);
+  return adapter;
 };

@@ -211,7 +211,8 @@ pub(crate) fn run(cx: &mut App) {
     let builtin = std::env::var_os("CODE_GPUI_TYPESCRIPT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_JSON_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_CSS_PROBE").is_some()
-        || std::env::var_os("CODE_GPUI_HTML_PROBE").is_some();
+        || std::env::var_os("CODE_GPUI_HTML_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_HTML_EMBEDDED_PROBE").is_some();
     if !builtin {
         let vsix = project.path().join("inspector.vsix");
         sample_archive(&vsix);
@@ -5515,6 +5516,67 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_HTML_EMBEDDED_PROBE").is_some() {
+        let path = root.join("embedded.html");
+        let style = "<style>.card { colr: #ff6633; display: gri; }</style>";
+        let script = "<script>const api = { enabled: true }; api.ena; const broken = ;</script>";
+        let source = format!("{style}\n{script}");
+        fs::write(&path, &source).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.host.is_none());
+                let caret = Pos {
+                    line: 0,
+                    character: style.find("gri;").unwrap() + 3,
+                };
+                assert!(app.open_file(&path, Some(caret), w, cx));
+                assert!(app.host.is_some());
+            })
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| ["css", "javascript"].iter().enumerate().all(
+                |(line, language)| app.problems.iter().any(|problem| problem.path == path
+                    && problem.line == line
+                    && problem.source.as_deref() == Some(*language))
+            )
+        );
+        key(cx, "ctrl-space");
+        wait_for!(|app: &Workbench, _: &App| app
+            .completion
+            .menu()
+            .is_some_and(|m| m.items.first().is_some_and(|item| item.label == "grid")));
+        draw(cx, "html-style-value");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text.contains("display: grid;")));
+        view.downgrade()
+            .update_in(cx, |app, _, cx| {
+                let caret = Pos {
+                    line: 1,
+                    character: script.find("ena;").unwrap() + 3,
+                };
+                app.set_selection(app.active, caret, caret, cx);
+            })
+            .unwrap();
+        key(cx, "ctrl-space");
+        wait_for!(|app: &Workbench, _: &App| app
+            .completion
+            .menu()
+            .is_some_and(|m| m.items.first().is_some_and(|item| item.label == "enabled")));
+        draw(cx, "html-script-member");
+        key(cx, "enter");
+        let expected = source.replace("gri;", "grid;").replace("ena;", "enabled;");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text == expected));
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        eprintln!(
+            "Verified HTML diagnostics and independent CSS and JavaScript completions in one unsaved buffer."
+        );
+        return;
+    }
+
     if std::env::var_os("CODE_GPUI_HTML_PROBE").is_some() {
         let path = root.join("page.html");
         let source = "<arti";

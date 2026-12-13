@@ -60,6 +60,8 @@ for language in json css html; do
     mkdir -p "$host/builtin/$language"
     cp host/builtin/"$language"/{extension.cjs,service.mjs,package.json} "$host/builtin/$language/"
 done
+cp host/builtin/css/{settings.cjs,worker.mjs} "$host/builtin/css/"
+cp host/builtin/html/{embedded,javascript,regions}.mjs "$host/builtin/html/"
 cp host/builtin/typescript/{extension.cjs,package.json} "$host/builtin/typescript/"
 cp host/package.json host/package-lock.json "$host/"
 (
@@ -84,7 +86,7 @@ codesign --force --sign - --timestamp=none "$macos/node"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 "$macos/node" --check "$host/dist/host.mjs"
-for source in "$host"/builtin/{language.cjs,worker.mjs,*/extension.cjs,*/service.mjs}; do
+for source in "$host"/builtin/{language.cjs,worker.mjs,*/*.cjs,*/*.mjs}; do
     "$macos/node" --check "$source"
 done
 

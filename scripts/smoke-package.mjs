@@ -225,3 +225,5 @@ await checkBuiltIn('typescript', 'example.ts', 'const api = { enabled: true }; a
 await checkBuiltIn('json', 'config.json', '{"$schema":"./local.json", "en', 'enabled');
 await checkBuiltIn('css', 'style.css', '.card { display: gri', 'grid');
 await checkBuiltIn('html', 'page.html', '<arti', 'article');
+await checkBuiltIn('html', 'style.html', '<style>.card { display: gri', 'grid');
+await checkBuiltIn('html', 'script.html', '<script>document.', 'getElementById', '.');

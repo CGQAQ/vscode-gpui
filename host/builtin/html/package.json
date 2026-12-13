@@ -12,6 +12,8 @@
     "configuration": {
       "scope": "resource",
       "properties": {
+        "html.validate.styles": {"type": "boolean", "default": true},
+        "html.validate.scripts": {"type": "boolean", "default": true},
         "html.autoClosingTags": {"type": "boolean", "default": true},
         "html.autoCreateQuotes": {"type": "boolean", "default": true},
         "html.completion.attributeDefaultValue": {"type": "string", "enum": ["doublequotes", "singlequotes", "empty"], "default": "doublequotes"},
