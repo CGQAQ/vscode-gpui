@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.176.0
+
+Render inline values for the selected paused debug frame. Support extension text, variable lookups, expression evaluation, refresh events and the debug.inlineValues preference.
+
 ## 0.175.0
 
 Bundle JSON and JSONC language features with diagnostics, completions, hovers, document symbols, formatting, folding and color previews. Resolve local and inline schemas offline.

@@ -22,6 +22,8 @@ cargo run --locked -- examples/counter-debug examples/counter-debug/demo.counter
 
 ## Inspect the counter
 
+When the debugger pauses on `add 2`, look for `count = 0` at the end of the line. Press **F10** and `count = 2` appears beside `add 5`. The extension supplies a variable lookup for each paused instruction. These labels leave the file unchanged. Set `debug.inlineValues` to `off` to hide them.
+
 While paused in `demo.counter`, hover over `add`, `sub` or `print`. You can also place the caret on the instruction and run **Debug: Show Hover**. The extension maps each instruction to the expression `count`. Step with **F10** and hover again to see the new value.
 
 ## Step backward

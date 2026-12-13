@@ -70,8 +70,16 @@ function createDebugAdapterDescriptor({ configuration }) {
           }
           return reply({ stackFrames, totalFrames });
         }
-        case 'scopes': return reply({ scopes: [{ name: 'Locals', variablesReference: 31 }] });
-        case 'variables': return reply({ variables: [{ name: 'owner', value: threads.get(selected), variablesReference: 0 }] });
+        case 'scopes': return reply({ scopes: configuration.inlineScopes ? [
+          { name: 'Outer', variablesReference: 31, line: 1, column: 1, endLine: 10, endColumn: 1 },
+          { name: 'Expensive', variablesReference: 32, expensive: true, line: 1, column: 1, endLine: 2, endColumn: 1 },
+          { name: 'Inner', variablesReference: 33, line: 1, column: 1, endLine: 4, endColumn: 1 },
+          { name: 'Unrelated', variablesReference: 34, line: 5, column: 1, endLine: 10, endColumn: 1 },
+        ] : [{ name: 'Locals', variablesReference: 31 }] });
+        case 'variables':
+          if (configuration.inlineScopes) controls.push({ command, ...args });
+          return reply({ variables: [{ name: 'owner', variablesReference: 0,
+            value: args.variablesReference === 33 ? 'Inner' : threads.get(selected) }] });
         case 'completions': {
           controls.push({ command, ...args, seq: request.seq });
           if (args.text === 'wait') {
@@ -83,13 +91,14 @@ function createDebugAdapterDescriptor({ configuration }) {
         case 'cancel':
           controls.push({ command, ...args });
           reply();
+          if (configuration.inline) return output('Evaluation cancelled');
           return output(pendingHover ? 'Hover cancelled' : 'Completion cancelled');
         case 'evaluate':
-          if (args.context === 'hover') {
+          if (args.context === 'hover' || (configuration.inline && args.context === 'watch')) {
             controls.push({ command, ...args, seq: request.seq });
             if (args.expression === 'wait') {
               pendingHover = () => reply({ result: 'stale' });
-              return output('Hover pending');
+              return output(args.context === 'hover' ? 'Hover pending' : 'Evaluation pending');
             }
             if (args.expression === 'missing') return send({
               type: 'response', request_seq: request.seq, command, success: false, message: 'Unknown symbol',

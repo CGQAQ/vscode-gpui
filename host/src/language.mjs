@@ -45,7 +45,9 @@ export function createLanguage({
   }
   // Some providers implement a family of commands that share registration.
   const hierarchies = createHierarchies({ ext, docs, activate, providers, active, open, send });
-  const editorProviders = createEditorProviders({ ext, docs, activate, providers, active, configuration, edit, request, send });
+  const editorProviders = createEditorProviders({
+    ext, docs, activate, providers, active, configuration, edit, request, send, inlayHints: background.inlayHints,
+  });
   const families = { formatting, hierarchies, editorProviders, ...background };
   for (const [name, provider] of Object.entries(families)) {
     for (const id of provider.api ?? []) api.set(id, name);

@@ -61,7 +61,7 @@ test('stdio debug adapter, launch.json, source breakpoints, stack, variables and
   await h.stop();
 });
 
-test('the Counter expression provider maps instructions to current count on each step', async t => {
+test('Counter hovers and native inline labels show the current count on each step', async t => {
   const { h, path, action, until } = await setup(t);
   h.send({ type: 'document', path, text: 'add 2\nadd 5\nprint\nsub 3\nprint\n', version: 1, active: true,
     dirty: false, languageId: 'counter', activePosition: { line: 0, character: 0 } });
@@ -76,6 +76,11 @@ test('the Counter expression provider maps instructions to current count on each
     assert.equal(result.debugContext, context);
     assert.equal(result.range.end.character, 3);
     assert.ok(result.markdown.includes('count = ' + expected));
+    while (!(await h.next('refreshInlayHints')).enabled) { /* wait for this stop */ }
+    h.send({ type: 'inlayHints', session: line + 1, path, version: 1,
+      start: { line: 0, character: 0 }, end: { line: 5, character: 0 }, debugContext: context });
+    assert.deepEqual((await h.next('inlayHints')).items,
+      [{ label: 'count = ' + expected, paddingLeft: true, position: { line, character: 5 } }]);
   }
   await h.stop();
 });

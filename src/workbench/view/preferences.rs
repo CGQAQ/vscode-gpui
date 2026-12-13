@@ -94,6 +94,12 @@ const SETTINGS: &[Setting] = &[
         values: &["on", "off"],
     },
     Setting {
+        key: "debug.inlineValues",
+        title: "Debug · Inline Values",
+        help: "Show values beside source lines while paused. Auto uses language providers. On also matches local variable names.",
+        values: &["auto", "on", "off"],
+    },
+    Setting {
         key: "scm.diffDecorations",
         title: "Source Control · Diff Decorations",
         help: "Show line changes in the editor gutter, the overview ruler, or both.",

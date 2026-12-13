@@ -5,6 +5,13 @@ exports.activate = context => {
   const status = window.createStatusBarItem();
   context.subscriptions.push(
     status,
+    vscode.languages.registerInlineValuesProvider({ scheme: 'file', pattern: '**/*.counter' }, {
+      provideInlineValues(document, range, frame) {
+        const line = frame.stoppedLocation.start.line;
+        if (line >= document.lineCount || line < range.start.line || line > range.end.line) return [];
+        return [new vscode.InlineValueVariableLookup(document.lineAt(line).range, 'count', true)];
+      },
+    }),
     vscode.languages.registerEvaluatableExpressionProvider({ scheme: 'file', pattern: '**/*.counter' }, {
       provideEvaluatableExpression(document, position) {
         const range = document.getWordRangeAtPosition(position);

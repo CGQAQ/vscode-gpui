@@ -49,6 +49,7 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
   const events = new Map();
   const queries = editorQueries(docs, send);
   const { fresh, cancel, invalidate, dismiss } = queries;
+  let frame, inlineProvider;
 
   function enabled(language) {
     const { defaults, userLocal, workspace } = configuration;
@@ -56,9 +57,13 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
     return value !== false && value !== 'off' && value !== 'offUnlessPressed';
   }
 
+  function notify() {
+    send({ type: 'refreshInlayHints', enabled: registry.size > 0 || !!frame });
+  }
+
   function refresh() {
     cancel();
-    send({ type: 'refreshInlayHints', enabled: registry.size > 0 });
+    notify();
   }
 
   async function query(doc, range, token, positions) {
@@ -103,25 +108,47 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
     }
   }
 
-  function request({ session, path, version, start, end }) {
+  function request({ session, path, version, start, end, debugContext }) {
     const reply = { type: 'inlayHints', session, path, version, items: [] };
     return queries.request(reply, async (doc, token) => {
-      if (!enabled(doc.languageId) || !start || !end || start.line > end.line ||
+      if (!start || !end || start.line > end.line ||
           (start.line === end.line && start.character > end.character)) return;
       const positions = new EditPositions(doc.text);
       const range = new Range(start.line + 1, start.character + 1, end.line + 1, end.character + 1);
-      const hints = await query(doc, range, token, positions);
-      if (!token.isCancellationRequested) return { items: nativeItems(hints, positions) };
+      const paused = frame?.path === path && frame.context === debugContext;
+      // Debug values share the editor's inline layout, but use a separate
+      // setting and never appear in executeInlayHintProvider results.
+      const [hints, inline] = await Promise.all([
+        enabled(doc.languageId) ? query(doc, range, token, positions) : [],
+        paused ? inlineProvider(doc, range, positions, frame, token) : [],
+      ]);
+      if (!token.isCancellationRequested) {
+        const items = nativeItems(hints, positions);
+        if (inline.length) {
+          const values = nativeItems(inline, positions);
+          if (items.length + values.length > maxHints) items.length = maxHints - values.length;
+          items.push(...values);
+          items.sort((a, b) => a.position.line - b.position.line || a.position.character - b.position.character);
+        }
+        return { items };
+      }
     });
   }
 
   return {
+    setInlineProvider(provider) { inlineProvider = provider; },
+    setInlineFrame(next) {
+      if (!frame && !next) return;
+      frame = next;
+      refresh();
+    },
+    refreshInlineValues() { if (frame) refresh(); },
     services: {
       $registerInlayHintsProvider(handle, selector, _supportsResolve, eventHandle) {
         registry.set(handle, selector);
         if (eventHandle != null) events.set(eventHandle, handle);
         // Registration can itself be the result of activating a pending query.
-        send({ type: 'refreshInlayHints', enabled: registry.size > 0 });
+        notify();
       },
       $emitInlayHintsEvent(eventHandle) {
         if (events.has(eventHandle)) refresh();

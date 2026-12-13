@@ -99,7 +99,7 @@ The loader looks up localized labels in `package.nls.json`. It reads font source
 
 ### Hierarchies and editor providers
 
-The host implements `vscode.prepareCallHierarchy`, `vscode.provideIncomingCalls`, `vscode.provideOutgoingCalls`, `vscode.prepareTypeHierarchy`, `vscode.provideSupertypes` and `vscode.provideSubtypes`. The native hierarchy sidebar keeps provider items in the host, supports changing direction and navigating back, and drops stale results when the view closes. Commands also expose folding ranges, inline values and format-on-type edits. GPUI uses folding ranges for the active and visible editors, invalidates stale requests on document changes and reveals folded lines during navigation. Inline values are provider queries only. The linked editing command uses matching non-overlapping ranges with identical text.
+The host implements `vscode.prepareCallHierarchy`, `vscode.provideIncomingCalls`, `vscode.provideOutgoingCalls`, `vscode.prepareTypeHierarchy`, `vscode.provideSupertypes` and `vscode.provideSubtypes`. The native hierarchy sidebar keeps provider items in the host, supports changing direction and navigating back, and drops stale results when the view closes. Commands also expose folding ranges, inline values and format-on-type edits. GPUI uses folding ranges for the active and visible editors, invalidates stale requests on document changes and reveals folded lines during navigation. The debugger also uses [inline values](#debug-inline-values) to annotate the selected frame. The linked editing command uses matching non-overlapping ranges with identical text.
 
 ### Saving text files
 
@@ -150,6 +150,14 @@ Extensions can invoke `workbench.debug.action.focusRepl`, `workbench.debug.actio
 In the selected paused frame’s local file, pointer hovers and `editor.debug.action.showDebugHover` query matching `languages.registerEvaluatableExpressionProvider` contributions. The first valid single-line range in selector order supplies the expression or the source text in that range. With no matching provider, the host looks for a simple identifier. When a provider declines, ordinary hover documentation remains available.
 
 With `supportsEvaluateForHovers`, the adapter receives `evaluate` with `context: "hover"`, the frame ID, source, line and column. Other adapters use an exact match in the first loaded local scope. A hover shows a text preview of up to 4,096 UTF-16 units. New lookups, edits, changes of frame or capability, and resuming cancel pending work. Adapters with `supportsCancelRequest` receive `cancel`.
+
+### Debug inline values
+
+The selected paused frame’s local file displays labels at line ends. With `debug.inlineValues` set to `auto` (the default), matching `languages.registerInlineValuesProvider` extensions receive the document, requested range, frame ID, stopped location and cancellation token. `InlineValueText` supplies literal text. `InlineValueVariableLookup` resolves names in non-expensive scopes, preferring narrower containing scopes. `InlineValueEvaluatableExpression` uses DAP `evaluate` in the selected frame with `context: "watch"`. An omitted name or expression uses the provider’s single-line source range.
+
+With `on`, files without a matching provider get whole-name matching through the stopped line, using the first 100 variables per scope and skipping lines longer than 500 UTF-16 units. This fallback never evaluates source text. `off` hides all debug values independently of `editor.inlayHints.enabled`. The bridge also accepts legacy booleans. Ordinary inlay hint commands and `_executeInlineValueProvider` retain their separate results.
+
+Each request combines up to 1,000 provider items, consults up to 16 scopes and evaluates up to 64 distinct expressions with four concurrent requests. A three-second deadline limits debugger work. Provider changes, settings changes, edits, replacement requests and debug transitions invalidate old results and cancel outstanding work, including DAP requests on adapters with cancellation support.
 
 ### Debug threads
 
@@ -237,7 +245,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `semanticTokens`, `dismissSemanticTokens` | Query `session, path, version, start, end` for a saved file or cancel by session |
 | `codeLenses`, `dismissCodeLenses`, `runCodeLens` | Query `session, path, version` for each visible editor. Dismiss by session or run the selected `session, index`. |
 | `inlineCompletions`, `shownInlineCompletion`, `dismissInlineCompletions`, `acceptInlineCompletion` | Query `session, path, version, position, automatic`. Show or choose by `session, index`, optionally accept `partial` (`word` or `line`), and cancel by `session, rejected`. |
-| `inlayHints`, `dismissInlayHints` | Request `session, path, version, start, end` for a visible document, cancel by session |
+| `inlayHints`, `dismissInlayHints` | Request `session, path, version, start, end, debugContext?` for a visible document, including the current pause context for inline values. Cancel by session |
 | `selectionRanges`, `dismissSelectionRanges` | Request `session, path, version, position` at the caret, cancel by session |
 | `documentSymbols`, `dismissDocumentSymbols` | Request `session, path, version` for a saved document or cancel by `session` |
 | `signature` | `session, path, version, position, automatic, triggerCharacter?, previous?, activeSignature?` requests hints at a UTF-16 position. The previous visible session identifies retriggers |

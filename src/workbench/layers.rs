@@ -10,6 +10,7 @@ use std::{collections::HashMap, ops::Range, rc::Rc};
 struct Request<T> {
     session: u64,
     version: u64,
+    debug_context: Option<String>,
     tx: async_channel::Sender<T>,
 }
 
@@ -22,6 +23,8 @@ pub(super) struct Queries<T> {
 }
 
 pub(super) struct Layers {
+    #[cfg(feature = "smoke")]
+    pub(super) shown_inlays: HashMap<EntityId, Vec<InlayHint>>,
     pub(super) inlays: Queries<Vec<InlayHint>>,
     pub(super) colors: Queries<Vec<ColorInformation>>,
     pub(super) tokens: Queries<(Vec<String>, Vec<u32>)>,
@@ -30,6 +33,8 @@ pub(super) struct Layers {
 impl Default for Layers {
     fn default() -> Self {
         Self {
+            #[cfg(feature = "smoke")]
+            shown_inlays: HashMap::new(),
             inlays: Queries::new("inlayHints", "dismissInlayHints"),
             colors: Queries::new("documentColors", "dismissDocumentColors"),
             tokens: Queries::new("semanticTokens", "dismissSemanticTokens"),
@@ -114,16 +119,25 @@ impl Provider {
                 queries.sequence += 1;
                 let session = queries.sequence;
                 let (tx, rx) = async_channel::bounded(1);
+                let mut event =
+                    json!({"type":queries.request,"session":session,"path":path,"version":version});
+                let debug_context = if queries.request == "inlayHints" {
+                    wb.debug.local_frame_context(path).map(str::to_owned)
+                } else {
+                    None
+                };
+                if let Some(context) = &debug_context {
+                    event["debugContext"] = json!(context);
+                }
                 queries.pending.insert(
                     path.clone(),
                     Request {
                         session,
                         version,
+                        debug_context,
                         tx,
                     },
                 );
-                let mut event =
-                    json!({"type":queries.request,"session":session,"path":path,"version":version});
                 if let Some((start, end)) = range {
                     event["start"] = json!(start);
                     event["end"] = json!(end);
@@ -175,18 +189,25 @@ impl InlayHintProvider for Provider {
         cx: &mut App,
     ) -> Task<anyhow::Result<Vec<InlayHint>>> {
         let range = Some((Pos::at(text, range.start), Pos::at(text, range.end)));
-        let Some(rx) = self.query(|l| &mut l.inlays, range, cx) else {
-            return Task::ready(Ok(vec![]));
-        };
+        let response = self.query(|l| &mut l.inlays, range, cx);
         let text = text.clone();
-        cx.spawn(async move |_| {
-            let mut items = rx.recv().await.unwrap_or_default();
+        #[cfg(feature = "smoke")]
+        let (owner, editor) = (self.owner.clone(), self.editor);
+        cx.spawn(async move |_cx| {
+            let mut items = match response {
+                Some(rx) => rx.recv().await.unwrap_or_default(),
+                None => Vec::new(),
+            };
             items.retain_mut(|hint| {
                 let Some(pos) = render_position(&text, hint.position) else {
                     return false;
                 };
                 hint.position = pos;
                 true
+            });
+            #[cfg(feature = "smoke")]
+            let _ = owner.update(_cx, |wb, _| {
+                wb.layers.shown_inlays.insert(editor, items.clone());
             });
             Ok(items)
         })
@@ -246,6 +267,10 @@ impl Workbench {
             .get(path)
             .is_some_and(|q| q.session == session && q.version == version)
             && let Some(request) = queries.pending.remove(path)
+            && request
+                .debug_context
+                .as_deref()
+                .is_none_or(|context| self.debug.local_frame_context(path) == Some(context))
             && let Some(ix) = self.index(path)
             && self.tabs[ix]
                 .doc()

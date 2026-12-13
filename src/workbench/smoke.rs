@@ -355,7 +355,9 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors")];
     }
-    if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some()
+    {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug")];
     }
@@ -2714,7 +2716,9 @@ async fn exercise(
         );
         return;
     }
-    if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some()
+    {
         use lsp_types::{HoverContents, MarkedString};
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug");
@@ -2740,6 +2744,61 @@ async fn exercise(
             .iter()
             .any(|item| item.title == "Debug Counter"));
         key(cx, "enter");
+        if std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some() {
+            let shown = |app: &Workbench, line, expected: &str| {
+                app.layers.shown_inlays.get(&editor.entity_id()).is_some_and(|hints|
+                    hints.len() == 1 && hints[0].position == lsp_types::Position::new(line, 5)
+                        && matches!(&hints[0].label, lsp_types::InlayHintLabel::String(label) if label == expected))
+            };
+            let clear = |app: &Workbench| {
+                app.layers
+                    .shown_inlays
+                    .get(&editor.entity_id())
+                    .is_some_and(Vec::is_empty)
+            };
+            // A hidden test window doesn't get regular display frames. Drive
+            // the same draw pass that starts GPUI's inlay debounce on screen.
+            macro_rules! wait_inlays {
+                ($condition:expr) => {{
+                    for _ in 0..120 {
+                        draw(cx, "");
+                        if view.read_with(cx, $condition) {
+                            break;
+                        }
+                        cx.background_executor()
+                            .timer(Duration::from_millis(40))
+                            .await;
+                    }
+                    assert!(view.read_with(cx, $condition), "{}", stringify!($condition));
+                }};
+            }
+            wait_inlays!(|app: &Workbench, _: &App| shown(app, 0, "count = 0"));
+            key(cx, "f10");
+            wait_inlays!(|app: &Workbench, _: &App| shown(app, 1, "count = 2"));
+            draw(cx, "debug-inline");
+            view.update(cx, |app, cx| {
+                app.set_preference(true, "debug.inlineValues", json!("off"), cx)
+            });
+            wait_inlays!(|app: &Workbench, _: &App| clear(app));
+            view.update(cx, |app, cx| {
+                app.set_preference(true, "debug.inlineValues", json!("auto"), cx)
+            });
+            wait_inlays!(|app: &Workbench, _: &App| shown(app, 1, "count = 2"));
+            key(cx, "shift-f5");
+            wait_inlays!(
+                |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle
+                    && clear(app)
+            );
+            view.read_with(cx, |app, _| {
+                let doc = app.tabs[app.active].doc().unwrap();
+                assert!(!doc.dirty());
+                assert_eq!(doc.text.as_ref(), fs::read_to_string(&program).unwrap());
+            });
+            println!(
+                "Verified native inline values on step, setting changes and stop without buffer edits."
+            );
+            return;
+        }
         let value = |cx: &App, expected: &str| {
             editor.read(cx).hover_popover().is_some_and(|popup|
                 matches!(&popup.hover.contents, HoverContents::Scalar(MarkedString::String(s)) if s.contains(expected)))

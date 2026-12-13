@@ -244,6 +244,9 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         const session = new Session({
           api, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
           focused: () => active === session,
+          setInlineFrame: frame => {
+            if (active === session) docs.inlayHints.setInlineFrame(frame);
+          },
           publish: update => updateSession(session, update),
           breakpointEvent: body => breakpointEvent(session, body),
           syncSource: key => sync(session, key),

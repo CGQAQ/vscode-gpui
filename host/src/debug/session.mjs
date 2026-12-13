@@ -7,6 +7,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { exceptionInfo } from './exception-info.mjs';
 import { completionArgs, consoleItems, consoleTriggers } from './console.mjs';
 import { Threads } from './threads.mjs';
+import { inlineScopes } from './inline-values.mjs';
 import { hoverMarkdown } from './hover.mjs';
 import { sourceInfo } from './source.mjs';
 import { cursorLocation, RunToCursor } from './cursor.mjs';
@@ -46,6 +47,7 @@ export class Session {
   #completion;
   #hover;
   #locals;
+  #scopeLoad;
   #frames = [];
   #more = false;
   #sources = new Map();
@@ -85,12 +87,13 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, handle, config, folderUri, scope, publish, focused, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, handle, config, folderUri, scope, publish, focused, setInlineFrame, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     this.handle = handle;
     this.scope = scope;
     this.publish = publish;
     this.focused = focused;
+    this.setInlineFrame = setInlineFrame;
     this.configure = configure;
     this.cursor = new RunToCursor(syncSource);
     this.breakpointEvent = breakpointEvent;
@@ -163,6 +166,7 @@ export class Session {
   // A background adapter can pause, resume and hit breakpoints without
   // changing the extension host's active stack item or the selected editor.
   blur() {
+    this.setInlineFrame(undefined);
     this.#hover?.cancel();
     this.cancelCompletions();
     this.loaded.cancel();
@@ -324,6 +328,8 @@ export class Session {
   }
 
   #invalidateFrame() {
+    this.setInlineFrame(undefined);
+    this.#scopeLoad = undefined;
     this.#hover?.cancel();
     this.#locals = undefined;
     this.cancelCompletions();
@@ -438,6 +444,7 @@ export class Session {
         path,
         uri: source?.uri.toString(), sourceName: source?.title,
         line: Math.max(1, frame.line || 1), column: Math.max(1, frame.column || 1),
+        endLine: frame.endLine || undefined, endColumn: frame.endColumn || undefined,
       });
     }
     this.#more = paged && this.#frames.length < MAX_FRAMES && this.#frames.length >= startFrame + levels &&
@@ -512,9 +519,11 @@ export class Session {
     if (epoch !== this.#epoch) return;
     const source = this.#sources.get(id);
     // A slow source request must never delay scopes, Watch or stepping.
+    this.#scopeLoad = this.#loadScopes(id, epoch);
+    this.#showInlineFrame();
     await Promise.all([
       source && this.revealSource(this, source, frame, () => this.#sources.get(id) === source),
-      this.#loadScopes(id, epoch),
+      this.#scopeLoad,
     ]);
   }
 
@@ -527,6 +536,47 @@ export class Session {
     const locals = scopes.find(scope => !scope.expensive && scope.variablesReference);
     this.#locals = locals?.variablesReference;
     if (locals) await this.variables(locals.variablesReference);
+    return scopes;
+  }
+
+  // The inlay layer owns viewport, document, settings and provider lifetimes.
+  // These closures capture one suspended frame, including frame ID zero.
+  #showInlineFrame() {
+    const frame = this.#frames.find(f => f.id === this.#frame);
+    const context = this.context;
+    if (!frame?.path || !context || !this.focused()) return;
+    const current = () => context === this.context && this.focused() &&
+      !this.#resuming.has(this.#threads.stops.get(this.#thread));
+    const request = async (command, args, token) => {
+      if (!current() || token.isCancellationRequested) return;
+      const result = this.request(command, args);
+      const seq = this.#seq;
+      const cancel = token.onCancellationRequested(() => this.#cancelRequest(seq));
+      try { return await result; }
+      finally { cancel.dispose(); }
+    };
+    this.setInlineFrame({
+      ...frame, context, current,
+      evaluate: (expression, token) => request('evaluate', { expression, context: 'watch', frameId: frame.id }, token),
+      scopes: async token => {
+        const all = await this.#scopeLoad?.catch(() => []);
+        if (!all || !current() || token.isCancellationRequested) return [];
+        const result = [];
+        for (const scope of inlineScopes(all, frame)) {
+          const variablesReference = scope.variablesReference;
+          let variables = this.#variables.get(variablesReference);
+          if (!variables) {
+            const response = await request('variables', { variablesReference }, token).catch(() => undefined);
+            if (!current() || token.isCancellationRequested) return [];
+            if (!Array.isArray(response?.variables)) continue;
+            variables = response.variables.slice(0, 500);
+            this.#variables.set(variablesReference, variables);
+          }
+          result.push({ scope, variables });
+        }
+        return result;
+      },
+    });
   }
 
   async variables(reference, context) {
@@ -617,7 +667,7 @@ export class Session {
       triggers: consoleTriggers(this.#capabilities) });
   }
 
-  // Hover and console completions share the DAP cancellation protocol.
+  // Hover, inline values and console completions share the DAP cancellation protocol.
   // Settle locally even when the adapter cannot cancel or sends a late reply.
   #cancelRequest(seq) {
     if (!this.#pending.has(seq)) return;
@@ -784,7 +834,9 @@ export class Session {
     if (!stop || this.#resuming.has(stop)) return;
     const before = new Map(this.#threads.stops);
     this.#resuming.add(stop);
-    if (threadId === this.#thread || !singleThread) {
+    const moving = threadId === this.#thread || !singleThread;
+    if (moving) {
+      this.setInlineFrame(undefined);
       this.#hover?.cancel();
       this.#pendingTarget?.source.cancel();
       this.#dataSource?.cancel();
@@ -797,6 +849,7 @@ export class Session {
       reply = await this.request(action, args);
     } catch (error) {
       if (this.#stopping || this.#threads.stops.get(threadId) !== stop) return;
+      if (moving) this.#showInlineFrame();
       throw error;
     } finally {
       this.#resuming.delete(stop);

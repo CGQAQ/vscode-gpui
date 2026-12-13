@@ -55,7 +55,7 @@ impl Provider {
                     wb.language.pending = Some(tx);
                     let id = wb.language.sequence;
                     let context = if feature == "hover" {
-                        wb.debug.hover_context(path)
+                        wb.debug.local_frame_context(path)
                     } else {
                         None
                     };

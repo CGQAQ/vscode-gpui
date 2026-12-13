@@ -126,7 +126,7 @@ impl Debugger {
             .find(|frame| Some(frame.id) == self.selected)
     }
 
-    pub(super) fn hover_context(&self, path: &Path) -> Option<&str> {
+    pub(super) fn local_frame_context(&self, path: &Path) -> Option<&str> {
         let frame = self.active_frame()?;
         if self.status != Status::Paused
             || frame.uri.is_some()
@@ -738,7 +738,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hover_is_scoped_to_the_paused_local_frame() {
+    fn hover_and_inline_values_are_scoped_to_the_paused_local_frame() {
         let path = Path::new("main.rs");
         let mut debug = Debugger {
             status: Status::Paused,
@@ -752,13 +752,13 @@ mod tests {
             selected: Some(0),
             ..Debugger::default()
         };
-        assert_eq!(debug.hover_context(path), Some("session:1"));
-        assert_eq!(debug.hover_context(Path::new("another.rs")), None);
+        assert_eq!(debug.local_frame_context(path), Some("session:1"));
+        assert_eq!(debug.local_frame_context(Path::new("another.rs")), None);
         debug.frames[0].uri = Some("debug:main.rs".into());
-        assert_eq!(debug.hover_context(path), None);
+        assert_eq!(debug.local_frame_context(path), None);
         debug.frames[0].uri = None;
         debug.status = Status::Running;
-        assert_eq!(debug.hover_context(path), None);
+        assert_eq!(debug.local_frame_context(path), None);
     }
 
     #[test]

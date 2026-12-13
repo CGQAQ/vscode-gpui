@@ -231,6 +231,7 @@ export function setup(workspace, roots, report) {
   defaults['workbench.productIconTheme'] = 'Default';
   defaults['editor.tabSize'] = 4;
   defaults['editor.insertSpaces'] = true;
+  defaults['debug.inlineValues'] = 'auto';
   const resourceKeys = new Set(['editor.tabSize', 'editor.insertSpaces']);
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',
     'javascriptreact', 'typescriptreact', 'jsonc', 'toml', 'css', 'html', 'yaml', 'c', 'cpp', 'go', 'shellscript',

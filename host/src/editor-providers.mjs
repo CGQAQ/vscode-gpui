@@ -4,6 +4,7 @@ import { Position } from 'vs/editor/common/core/position.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { TextEdit, TextReplacement } from 'vs/editor/common/core/edits/textEdit.js';
 import { TextLength } from 'vs/editor/common/core/text/textLength.js';
+import { inlineHints } from './debug/inline-values.mjs';
 import { EditPositions } from './text-edits.mjs';
 
 const valuesCommand = '_executeInlineValueProvider';
@@ -44,7 +45,7 @@ function linkedStops(text, ranges, position) {
 }
 
 export function createEditorProviders(context) {
-  const { ext, docs, activate, providers, active, configuration, edit, request, send } = context;
+  const { ext, docs, activate, providers, active, configuration, edit, request, send, inlayHints } = context;
   const features = ext.ExtHostLanguageFeatures;
   const values = new Map(), events = new Map();
   const formatters = new Map(), triggers = new Map();
@@ -70,6 +71,21 @@ export function createEditorProviders(context) {
     }));
     return start === revision && fresh(doc) ? lists.flat() : [];
   }
+
+  inlayHints.setInlineProvider(async (doc, range, positions, frame, parent) => {
+    const mode = settings(doc).getValue('debug.inlineValues');
+    if (mode !== 'auto' && mode !== 'on' && mode !== true) return [];
+    try {
+      await activate('onLanguage:' + doc.languageId);
+      if (!fresh(doc) || parent.isCancellationRequested || !frame.current()) return [];
+      const handles = providers(values, doc);
+      if (!handles.length && mode === 'auto') return [];
+      return await inlineHints({ doc, range, positions, frame, parent, handles, features });
+    } catch (error) {
+      if (!parent.isCancellationRequested) console.warn(error);
+      return [];
+    }
+  });
 
   async function linkedRanges(doc, pos) {
     for (const handle of providers(linked, doc)) {
@@ -157,9 +173,13 @@ export function createEditorProviders(context) {
       $registerInlineValuesProvider(handle, selector, event) {
         values.set(handle, selector);
         if (event != null) events.set(event, handle);
+        inlayHints.refreshInlineValues();
       },
       $emitInlineValuesEvent(event) {
-        if (events.has(event)) revision++;
+        if (events.has(event)) {
+          revision++;
+          inlayHints.refreshInlineValues();
+        }
       },
     },
     unregister(handle) {
@@ -167,6 +187,7 @@ export function createEditorProviders(context) {
       formatters.delete(handle);
       triggers.delete(handle);
       if (values.delete(handle)) {
+        inlayHints.refreshInlineValues();
         for (const [id, owner] of events) if (owner === handle) events.delete(id);
       }
     },
