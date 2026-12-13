@@ -1,0 +1,34 @@
+{
+  "name": "notebook-toolbar",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "nb.inspect", "title": "Inspect Notebook", "shortTitle": "%inspect.short%", "icon": "$(search)" },
+      { "command": "nb.cell", "title": "Code Cell", "icon": "$(code)", "enablement": "notebookCellType == code && !notebookHasRunningCell" },
+      { "command": "nb.output", "title": "Inspect Outputs" },
+      { "command": "nb.status", "title": "Controller", "icon": "$(check)" },
+      { "command": "nb.hide", "title": "Hide Inspector" },
+      { "command": "nb.wrong", "title": "Other Notebook" }
+    ],
+    "submenus": [{ "id": "nb.more", "label": "Notebook Tools" }],
+    "menus": {
+      "notebook/toolbar": [
+        { "command": "nb.inspect", "when": "notebookType == gpui.text-notebook && notebookEditorFocused && notebookEditable && resourceExtname == .gpnb && !nb.hidden", "group": "navigation/execute@2" },
+        { "command": "nb.cell", "when": "activeEditor == workbench.editor.notebook && resourceScheme == file", "group": "navigation/execute@1" },
+        { "command": "nb.status", "when": "notebookKernelCount > 0", "group": "status@1" },
+        { "command": "nb.wrong", "when": "notebookType == other", "group": "navigation" },
+        { "submenu": "nb.more", "when": "notebookEditorFocused", "group": "tools" }
+      ],
+      "nb.more": [
+        { "command": "nb.hide", "when": "!nb.hidden" },
+        { "command": "nb.output", "when": "activeEditorIsDirty && notebookKernelSelected && notebookHasOutputs && notebookCellHasOutputs && notebookCellExecutionState == succeeded" }
+      ],
+      "commandPalette": [
+        { "command": "nb.inspect", "when": "notebookType == gpui.text-notebook && !nb.hidden" }
+      ]
+    }
+  }
+}

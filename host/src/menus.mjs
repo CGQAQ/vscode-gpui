@@ -76,7 +76,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ info, init, configuration, send, activeDocument, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged }) {
+export function createMenus({ info, init, configuration, send, activeDocument, activeNotebook, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged }) {
   const custom = new Map();
   const expressions = new Map();
   const commands = new Map(info.flatMap(ext => ext.commands.map(c => [c.id, c.title])));
@@ -101,19 +101,27 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when });
     }
   }
-  let last, publishedViews, currentTitle = [];
+  let last, publishedViews, currentTitle = [], notebook, generation = 0;
   const visibleViews = new Set();
-  const active = () => {
-    const doc = activeDocument();
-    return [doc?.path, doc?.languageId, activeDiff()?.modified, doc?.uri?.toString(), doc?.writable];
+  const notebookKey = book => book && JSON.stringify([book.id, book.keys]);
+  const active = (book = activeNotebook()) => {
+    const doc = book ? undefined : activeDocument();
+    return {
+      file: doc?.path, editorLanguage: doc?.languageId, diffUri: book ? undefined : activeDiff()?.modified,
+      virtualUri: doc?.uri?.toString(), writable: doc?.writable, notebook: notebookKey(book),
+    };
   };
+  const changed = state => !last || Object.keys(state).some(key => state[key] !== last[key]);
 
   function refresh(explorer, scope, tab) {
-    const [file, editorLanguage, diffUri, virtualUri, writable] = active();
+    const book = activeNotebook();
+    const state = active(book);
+    const sameBook = book && last?.notebook === state.notebook;
+    const { file, editorLanguage, diffUri, virtualUri, writable } = state;
     const readonly = !!diffUri || !!virtualUri && !writable;
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
-    const provider = diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
-    const editorPath = provider ? provider.path : file;
+    const provider = book?.uri ?? diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
+    const editorPath = book?.uri.fsPath ?? provider?.path ?? file;
     const activePath = explorer?.path ?? editorPath;
     const resource = tab ? tabResource(tab) : !explorer && provider ? provider : activePath && URI.file(activePath);
     const path = tab ? resource?.fsPath : activePath;
@@ -121,19 +129,19 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     const folder = resource?.scheme === 'file' && configuration.folders.length
       ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
     const folderSettings = folder && configuration.folders[folder.index][1];
-    if (!explorer && !scope && !tab) last = [file, language, diffUri, virtualUri, writable];
+    if (!explorer && !scope && !tab) last = state;
     const masks = new Map();
     // Precompute the small set of local editor states. GPUI can then handle
     // selection changes, dirty buffers and focus synchronously on keydown or
     // right click, while Code - OSS parses and evaluates the real when clauses.
     const contexts = Array.from({ length: scope || tab ? 1 : 32 }, (_, i) => {
       const focus = scope || tab ? 3 : (i >> 2) & 3;
-      const editor = !explorer && !!(diff || editorPath) && focus === 0;
+      const editor = !explorer && !book && !!(diff || editorPath) && focus === 0;
       const dirty = !readonly && !!editorPath && !!(i & 2);
       const values = {
         editorFocus: editor, editorTextFocus: editor, textInputFocus: editor || focus === 1,
         inputFocus: editor || focus === 1, terminalFocus: focus === 2,
-        editorHasSelection: !!editorPath && !!(i & 1), editorHasMultipleSelections: !!editorPath && !!(i & 16),
+        editorHasSelection: !book && !!editorPath && !!(i & 1), editorHasMultipleSelections: !book && !!editorPath && !!(i & 16),
         editorReadonly: readonly, editorLangId: editorLanguage, resourceLangId: language,
         isInDiffEditor: !!diff, textCompareEditorVisible: !!diff, textCompareEditorActive: !!diff,
         resourceScheme: resource?.scheme, resourcePath: path, resourceFilename: path && basename(path),
@@ -148,6 +156,12 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
         workbenchState: init.workspace.configuration || init.workspace.folders.length > 1 ? 'workspace' : 'folder',
       };
       if (tab) Object.assign(values, tabKeys(tab, resource));
+      else if (book) {
+        Object.assign(values, book.keys);
+        if (explorer || focus === 1 || focus === 2) {
+          values.notebookEditorFocused = values.notebookCellFocused = false;
+        }
+      }
       return {
         getValue(key) {
           if (scope && Object.hasOwn(scope.values, key)) return scope.values[key];
@@ -178,7 +192,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     }
     const enabled = id => mask(enablement.get(id));
     function build(name, parents = []) {
-      const title = (parents[0] ?? name) === 'editor/title';
+      const title = ['editor/title', 'notebook/toolbar'].includes(parents[0] ?? name);
       if (parents.includes(name) || parents.length >= 8) return [];
       const items = [];
       for (const entry of menus.get(name) ?? []) {
@@ -236,8 +250,15 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       send({ type: 'secondaryViews', views: secondary });
     }
     currentTitle = build('editor/title');
+    if (book) {
+      const items = build('notebook/toolbar');
+      // An unrelated setContext during lazy activation must not cancel a click.
+      if (!sameBook || JSON.stringify(items) !== JSON.stringify(notebook.items)) {
+        notebook = { id: book.id, token: ++generation, items };
+      }
+    } else notebook = undefined;
     send({
-      type: 'menus', tab: menus.has('editor/title/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
+      type: 'menus', notebook, tab: menus.has('editor/title/context'), explorer: menus.has('explorer/context'), path: provider ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: currentTitle,
       bindings: bindings.map(({ id, key, args, when }) => ({ id, key, args, enabled: (mask(when) & enabled(id)) >>> 0 })),
     });
@@ -261,14 +282,22 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     tab({ id, tab }) {
       send({ type: 'tabMenu', id, items: refresh(undefined, undefined, tab) });
     },
+    notebookArguments({ id, token, command }) {
+      const book = activeNotebook();
+      if (!book || !notebook || id !== book.id || id !== notebook.id || token !== notebook.token
+          || last?.notebook !== notebookKey(book) || !enabledCommand(notebook.items, command, 1)) return;
+      // NotebookEditorToolbar passes its UI context. NotebookEditorWidget's
+      // toJSON serializes only the URI of the notebook in that editor.
+      return [{ ui: true, notebookEditor: { notebookUri: book.uri }, source: 'notebookToolbar' }];
+    },
     titleArguments({ command, resource, resourceUri, groupId, mask }) {
       // The native editor supplies the current focus/selection bit. Verify
       // the active resource and the whole submenu path again after activation.
       if (!Number.isSafeInteger(groupId) || groupId < 1 || !Number.isInteger(mask)
           || mask < 1 || mask > 0xffffffff || (mask & (mask - 1))) return;
       const state = active();
-      if (!last || state.some((value, i) => value !== last[i])) return;
-      const [file, , diffUri, virtualUri] = state;
+      if (changed(state)) return;
+      const { file, diffUri, virtualUri } = state;
       const uri = diffUri ?? virtualUri;
       if (uri ? uri !== resourceUri : !file || file !== resource) return;
       if (!enabledCommand(currentTitle, command, mask)) return;
@@ -289,7 +318,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     enabledCommand,
     scm: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     changed() {
-      if (!last || active().some((value, i) => value !== last[i])) refresh();
+      if (changed(active())) refresh();
     },
     setContext(key, value) {
       if (typeof key !== 'string') return;

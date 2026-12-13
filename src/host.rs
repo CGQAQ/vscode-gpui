@@ -220,7 +220,15 @@ pub struct MenuEntry {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct NotebookMenu {
+    pub id: String,
+    pub token: u64,
+    pub items: Vec<MenuEntry>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Menus {
+    pub notebook: Option<Box<NotebookMenu>>,
     #[serde(rename = "diffUri", alias = "virtualUri")]
     pub menu_uri: Option<String>,
     pub explorer: bool,

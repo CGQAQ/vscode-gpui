@@ -1,4 +1,5 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
+mod notebook_toolbar;
 mod scm;
 mod title;
 mod tree;
@@ -7,6 +8,7 @@ use super::*;
 use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};
 use gpui_kit::component::{input, native_menu::NativeMenu};
 use host::{Binding, MenuEntry, Menus};
+pub(super) use notebook_toolbar::NotebookButton;
 pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
 pub(super) use title::TitleArt;
@@ -248,7 +250,12 @@ impl Workbench {
             Some(Tab::Doc(doc)) => Some(doc),
             _ => None,
         };
-        if state.path.as_deref() != current.and_then(|doc| doc.path.as_deref())
+        let book = match self.tabs.get(self.active) {
+            Some(Tab::Notebook(book)) => Some(&book.id),
+            _ => None,
+        };
+        if state.notebook.as_ref().map(|menu| &menu.id) != book
+            || state.path.as_deref() != current.and_then(|doc| doc.path.as_deref())
             || state.menu_uri.as_deref() != self.menu_uri()
         {
             return 0;

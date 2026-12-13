@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.161.0
+
+Show extension-contributed notebook toolbar commands, nested menus and overflow on the active notebook. Update availability as the focused notebook, kernel and selections change. Revalidate the target before invoking a command.
+
 ## 0.160.0
 
 Apply numbered snippet transformations when leaving a placeholder. Keep mirrored occurrences linked on reentry and validate the active document, selection and snippet session before replacing text. Bound regex work, result size and the reply wait.

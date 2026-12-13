@@ -359,6 +359,13 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_TOOLBAR_PROBE").is_some() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        launch.extensions = vec![
+            base.join("examples/notebook-extension"),
+            base.join("host/test/notebook-toolbar-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_EDITS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_NOTEBOOK_COLUMNS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_NOTEBOOK_SELECTIONS_PROBE").is_some()
@@ -3988,6 +3995,62 @@ async fn exercise(
         draw(cx, "reopen-editor");
         eprintln!(
             "Verified Reopen Closed Editor, pinned groups, UTF-16 selections, batches and already-open guards."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_TOOLBAR_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let path = root.join("toolbar.gpnb");
+        fs::write(&path, br#"{"cells":[{"language":"markdown","text":"Heading"},{"language":"plaintext","text":"hello"}]}"#).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.open_notebook(&path, w, cx))
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Notebook(book))
+            if app.notebook_buttons(&book.id,760.).1.len() == 1)
+        );
+        let id = view.read_with(cx, |app, _| {
+            let Tab::Notebook(book) = &app.tabs[app.active] else {
+                unreachable!()
+            };
+            let (buttons, status) = app.notebook_buttons(&book.id, 760.);
+            assert_eq!(buttons.len(), 3);
+            assert!(!buttons[0].enabled);
+            assert_eq!(buttons[1].label, "Inspect");
+            assert_eq!(buttons[2].label, "More Notebook Actions");
+            assert_eq!(status[0].label, "Controller");
+            assert_eq!(app.notebook_buttons(&book.id, 275.).0.len(), 1);
+            book.id.clone()
+        });
+        draw(cx, "notebook-toolbar");
+        // The status group is anchored to the trailing edge of the editor.
+        click(cx, 1156., 88.);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"["status","notebookToolbar",true,true,0]"#)));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.select_cell_header(1, false, false, w, cx)
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .notebook_buttons(&id, 760.)
+            .0
+            .first()
+            .is_some_and(|b| b.enabled));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let (buttons, _) = app.notebook_buttons(&id, 760.);
+                app.run_notebook_toolbar(&buttons[0].action, w, cx);
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"["cell","notebookToolbar",true,true,1]"#)));
+        println!(
+            "Verified notebook toolbar status clicks, overflow, active cell enablement and command context."
         );
         return;
     }

@@ -30,18 +30,34 @@ pub(in crate::workbench) struct TitleButton {
     pub command: TitleCommand,
 }
 
-fn visible(item: &MenuEntry, mask: u32) -> bool {
+pub(super) fn visible(item: &MenuEntry, mask: u32) -> bool {
     item.visible & mask != 0
         && (item.id.is_some() || item.children.iter().any(|child| visible(child, mask)))
 }
 
-fn enabled(item: &MenuEntry, mask: u32) -> bool {
+pub(super) fn enabled(item: &MenuEntry, mask: u32) -> bool {
     item.visible & mask != 0
         && if item.id.is_some() {
             item.enabled & mask != 0
         } else {
             item.children.iter().any(|child| enabled(child, mask))
         }
+}
+
+pub(super) fn art(item: &MenuEntry, theme: &file_icons::ProductIcons) -> Option<TitleArt> {
+    let svg = item
+        .icon_id
+        .as_deref()
+        .and_then(|id| theme.lookup(id))
+        .map(<[u8]>::to_vec)
+        .or_else(|| item.icon.and_then(icons::codicon));
+    svg.map(TitleArt::Glyph).or_else(|| {
+        item.id
+            .as_deref()
+            .and_then(|id| theme.command(id))
+            .cloned()
+            .map(TitleArt::Images)
+    })
 }
 
 fn slots(width: f32, provider: bool) -> usize {
@@ -77,20 +93,7 @@ fn sections<'a>(
                 (Some(only), None) if only.id.is_some() => only,
                 _ => entry,
             };
-            let svg = item
-                .icon_id
-                .as_deref()
-                .and_then(|id| theme.lookup(id))
-                .map(<[u8]>::to_vec)
-                .or_else(|| item.icon.and_then(icons::codicon));
-            let art = svg.map(TitleArt::Glyph).or_else(|| {
-                item.id
-                    .as_deref()
-                    .and_then(|id| theme.command(id))
-                    .cloned()
-                    .map(TitleArt::Images)
-            });
-            if let Some(art) = art {
+            if let Some(art) = art(item, theme) {
                 let action = match &item.id {
                     Some(id) => Action::Command(id.clone()),
                     None => Action::Submenu(index, item.title.clone()),

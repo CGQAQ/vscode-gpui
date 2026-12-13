@@ -136,6 +136,44 @@ pub(super) fn default_file_icon(path: &Path) -> gpui::Svg {
     };
     icon(symbol, 16., color)
 }
+fn toolbar_icon(art: menus::TitleArt, cx: &gpui::App) -> gpui::AnyElement {
+    match art {
+        menus::TitleArt::Glyph(svg) => icon(&svg, 16., theme::palette(cx).text).into_any_element(),
+        menus::TitleArt::Images([light, dark]) => {
+            let light_theme = matches!(
+                cx.global::<theme::Active>().kind.as_str(),
+                "light" | "hcLight"
+            );
+            gpui::img(if light_theme { light } else { dark })
+                .size(px(16.))
+                .flex_shrink_0()
+                .into_any_element()
+        }
+    }
+}
+
+pub(super) fn notebook_button(
+    index: usize,
+    button: menus::NotebookButton,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let tool = tool_button(("notebook-action", index), button.label.clone(), cx);
+    let tool = if let Some(art) = button.art {
+        tool.child(toolbar_icon(art, cx))
+    } else {
+        tool.w(px(button.width))
+            .px(px(5.))
+            .child(div().truncate().child(button.label))
+    };
+    tool.when(!button.enabled, |s| s.opacity(0.5).cursor_default())
+        .on_click(cx.listener(move |app, _, w, cx| {
+            cx.stop_propagation();
+            if button.enabled {
+                app.run_notebook_toolbar(&button.action, w, cx);
+            }
+        }))
+}
+
 fn tool_button(
     id: impl Into<gpui::ElementId>,
     title: impl Into<SharedString>,
@@ -1231,21 +1269,7 @@ impl Workbench {
             {
                 tools = tools.child(
                     tool_button(("editor-title", index), action.tooltip, cx)
-                        .child(match action.art {
-                            menus::TitleArt::Glyph(svg) => {
-                                icon(&svg, 16., colors.text).into_any_element()
-                            }
-                            menus::TitleArt::Images([light, dark]) => {
-                                let light_theme = matches!(
-                                    cx.global::<theme::Active>().kind.as_str(),
-                                    "light" | "hcLight"
-                                );
-                                gpui::img(if light_theme { light } else { dark })
-                                    .size(px(16.))
-                                    .flex_shrink_0()
-                                    .into_any_element()
-                            }
-                        })
+                        .child(toolbar_icon(action.art, cx))
                         .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
                         .on_click(cx.listener(move |app, _, w, cx| {
                             cx.stop_propagation();
@@ -1565,7 +1589,7 @@ impl Workbench {
             Tab::Settings(page) => area.child(self.preferences_view(page, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Custom(editor) => area.child(editor.view(cx)),
-            Tab::Notebook(book) => area.child(book.render(cx)),
+            Tab::Notebook(book) => area.child(book.render(self, width, cx)),
             Tab::Web(view) => area.child(
                 div()
                     .flex_1()
@@ -2648,6 +2672,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::run_debug_cursor))
             .on_action(cx.listener(Self::run_menu))
             .on_action(cx.listener(Self::run_editor_title))
+            .on_action(cx.listener(Self::run_notebook_toolbar))
             .on_action(cx.listener(Self::run_scm_menu))
             .on_action(cx.listener(Self::run_tree_menu))
             .on_action(cx.listener(Self::run_scm_compare))

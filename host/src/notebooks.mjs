@@ -10,7 +10,7 @@ import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
-import { CellKind, CellUri, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
+import { NOTEBOOK_EDITOR_ID, CellKind, CellUri, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { CellExecutionUpdateType as Update } from 'vs/workbench/contrib/notebook/common/notebookExecutionService.js';
 import { change, filePath } from './documents.mjs';
 
@@ -130,7 +130,7 @@ function toModel(book, cell) {
     source: cell.source.split(/\r\n|\r|\n/), eol: cell.source.includes('\r\n') ? '\r\n' : '\n' };
 }
 
-export function createNotebooks({ ext, activate, send, request, report, dispatch, extensions }) {
+export function createNotebooks({ ext, activate, send, request, report, dispatch, extensions, menusChanged }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
@@ -162,6 +162,35 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
   const byPath = path => [...books.values()].find(book => book.path === path);
   let active;
   let visible = new Set();
+
+  function executionState(cell) {
+    if (cell?.cellKind !== CellKind.Code) return;
+    if (cell.running) return cell.pending ? 'pending' : 'executing';
+    const success = cell.internalMetadata?.lastRunSuccess;
+    return success == null ? 'idle' : success ? 'succeeded' : 'failed';
+  }
+
+  function activeContext() {
+    if (!active || active.closed || !active.attached) return;
+    const { id, uri, viewType, dirty, selections, cells } = active;
+    const cell = cells[selections[0]?.start];
+    const kernel = kernels.get(active.kernel);
+    const running = cells.some(c => c.running);
+    return { id, uri, keys: {
+      activeEditor: NOTEBOOK_EDITOR_ID, activeEditorIsDirty: dirty, editorIsOpen: true,
+      notebookType: viewType, notebookEditable: true, notebookEditorFocused: true,
+      notebookHasRunningCell: running, notebookHasSomethingRunning: running,
+      notebookHasOutputs: cells.some(c => c.outputs.length),
+      notebookKernel: kernel?.id ?? '', notebookKernelSelected: !!kernel,
+      notebookKernelCount: [...kernels.values()].filter(k => k.notebookType === viewType).length,
+      notebookInterruptibleKernel: !!kernel?.implementsInterrupt, kernelHasVariableProvider: !!kernel?.hasVariableProvider,
+      notebookCellFocused: !!cell, notebookCellEditable: !!cell,
+      notebookCellType: cell && (cell.cellKind === CellKind.Markup ? 'markup' : 'code'),
+      notebookCellResource: cell && CellUri.generate(uri, cell.handle).toString(),
+      notebookCellExecuting: !!cell?.running, notebookCellHasOutputs: !!cell?.outputs.length,
+      notebookCellExecutionState: executionState(cell),
+    } };
+  }
 
   async function focus(book, editors = new Set(book ? [book.id] : [])) {
     const change = {};
@@ -290,6 +319,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       selections.every(({ start, end }, i) => start === book.selections[i].start && end === book.selections[i].end))) return;
     book.selections = selections;
     await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, { selections: { selections } });
+    menusChanged();
   }
 
   function selection(book, ranges) {
@@ -347,7 +377,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       }
       await documents.$acceptModelSaved(book.uri);
       return { clean: !book.dirty, revision };
-    } finally { book.saving = false; }
+    } finally { book.saving = false; menusChanged(); }
   }
 
   async function changeModel(book, rawEvents, dirty = true) {
@@ -430,6 +460,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
       if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
       await controllers.$acceptNotebookAssociation(selected, book.uri, true);
       book.kernel = selected;
+      menusChanged();
       if (changed) refreshPreloads(book);
     }
     if (current() && kernels.has(selected)) {
@@ -453,6 +484,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         output.items = update.append ? output.items.concat(update.items) : update.items;
         changed.add(cell);
       } else {
+        if (update.editType === Update.ExecutionState) cell.pending = false;
         const { editType, ...metadata } = update;
         cell.internalMetadata = { ...cell.internalMetadata, ...metadata };
         rawEvents.push({ kind: Change.ChangeCellInternalMetadata, index: book.cells.indexOf(cell),
@@ -464,6 +496,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     }
     const dirty = !book.serializer.options.transientOutputs;
     if (rawEvents.length) changeModel(book, rawEvents, dirty).catch(report);
+    menusChanged();
     const updated = new Set([...changed, cell]);
     for (const target of updated) notify(book, 'output', {
       handle: target.handle, ...cellPreview(book, target, undefined, changed.has(target)), running: !!target.running,
@@ -509,8 +542,9 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
     };
   }
 
+  const applyEdits = notebookEdits({ byPath, request, selection, single, acceptSelections, documents, clean, toModel, cellPreview, renderers, richBudget });
   return {
-    syncEditors, saveTarget,
+    syncEditors, saveTarget, activeContext,
     dirtyTargets: () => [...books.values()].filter(b => b.attached && b.dirty).map(b => saveTarget(b.path)),
     contentProviders() {
       // Manifest-only entries must be visible before serializer activation.
@@ -531,7 +565,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
           options: { transientOutputs, transientCellMetadata, transientDocumentMetadata } };
       });
     },
-    applyEdits: notebookEdits({ byPath, request, selection, single, acceptSelections, documents, clean, toModel, cellPreview, renderers, richBudget }),
+    applyEdits: edits => applyEdits(edits).finally(menusChanged),
     async handle(event) {
       if (event.op === 'open') return dispatch(open(event));
       const book = books.get(event.id);
@@ -590,6 +624,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
           // Assignment changes the local API before this call. A clamped
           // selection still needs an acknowledgement when it equals the old one.
           book.selections = selections;
+          menusChanged();
           await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(id, { selections: { selections } });
         },
         $tryRevealRange(id, range) {
@@ -600,8 +635,8 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
         },
       },
       MainThreadNotebookKernels: {
-        $addKernel(handle, data) { kernels.set(handle, data); },
-        $updateKernel(handle, data) { Object.assign(kernels.get(handle) ?? {}, data); },
+        $addKernel(handle, data) { kernels.set(handle, data); menusChanged(); },
+        $updateKernel(handle, data) { Object.assign(kernels.get(handle) ?? {}, data); menusChanged(); },
         $postMessage: renderers.postKernelMessage,
         $removeKernel(handle) {
           const changed = kernels.get(handle)?.preloads?.length;
@@ -611,6 +646,7 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
             book.kernel = undefined;
             if (changed) refreshPreloads(book);
           }
+          menusChanged();
         },
         $updateNotebookPriority() {},
         $createExecution(handle, _controllerId, uri, cellHandle) {
@@ -618,6 +654,8 @@ export function createNotebooks({ ext, activate, send, request, report, dispatch
           const cell = book?.cells.find(c => c.handle === cellHandle);
           if (!cell || book.pendingEdit) return;
           cell.running = true;
+          cell.pending = true;
+          menusChanged();
           executions.set(handle, { book, cell });
           notify(book, 'output', { handle: cellHandle, ...cellPreview(book, cell, undefined, false), running: true, dirty: false });
         },

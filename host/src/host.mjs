@@ -105,10 +105,12 @@ const custom = createCustomEditors({
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
 });
 const notebooks = createNotebooks({
+  menusChanged: () => menus.changed(),
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
 const menus = createMenus({
+  activeNotebook: notebooks.activeContext,
   info, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
 });
@@ -347,6 +349,17 @@ function dispatch(task) {
   task.catch(report).finally(() => pending.delete(task));
 }
 
+// Activation can change context keys or even switch editors.
+function menuCommand(resolve) {
+  return event => {
+    if (!resolve(event)) return;
+    dispatch(activate('onCommand:' + event.command).then(() => {
+      const args = resolve(event);
+      if (args) return ext.ExtHostCommands.$executeContributedCommand(event.command, ...args);
+    }));
+  };
+}
+
 const events = {
   ...docs.events, ...ui.events,
   languageStatusAction: languageStatus.click,
@@ -387,13 +400,8 @@ const events = {
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
   },
   explorerMenu: menus.explorer,
-  editorTitleCommand(event) {
-    if (!menus.titleArguments(event)) return;
-    dispatch(activate('onCommand:' + event.command).then(() => {
-      const args = menus.titleArguments(event);
-      if (args) return ext.ExtHostCommands.$executeContributedCommand(event.command, ...args);
-    }));
-  },
+  editorTitleCommand: menuCommand(menus.titleArguments),
+  notebookToolbarCommand: menuCommand(menus.notebookArguments),
   tabMenu: menus.tab,
   tabCommand(event) {
     const args = menus.tabArguments(event);

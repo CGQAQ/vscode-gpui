@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::view::notebook_button;
 use gpui::{Div, Stateful, div, px, rgb};
 use gpui_kit::component::input::{Editor, Enter, RopeExt};
 use preview::Output;
@@ -50,7 +51,12 @@ fn action(
 }
 
 impl Notebook {
-    pub(in crate::workbench) fn render(&self, cx: &mut Context<Workbench>) -> Div {
+    pub(in crate::workbench) fn render(
+        &self,
+        app: &Workbench,
+        width: f32,
+        cx: &mut Context<Workbench>,
+    ) -> Div {
         let colors = crate::theme::palette(cx);
         let selected = self.selection.indices();
         let running = selected.iter().any(|&index| self.cells[index].running);
@@ -63,6 +69,8 @@ impl Notebook {
         } else {
             format!("{}   ·   {} cells", self.view_type, self.cells.len())
         };
+        let (primary, trailing) = app.notebook_buttons(&self.id, width);
+        let offset = primary.len();
         let toolbar = row()
             .flex_shrink_0()
             .h(px(36.))
@@ -75,8 +83,26 @@ impl Notebook {
             .when(self.cells.len() > 1, |row| {
                 row.child(action("selectAllCells", None, "Select All", cx))
             })
+            .children(
+                primary
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, button)| notebook_button(i, button, cx)),
+            )
             .child(div().flex_1())
-            .child(div().truncate().text_color(rgb(colors.dim)).child(status));
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(rgb(colors.dim))
+                    .child(status),
+            )
+            .children(
+                trailing
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, button)| notebook_button(offset + i, button, cx)),
+            );
         let list = div()
             .id(SharedString::from(self.id.clone()))
             .track_scroll(&self.scroll)

@@ -29,6 +29,12 @@ This implementation handles local files up to 16 MiB, using the first matching c
 
 Extensions can inspect a local notebook with `workspace.openNotebookDocument` without opening a tab. Calling `window.showNotebookDocument` opens or moves the notebook in a chosen editor group and can leave focus in the original editor. Extensions receive the visible notebooks across groups and the active notebook in the focused group. Each notebook has one native editor. The first selection determines the active cell, and `revealRange` scrolls to the start of the requested range.
 
+## Toolbar actions
+
+The active notebook shows extension commands from `notebook/toolbar`. Navigation actions appear after the cell controls and status actions sit at the right edge. Open **More Notebook Actions** (…) for secondary commands or actions that do not fit. Hover over an icon for its label.
+
+Extensions can use conditions such as `notebookType == gpui.text-notebook`, `notebookCellType == code`, `notebookKernelSelected` and `!notebookHasRunningCell`. The command receives a context object with `ui: true`, `source: 'notebookToolbar'` and the active notebook’s URI in `notebookEditor.notebookUri`. The host checks the active notebook and command availability again after extension activation.
+
 ## Select and run cells
 
 Click a cell heading to select it. Shift-click another heading to extend the selection. Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual cells. Combine the modifier with Shift to add a range. **Select All** selects the entire notebook.
