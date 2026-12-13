@@ -3837,9 +3837,31 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
             .doc()
             .is_some_and(|doc| doc.text == "// imported\nx = x;" && doc.snippet.is_none()));
+        wait_for!(|app: &Workbench, _: &App| app.extension_paste.target.is_some());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(!app.extension_paste.enabled);
+                app.extension_paste.enabled = true;
+                app.focus_editor(w, cx);
+            })
+            .unwrap();
+        key(cx, "cmd-v");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text == "// imported\nx = x;automatic auto"));
+        key(cx, "cmd-z");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text == "// imported\nx = x;"));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("toggleExtensionPaste"), w, cx);
+                assert!(!app.extension_paste.enabled);
+            })
+            .unwrap();
         assert_eq!(fs::read_to_string(file).unwrap(), "old");
         println!(
-            "Verified Paste As, provider choice, lazy resolution, additional edits and linked fields."
+            "Verified Paste As, provider choice, lazy resolution, linked fields and automatic paste with undo."
         );
         return;
     }

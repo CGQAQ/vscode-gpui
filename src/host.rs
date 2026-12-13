@@ -824,6 +824,10 @@ pub enum Event {
         empty_groups: Vec<usize>,
         preserve_focus: bool,
     },
+    PasteSupport {
+        path: Option<PathBuf>,
+        language_id: Option<String>,
+    },
     Clipboard {
         request_id: u64,
         operation: String,

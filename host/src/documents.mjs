@@ -500,7 +500,7 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
       for (const doc of virtual.dirty()) dirty.push('virtual:' + doc.uri.toString());
       return (await Promise.all(dirty.map(id => save(id)))).every(Boolean);
     },
-    paste: transfers.paste, drop: transfers.drop,
+    paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste,
     activeDocument: () => docs.get(active) ?? virtualEditor(active),
     virtual, text: path => docs.get(path)?.text,
     dirtyFiles: () => new Map([...docs].filter(([, doc]) => doc.dirty).map(([path, doc]) => [path, doc.text])),

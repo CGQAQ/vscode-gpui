@@ -186,6 +186,8 @@ Shift-drop gives matching extensions access to the dropped files. Drop up to 64 
 
 Right-click a saved text document and choose **Paste As...** or use the Command Palette. Allow the clipboard read to share text with matching extension providers. Select a paste action or **Insert Plain Text**. Press Escape to cancel. **Paste as Text** in the Command Palette uses the native editor directly.
 
+Run **Toggle Automatic Extension Paste** and select **Enable for Session** to let matching extensions handle ordinary paste in trusted, saved documents. The permission resets when the extension host restarts. Run the command again to disable it. Plain text up to 1 MiB is eligible. Larger pastes stay native. Use `"editor.pasteAs.preferences": ["text.plain"]` to prefer literal text, or set `editor.pasteAs.enabled` to false for a workspace or language to skip automatic handling.
+
 ## Accept code suggestions
 
 Open a saved file with a matching completion provider or snippet extension. Pause while typing a word or a trigger character such as `.` to see suggestions beside the caret. Press **Control+Space** or run **Trigger Suggest** to request a list manually. Keep typing in the editor to narrow suggestions. Use **↑** and **↓** to select a row, then **Tab** or **Enter** to accept it. Clicking a row also accepts it. **Escape** cancels the request.

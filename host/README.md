@@ -106,7 +106,7 @@ The picker honors `yieldTo` and resolves the chosen action before combining inse
 
 ### Paste As
 
-`languages.registerDocumentPasteEditProvider` supports explicit `editor.action.pasteAs` on local text files. The workbench prompts for clipboard access, matches `text/plain` and MIME wildcards, passes UTF-16 selections, honors `yieldTo`, and resolves the chosen edit. Pass `{ "kind": "text.plain" }` or an ordered `preferences` array to target a kind. Extensions calling `editor.action.pasteAsText` also need clipboard consent. Automatic paste, copy preparation and binary clipboard entries are outside this implementation.
+`languages.registerDocumentPasteEditProvider` supports explicit `editor.action.pasteAs` on local text files. The workbench prompts for clipboard access, matches `text/plain` and MIME wildcards, passes UTF-16 selections, honors `yieldTo`, and resolves the chosen edit. Pass `{ "kind": "text.plain" }` or an ordered `preferences` array to target a kind. Extensions calling `editor.action.pasteAsText` also need clipboard consent. An opted-in editor paste uses the Automatic trigger, selects the first ordered edit matching `editor.pasteAs.preferences` and falls back to the first action. Empty results and timeouts use plain text. The host only advertises matching providers for the active document. Copy preparation and binary clipboard entries are outside this implementation.
 
 ### Completion queries
 

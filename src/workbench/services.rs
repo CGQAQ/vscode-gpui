@@ -89,7 +89,10 @@ impl Workbench {
         self.cancel_completion(cx);
         if text_only || self.active_path().is_none() || !self.trust.trusted {
             self.focus_editor(window, cx);
+            self.extension_paste.bypass = true;
             window.dispatch_action(Box::new(gpui_kit::component::input::Paste), cx);
+            // dispatch_action queues its callback before this one.
+            cx.defer_in(window, |this, _, _| this.extension_paste.bypass = false);
             return;
         }
         if self.host.is_some() || self.start_host(window, cx) {

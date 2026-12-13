@@ -1,6 +1,7 @@
 import { dropFiles } from './drop-files.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { randomUUID } from 'node:crypto';
+import { raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { matchesMimeType } from 'vs/base/common/dataTransfer.js';
 import { URI } from 'vs/base/common/uri.js';
@@ -38,13 +39,31 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     pending = undefined;
   }
 
-  async function transfer({ readClipboard, textOnly, args, drop }) {
+  // Let the native widget handle ordinary paste unless a matching provider
+  // can use it. Never send a clipboard payload to probe for support.
+  let advertised;
+  function advertise() {
+    const doc = docs.get(active());
+    const supported = doc && providers(pasteSelectors, doc).some(handle => {
+      const meta = registrations.get(handle);
+      return meta.supportsPaste && meta.pasteMimeTypes?.some(type => matchesMimeType(type, ['text/plain']));
+    });
+    const path = supported ? doc.path : undefined;
+    const languageId = supported ? doc.languageId : undefined;
+    if (advertised?.path === path && advertised?.languageId === languageId) return;
+    advertised = { path, languageId };
+    send({ type: 'pasteSupport', ...advertised });
+  }
+
+  async function transfer({ readClipboard, textOnly, args, drop, automatic }) {
     cancel();
     const doc = docs.get(active());
     if (!doc) return;
     const { path, text, version, languageId } = doc;
     if (drop && (path !== drop.path || version !== drop.version)) return;
     const before = selections(doc);
+    if (automatic && (path !== automatic.path || version !== automatic.version ||
+      !sameSelections(before, selections(automatic)))) return;
     const position = drop && { lineNumber: drop.position.line + 1, column: drop.position.character + 1 };
     if (drop) new EditPositions(text).offset(position.lineNumber, position.column, 'drop');
     const ranges = drop ? [Range.fromPositions(position)] : before.map(s => new Range(s.selectionStartLineNumber, s.selectionStartColumn, s.positionLineNumber, s.positionColumn));
@@ -64,7 +83,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     try {
       // Use the same consent queue as vscode.env.clipboard. An extension can
       // invoke this command too, so it must never bypass the native prompt.
-      const value = drop ? await dropFiles(drop.paths, folders) : await readClipboard();
+      const value = drop ? await dropFiles(drop.paths, folders) : automatic ? automatic.text : await readClipboard();
       if (!current() || !value) return;
       const only = typeof args?.kind === 'string' ? args.kind : undefined;
       const preferences = textOnly ? ['text.plain'] : only !== undefined ? [only] :
@@ -72,10 +91,10 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
       const accepts = kind => !preferences || preferences.some(prefix => contains(prefix, kind));
       const types = drop ? value.types : ['text/plain'];
       const data = drop ? value.data : { items: [['text/plain', { id: randomUUID(), asString: value }]] };
-      const context = { only, triggerKind: DocumentPasteTriggerKind.PasteAs };
+      const context = { only, triggerKind: automatic ? DocumentPasteTriggerKind.Automatic : DocumentPasteTriggerKind.PasteAs };
       let items = [];
       if (!textOnly) {
-        await Promise.all([activate('onLanguage:' + languageId), activate('onLanguage')]);
+        if (!automatic) await Promise.all([activate('onLanguage:' + languageId), activate('onLanguage')]);
         if (!current()) return;
         const handles = providers(selectors, doc).filter(handle => {
           const meta = registrations.get(handle);
@@ -86,20 +105,30 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
         session.handles = new Set(handles);
         const requestId = ++sequence;
         if (drop) Object.assign(session, { requestId, resolve: value.resolve });
-        const groups = await Promise.all(handles.map(async handle => {
+        const fetching = Promise.all(handles.map(async handle => {
           try {
             const edits = drop
               ? await api.$provideDocumentOnDropEdits(handle, requestId, uri, position, data, token)
               : await api.$providePasteEdits(handle, requestId, uri, ranges, data, context, token);
             if (!edits?.length) return [];
-            release.push([handle, edits[0]._cacheId[0]]);
+            const cache = edits[0]._cacheId[0];
+            if (automatic && !current()) {
+              await api.$releasePasteEdits(handle, cache);
+              return [];
+            }
+            release.push([handle, cache]);
             return edits.map(edit => ({ handle, edit, kind: drop ? edit.kind : edit.kind?.value })).filter(item => accepts(item.kind));
           } catch (error) {
             if (current()) send({ type: 'message', level: 'warn', text: label + ' provider failed. ' + error.message });
             return [];
           }
         }));
+        const groups = automatic ? await raceTimeout(fetching, 2000) : await fetching;
         if (!current()) return;
+        if (!groups) {
+          cancel();
+          return transfer({ automatic, textOnly: true });
+        }
         items = groups.flat().slice(0, 500);
       }
       if (drop) items.push(...value.defaults);
@@ -107,7 +136,14 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
       if (!items.length) return send({ type: 'message', level: 'info', text: 'No matching paste action is available.' });
       items = ordered(items);
       let choice;
-      if (preferences) {
+      if (automatic) {
+        const preferred = Array.isArray(automatic.preferences) ? automatic.preferences : [];
+        for (const prefix of preferred) {
+          if (typeof prefix === 'string') choice = items.find(item => contains(prefix, item.kind));
+          if (choice) break;
+        }
+        choice ??= items[0];
+      } else if (preferences) {
         for (const prefix of preferences) {
           choice = items.find(item => contains(prefix, item.kind));
           if (choice) break;
@@ -122,8 +158,15 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
       const { handle, edit } = choice;
       let resolved;
       if (registrations.get(handle)?.supportsResolve) {
-        resolved = drop ? await api.$resolveDropEdit(handle, edit._cacheId, token)
-          : await api.$resolvePasteEdit(handle, edit._cacheId, token);
+        const resolving = drop ? api.$resolveDropEdit(handle, edit._cacheId, token)
+          : api.$resolvePasteEdit(handle, edit._cacheId, token);
+        if (automatic) {
+          resolved = await raceTimeout(resolving.catch(() => undefined), 2000);
+          if (!resolved && current()) {
+            cancel();
+            return transfer({ automatic, textOnly: true });
+          }
+        } else resolved = await resolving;
       }
       if (!current()) return;
       const insertion = resolved?.insertText ?? edit.insertText;
@@ -157,10 +200,12 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     cancel,
     paste: (readClipboard, textOnly, args) => transfer({ readClipboard, textOnly, args }),
     drop: drop => transfer({ drop }),
+    automaticPaste: automatic => transfer({ automatic }),
     services: {
       $registerPasteEditProvider(handle, selector, metadata) {
         pasteSelectors.set(handle, selector);
         registrations.set(handle, metadata);
+        advertise();
       },
       $registerDocumentOnDropEditProvider(handle, selector, metadata) {
         dropSelectors.set(handle, selector);
@@ -175,10 +220,13 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
         return bytes;
       },
     },
-    invalidate() { if (pending && !pending.current()) cancel(); },
+    invalidate() {
+      if (pending && !pending.current()) cancel();
+      if (pasteSelectors.size) advertise();
+    },
     unregister(handle) {
       if (pending?.handles.has(handle)) cancel();
-      pasteSelectors.delete(handle);
+      if (pasteSelectors.delete(handle)) advertise();
       dropSelectors.delete(handle);
       registrations.delete(handle);
     },

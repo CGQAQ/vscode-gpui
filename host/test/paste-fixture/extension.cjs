@@ -6,7 +6,15 @@ exports.activate = context => {
   const provider = v.languages.registerDocumentPasteEditProvider(selector, {
     async provideDocumentPasteEdits(doc, ranges, data, ctx, token) {
       const text = await data.get('text/plain').asString();
-      if (ctx.triggerKind !== v.DocumentPasteTriggerKind.PasteAs) throw new Error('Invalid trigger');
+      if (ctx.triggerKind === v.DocumentPasteTriggerKind.Automatic) {
+        if (ctx.only !== undefined) throw new Error('Unexpected kind filter');
+        if (text === 'plain') return [];
+        if (text === 'stalled') return new Promise(resolve => token.onCancellationRequested(() => resolve([])));
+        if (text !== 'wait') return [
+          new v.DocumentPasteEdit('automatic ' + text, 'First action', kind),
+          new v.DocumentPasteEdit('second ' + text, 'Second action', kind.append('ranges')),
+        ];
+      } else if (ctx.triggerKind !== v.DocumentPasteTriggerKind.PasteAs) throw new Error('Invalid trigger');
       if (text === 'wait') {
         v.window.showInformationMessage('"waiting"');
         return new Promise(resolve => token.onCancellationRequested(() => {

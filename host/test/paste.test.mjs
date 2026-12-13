@@ -76,3 +76,42 @@ test('moving the caret cancels a pending provider and dismisses a stale picker, 
   assert.match((await h.next('message')).text, /No matching paste/);
   await h.stop();
 });
+
+test('automatic paste advertises only matching files, uses kind preferences and bypasses the picker', async t => {
+  const { h, event } = await setup(t);
+  const support = await h.next('pasteSupport');
+  assert.equal(support.path, event.path);
+  assert.equal(support.languageId, 'javascript');
+  for (const [text, preferences, expected] of [
+    ['test', [], 'automatic test'],
+    ['test', ['missing', 'text.pair.ranges'], 'second test'],
+    ['test', ['text.plain'], 'test'],
+    ['plain', [], 'plain'],
+    ['stalled', [], 'stalled'],
+  ]) {
+    h.send({ ...event, type: 'automaticPaste', text, preferences });
+    const edit = await h.next('edit');
+    assert.equal(edit.text, '😀 ' + expected + ' tail\r\n');
+    h.result(edit);
+  }
+  h.command('test.disposePaste');
+  assert.equal((await h.next('pasteSupport')).path, undefined);
+  await h.stop();
+});
+
+test('automatic paste rejects stale gestures and cancels on caret movement', async t => {
+  const { h, event } = await setup(t);
+  await h.next('pasteSupport');
+  const gesture = { ...event, type: 'automaticPaste', text: 'bad' };
+  h.send({ ...gesture, version: 0 });
+  h.send({ ...gesture, anchor: pos(0) });
+  h.send({ ...gesture, text: 'wait' });
+  assert.equal(await h.message(), 'waiting');
+  h.send({ ...event, anchor: pos(0) });
+  assert.equal(await h.message(), 'cancelled');
+  h.send({ ...gesture, anchor: pos(0), text: 'ok' });
+  const edit = await h.next('edit');
+  assert.equal(edit.text, 'automatic okold tail\r\n');
+  h.result(edit);
+  await h.stop();
+});

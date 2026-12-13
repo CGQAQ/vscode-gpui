@@ -31,6 +31,7 @@ mod menus;
 mod multi_cursor;
 mod notebook;
 mod output;
+mod paste;
 mod picker;
 mod projects;
 mod quick_input;
@@ -414,6 +415,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("inline.trigger", "Trigger Inline Suggestion", ""),
     ("signature", "Trigger Parameter Hints", "cmd-shift-space"),
     ("insertSnippet", "Snippets: Insert Snippet", ""),
+    (
+        "toggleExtensionPaste",
+        "Toggle Automatic Extension Paste",
+        "",
+    ),
     ("pasteAs", "Paste As...", ""),
     ("pasteAsText", "Paste as Text", ""),
     ("languageMode", "Change Language Mode", "cmd-k m"),
@@ -774,6 +780,7 @@ pub struct Workbench {
     quick_files: Vec<PathBuf>,
     choice_scroll: UniformListScrollHandle,
     language: language::Language,
+    extension_paste: paste::ExtensionPaste,
     host: Option<Host>,
     host_task: Option<Task<()>>,
     extension_paths: Vec<PathBuf>,
@@ -899,6 +906,7 @@ impl Workbench {
             quick_files: vec![],
             choice_scroll: Default::default(),
             language: Default::default(),
+            extension_paste: Default::default(),
             host: None,
             host_task: None,
             extension_paths: launch.extensions,
@@ -1269,6 +1277,7 @@ impl Workbench {
             "complete" => self.complete(window, cx),
             "inline.trigger" => self.inline_action(host::InlineAction::Trigger, window, cx),
             "signature" => self.request_signature(false, window, cx),
+            "toggleExtensionPaste" => self.toggle_extension_paste(window, cx),
             "pasteAs" | "pasteAsText" => {
                 self.paste_action(cmd.0 == "pasteAsText", None, window, cx);
             }

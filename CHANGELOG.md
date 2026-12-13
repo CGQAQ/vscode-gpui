@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.165.0
+
+Add session-approved automatic extension paste for local editors, provider matching, ordered kind preferences and a plain-text fallback when providers time out.
+
 ## 0.164.0
 
 Render notebook cell title actions and overflow menus with per-cell conditions, enablement and execution state. Deliver the original NotebookCell to extension commands even when a different cell is selected. Share menu tables across cells and invalidate stale actions.

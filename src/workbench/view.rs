@@ -1641,6 +1641,15 @@ impl Workbench {
                         .pl(px(10.))
                         .relative()
                         .key_context("CodeTextEditor")
+                        .capture_action(cx.listener(
+                            move |app, _: &gpui_kit::component::input::Paste, window, cx| {
+                                if app.automatic_paste(target, window, cx) {
+                                    cx.stop_propagation();
+                                } else {
+                                    cx.propagate();
+                                }
+                            },
+                        ))
                         .on_drag_move(file_drop::external_move)
                         .on_drop(
                             cx.listener(move |app, drag: &file_drop::FileDrag, window, cx| {

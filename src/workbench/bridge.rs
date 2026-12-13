@@ -212,6 +212,7 @@ impl Workbench {
         self.disconnect_saves(cx);
         self.explorer.cancel_pending();
         self.host = None;
+        self.extension_paste = Default::default();
         self.testing = Default::default();
         self.scm = Default::default();
         if matches!(self.picker, Some(Picker::Extension { .. })) {
@@ -351,6 +352,7 @@ impl Workbench {
                 let closed = self.close_group_tabs(&ids,&empty_groups, preserve_focus, window, cx);
                 self.reply(request_id, closed, json!(closed));
             }
+            Event::PasteSupport {path, language_id} => self.extension_paste.target = path.zip(language_id),
             Event::Clipboard {
                 request_id,
                 operation,

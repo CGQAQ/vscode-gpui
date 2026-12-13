@@ -401,6 +401,7 @@ const events = {
   },
   explorerMenu: menus.explorer,
   dropFiles(event) { dispatch(docs.drop(event)); },
+  automaticPaste(event) { dispatch(docs.automaticPaste(event)); },
   editorTitleCommand: menuCommand(menus.titleArguments),
   notebookToolbarCommand: menuCommand(menus.notebookArguments),
   notebookCellCommand: menuCommand(menus.notebookCellArguments),
