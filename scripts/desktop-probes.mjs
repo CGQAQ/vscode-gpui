@@ -99,7 +99,6 @@ export function selection(platform, areas = [], ids = []) {
       const row = { id, area, flag, marker, stream, status: 'pending' };
       if (platform === 'win32') {
         if (id === 'SHELL') row.skip = 'The Bash integration exercise is compiled only on Unix.';
-        if (id === 'ROUTING') row.skip = 'Window routing currently requires local Unix domain sockets.';
         if (id === 'TASK_TERMINAL' || id === 'DEBUG_TERMINAL') {
           row.limitation = 'Windows checks terminal state. The separate process existence assertion is Unix-only.';
         }

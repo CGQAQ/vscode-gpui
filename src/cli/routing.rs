@@ -1,5 +1,5 @@
 //! Explicit, same-user local text opens. Each listening window owns a fresh
-//! socket. There is no command-line forwarding, file marker, shell or HTTP API.
+//! IPC endpoint. There is no command-line forwarding, file marker, shell or HTTP API.
 //! Once a request is transmitted the sender must never retry or launch another
 //! workbench, including after timeout or a lost acknowledgement.
 use super::{Launch, StartupEditor};
@@ -11,16 +11,24 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File},
-    io::{self, Read, Write},
-    os::unix::{
-        fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
-        io::AsRawFd,
-        net::{UnixListener, UnixStream},
-    },
+    fs::File,
+    io::Write,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+use unix as transport;
+#[cfg(windows)]
+mod win;
+use transport::Stream;
+pub(crate) use transport::{Registration, forward};
+#[cfg(windows)]
+use win as transport;
+#[cfg(windows)]
+pub(crate) use win::{open_local, resolve_local};
 
 #[cfg(test)]
 mod tests;
@@ -60,6 +68,11 @@ struct Identity {
 
 impl Identity {
     fn read(path: &Path) -> Result<Self> {
+        // On Windows reject network, device and alternate-stream paths
+        // before canonicalization can touch them.
+        #[cfg(windows)]
+        let file = open_local(path)?;
+        #[cfg(unix)]
         ensure!(
             path.is_absolute()
                 && path
@@ -68,11 +81,19 @@ impl Identity {
                 && workspace::canonicalize(path)? == path,
             "Expected a canonical local file path"
         );
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        #[cfg(unix)]
         let meta = path.symlink_metadata()?;
+        #[cfg(windows)]
+        let meta = file.metadata()?;
         ensure!(
             meta.is_file() && meta.len() <= 16 * 1024 * 1024,
             "Reuse requires regular text files no larger than 16 MiB"
         );
+        #[cfg(windows)]
+        return win::identity(&file, meta.len());
+        #[cfg(unix)]
         Ok(Self {
             device: meta.dev(),
             inode: meta.ino(),
@@ -97,6 +118,10 @@ impl Request {
         ensure!(
             launch.extensions.is_empty(),
             "Cannot forward extension selections"
+        );
+        ensure!(
+            (1..=16).contains(&launch.files.len()),
+            "Expected 1 to 16 files"
         );
         let mut files = Vec::new();
         for editor in &launch.files {
@@ -182,92 +207,77 @@ fn candidates(launch: &Launch, explicit: bool) -> Result<Vec<String>> {
         .collect())
 }
 
-fn uid() -> libc::uid_t {
-    // SAFETY: geteuid has no preconditions or arguments.
-    unsafe { libc::geteuid() }
-}
-
-fn check_peer(stream: &UnixStream) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    let peer = {
-        let mut user = 0;
-        let mut group = 0;
-        // SAFETY: the Unix stream and the two output pointers live through the call.
-        if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut user, &mut group) } != 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        user
-    };
-    #[cfg(target_os = "linux")]
-    let peer = {
-        let mut cred = libc::ucred {
-            pid: 0,
-            uid: 0,
-            gid: 0,
-        };
-        let mut len = std::mem::size_of_val(&cred) as libc::socklen_t;
-        // SAFETY: cred is writable for len bytes, and stream owns the descriptor.
-        let rc = unsafe {
-            libc::getsockopt(
-                stream.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_PEERCRED,
-                (&raw mut cred).cast(),
-                &mut len,
-            )
-        };
-        ensure!(
-            rc == 0 && len as usize == std::mem::size_of_val(&cred),
-            "Cannot identify routing peer"
-        );
-        cred.uid
-    };
-    ensure!(peer == uid(), "Routing requires the same local user");
-    Ok(())
-}
-
-fn private(dir: &Path) -> Result<()> {
-    let meta = dir.symlink_metadata()?;
-    ensure!(
-        meta.is_dir() && meta.uid() == uid() && meta.mode() & 0o777 == 0o700,
-        "Unsafe routing directory ownership or permissions"
-    );
-    Ok(())
-}
-
-fn registry(project: &Project) -> Result<PathBuf> {
+fn profile_key(project: &Project) -> Result<String> {
     let profile = project.profile()?;
     let data = profile
         .parent()
         .and_then(Path::parent)
         .context("Missing data profile")?;
-    let data = workspace::canonicalize(data).or_else(|_| std::path::absolute(data))?;
+    let data = workspace::canonicalize(data)
+        .or_else(|_| std::path::absolute(data).map(workspace::normalize))?;
     let digest = format!("{:x}", Sha256::digest(data.as_os_str().as_encoded_bytes()));
-    // AF_UNIX paths are limited to 104 bytes on macOS. Use a fixed sticky
-    // system directory, not TMPDIR supplied by the launching shell.
-    let base = workspace::canonicalize("/tmp")?;
-    let parent = base.symlink_metadata()?;
-    ensure!(
-        parent.is_dir() && parent.uid() == 0 && parent.mode() & 0o1000 != 0,
-        "Cannot establish a private local routing directory"
-    );
-    let dir = base.join(format!("cgp-{}-{}", uid(), &digest[..20]));
-    match fs::DirBuilder::new().mode(0o700).create(&dir) {
-        Ok(()) => (),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
-        Err(e) => return Err(e.into()),
-    }
-    private(&dir)?;
-    Ok(dir)
+    Ok(digest)
 }
 
-fn socket(path: &Path) -> Result<u64> {
-    let meta = path.symlink_metadata()?;
-    ensure!(
-        meta.file_type().is_socket() && meta.uid() == uid() && meta.mode() & 0o777 == 0o600,
-        "Invalid routing socket"
-    );
-    Ok(meta.ino())
+fn endpoint(project: &Project, disabled: bool) -> Result<String> {
+    let nonce = ring::rand::generate::<[u8; 8]>(&ring::rand::SystemRandom::new())
+        .map_err(|_| anyhow::anyhow!("Could not create window endpoint"))?
+        .expose();
+    let mode = if disabled { "off" } else { "on" };
+    let nonce = format!("{:016x}", u64::from_be_bytes(nonce));
+    #[cfg(unix)]
+    let id = scope(project);
+    #[cfg(windows)]
+    let id = address_tag(&scope(project), &nonce);
+    Ok(format!("{id}.{mode}.{nonce}"))
+}
+
+// The Windows pipe namespace is enumerable. Salt the workspace tag per
+// listener so reopening a workspace does not advertise a stable identifier.
+#[cfg(any(windows, test))]
+fn address_tag(scope: &str, nonce: &str) -> String {
+    format!("{:x}", Sha256::digest(format!("{scope}.{nonce}")))[..24].to_owned()
+}
+
+// Only accept the exact address format produced by our listener. Do not
+// construct an OS path from an arbitrary entry in the named pipe namespace.
+#[cfg(any(windows, test))]
+fn parse_endpoint(
+    entry: &str,
+    prefix: &str,
+    scopes: &[String],
+    disabled: bool,
+) -> Option<(usize, bool, std::cmp::Reverse<u128>, String)> {
+    let name = entry.strip_suffix(".visible")?;
+    let [id, mode, nonce, stamp]: [&str; 4] = name
+        .strip_prefix(prefix)?
+        .split('.')
+        .collect::<Vec<_>>()
+        .try_into()
+        .ok()?;
+    let off = match mode {
+        "on" => false,
+        "off" => true,
+        _ => return None,
+    };
+    if nonce.len() != 16
+        || stamp.len() != 32
+        || !nonce
+            .bytes()
+            .chain(stamp.bytes())
+            .all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let rank = scopes
+        .iter()
+        .position(|scope| address_tag(scope, nonce) == id)?;
+    Some((
+        rank,
+        disabled != off,
+        std::cmp::Reverse(u128::from_str_radix(stamp, 16).ok()?),
+        name.to_owned(),
+    ))
 }
 
 pub(crate) enum Forward {
@@ -275,110 +285,35 @@ pub(crate) enum Forward {
     Start(File),
 }
 
-pub(crate) fn forward(launch: &Launch, explicit: bool, wait: bool) -> Result<Forward> {
-    send_to(&registry(&launch.project)?, launch, explicit, wait)
-}
-
-fn send_to(dir: &Path, launch: &Launch, explicit: bool, wait: bool) -> Result<Forward> {
-    private(dir)?;
-    let scopes = candidates(launch, explicit)?;
-    let lock = File::open(dir)?;
-    lock.try_lock()
-        .context("Another window is starting. Try --reuse-window again shortly.")?;
-    let mut matches = Vec::new();
-    for entry in dir.read_dir()? {
-        let entry = entry?;
-        let filename = entry.file_name();
-        let Some((id, suffix)) = filename.to_str().and_then(|name| name.split_once('.')) else {
-            continue;
-        };
-        let Some(rank) = scopes.iter().position(|scope| scope == id) else {
-            continue;
-        };
-        let mode = if launch.disable_extensions {
-            "off."
-        } else {
-            "on."
-        };
-        let Some(meta) = entry.path().symlink_metadata().ok() else {
-            continue;
-        };
-        matches.push((
-            rank,
-            !suffix.starts_with(mode),
-            std::cmp::Reverse(meta.modified()?),
-            entry.path(),
-        ));
-    }
-    matches.sort();
-    for (rank, incompatible, _, path) in matches {
-        let inode = socket(&path)?;
-        let stream = match UnixStream::connect(&path) {
-            Ok(stream) => stream,
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-                ) =>
-            {
-                // An exited process can leave its socket behind. No bytes
-                // were sent. Never remove a replacement or a regular file.
-                if socket(&path).ok() == Some(inode) {
-                    let _ = fs::remove_file(&path);
-                }
-                continue;
-            }
-            Err(e) => return Err(e.into()),
-        };
-        ensure!(
-            !incompatible,
-            "The workspace uses different extension options. Match --disable-extensions or use --new-window."
-        );
-        drop(lock);
-        let request = Request::new(launch, wait, scopes[rank].clone())?;
-        return transmit(stream, &request);
-    }
-    Ok(Forward::Start(lock))
-}
-
-fn transmit(mut stream: UnixStream, request: &Request) -> Result<Forward> {
-    check_peer(&stream)?;
+fn transmit(mut stream: Stream, request: &Request) -> Result<Forward> {
+    transport::prepare_client(&stream)?;
     let bytes = serde_json::to_vec(request)?;
     ensure!(bytes.len() <= MAX_FRAME, "File request too large");
-    stream.set_write_timeout(Some(DEADLINE))?;
-    stream.set_read_timeout(Some(DEADLINE + Duration::from_secs(1)))?;
     stream.write_all(&(bytes.len() as u32).to_be_bytes())?;
     stream.write_all(&bytes)?;
-    let mut answer = [0];
-    stream
-        .read_exact(&mut answer)
+    let answer = transport::read_reply(&mut stream, false)
         .context("The recipient did not acknowledge the file request")?;
     ensure!(
-        answer[0] == ACK,
+        answer == ACK,
         "The recipient declined the file request. Check workspace, files, and extension options."
     );
-    // Do not reconfigure the socket after ACK. On macOS the peer can
-    // already have sent DONE and closed, making setsockopt fail with EINVAL
-    // even though DONE is buffered. Only an accepted --wait is unbounded.
-    loop {
-        match stream.read_exact(&mut answer) {
-            Ok(()) => break,
-            Err(e)
-                if request.wait
-                    && matches!(
-                        e.kind(),
-                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-                    ) =>
-            {
-                continue;
-            }
-            Err(e) => {
-                return Err(e).context("The recipient closed before completing the file request");
-            }
-        }
-    }
-    ensure!(answer[0] == DONE, "The file request was cancelled");
+    let answer = transport::read_reply(&mut stream, request.wait)
+        .context("The recipient closed before completing the file request")?;
+    ensure!(answer == DONE, "The file request was cancelled");
     Ok(Forward::Handled)
+}
+
+fn read_request(mut read: impl FnMut(&mut [u8]) -> Result<()>) -> Result<Request> {
+    let mut size = [0; 4];
+    read(&mut size)?;
+    let size = u32::from_be_bytes(size) as usize;
+    ensure!(size <= MAX_FRAME, "Invalid request size");
+    let mut bytes = vec![0; size];
+    read(&mut bytes)?;
+    let request: Request = serde_json::from_slice(&bytes)?;
+    request.validate()?;
+
+    Ok(request)
 }
 
 pub(crate) struct Call {
@@ -388,32 +323,9 @@ pub(crate) struct Call {
 }
 
 impl Call {
-    fn receive(mut stream: UnixStream) -> Result<Self> {
-        check_peer(&stream)?;
-        // Accepted descriptors can inherit O_NONBLOCK on BSD.
-        stream.set_nonblocking(false)?;
+    fn receive(mut stream: Stream) -> Result<Self> {
         let expires = Instant::now() + DEADLINE;
-        let mut read = |mut buf: &mut [u8]| -> Result<()> {
-            while !buf.is_empty() {
-                let left = expires
-                    .checked_duration_since(Instant::now())
-                    .context("Request expired")?;
-                stream.set_read_timeout(Some(left))?;
-                let n = stream.read(buf)?;
-                ensure!(n > 0, "Incomplete file request");
-                buf = &mut buf[n..];
-            }
-            Ok(())
-        };
-        let mut size = [0; 4];
-        read(&mut size)?;
-        let size = u32::from_be_bytes(size) as usize;
-        ensure!(size <= MAX_FRAME, "Invalid request size");
-        let mut bytes = vec![0; size];
-        read(&mut bytes)?;
-        let request: Request = serde_json::from_slice(&bytes)?;
-        request.validate()?;
-        stream.set_nonblocking(true)?;
+        let request = transport::receive(&mut stream, expires)?;
         Ok(Self {
             request,
             reply: Reply(Some(stream)),
@@ -446,14 +358,13 @@ impl Call {
     }
 }
 
-pub(crate) struct Reply(Option<UnixStream>);
+pub(crate) struct Reply(Option<Stream>);
 
 impl Reply {
     pub(crate) fn cancelled(&self) -> bool {
-        let mut byte = [0];
         // The entire request has been read. A zero-length read means a
         // cancelled client; extra payload is never another command.
-        !matches!(self.0.as_ref().unwrap().read(&mut byte), Err(e) if e.kind()==io::ErrorKind::WouldBlock)
+        transport::cancelled(self.0.as_ref().unwrap())
     }
 
     pub(crate) fn complete(mut self) {
@@ -467,75 +378,6 @@ impl Drop for Reply {
     fn drop(&mut self) {
         if let Some(stream) = &mut self.0 {
             let _ = stream.write_all(b"X");
-        }
-    }
-}
-
-pub(crate) struct Registration {
-    path: PathBuf,
-    inode: u64,
-    sender: async_channel::Sender<Call>,
-}
-
-impl Registration {
-    pub(crate) fn bind(
-        project: &Project,
-        disabled: bool,
-    ) -> Result<(Self, async_channel::Receiver<Call>)> {
-        Self::in_directory(&registry(project)?, project, disabled)
-    }
-
-    fn in_directory(
-        dir: &Path,
-        project: &Project,
-        disabled: bool,
-    ) -> Result<(Self, async_channel::Receiver<Call>)> {
-        private(dir)?;
-        let nonce = ring::rand::generate::<[u8; 8]>(&ring::rand::SystemRandom::new())
-            .map_err(|_| anyhow::anyhow!("Could not create window endpoint"))?
-            .expose();
-        let mode = if disabled { "off" } else { "on" };
-        let path = dir.join(format!(
-            "{}.{mode}.{:016x}",
-            scope(project),
-            u64::from_be_bytes(nonce)
-        ));
-        let listener = UnixListener::bind(&path)?;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-        listener.set_nonblocking(true)?;
-        let (sender, receiver) = async_channel::bounded(8);
-        let registration = Self {
-            inode: socket(&path)?,
-            path,
-            sender: sender.clone(),
-        };
-        std::thread::Builder::new()
-            .name("window-opens".into())
-            .spawn(move || {
-                while !sender.is_closed() {
-                    match listener.accept() {
-                        Ok((stream, _)) => {
-                            if let Ok(call) = Call::receive(stream) {
-                                let _ = sender.try_send(call);
-                            }
-                        }
-                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                            std::thread::sleep(Duration::from_millis(80))
-                        }
-                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(_) => break,
-                    }
-                }
-            })?;
-        Ok((registration, receiver))
-    }
-}
-
-impl Drop for Registration {
-    fn drop(&mut self) {
-        self.sender.close();
-        if socket(&self.path).ok() == Some(self.inode) {
-            let _ = fs::remove_file(&self.path);
         }
     }
 }

@@ -36,9 +36,11 @@ Without an explicit folder, a new window opens in the first file’s parent dire
 
 ### Choose a window from the shell
 
-Use `code-gpui --new-window .` (`-n`) to request a separate workbench. On macOS and Linux, `code-gpui --reuse-window --goto src/main.rs:42` (`-r -g`) looks for the closest open single-folder workspace containing the file. Supply an explicit folder or `.code-workspace` file for an exact match. With `--wait`, each caller waits only for its requested editors.
+Use `code-gpui --new-window .` (`-n`) to request a separate workbench. On macOS, Linux and Windows, `code-gpui --reuse-window --goto src/main.rs:42` (`-r -g`) looks for the closest open single-folder workspace containing the file. Supply an explicit folder or `.code-workspace` file for an exact match. With `--wait`, each caller waits only for its requested editors.
 
 Reuse accepts 1–16 existing local text files of up to 16 MiB each and 32 MiB together. The receiving window must belong to the same user and data profile, with matching extension mode. Changes to trust or the selected profile can prevent reuse. Detached editors, custom editors, merge inputs, `--diff`, `--merge` and `--extension` are unsupported for reuse.
+
+On Windows the launcher uses a local named pipe. The logon session and integrity level must match. Network shares, mapped network drives, device paths, alternate data streams and reparse points are excluded. With no matching window, Windows checks for UTF-8 or a supported byte order mark before starting a new one. [Windows verification is pending](ROADMAP.md#windows-verification).
 
 If no matching window exists, Code GPUI starts a new one. If a recipient rejects an operation or the connection fails after sending it, the command reports an error without repeating the request.
 
@@ -1104,7 +1106,7 @@ node scripts/desktop-checks.mjs --report target/desktop.json
 
 **List** prints the plan without opening windows. The next command runs each selected workflow in a separate temporary profile and writes JSON to a new file. Use a fresh output name for each run. Limit the checks with `--area editor,git` or `--probe MOVE_VIEWS,DETACH`. The default timeout is three minutes per workflow. Use `--verbose` for native logs.
 
-Use `--binary` to test a specific smoke-enabled build from this checkout, including a packaged debug binary. The verifier checks the release, executable hash, exit status and expected completion message. It reports skipped and unrun checks. Windows skips Unix shell integration and window routing, and terminal checks have narrower process assertions there. A passing run covers the selected workflows on that machine.
+Use `--binary` to test a specific smoke-enabled build from this checkout, including a packaged debug binary. The verifier checks the release, executable hash, exit status and expected completion message. It reports skipped and unrun checks. Windows skips Unix shell integration. Terminal checks have narrower process assertions there. A passing run covers the selected workflows on that machine.
 
 ## Verification
 

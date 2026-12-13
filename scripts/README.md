@@ -17,6 +17,20 @@ Packaging uses the local npm and Cargo caches. If a dependency is missing, repea
 
 Keep the generated `dist\Code GPUI` folder together. It includes the editor, Node.js, the extension host and third-party notices. The folder is unsigned and uses the system WebView2 Runtime. The build checks executable architecture, versions, bundled files and host behavior before publishing. The SHA-256 inventory helps detect accidental changes. If the output has changed, move it aside before rebuilding. The verification command needs the checkout for test fixtures. It does not exercise the desktop UI.
 
+### Windows desktop checks
+
+Run these checks in PowerShell from the same checkout, after installing the Windows prerequisites above and building the host. Run them in an interactive desktop session. The verifier opens native windows and writes a new JSON file for each run.
+
+```powershell
+cargo test --locked cli::routing
+node --test host/test/panels.test.mjs host/test/tasks.test.mjs
+cargo build --locked --features smoke
+$report = "target/desktop-windows-$(Get-Date -Format yyyyMMdd-HHmmss).json"
+node scripts/desktop-checks.mjs --report $report
+```
+
+Keep the report with the tested release and review failed, skipped and unrun checks. To repeat just the window checks, use `node scripts/desktop-checks.mjs --probe ROUTING,WAIT,DETACH,DETACH_RESTORE --verbose`. Use the [Windows checklist](../ROADMAP.md#windows-verification) for the remaining manual checks. The release executable built above omits the desktop probes.
+
 ## macOS
 
 Use Xcode command line tools, the Rust toolchain pinned in this repository, and the official standalone Node.js 24 distribution with npm on `PATH`. An installation via nvm works. From the project root, run

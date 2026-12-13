@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.332.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.333.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Route file opens and wait requests to the correct workspace on Windows.
+**Next up** · Keep earlier versions accessible after a workspace edit renames a file.
 
 ## Where we stand
 
@@ -21,7 +21,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.332.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.333.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
@@ -44,12 +44,13 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Window reuse** — Route file opens and wait requests to the correct workspace on Windows.
-2. **Local history** — Keep earlier versions accessible after a workspace edit renames a file.
-3. **Extension views** — Verify browser workers started from webviews and their cleanup.
+1. **Local history** — Keep earlier versions accessible after a workspace edit renames a file.
+2. **Extension views** — Verify browser workers started from webviews and their cleanup.
+3. **Comparison editors** — Display extension insets on the correct side of a diff.
 
 ## Recent milestones
 
+- [x] **0.333** · [Reuse a window from the Windows command line](README.md#choose-a-window-from-the-shell) with local named pipes. Keep each waiting caller tied to its own editors. [Windows desktop verification](#windows-verification) remains pending.
 - [x] **0.332** · [Style nested language scopes](README.md#use-a-language-grammar) with TextMate rules from a theme or Settings. Update open documents on a theme change and preserve semantic highlighting.
 - [x] **0.331** · [Restore a separate editor window](README.md#move-a-file-into-another-window) on the saved display. Preserve the selected split, cursor and unsaved changes. Return the editor to stop it reopening separately.
 - [x] **0.330** · [Move a split into a separate window](README.md#move-a-file-into-another-window) and keep editing from both windows. Preserve independent cursors and one recovery draft.
@@ -182,19 +183,20 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Languages](src/workbench/syntax_tokens.rs) | 3/3 | Add per-token backgrounds and language-specific semantic color rules. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | 4/4 | Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | 4/4 | Broaden browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
-| [Launch and recovery](src/main.rs) | 4/4 | Implement Windows window reuse. Track history across external renames and bulk edits. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
+| [Launch and recovery](src/main.rs) | 4/4 | Track history across external renames and bulk edits. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
 Run the [desktop verifier](README.md#run-desktop-checks) to repeat the checks in a fresh profile. Check keyboard-only operation and accessible labels separately.
 
 ### Windows verification
 
-**Deferred to the project owner for a later run on Windows.** No native Windows pass is recorded. This handoff covers verification across all ten areas. Windows implementation gaps remain in the checklist above.
+**Deferred to the project owner for a later run on Windows.** No native Windows pass is recorded. This handoff covers all ten areas. Use the [Windows smoke build and test commands](scripts/README.md#windows-desktop-checks) for the desktop run.
 
 - [ ] Build and launch the [portable Windows package](scripts/README.md#windows). Verify the bundled host and WebView2 with no external Node installation on PATH.
 - [ ] Run the [desktop verifier](README.md#run-desktop-checks) in a Windows desktop session and keep the JSON report with the tested release. Check skipped workflows separately.
 - [ ] Check focus, IME, split editors, restored windows, webview messages and the task process tree after cancellation. Run the Windows host tests for WebView2 and task termination.
+- [ ] Test `--reuse-window --goto` with two simultaneous `--wait` calls in the same workspace. Close the second file first and check that only its caller exits. Check that mismatched extension modes fail and unsaved edits survive.
 
-At 0.329.0 the verifier skips Unix shell integration and window routing on Windows. Its debugger and task checks have narrower process assertions on Windows.
+Starting with 0.333.0 the verifier includes window routing on Windows. It skips Unix shell integration. Debugger and task checks have narrower process assertions on Windows.
 
 ### Latest verification
 

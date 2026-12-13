@@ -1,5 +1,5 @@
 //! Resolve local paths before opening a window or starting any extensions.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub(crate) mod routing;
 pub(crate) mod wait;
 use crate::{document::Pos, workspace};
@@ -14,7 +14,7 @@ const HELP: &str = "code-gpui [folders... | project.code-workspace] [files...] [
 
   -g, --goto FILE[:LINE[:CHARACTER]]...   Open files at one-based lines and UTF-16 columns
   -n, --new-window                         Open a separate window
-  -r, --reuse-window                       Reuse a matching local text window (macOS and Linux)
+  -r, --reuse-window                       Reuse a matching local text window
   -w, --wait                              Wait for requested editors (or a folder window) to close
   -d, --diff LEFT RIGHT                   Compare two local files in a read-only editor
   -m, --merge CURRENT INCOMING BASE RESULT
@@ -79,7 +79,7 @@ impl MergePaths {
         // created only by confirmed completion, never when parsing the CLI.
         let spelling = result.as_os_str().as_encoded_bytes();
         ensure!(
-            !spelling.ends_with(b"/") && !(cfg!(windows) && spelling.ends_with(b"\\")),
+            !(spelling.ends_with(b"/") || cfg!(windows) && spelling.ends_with(b"\\")),
             "Expected a file as --merge RESULT"
         );
         let parent = result
@@ -174,7 +174,7 @@ impl Launch {
                 Some("--disable-extensions") => disable_extensions = true,
                 Some("--extension") => {
                     let path = PathBuf::from(args.next().context("Missing --extension path")?);
-                    extensions.push(resolve(&path)?);
+                    extensions.push(path);
                 }
                 Some("--goto" | "-g") => goto = true,
                 Some("--wait" | "-w") => wait = true,
@@ -210,6 +210,19 @@ impl Launch {
             "Choose either --extension or --disable-extensions"
         );
 
+        // Parse the complete flag set before resolving even --extension.
+        // An incompatible argument must never trigger a filesystem lookup.
+        let extensions = extensions
+            .into_iter()
+            .map(|path| resolve(&path))
+            .collect::<Result<Vec<_>>>()?;
+        let resolve_path = |path: &Path| {
+            #[cfg(windows)]
+            if reuse {
+                return routing::resolve_local(path);
+            }
+            resolve(path)
+        };
         let mut roots = Vec::new();
         let mut files = Vec::new();
         if merge {
@@ -235,7 +248,7 @@ impl Launch {
                 } else {
                     (path.as_path(), None)
                 };
-                let path = resolve(path)?;
+                let path = resolve_path(path)?;
                 if position.is_none()
                     && (path.is_dir()
                         || path.extension().is_some_and(|ext| ext == "code-workspace"))
@@ -272,7 +285,7 @@ impl Launch {
         }
         Ok((
             Self {
-                project: workspace::Project::open(roots)?,
+                project: workspace::Project::open_with(roots, resolve_path)?,
                 files,
                 extensions,
                 disable_extensions,

@@ -225,7 +225,7 @@ fn invalid_names_corrupt_selection_and_links_fail_closed() -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[test]
 fn routing_rejects_a_window_with_an_outdated_selection_or_enablement() -> Result<()> {
     let temp = tempfile::tempdir()?;

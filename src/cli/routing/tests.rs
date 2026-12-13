@@ -1,9 +1,30 @@
+#[cfg(unix)]
+use super::unix::{private, send_to};
 use super::*;
 use crate::cli::WindowMode;
-use std::{ffi::OsString, os::unix::fs::symlink, sync::mpsc};
+#[cfg(unix)]
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::{ffi::OsString, fs, sync::mpsc};
+
+// The Windows tests that discover the current profile run in the same
+// test binary. Avoid contending for the intentional one-window startup lock.
+#[cfg(windows)]
+static WINDOWS_DISCOVERY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn pair() -> Result<(Stream, Stream)> {
+    #[cfg(unix)]
+    {
+        Ok(Stream::pair()?)
+    }
+    #[cfg(windows)]
+    {
+        win::pair()
+    }
+}
 
 fn fixture() -> Result<(tempfile::TempDir, Launch)> {
     let dir = tempfile::tempdir()?;
+    #[cfg(unix)]
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700))?;
     let root = workspace::canonicalize(dir.path())?;
     let file = root.join("src/notes λ.txt");
@@ -42,10 +63,101 @@ fn flags_separate_forwardable_file_opens_from_startup_operations() -> Result<()>
     assert!(parse(&["-r", "-m"]).is_err());
     assert!(parse(&["-r", "-d"]).is_err());
     assert!(parse(&["-r", "--extension", "."]).is_err());
+    // The extension argument precedes the mode. Reject it without trying
+    // to resolve a path that may refer to another machine.
+    let error = parse(&["--extension", "missing-extension-name", "-r"])
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("local file opens only"));
     assert!(Launch::parse_window(["-r".into(), ".".into()]).is_err());
     Ok(())
 }
 
+#[test]
+fn request_limits_apply_even_without_a_listening_window() -> Result<()> {
+    let (_dir, mut launch) = fixture()?;
+    let path = launch.files[0].path().to_owned();
+    #[cfg(unix)]
+    let validate = |launch: &Launch| send_to(_dir.path(), launch, false, false);
+    #[cfg(windows)]
+    let validate = |launch: &Launch| Request::new(launch, false, scope(&launch.project));
+    launch.files = (0..17).map(|_| path.clone().into()).collect();
+    assert!(validate(&launch).is_err());
+    launch.files.truncate(3);
+    File::options()
+        .write(true)
+        .open(&path)?
+        .set_len(16 * 1024 * 1024)?;
+    assert!(validate(&launch).is_err());
+    launch.files.truncate(2);
+    assert!(validate(&launch).is_ok());
+    File::options()
+        .write(true)
+        .open(&path)?
+        .set_len(16 * 1024 * 1024 + 1)?;
+    assert!(validate(&launch).is_err());
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_no_match_validates_text_and_workspace_folders_before_startup() -> Result<()> {
+    let _guard = WINDOWS_DISCOVERY.lock().unwrap();
+    let (_dir, launch) = fixture()?;
+    let root = &launch.project.folders[0].path;
+    let path = launch.files[0].path();
+    fs::write(path, [1, 0, 2])?;
+    assert!(forward(&launch, true, false).is_err());
+    fs::write(path, "valid")?;
+    assert!(matches!(forward(&launch, true, false)?, Forward::Start(_)));
+
+    let project = root.join("remote.code-workspace");
+    fs::write(&project, r#"{"folders":[{"path":"//server/share"}]}"#)?;
+    let error = Launch::parse_window([
+        "--reuse-window".into(),
+        project.into_os_string(),
+        path.as_os_str().to_owned(),
+    ])
+    .err()
+    .unwrap();
+    assert!(format!("{error:#}").contains("Expected a local drive path"));
+    Ok(())
+}
+
+#[test]
+fn windows_discovery_selects_only_valid_local_endpoints_in_preference_order() {
+    let scopes = vec!["inner".to_owned(), "outer".to_owned()];
+    let key = |scope: &str| address_tag(scope, "001122334455aabb");
+    let id = key("inner");
+    let valid =
+        format!("cgp-profile.{id}.off.001122334455aabb.00000000000000000000000000000002.visible");
+    assert_ne!(id, address_tag("inner", "001122334455aabc"));
+    assert!(!valid.contains("inner"));
+    let parse = |text: &str| parse_endpoint(text, "cgp-profile.", &scopes, true);
+    let best = parse(&valid).unwrap();
+    for wrong in [
+        valid.replace("profile", "other"),
+        valid.replace(&id, &key("nearby")),
+        valid.replace("001122334455aabb", "001122334455aabc"),
+        valid.replace(".off.", ".other."),
+        valid.replace("0011", "../x"),
+        valid.replace("0011", "001"),
+        valid.replace(".visible", ".visible.extra"),
+        valid.replace("0002.visible", "000x.visible"),
+        valid.replace("0002.visible", "000.visible"),
+    ] {
+        assert!(parse(&wrong).is_none());
+    }
+    for lower in [
+        valid.replace(&id, &key("outer")),
+        valid.replace(".off.", ".on."),
+        valid.replace("0002.visible", "0001.visible"),
+    ] {
+        assert!(best < parse(&lower).unwrap());
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn only_a_private_owner_directory_and_socket_are_accepted() -> Result<()> {
     let (dir, launch) = fixture()?;
@@ -66,8 +178,8 @@ fn only_a_private_owner_directory_and_socket_are_accepted() -> Result<()> {
 #[test]
 fn never_fall_back_after_decline_and_keep_wait_until_real_completion() -> Result<()> {
     let (_dir, launch) = fixture()?;
-    let (declined, peer) = UnixStream::pair()?;
-    let (accepted, second) = UnixStream::pair()?;
+    let (declined, peer) = pair()?;
+    let (accepted, second) = pair()?;
     let project = launch.project.clone();
     let (done, finished) = mpsc::channel();
     let thread = std::thread::spawn(move || {
@@ -89,8 +201,8 @@ fn never_fall_back_after_decline_and_keep_wait_until_real_completion() -> Result
     Ok(())
 }
 
-fn frame(bytes: &[u8]) -> Result<(Call, UnixStream)> {
-    let (mut client, peer) = UnixStream::pair()?;
+fn frame(bytes: &[u8]) -> Result<(Call, Stream)> {
+    let (mut client, peer) = pair()?;
     client.write_all(&(bytes.len() as u32).to_be_bytes())?;
     client.write_all(bytes)?;
     Ok((Call::receive(peer)?, client))
@@ -104,9 +216,12 @@ fn reject_stale_cancelled_oversized_and_non_file_requests() -> Result<()> {
     let mut json = serde_json::to_value(&request)?;
     json["command"] = "not-an-allowed-operation".into();
     assert!(frame(&serde_json::to_vec(&json)?).is_err());
-    let (mut client, peer) = UnixStream::pair()?;
+    let (mut client, peer) = pair()?;
     client.write_all(&u32::MAX.to_be_bytes())?;
     assert!(Call::receive(peer).is_err());
+    let (extra, mut client) = frame(&bytes)?;
+    client.write_all(b"X")?;
+    assert!(extra.claim().is_err());
     let (cancelled, client) = frame(&bytes)?;
     drop(client);
     assert!(cancelled.claim().is_err());
@@ -123,33 +238,40 @@ fn reject_stale_cancelled_oversized_and_non_file_requests() -> Result<()> {
     fs::write(&alt, b"two\n")?;
     fs::rename(&alt, target)?;
     assert!(stale.targets(&launch.project, true).is_err());
-    fs::rename(target, &alt)?;
-    symlink(&alt, target)?;
-    assert!(Identity::read(target).is_err());
-    assert!(crate::document::read_routed(target, crate::document::Encoding::Utf8).is_err());
+    #[cfg(unix)]
+    {
+        fs::rename(target, &alt)?;
+        symlink(&alt, target)?;
+        assert!(Identity::read(target).is_err());
+        assert!(crate::document::read_routed(target, crate::document::Encoding::Utf8).is_err());
+    }
     Ok(())
 }
 
 #[test]
 fn nearest_single_root_or_explicit_project_and_startup_lock() -> Result<()> {
-    let (dir, launch) = fixture()?;
+    #[cfg(windows)]
+    let _guard = WINDOWS_DISCOVERY.lock().unwrap();
+    let (_dir, launch) = fixture()?;
     let scopes = candidates(&launch, false)?;
     assert_eq!(scopes[1], scope(&launch.project));
     assert_eq!(candidates(&launch, true)?, vec![scopes[1].clone()]);
-    let Forward::Start(held) = send_to(dir.path(), &launch, false, false)? else {
+    #[cfg(unix)]
+    let discover = || send_to(_dir.path(), &launch, false, false);
+    #[cfg(windows)]
+    let discover = || win::forward(&launch, true, false);
+    let Forward::Start(held) = discover()? else {
         unreachable!()
     };
-    assert!(send_to(dir.path(), &launch, false, false).is_err());
+    assert!(discover().is_err());
     drop(held);
-    assert!(matches!(
-        send_to(dir.path(), &launch, false, false)?,
-        Forward::Start(_)
-    ));
+    assert!(matches!(discover()?, Forward::Start(_)));
     Ok(())
 }
 
 // A separate libtest process exercises the actual wire protocol. Passing one
 // end of an anonymous Unix socket on stdin requires no filesystem listener.
+#[cfg(unix)]
 #[test]
 fn wait_reply_survives_process_isolation() -> Result<()> {
     use std::{
@@ -161,12 +283,12 @@ fn wait_reply_survives_process_isolation() -> Result<()> {
         let launch = Launch::from_args(["--disable-extensions".into(), path])?;
         let project = Project::single(launch.project.folders[0].path.parent().unwrap().to_owned());
         let request = Request::new(&launch, true, scope(&project))?;
-        let stream = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+        let stream = Stream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
         assert!(matches!(transmit(stream, &request)?, Forward::Handled));
         return Ok(());
     }
     let (_dir, launch) = fixture()?;
-    let (listener, client) = UnixStream::pair()?;
+    let (listener, client) = pair()?;
     let mut child = Command::new(std::env::current_exe()?)
         .args([
             "--exact",
@@ -205,5 +327,63 @@ fn multi_root_routing_requires_the_same_explicit_project_and_aliases() -> Result
             .into(),
     );
     assert!(candidates(&launch, true).is_err());
+    Ok(())
+}
+
+// The named-pipe listener must be discoverable by a separate --wait
+// launcher, even when an unrelated desktop process shares our profile.
+#[cfg(windows)]
+#[test]
+fn windows_wait_reply_survives_process_isolation() -> Result<()> {
+    use std::process::{Command, Stdio};
+    const FLAG: &str = "CODE_GPUI_TEST_WINDOWS_ROUTED_FILE";
+    if let Some(path) = std::env::var_os(FLAG) {
+        let root = Path::new(&path)
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_owned();
+        let launch =
+            Launch::from_args(["--disable-extensions".into(), root.into_os_string(), path])?;
+        assert!(matches!(forward(&launch, true, true)?, Forward::Handled));
+        return Ok(());
+    }
+    let (_dir, launch) = fixture()?;
+    let _guard = WINDOWS_DISCOVERY.lock().unwrap();
+    let (registration, incoming) = Registration::bind(&launch.project, true)?;
+    let mut child = Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "cli::routing::tests::windows_wait_reply_survives_process_isolation",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .env(FLAG, launch.files[0].path())
+        .spawn()?;
+    let deadline = Instant::now() + DEADLINE;
+    let call = loop {
+        if let Ok(call) = incoming.try_recv() {
+            break call;
+        }
+        assert!(
+            child.try_wait()?.is_none(),
+            "The waiting child exited before sending its request"
+        );
+        ensure!(Instant::now() < deadline, "No request from the child");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(
+        call.targets(&launch.project, true)?[0].path,
+        launch.files[0].path()
+    );
+    let (reply, waiting) = call.claim()?;
+    assert!(waiting && child.try_wait()?.is_none());
+    drop(registration);
+    // A waiting reply is independent of the advertisement. Once a window
+    // unregisters, it must no longer be a candidate for future clients.
+    assert!(matches!(forward(&launch, true, false)?, Forward::Start(_)));
+    reply.complete();
+    assert!(child.wait()?.success());
     Ok(())
 }

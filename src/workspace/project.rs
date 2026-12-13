@@ -43,11 +43,20 @@ impl Project {
     }
 
     pub fn open(paths: Vec<PathBuf>) -> Result<Self> {
+        Self::open_with(paths, |path| Ok(super::canonicalize(path)?))
+    }
+
+    // The launcher may require stricter path checks. Apply them to each
+    // folder entry in a saved workspace, including paths derived from URIs.
+    pub(crate) fn open_with(
+        paths: Vec<PathBuf>,
+        resolve: impl Fn(&Path) -> Result<PathBuf>,
+    ) -> Result<Self> {
         let mut folders = Vec::new();
         let mut seen = HashSet::new();
         let mut add = |path: PathBuf, alias: Option<&str>| -> Result<()> {
-            let path = super::canonicalize(&path)
-                .with_context(|| format!("Cannot open folder {}", path.display()))?;
+            let path =
+                resolve(&path).with_context(|| format!("Cannot open folder {}", path.display()))?;
             ensure!(path.is_dir(), "Expected a folder at {}", path.display());
             if seen.insert(path.clone()) {
                 let name = alias
@@ -63,7 +72,7 @@ impl Project {
             Ok(())
         };
         let file = if paths.len() == 1 && paths[0].is_file() {
-            let file = super::canonicalize(&paths[0])?;
+            let file = resolve(&paths[0])?;
             ensure!(
                 file.extension().is_some_and(|ext| ext == "code-workspace"),
                 "Choose a .code-workspace file"
@@ -276,6 +285,31 @@ mod tests {
         fs::rename(&other, tmp.path().join("old"))?;
         fs::create_dir(&other)?;
         assert_ne!(key, project.profile()?);
+        Ok(())
+    }
+
+    #[test]
+    fn restricted_folder_resolution_applies_to_workspace_paths_and_uris() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let config = tmp.path().join("demo.code-workspace");
+        let blocked = tmp.path().join("blocked");
+        fs::create_dir(&blocked)?;
+        let uri = url::Url::from_file_path(&blocked).unwrap();
+        for entry in [
+            serde_json::json!({"path":"blocked"}),
+            serde_json::json!({"uri":uri.as_str()}),
+        ] {
+            fs::write(&config, serde_json::json!({"folders":[entry]}).to_string())?;
+            let err = Project::open_with(vec![config.clone()], |path| {
+                ensure!(
+                    path.file_name().is_none_or(|name| name != "blocked"),
+                    "folder operation denied"
+                );
+                Ok(super::super::canonicalize(path)?)
+            })
+            .unwrap_err();
+            assert!(format!("{err:#}").contains("folder operation denied"));
+        }
         Ok(())
     }
 

@@ -42,7 +42,7 @@ pub(super) struct State {
     prompting: bool,
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 impl State {
     // External CLI requests must not inherit elevated capabilities from an
     // older window after revocation, or a session-only folder decision.
@@ -362,7 +362,7 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     #[test]
     fn external_files_cannot_inherit_revoked_or_session_only_trust() -> Result<()> {
         let dir = tempfile::tempdir()?;

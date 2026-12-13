@@ -145,7 +145,7 @@ impl Workbench {
     }
 
     pub(super) fn sync_cli_wait(&mut self) {
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         self.routes.sync(&self.tabs);
         if let Some(Wait {
             target: Target::Merge {
@@ -169,7 +169,7 @@ impl Workbench {
 
     pub(super) fn finish_cli_wait(&mut self) {
         self.finish_launch_wait();
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         self.routes.finish();
     }
 

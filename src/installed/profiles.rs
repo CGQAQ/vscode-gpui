@@ -321,7 +321,7 @@ impl Selection {
 
     // Routing reuses an already loaded host. Compare its recorded approval,
     // inventory and disabled set without extracting or launching any packages.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     pub(crate) fn check_window(
         &self,
         workspace: &Path,

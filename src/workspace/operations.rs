@@ -3,11 +3,11 @@
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub(crate) use windows::open_config;
-#[cfg(windows)]
 pub use windows::{create, rename, trash};
 #[cfg(windows)]
 pub(super) use windows::{create_file, move_between, move_file, remove_staged};
+#[cfg(windows)]
+pub(crate) use windows::{open_config, validate_open_name};
 
 #[cfg(unix)]
 use anyhow::Context;

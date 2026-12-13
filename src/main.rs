@@ -83,7 +83,7 @@ fn main() -> Result<()> {
         anyhow::ensure!(!worker || wait, "Invalid --wait launch");
         let reply = worker.then(cli::wait::Reply::connect).transpose()?;
         let startup = if let cli::WindowMode::Reuse { explicit } = mode {
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             match cli::routing::forward(&launch, explicit, wait)? {
                 cli::routing::Forward::Handled => {
                     if let Some(reply) = reply {
@@ -100,10 +100,12 @@ fn main() -> Result<()> {
                     Some(lock)
                 }
             }
-            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+            #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
             {
                 let _ = explicit;
-                anyhow::bail!("--reuse-window requires local user-verified IPC on macOS or Linux")
+                anyhow::bail!(
+                    "--reuse-window requires local user-verified IPC on macOS, Linux or Windows"
+                )
             }
         } else {
             None

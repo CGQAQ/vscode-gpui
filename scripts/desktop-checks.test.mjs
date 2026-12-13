@@ -39,7 +39,7 @@ test('selection is exact, ordered and deduplicated, with only documented platfor
     'GIT_ACTIONS', 'GIT_PARTIAL', 'GIT_MERGE', 'GIT_MERGE_DELETE', 'GIT_RENAME',
   ]);
   assert.ok(selected.every(c => areas.includes(c.area)));
-  assert.deepEqual(selection('win32').filter(c => c.skip).map(c => c.id), ['SHELL', 'ROUTING']);
+  assert.deepEqual(selection('win32').filter(c => c.skip).map(c => c.id), ['SHELL']);
   assert.ok(selection('win32', [], ['DEBUG_TERMINAL'])[0].limitation);
   assert.equal(selection('darwin').some(c => c.skip), false);
   assert.throws(() => selection('darwin', ['git'], ['GIT_PARTIAL']));

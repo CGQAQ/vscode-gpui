@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.333.0
+
+Windows can route local text files to an open workbench with `--reuse-window`, `--goto` and independent `--wait` requests. The launcher checks the receiving user, session, integrity level and profile. It rejects network paths and reparse points. All platforms check file counts and sizes even when starting a new window. Windows runtime verification remains with the project owner.
+
 ## 0.332.0
 
 Apply ordered TextMate selectors, nested and direct-parent rules, inherited colors and font decorations to contributed and built-in languages. Recompute highlighting after theme or workspace changes and preserve higher-priority semantic tokens.

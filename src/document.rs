@@ -244,13 +244,18 @@ pub fn read_as(path: &Path, forced: Option<Encoding>, fallback: Encoding) -> Res
 
 // A file may have been replaced while a launch waited in the routing queue.
 // Refuse links and never block the UI opening a substituted pipe.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub(crate) fn read_routed(path: &Path, fallback: Encoding) -> Result<FileContents> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?
+    };
+    #[cfg(windows)]
+    let file = crate::cli::routing::open_local(path)?;
     let meta = file.metadata()?;
     ensure!(
         meta.is_file() && meta.len() <= 16 * 1024 * 1024,

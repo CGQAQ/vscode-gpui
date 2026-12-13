@@ -21,6 +21,19 @@ use windows::{
 };
 
 pub(super) fn validate(name: &str) -> Result<()> {
+    validate_open_name(name)?;
+    ensure!(
+        ![".svn", ".hg", ".DS_Store", "$Recycle.Bin"]
+            .iter()
+            .any(|s| name.eq_ignore_ascii_case(s)),
+        "This name is reserved or invalid on Windows"
+    );
+    Ok(())
+}
+
+// Read-only opens (for example .git/COMMIT_EDITMSG) don't mutate an
+// Explorer entry. They still have to reject DOS devices and streams.
+pub(crate) fn validate_open_name(name: &str) -> Result<()> {
     // DOS device names also apply with extensions, spaces before a dot, and
     // the superscript digit variants recognized by Windows.
     let stem = name
@@ -33,16 +46,15 @@ pub(super) fn validate(name: &str) -> Result<()> {
         .strip_prefix("COM")
         .or_else(|| stem.strip_prefix("LPT"));
     ensure!(
-        !name.ends_with([' ', '.'])
+        !name.contains(':')
+            && !name.chars().any(char::is_control)
+            && !name.ends_with([' ', '.'])
             && !name.contains(['<', '>', '"', '|', '?', '*'])
             && !matches!(
                 stem.as_str(),
                 "AUX" | "PRN" | "CON" | "NUL" | "CONIN$" | "CONOUT$"
             )
-            && !numbered.is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n))
-            && ![".svn", ".hg", ".DS_Store", "$Recycle.Bin"]
-                .iter()
-                .any(|s| name.eq_ignore_ascii_case(s)),
+            && !numbered.is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n)),
         "This name is reserved or invalid on Windows"
     );
     Ok(())

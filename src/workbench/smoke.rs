@@ -216,7 +216,7 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     if std::env::var_os("CODE_GPUI_ROUTING_PROBE").is_some() {
         let launch = routing::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1528,7 +1528,7 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     if std::env::var_os("CODE_GPUI_ROUTING_PROBE").is_some() {
         routing::probe::exercise(&view, &root, &file, cx).await;
         return;
