@@ -1,0 +1,9 @@
+{
+  "publisher": "test",
+  "name": "profiles",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "enabledApiProposals": ["profileContentHandlers"],
+  "activationEvents": ["onProfile:fixture", "onCommand:fixture.export"]
+}

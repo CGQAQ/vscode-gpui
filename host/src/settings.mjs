@@ -202,5 +202,7 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
       $updateConfigurationOption: update,
       $removeConfigurationOption: (target, key, overrides, language) => update(target, key, undefined, overrides, language),
     },
+    userFile: paths.get('userLocal'),
+    refreshUser: () => refresh('userLocal'),
   };
 }

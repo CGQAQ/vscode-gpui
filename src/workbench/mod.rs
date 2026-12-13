@@ -112,10 +112,15 @@ pub struct Cmd(pub &'static str);
 // An empty editor group can own keyboard focus while other groups have tabs.
 const NO_EDITOR: usize = usize::MAX;
 
+const PROFILE_IMPORT: &str = "workbench.profiles.actions.importProfile";
+const PROFILE_EXPORT: &str = "workbench.profiles.actions.exportProfile";
+
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("commands", "View: Show All Commands", "cmd-shift-p"),
     ("quick", "Go to File…", "cmd-p"),
     ("settings", "Preferences: Open Settings", "cmd-,"),
+    (PROFILE_IMPORT, "Profiles: Import Profile...", ""),
+    (PROFILE_EXPORT, "Profiles: Export Profile...", ""),
     (
         "settings.user",
         "Preferences: Open User Settings (JSON)",
@@ -1762,6 +1767,11 @@ impl Workbench {
             "commands" => self.show_commands(window, cx),
             "workbench.trust.manage" => self.manage_trust(window, cx),
             "settings" => self.show_preferences(window, cx),
+            PROFILE_IMPORT | PROFILE_EXPORT => {
+                if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {
+                    self.execute(cmd.0);
+                }
+            }
             "settings.user" | "settings.workspace" | "keybindings" => {
                 self.open_preference_file(cmd.0, window, cx)
             }

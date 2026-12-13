@@ -157,6 +157,8 @@ The `workspaceTrust` proposal checks [local resource trust](src/workspace-trust.
 
 `workspace.updateWorkspaceFolders` uses the same [native review](../src/workbench/projects/changes.rs) as Explorer. The original workspace stays active until approval. Successful changes preserve folder identity for retained URIs and notify `onDidChangeWorkspaceFolders`. The running host keeps its storage identifier until restart. A workspace must retain at least one local folder.
 
+Profiles commands activate `onProfile` and `onProfile:<id>` handlers from the `profileContentHandlers` proposal. Imports and exports require explicit selection and review, even for extension-initiated commands. Only allowlisted user settings and bounded boolean, numeric or enumerated preferences from `globalState.setKeysForSync` are offered. Storage registrations are scoped by extension ID and version. Provider calls support cancellation and disposal. The workbench never opens returned links. Local writes use a checked replacement per file with rollback on error. A process crash during a multi-file import can leave a partial update.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

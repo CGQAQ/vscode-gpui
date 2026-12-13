@@ -56,6 +56,21 @@ pub(super) fn install(cx: &mut App) {
     });
 }
 
+pub(super) fn verify_profile(cx: &App) {
+    let prompts = &cx.global::<MessageProbe>().0;
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0].level, PromptLevel::Warning);
+    assert!(prompts[0].text.contains("test.profiles (fixture)"));
+    assert_eq!(
+        prompts[0].detail.as_deref().unwrap().trim(),
+        "test.profiles / count = 3"
+    );
+    assert_eq!(
+        prompts[0].buttons,
+        [PromptButton::new("Export"), PromptButton::cancel("Cancel")]
+    );
+}
+
 pub(super) fn verify(cx: &App) {
     let prompts = &cx.global::<MessageProbe>().0;
     assert_eq!(prompts.len(), 5);

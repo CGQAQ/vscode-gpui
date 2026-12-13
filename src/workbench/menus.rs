@@ -348,6 +348,8 @@ impl Workbench {
             .iter()
             .flat_map(|ext| &ext.commands)
             .chain(&self.builtin_commands)
+            // Profile commands are also available before the host starts.
+            .filter(|cmd| !matches!(cmd.id.as_str(), PROFILE_IMPORT | PROFILE_EXPORT))
             .filter_map(move |cmd| {
                 let state = self.contributions.state.as_ref()?;
                 let enabled = *state.palette.get(&cmd.id)?;

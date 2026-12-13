@@ -711,6 +711,11 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/live-roots-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_PROFILE_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/profiles-fixture")];
+        modal::install(cx);
+    }
     if std::env::var_os("CODE_GPUI_MODAL_PROBE").is_some() {
         let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test");
         launch.extensions = vec![
@@ -7139,6 +7144,50 @@ async fn exercise(
         println!(
             "Verified tree row and root drops for provider items and OS files, plus click commands."
         );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PROFILE_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("test.profiles"));
+        key(cx, "cmd-shift-p");
+        for ch in ["e", "x", "p", "o", "r", "t", "p", "r", "o", "f"] {
+            key(cx, ch);
+        }
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
+            && app.choices[0].title == "Profiles: Export Profile...");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 2
+            && app.choices[1].title == "Test Profiles");
+        key(cx, "down");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app
+            .choices
+            .iter()
+            .any(|c| c.title == "test.profiles / count"));
+        view.read_with(cx, |app, _| {
+            let offered: Vec<_> = app
+                .choices
+                .iter()
+                .filter(|c| c.title.starts_with("test.profiles / "))
+                .map(|c| c.title.as_str())
+                .collect();
+            assert_eq!(offered, ["test.profiles / theme", "test.profiles / count"]);
+        });
+        for ch in ["c", "o", "u", "n", "t"] {
+            key(cx, ch);
+        }
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
+            && app.choices[0].title == "test.profiles / count");
+        key(cx, "space");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Profile exported. ID exported")));
+        view.read_with(cx, |app, cx| {
+            assert!(app.picker.is_none());
+            modal::verify_profile(cx);
+        });
+        println!("Verified profile provider activation, preference selection, review and export.");
         return;
     }
     if std::env::var_os("CODE_GPUI_LIVE_ROOTS_PROBE").is_some() {

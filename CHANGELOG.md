@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.259.0
+
+Review and transfer selected user settings and extension preferences through local .code-profile files or extension-provided readers and writers. Respect per-version sync keys, preview changes, reject stale destinations and refresh running extensions after import.
+
 ## 0.258.0
 
 Change workspace roots without reopening the window. Confirm new folders, preserve dirty editors, transfer recovery state, update saved workspace files and notify extensions. Rebind settings, watchers, search and tasks to the new roots.

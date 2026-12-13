@@ -488,6 +488,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "editor.action.quickFix" => "codeAction",
 
         "workbench.action.openSettings" => "settings",
+        PROFILE_IMPORT => PROFILE_IMPORT,
+        PROFILE_EXPORT => PROFILE_EXPORT,
         "workbench.action.openSettingsJson" => "settings.user",
         "workbench.action.openWorkspaceSettingsFile" => "settings.workspace",
         "workbench.action.openGlobalKeybindingsFile" | "workbench.action.openGlobalKeybindings" => {

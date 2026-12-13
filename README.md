@@ -126,6 +126,14 @@ Extension input boxes can select part of an initial value and validate edits as 
 
 When an extension opens a multi-select Quick Pick, click a row or use **Space** to toggle the highlighted item. Type to filter the list. Checked items stay selected while hidden. **Enter** or **OK** submits the checked items, including an empty list. **Escape** cancels.
 
+## Transfer profile preferences
+
+In a trusted window, run **Profiles: Export Profile...** or **Profiles: Import Profile...**. Choose **Local File** for a `.code-profile` file, or choose an installed profile provider. For a provider import, enter the provider’s ID for the profile or a URI without credentials, query or fragment. Review which extension will receive the reference before approving the read.
+
+Use **Space** to select individual entries and **Enter** to review them. Nothing starts selected. Check the destination and each value before confirming. A provider may send the selected data to its own service. Imports merge the selected values into the current profile and preserve unrelated settings and comments.
+
+This covers a subset of user settings and small preferences an extension has marked for sync. Workspace data, secrets, free-form strings, tasks, keybindings and extension packages stay out of the transfer. A profile file can be up to 2 MiB.
+
 ## Preferences and keyboard shortcuts
 
 Press **⌘,** or click the gear to search common settings. Choose **User** or **Workspace** before changing a value. Changes apply to the selected scope immediately. Use **Open JSON** to edit other options, including language overrides. The editor honors `editor.tabSize` and `editor.insertSpaces`. In a saved workspace, the Workspace tab updates the `settings` block of the `.code-workspace` file. Each folder’s `.vscode/settings.json` can override indentation, auto save and format on type. Open tabs with duplicate filenames show their directories.

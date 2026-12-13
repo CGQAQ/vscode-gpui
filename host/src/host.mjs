@@ -14,6 +14,7 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createShare, shareCommand } from './share.mjs';
+import { createProfiles } from './profiles.mjs';
 import { createUriOpeners } from './uri-openers.mjs';
 import { createSearch } from './search/index.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
@@ -102,7 +103,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtinCommands, views, viewActions, icons, customEditors, init, configuration, languages, storage, settings } = await setup(workspace, roots, report);
+const { info, inactive, builtinCommands, views, viewActions, icons, customEditors, init, configuration, languages, storage, settings, profileStorage } = await setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -139,6 +140,8 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
+const profiles = createProfiles({ ext, activate, extensions: init.extensions.allExtensions, ui, request, send, settings, profileStorage });
+builtinCommands.push(...profiles.contributions);
 if (init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('shareProvider'))) {
   builtinCommands.push({ id: shareCommand, title: 'Share...' });
 }
@@ -318,6 +321,7 @@ function editorLayout(layout) {
 }
 
 async function execute(id, args = [], current) {
+  if (profiles.commands.has(id)) return profiles.commands.get(id)();
   if (runtime.commands.has(id)) return runtime.commands.get(id)();
   if (notebooks.commands.has(id)) return notebooks.commands.get(id)(args[0]);
   if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
@@ -490,6 +494,7 @@ const services = {
   MainThreadCustomEditors: custom.service,
   ...notebooks.services,
   MainThreadStorage: storage,
+  MainThreadProfileContentHandlers: profiles.service,
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
@@ -612,6 +617,9 @@ const events = {
   reviewComment(event) { dispatch(reviews.handle(event)); },
   timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,
+  cancelProgress(event) {
+    if (!profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
+  },
   async tabs(event) {
     await tabs.sync(event);
     await diff.sync(event);
@@ -728,6 +736,7 @@ custom.shutdown();
 share.shutdown();
 openers.shutdown();
 reviews.shutdown();
+profiles.shutdown();
 dataChannels.shutdown();
 docs.cancelQueries();
 languageModelTools.shutdown();

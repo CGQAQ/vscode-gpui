@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { URI } from 'vs/base/common/uri.js';
@@ -12,6 +12,7 @@ import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.
 import { bundleDirectory, hostLanguage, packageMessages } from './localization.mjs';
 import { registerModes } from './modes.mjs';
 import { createSettings } from './settings.mjs';
+import { createStorage } from './extension-storage.mjs';
 import { workspaceLayout } from './workspace.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
@@ -322,6 +323,7 @@ export async function setup(workspace, roots, report) {
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
   const settings = createSettings(layout, dataDir, defaults, resourceKeys, report);
   const allExtensions = extensions.map(entry => entry.description);
+  const { service: storageService, profile: profileStorage } = createStorage(stateFile, allExtensions);
   const views = new Map(extensions.flatMap(entry => [...entry.views]));
   const locations = new Map();
   for (const { contributes } of allExtensions) {
@@ -348,18 +350,7 @@ export async function setup(workspace, roots, report) {
     viewActions, icons,
     languages,
     configuration: settings.configuration, settings,
-    storage: {
-      $initializeExtensionStorage(shared, extension) {
-        const path = stateFile(shared, extension);
-        return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
-      },
-      $setValue(shared, extension, value) {
-        const path = stateFile(shared, extension);
-        const temp = path + '.' + randomUUID();
-        writeFileSync(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
-        renameSync(temp, path);
-      },
-    },
+    storage: storageService, profileStorage,
     init: {
       version: CODE_OSS_VERSION, quality: 'stable', parentPid: process.ppid,
       environment: {
