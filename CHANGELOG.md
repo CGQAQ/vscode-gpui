@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.329.0
+
+Expire diagnostic underlines and popovers with their document version, including same-text reloads. Check folded search results, wrapped Unicode columns, Sticky Scroll, minimap markers and a keyboard Quick Fix together, including a late provider update.
+
 ## 0.328.0
 
 Edit typed lists, properties and exclusion maps in Settings. Stage changes, validate against the contributed schema and preserve inherited values and untouched keys. Reject stale, untrusted or conflicting edits. Keep JSON available for unsupported constraints and lists whose comments would be lost during resizing.

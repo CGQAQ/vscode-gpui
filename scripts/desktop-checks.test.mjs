@@ -34,7 +34,10 @@ test('every probe uses its Rust flag, exact output line and stream', () => {
 test('selection is exact, ordered and deduplicated, with only documented platform skips', () => {
   const { areas, ids } = parse(['--area', 'editor,git', '--area', 'git']);
   const selected = selection('darwin', areas, ids);
-  assert.equal(selected.length, 8);
+  assert.deepEqual(selected.map(c => c.id), [
+    'EDITOR_NAVIGATION', 'STICKY', 'MINIMAP', 'PROBLEMS',
+    'GIT_ACTIONS', 'GIT_PARTIAL', 'GIT_MERGE', 'GIT_MERGE_DELETE', 'GIT_RENAME',
+  ]);
   assert.ok(selected.every(c => areas.includes(c.area)));
   assert.deepEqual(selection('win32').filter(c => c.skip).map(c => c.id), ['SHELL', 'ROUTING']);
   assert.ok(selection('win32', [], ['DEBUG_TERMINAL'])[0].limitation);

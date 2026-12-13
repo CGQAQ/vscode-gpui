@@ -217,6 +217,7 @@ impl Workbench {
                 host.send(doc.snapshot(active));
             }
             self.sync_linked(window, cx);
+            self.sync_diagnostics(cx);
             self.title(window);
             cx.notify();
         }

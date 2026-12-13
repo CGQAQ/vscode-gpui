@@ -6,6 +6,15 @@ use gpui_kit::component::{
 };
 use std::{collections::HashMap, path::Path};
 
+impl Problem {
+    // Task parsers can report unversioned locations. A marker published
+    // against an open text model belongs to that exact revision, even when
+    // a same-length replacement leaves every coordinate valid.
+    pub(super) fn applies_to_version(&self, version: u64) -> bool {
+        self.model_version_id.is_none_or(|v| v == version)
+    }
+}
+
 impl Workbench {
     pub(super) fn sync_diagnostics(&self, cx: &mut Context<Self>) {
         let mut by_path: HashMap<&Path, Vec<&Problem>> = HashMap::new();
@@ -22,7 +31,7 @@ impl Workbench {
             doc.editor.update(cx, |editor, cx| {
                 let mut diagnostics: Vec<_> = markers
                     .iter()
-                    .filter_map(|problem| diagnostic(problem, editor.text()))
+                    .filter_map(|problem| diagnostic(problem, doc.version, editor.text()))
                     .collect();
                 // GPUI seeks into the set by position. Multiple providers can
                 // report the same file in different orders.
@@ -31,6 +40,10 @@ impl Workbench {
                     return;
                 };
                 if set.iter().map(|entry| &entry.diagnostic).eq(&diagnostics) {
+                    // An edit can reset GPUI's set before this callback runs.
+                    if diagnostics.is_empty() {
+                        editor.clear_diagnostic_popover(cx);
+                    }
                     return;
                 }
                 set.clear();
@@ -42,8 +55,8 @@ impl Workbench {
     }
 }
 
-fn diagnostic(problem: &Problem, text: &Rope) -> Option<Diagnostic> {
-    if problem.line >= text.lines_len() {
+fn diagnostic(problem: &Problem, version: u64, text: &Rope) -> Option<Diagnostic> {
+    if !problem.applies_to_version(version) || problem.line >= text.lines_len() {
         return None;
     }
     // VS Code columns count UTF-16 code units. GPUI diagnostic columns count
@@ -82,6 +95,23 @@ mod tests {
     use gpui_kit::component::highlighter::DiagnosticSet;
 
     #[test]
+    fn versioned_underlines_expire_across_same_length_fixes_and_republication() {
+        let before = Rope::from("😀 wrong");
+        let after = Rope::from("😀 fixed");
+        let mut problem: Problem = serde_json::from_value(serde_json::json!({
+            "path": "example.txt", "line": 0, "character": 3, "endLine": 0,
+            "endCharacter": 8, "severity": "error", "message": "Spelling", "modelVersionId": 41
+        }))
+        .unwrap();
+        assert!(diagnostic(&problem, 41, &before).is_some());
+        assert!(diagnostic(&problem, 42, &after).is_none());
+        problem.model_version_id = Some(42);
+        assert!(diagnostic(&problem, 42, &after).is_some());
+        problem.model_version_id = None;
+        assert!(diagnostic(&problem, 43, &after).is_some());
+    }
+
+    #[test]
     fn host_ranges_reach_the_expected_editor_bytes() {
         let text = Rope::from("a\n🐈éx\n");
         let mut problem: Problem = serde_json::from_value(serde_json::json!({
@@ -90,7 +120,7 @@ mod tests {
         }))
         .unwrap();
         let mut set = DiagnosticSet::new(&text);
-        set.push(diagnostic(&problem, &text).unwrap());
+        set.push(diagnostic(&problem, 10, &text).unwrap());
         let marker = set.for_offset(6).unwrap();
         assert_eq!(marker.range, 6..8);
         assert_eq!(marker.severity, DiagnosticSeverity::Warning);
@@ -99,9 +129,9 @@ mod tests {
         problem.character = 0;
         problem.end_character = 0;
         set.clear();
-        set.push(diagnostic(&problem, &text).unwrap());
+        set.push(diagnostic(&problem, 10, &text).unwrap());
         assert_eq!(set.iter().next().unwrap().range, 2..6);
         problem.line = 10;
-        assert!(diagnostic(&problem, &text).is_none());
+        assert!(diagnostic(&problem, 10, &text).is_none());
     }
 }

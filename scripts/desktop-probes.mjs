@@ -9,6 +9,8 @@ export const probes = [
   ['layout', 'DETACH', 'detached/probe.rs',
     'Detached editor focus, IME, save, recovery, return and stale update checks passed', 'stderr'],
   // editor
+  ['editor', 'EDITOR_NAVIGATION', 'smoke/editor_navigation.rs',
+    'Verified folded Search Editor navigation, wrapped Unicode diagnostics, Sticky Scroll, minimap markers, keyboard Quick Fix and stale-state rejection after editing.'],
   ['editor', 'STICKY', 'smoke/sticky.rs',
     'Verified Sticky Scroll symbols, wrapped and folded lines, keyboard and mouse navigation, indentation fallback, folding and disable.'],
   ['editor', 'MINIMAP', 'smoke/minimap.rs',

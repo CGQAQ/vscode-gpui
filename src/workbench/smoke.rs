@@ -269,6 +269,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = explorer_selection::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EDITOR_NAVIGATION_PROBE").is_some() {
+        let launch = editor_navigation::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_STICKY_PROBE").is_some() {
         let launch = sticky_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1163,6 +1167,8 @@ mod custom_navigation_probe;
 mod debug_terminal_probe;
 #[path = "smoke/edit_sequence.rs"]
 mod edit_sequence_probe;
+#[path = "smoke/editor_navigation.rs"]
+mod editor_navigation;
 #[path = "smoke/excludes.rs"]
 mod excludes_probe;
 #[path = "smoke/explorer_selection.rs"]
@@ -1630,6 +1636,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_SELECTION_PROBE").is_some() {
         explorer_selection::exercise(&view, cx, &root, draw, key, modified_click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EDITOR_NAVIGATION_PROBE").is_some() {
+        editor_navigation::exercise(&view, cx, &file, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_STICKY_PROBE").is_some() {
@@ -10740,7 +10750,11 @@ async fn exercise(
         "Verified independent secondary webview, messaging, toggle, and retained command reveal."
     );
     draw(cx, "");
-    wait_for!(|a: &Workbench, _: &App| a.problems.len() == 1);
+    // Earlier editing scenarios invalidated the activation-time marker.
+    // Ask the real provider for a fresh publication on the same document.
+    view.read_with(cx, |app, _| app.execute("test.refreshMarker"));
+    wait_for!(|a: &Workbench, _: &App| a.problems.len() == 1
+        && a.problems[0].model_version_id == Some(a.tabs[a.active].doc().unwrap().version));
     view.read_with(cx, |app, cx| {
         let doc = app.tabs[app.active].doc().unwrap();
         assert_eq!(doc.editor.read(cx).diagnostics().unwrap().len(), 1);

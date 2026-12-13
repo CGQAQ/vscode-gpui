@@ -559,6 +559,12 @@ Choose a match, file or **Replace All…** to open the preview. **Search: Review
 
 Press **⌘Enter** or **Ctrl+Enter** to apply the checked edits. Escape cancels. If a reviewed file changed, rerun the search and review the new results. Changes open in unsaved text tabs and can be undone per file. Use **Save All** to write the batch. Auto Save resumes after further edits. Each batch supports 100 files and 64 MiB of edits.
 
+## Follow a diagnostic through a Quick Fix
+
+Open a match from the Search Editor with **F4**. The editor expands the fold containing the match. With Sticky Scroll enabled, enclosing symbols stay above the visible code. Open **Problems**, select a diagnostic and press **⌘+.** on macOS or **Ctrl+.** on Windows to choose an available fix.
+
+A diagnostic tied to a specific revision loses its underline, popover and minimap mark when the document changes, even if the replacement has the same length. The provider can publish a fresh diagnostic for the edited text. Task output without a document revision can still point to a location.
+
 ## Filter Problems
 
 Open **View: Show Problems** with Cmd+Shift+M on macOS or Ctrl+Shift+M on Windows. Focus the filter with Cmd+F or Ctrl+F. Match text in a message, source or path. Separate alternatives with commas, use `!` to exclude a pattern and use `./` to match from each workspace root.

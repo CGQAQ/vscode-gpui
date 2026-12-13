@@ -25,13 +25,19 @@ const vscode = require('vscode');
 exports.activate = async context => {
   const root = vscode.workspace.workspaceFolders[0].uri;
   const file = name => vscode.Uri.joinPath(root, name);
-  await vscode.workspace.openTextDocument(file('notes.txt'));
+  const notes = await vscode.workspace.openTextDocument(file('notes.txt'));
   const diagnostics = vscode.languages.createDiagnosticCollection('fixture');
   let warningCount = 48;
-  function mark(start, end, message, severity, source) {
-    const d = new vscode.Diagnostic(new vscode.Range(0, start, 0, end), message, severity);
+  function mark(start, end, message, severity, source, line = 0) {
+    const d = new vscode.Diagnostic(new vscode.Range(line, start, line, end), message, severity);
     d.source = source;
     return d;
+  }
+  function word(text, message, severity, source) {
+    const offset = notes.getText().indexOf(text);
+    if (offset < 0) throw new Error('Missing fixture word ' + text);
+    const { line, character } = notes.positionAt(offset);
+    return mark(character, character + text.length, message, severity, source, line);
   }
   const level = vscode.DiagnosticSeverity;
   const warnings = [
@@ -40,8 +46,8 @@ exports.activate = async context => {
   ];
   diagnostics.set([
     [file('notes.txt'), [
-      mark(3, 8, 'Wrong spelling', level.Error, 'lint rules'),
-      mark(9, 15, 'Reference to target', level.Information, 'indexer')
+      word('wrong', 'Wrong spelling', level.Error, 'lint rules'),
+      word('target', 'Reference to target', level.Information, 'indexer')
     ]],
     [file('a.txt'), warnings]
   ]);

@@ -96,7 +96,11 @@ exports.activate = context => {
   output.appendLine('output ready');
   const diagnostics = languages.createDiagnosticCollection('fixture');
   const doc = window.activeTextEditor?.document;
-  if (doc) diagnostics.set(doc.uri, [new Diagnostic(new Range(0, 2, 0, 4), 'Marker')]);
+  function publishMarker() {
+    if (doc) diagnostics.set(doc.uri, [new Diagnostic(new Range(0, 2, 0, 4), 'Marker')]);
+  }
+  publishMarker();
+  register('refreshMarker', publishMarker);
   context.subscriptions.push(
     status, output, diagnostics,
     window.registerWebviewViewProvider('test.view', {

@@ -1,12 +1,14 @@
 # Code GPUI roadmap
 
-**Current release** [0.328.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.329.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Follow a diagnostic in wrapped and folded code, apply a fix and verify sticky headers and minimap markers.
+**Next up** · Move split editors into a separate window and restore their layout on restart.
 
 ## Where we stand
+
+**Protocol** · 0 missing workbench methods. **[Desktop](#native-workbench-checklist)** · 35/35 macOS workflow checks passed at 0.329.0. [Windows verification](#windows-verification) is deferred to the project owner.
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered | Missing | Flagged for review |
@@ -19,7 +21,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.328.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.329.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
@@ -36,18 +38,19 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 - **Accounts · 1** — The host signs out through a shared service and a reverse call to the provider. [Account tests](host/test/accounts.test.mjs) check both.
 - **Ports · 5** — [Port tests](host/test/ports.test.mjs) check provider availability, remote service setup and candidate handling. The direct client sends synthetic candidates through RPC and checks the picker. A live remote workspace remains unverified.
 
-**Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS and Windows. Keep untested behavior open even when registration reaches 100%.
+**Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS. The project owner will run the Windows checks separately. Keep untested behavior open even when registration reaches 100%.
 
 ## Next milestones
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Editor navigation** — Follow a diagnostic in wrapped and folded code, apply a fix and verify sticky headers and minimap markers.
-2. **Desktop compatibility** — Check packaged startup, webviews, input, restoration and task termination on Windows.
-3. **Window layouts** — Move a split editor to a separate window and restore its position and focus after restarting.
+1. **Window layouts** — Move a split editor to a separate window and restore its position and focus after restarting.
+2. **Language themes** — Check complex TextMate rules and inherited colors across nested language scopes.
+3. **Window reuse** — Route file opens and wait requests to the correct workspace on Windows.
 
 ## Recent milestones
 
+- [x] **0.329** · [Follow a diagnostic through a Quick Fix](README.md#follow-a-diagnostic-through-a-quick-fix) in wrapped, folded source. Remove stale underlines, popovers and minimap markers as the document changes.
 - [x] **0.328** · [Edit lists and maps](README.md#edit-lists-and-maps) in Settings. Review inherited and local values, preserve unsupported properties and check for competing edits before saving.
 - [x] **0.327** · [Run native desktop checks](README.md#run-desktop-checks) across ten workbench areas with clean profiles, a per-run binary hash and a report of completed, failed, skipped and unrun workflows.
 - [x] **0.326** · [Review related rename conflicts](README.md#resolve-a-rename-conflict) together. Keep both destinations or approve removal of one after checking the index and working files.
@@ -159,38 +162,46 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, full remote browser sessions, remote hosts and live Kerberos proxy interoperability. The current proxy broker is limited to macOS and a subset of HTTPS requests.
 - [ ] **Third-party providers** — Check enterprise sign-in with real providers and device session renewal beyond one inspection.
-- [ ] **Behavior checks** — Exercise cancellation, disposal and user-visible effects across provider combinations and on both desktop platforms. Direct service tests are separate from the recorded RPC calls.
+- [ ] **Behavior checks** — Exercise cancellation, disposal and user-visible effects across provider combinations. Track Windows results separately. Direct service tests are separate from the recorded RPC calls.
 
 ## Native workbench checklist
 
-**10 native workbench areas still have open work.** Each row covers several workflows. The protocol percentage above measures registration only.
+**35/35 macOS workflows passed across 10 areas at 0.329.0.** Counts show the [workflows tested](scripts/desktop-probes.mjs) on the packaged macOS smoke build. Each area can have other gaps even when every listed test passes.
 
-| Area | Work remaining | How to verify |
-| --- | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | Detach split editors and restore separate window layouts. Check panel placement, side bar moves and window focus on Windows. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
-| [Editor and navigation](src/workbench) | Check Sticky Scroll and the minimap with diagnostics and edits on both desktops. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
-| [Explorer and search](src/workbench/explorer.rs) | Verify transfers, excludes and replacement previews on Windows. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
-| [Git](src/workbench/source_control.rs) | Check SSH and HTTPS transfers and conflict resolution on Windows. Ambiguous renames and edited rename pairs still require manual review. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
-| [Debugging and testing](host/src/debug) | Verify debugger launches, session cleanup and individual coverage filters on Windows. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
-| [Settings](src/workbench/settings.rs) | Verify lists, maps, language groups and shortcut review on Windows. Nested objects and unsupported constraints still use JSON. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
-| [Languages](src/workbench/syntax_tokens.rs) | Expand support for complex TextMate theme selectors. Verify native colors, injected patterns and fallback on Windows. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
-| [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
-| [Extensions and webviews](src/webview.rs) | Broaden browser-worker compatibility. Verify profile switches, grouped updates and offline restores on Windows. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
-| [Launch and recovery](src/main.rs) | Implement Windows window reuse. Track history across external renames and bulk edits. Verify CLI merge and Explorer history on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
+| Area | macOS checks | Open work or limitation | How to verify |
+| --- | ---: | --- | --- |
+| [Layout and windows](src/workbench/view.rs) | 3/3 | Detach split editors and restore separate window layouts. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
+| [Editor and navigation](src/workbench) | 4/4 | Windows verification deferred. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
+| [Explorer and search](src/workbench/explorer.rs) | 3/3 | Windows verification deferred. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
+| [Git](src/workbench/source_control.rs) | 5/5 | Verify SSH and HTTPS transfers. Ambiguous renames and edited rename pairs still require manual review. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
+| [Debugging and testing](host/src/debug) | 3/3 | Windows verification deferred. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
+| [Settings](src/workbench/settings.rs) | 2/2 | Nested objects and unsupported constraints still use JSON. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
+| [Languages](src/workbench/syntax_tokens.rs) | 3/3 | Expand support for complex TextMate theme selectors. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
+| [Tasks and terminals](docs/tasks.md) | 4/4 | Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
+| [Extensions and webviews](src/webview.rs) | 4/4 | Broaden browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
+| [Launch and recovery](src/main.rs) | 4/4 | Implement Windows window reuse. Track history across external renames and bulk edits. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
-Use the [desktop verifier](README.md#run-desktop-checks) to repeat selected workflows in each area. Check keyboard-only operation and accessible labels as well. Test the packaged app on both supported desktop platforms. The [Windows package checks](scripts/package-windows.test.mjs) use fixtures. Native Windows verification remains open.
+Run the [desktop verifier](README.md#run-desktop-checks) to repeat the checks in a fresh profile. Check keyboard-only operation and accessible labels separately.
+
+### Windows verification
+
+**Deferred to the project owner for a later run on Windows.** No native Windows pass is recorded. This handoff covers verification across all ten areas. Windows implementation gaps remain in the checklist above.
+
+- [ ] Build and launch the [portable Windows package](scripts/README.md#windows). Verify the bundled host and WebView2 with no external Node installation on PATH.
+- [ ] Run the [desktop verifier](README.md#run-desktop-checks) in a Windows desktop session and keep the JSON report with the tested release. Check skipped workflows separately.
+- [ ] Check focus, IME, split editors, restored windows, webview messages and the task process tree after cancellation. Run the Windows host tests for WebView2 and task termination.
+
+At 0.329.0 the verifier skips Unix shell integration and window routing on Windows. Its debugger and task checks have narrower process assertions on Windows.
 
 ### Latest verification
 
-**0.327.0 on macOS arm64** passed all 34 [desktop workflows](scripts/desktop-probes.mjs) across the ten areas above. The verifier launched the smoke build with a fresh profile for each workflow and recorded its exit status and completion message. All nine verifier tests, 693 offline Rust tests and 1,332 host tests passed. Two Windows tests were skipped.
+**0.329.0 on macOS arm64**
 
-**0.321.0 packaging** passed five [portable folder tests](scripts/package-windows.test.mjs) on macOS. The host and grammar worker ran with an empty PATH in both layouts using macOS Node. The ad hoc signed macOS app also passed signature verification and 15 command-line checks. Native Windows binaries, startup and UI still need a Windows machine.
+- The packaged smoke build passed all 35 workflows, including [folded search and Quick Fixes](src/workbench/smoke/editor_navigation.rs), [structured settings](src/workbench/settings/probe.rs) and [rename conflicts](src/workbench/smoke/git_merge.rs). A separate integrated run passed 55 desktop checks. These suites overlap.
+- All 708 Rust tests passed, including three live Open VSX checks for an extension pack, a theme and a previous clangd release. The host passed 1,335 tests. The Windows WebView2 and task termination tests were skipped. The standalone native webview and pinned extension samples also passed.
+- The ad hoc signed macOS release passed signature verification, 18 command-line checks and [bundled runtime checks](scripts/smoke-package.mjs) with an empty PATH. The nine verifier tests and five [Windows packaging tests](scripts/package-windows.test.mjs) passed on macOS. The staged Windows layout used macOS Node. Windows binaries and desktop behavior remain unverified.
 
-**0.316.0 on macOS arm64** passed 55 integrated desktop checks, 45 focused desktop scenarios, 651 Rust tests including three live Open VSX checks and 1,322 extension host tests. The ad hoc signed app passed signature verification, 15 command-line checks and [bundled runtime tests](scripts/smoke-package.mjs), including TextMate and Oniguruma with an empty PATH. The standalone native webview and pinned extension samples also passed.
-
-Focused checks covered [panel moves](src/workbench/panel_position/probe.rs), [language settings](src/workbench/settings/probe.rs), [grammar injections](src/workbench/smoke/textmate.rs), [version selection](src/workbench/smoke/versions.rs), [bulk updates](src/workbench/smoke/bulk.rs), [Git merge review](src/workbench/smoke/git_merge.rs) and [test coverage](src/workbench/smoke/coverage.rs). Update failures and disabled extensions used local packages. The live checks verified a pack, a theme and an older clangd package without installing them.
-
-Two Windows tests for WebView2 and task termination were skipped. Git checks used isolated local repositories. Browser and port checks used local services. Sign-in and Kerberos checks used simulated providers or challenges. Speech checks used no audio devices. Live accounts, SSH and HTTPS Git transfers and Windows desktop behavior remain unverified.
+Git tests used local repositories. Browser and port tests used local services. Sign-in and Kerberos checks used simulated providers or challenges. Speech checks used no audio devices. Live accounts, remote workspaces and SSH and HTTPS Git transfers remain unverified.
 
 ## Scope
 

@@ -151,7 +151,7 @@ impl Workbench {
                 .problems
                 .iter()
                 .take(8192)
-                .filter(|p| p.path == path && p.model_version_id.is_none_or(|v| v == version))
+                .filter(|p| p.path == path && p.applies_to_version(version))
                 .take(1024)
             {
                 let color = match p.severity.as_str() {
