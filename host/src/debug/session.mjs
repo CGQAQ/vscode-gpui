@@ -5,6 +5,7 @@ import { raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { exceptionInfo } from './exception-info.mjs';
+import { completionArgs, consoleItems, consoleTriggers } from './console.mjs';
 import { Threads } from './threads.mjs';
 import { sourceInfo } from './source.mjs';
 import { cursorLocation, RunToCursor } from './cursor.mjs';
@@ -40,6 +41,7 @@ export class Session {
   #frame;
   #dataSource;
   #pendingTarget;
+  #completion;
   #frames = [];
   #more = false;
   #sources = new Map();
@@ -106,6 +108,7 @@ export class Session {
     this.status = status;
     this.reason = reason;
     this.publish({ kind: 'state', name: this.label, status, reason, exception: this.#exception?.id });
+    this.#publishConsole();
     this.#publishException();
     this.#publishThreads();
   }
@@ -155,6 +158,7 @@ export class Session {
   // A background adapter can pause, resume and hit breakpoints without
   // changing the extension host's active stack item or the selected editor.
   blur() {
+    this.cancelCompletions();
     this.loaded.cancel();
     this.#pendingTarget?.source.cancel();
     this.#dataSource?.cancel();
@@ -277,6 +281,8 @@ export class Session {
           body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
         const hadInfo = this.#capabilities.supportsExceptionInfoRequest === true;
         Object.assign(this.#capabilities, body.capabilities);
+        if (body.capabilities?.supportsCompletionsRequest !== undefined ||
+            body.capabilities?.completionTriggerCharacters !== undefined) this.#publishConsole();
         if (['supportsRestartFrame', 'supportsStepInTargetsRequest', 'supportsGotoTargetsRequest']
           .some(key => body.capabilities?.[key] !== undefined)) {
           if (this.#pendingTarget && !this.#capabilities[this.#pendingTarget.capability]) this.#pendingTarget.source.cancel();
@@ -306,6 +312,7 @@ export class Session {
   }
 
   #invalidateFrame() {
+    this.cancelCompletions();
     this.loaded.cancel();
     this.#pendingTarget?.source.cancel();
     this.#dataSource?.dispose(true);
@@ -484,6 +491,7 @@ export class Session {
     this.#watches.clear();
     this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context, more: this.#more, reveal });
     this.#publishFrameSupport();
+    this.#publishConsole();
     if (this.focused()) await this.api.$acceptStackFrameFocus({
       kind: 'stackFrame', sessionId: this.id, threadId: this.#thread, frameId: id,
     });
@@ -580,11 +588,56 @@ export class Session {
     if (context === this.context) await this.selectFrame(this.#frame);
   }
 
-  async evaluate(expression) {
-    if (!this.#pauseId || !expression) return;
+  // Keep a console even for an adapter with no stack frames, or one
+  // supporting evaluation while running. Every transition expires its token.
+  get consoleContext() {
+    if (this.focused() && !this.#stopping && ['paused', 'running'].includes(this.status)) {
+      return this.id + ':' + this.#epoch;
+    }
+  }
+
+  #publishConsole() {
+    this.cancelCompletions();
+    if (this.consoleContext) this.publish({ kind: 'console', session: this.id, context: this.consoleContext,
+      triggers: consoleTriggers(this.#capabilities) });
+  }
+
+  cancelCompletions(id) {
+    const pending = this.#completion;
+    if (!pending || (id != null && pending.id !== id)) return;
+    this.#completion = undefined;
+    // Resolve locally as well. An adapter may not support cancellation or
+    // may still send a normal completions response after accepting cancel.
+    this.#pending.get(pending.seq)?.();
+    if (!this.#stopping && this.#capabilities.supportsCancelRequest === true) {
+      this.request('cancel', { requestId: pending.seq }, 2000).catch(() => {});
+    }
+  }
+
+  async completions({ context, id, text, offset }) {
+    if (!context || context !== this.consoleContext || !Number.isSafeInteger(id) ||
+        !this.#capabilities.supportsCompletionsRequest) return;
+    this.cancelCompletions();
+    const args = completionArgs({ text, offset }, this.#frame);
+    if (!args) return;
+    const response = this.request('completions', args, 5000);
+    const ticket = this.#completion = { id, seq: this.#seq };
+    const reply = await response.catch(() => undefined);
+    if (this.#completion !== ticket || context !== this.consoleContext) return;
+    this.#completion = undefined;
+    this.publish({ kind: 'consoleItems', context, id, items: consoleItems({ text, offset }, reply?.targets) });
+  }
+
+  async evaluate(expression, context) {
+    if (!context || context !== this.consoleContext || typeof expression !== 'string' || !expression.trim()) return;
+    this.cancelCompletions();
     this.publish({ kind: 'output', text: '> ' + expression });
-    const { result } = await this.request('evaluate', { expression, frameId: this.#frame, context: 'repl' });
-    this.publish({ kind: 'output', text: String(result) });
+    try {
+      const { result } = await this.request('evaluate', { expression, frameId: this.#frame, context: 'repl' });
+      if (!this.#stopping) this.publish({ kind: 'output', text: String(result) });
+    } catch (error) {
+      if (!this.#stopping) this.publish({ kind: 'output', text: error.message });
+    }
   }
 
   async threadAction({ id, revision, action }) {

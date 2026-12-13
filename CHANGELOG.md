@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.162.0
+
+Evaluate multiline expressions directly in the Debug Console, browse history and accept adapter suggestions with a mouse or keyboard. Track UTF-16 replacement ranges, completion trigger characters and the selected stack frame. Cancel stale requests on input, frame or session changes.
+
 ## 0.161.0
 
 Show extension-contributed notebook toolbar commands, nested menus and overflow on the active notebook. Update availability as the focused notebook, kernel and selections change. Revalidate the target before invoking a command.

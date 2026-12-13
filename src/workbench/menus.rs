@@ -118,7 +118,8 @@ impl Contributions {
                 return;
             }
             let _ = owner.update(cx, |wb, cx| {
-                if wb.inline_key(&event.keystroke, window, cx)
+                if wb.console_key(&event.keystroke, window, cx)
+                    || wb.inline_key(&event.keystroke, window, cx)
                     || wb.completion_key(&event.keystroke, window, cx)
                     || wb.signature_key(&event.keystroke, window, cx)
                     || wb.snippet_key(&event.keystroke, window, cx)

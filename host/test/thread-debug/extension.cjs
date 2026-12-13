@@ -8,7 +8,7 @@ function createDebugAdapterDescriptor({ configuration }) {
   const emitter = new vscode.EventEmitter();
   let seq = 0, launch, selected, pendingStack, pendingList, pendingResume, pendingTargets;
   const controls = [];
-  let pendingBind, cursorLine = 1;
+  let pendingBind, pendingCompletions, cursorLine = 1;
   const threads = new Map([[0, 'Main'], [7, 'Worker']]);
   const send = msg => emitter.fire({ seq: ++seq, ...msg });
   const emit = (event, body) => send({ type: 'event', event, body });
@@ -28,6 +28,8 @@ function createDebugAdapterDescriptor({ configuration }) {
           return reply({ supportsConfigurationDoneRequest: true,
             supportsConditionalBreakpoints: !!configuration.cursor,
             supportsGotoTargetsRequest: !!configuration.jump,
+            supportsCompletionsRequest: !!configuration.console,
+            supportsCancelRequest: !!configuration.cancel,
             supportsRestartFrame: !!configuration.frameControl,
             supportsDelayedStackTraceLoading: !!configuration.paged,
             supportsStepInTargetsRequest: !!configuration.frameControl,
@@ -68,7 +70,21 @@ function createDebugAdapterDescriptor({ configuration }) {
         }
         case 'scopes': return reply({ scopes: [{ name: 'Locals', variablesReference: 31 }] });
         case 'variables': return reply({ variables: [{ name: 'owner', value: threads.get(selected), variablesReference: 0 }] });
-        case 'evaluate': return reply({ result: threads.get(selected), variablesReference: 0 });
+        case 'completions': {
+          controls.push({ command, ...args, seq: request.seq });
+          if (args.text === 'wait') {
+            pendingCompletions = () => reply({ targets: [{ label: 'stale' }] });
+            return output('Completion pending');
+          }
+          return reply({ targets: configuration.completions ?? [{ label: 'owner' }] });
+        }
+        case 'cancel':
+          controls.push({ command, ...args });
+          reply();
+          return output('Completion cancelled');
+        case 'evaluate':
+          if (configuration.console && args.context === 'repl') controls.push({ command, ...args });
+          return reply({ result: threads.get(selected) ?? 'global', variablesReference: 0 });
         case 'pause':
           controls.push({ command, ...args });
           reply();
@@ -158,6 +174,7 @@ function createDebugAdapterDescriptor({ configuration }) {
           pendingStack?.();
           pendingTargets?.();
           pendingBind?.();
+          pendingCompletions?.();
           pendingResume?.();
           reply();
           return output('Requests flushed');

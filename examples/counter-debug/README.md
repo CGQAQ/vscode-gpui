@@ -14,7 +14,7 @@ cargo run --locked -- examples/counter-debug examples/counter-debug/demo.counter
 1. In `demo.counter`, click the gutter to the left of line 3 or put the caret there and press **F9**.
 2. Press **F5**, review the configuration from [launch.json](.vscode/launch.json) and select **Debug Counter**. The program pauses on entry with `count` at 0.
 3. Press **F10** to step over the first instruction. **Variables** now shows 2.
-4. Press **F5** again. Execution pauses at line 3 with `count` at 7. Click **Evaluate…**, enter `count` and press **Return**. The Debug Console displays 7.
+4. Press **F5** again. Execution pauses at line 3 with `count` at 7. Click **Evaluate…** and type `co` in the Debug Console. Accept `count` with **Tab**, then press **Return**. The console displays 7. Press **↑** to recall the expression.
 5. Run **Counter: Inspect Session** in the Command Palette to ask the extension for the session name, current value, breakpoint count and stack frame ID.
 6. Resume with **F5** to print 7 and 4, or stop with **⇧F5**. Use **Run** in the application menu if your keyboard maps the function keys to system controls.
 

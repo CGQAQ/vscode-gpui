@@ -175,8 +175,34 @@ pub struct Session {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct ConsoleItem {
+    pub label: String,
+    pub detail: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub insert: String,
+    pub start: usize,
+    pub end: usize,
+    pub anchor: usize,
+    pub head: usize,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Update {
+    FocusConsole,
+    ToggleConsole,
+    ClearConsole,
+    Console {
+        session: String,
+        context: String,
+        triggers: Option<Vec<String>>,
+    },
+    ConsoleItems {
+        context: String,
+        id: u64,
+        items: Vec<ConsoleItem>,
+    },
     SourceRemoved {
         session: String,
         uri: String,

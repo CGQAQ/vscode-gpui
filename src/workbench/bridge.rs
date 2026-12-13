@@ -242,6 +242,7 @@ impl Workbench {
         self.tasks.disconnected();
         self.drop_extension_terminals(window, cx);
         self.debug.reset();
+        self.repl.reset(window, cx);
         self.sync_debug_markers(cx);
         self.extensions.clear();
         self.gallery.inactive.clear();

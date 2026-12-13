@@ -400,11 +400,15 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       case 'loadedSources':
         if (active && !active.stopping && ['paused', 'running'].includes(active.status)) return active.loaded.pick();
         return send({ type: 'message', level: 'info', text: 'Start a debug session to browse loaded sources.' });
+      case 'completions': return active?.completions(event);
+      case 'cancelCompletions': return active?.cancelCompletions(event.id);
+      case 'repl': return active?.evaluate(event.expression, event.context);
       case 'evaluate': {
         const session = active;
         if (!session) return;
+        const context = session.consoleContext;
         const answer = await request({ type: 'pick', title: 'Debug Console', placeholder: 'Evaluate expression in selected frame' });
-        if (answer.ok && session === active) await session.evaluate(answer.value);
+        if (answer.ok && session === active) await session.evaluate(answer.value, context);
         return;
       }
       default: return active?.control(event.action, event.threadId);
@@ -428,6 +432,9 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     });
   }
   commands.set('workbench.action.debug.showLoadedScripts', () => action({ action: 'loadedSources' }));
+  commands.set('workbench.debug.action.focusRepl', () => publish({ kind: 'focusConsole' }));
+  commands.set('workbench.debug.action.toggleRepl', () => publish({ kind: 'toggleConsole' }));
+  commands.set('workbench.debug.panel.action.clearReplAction', () => publish({ kind: 'clearConsole' }));
 
   return {
     action, commands,

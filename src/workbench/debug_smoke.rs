@@ -151,11 +151,49 @@ pub(super) async fn exercise(
             app.command(&Cmd("debug.evaluate"), w, cx);
         })
         .unwrap();
-    wait!(|app: &Workbench| app.picker.is_some());
-    for ch in ["c", "o", "u", "n", "t", "enter"] {
-        key(cx, ch);
-    }
+    let menu = |app: &Workbench| {
+        app.repl
+            .menu
+            .as_ref()
+            .is_some_and(|m| m.items.first().is_some_and(|i| i.label == "count"))
+    };
+    key(cx, "c");
+    key(cx, "o");
+    wait!(menu);
+    key(cx, "escape");
+    view.read_with(cx, |app, cx| {
+        assert!(app.repl.menu.is_none());
+        assert_eq!(app.repl.input.read(cx).value().as_ref(), "co");
+    });
+    key(cx, "ctrl-space");
+    wait!(menu);
+    handle
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            w.render_to_image()
+                .unwrap()
+                .save("target/smoke/debug-console.png")
+                .unwrap();
+        })
+        .unwrap();
+    key(cx, "tab");
+    view.read_with(cx, |app, cx| {
+        assert_eq!(app.repl.input.read(cx).value().as_ref(), "count");
+        assert!(app.repl.menu.is_none());
+    });
+    key(cx, "enter");
     wait!(|app: &Workbench| app.debug.output.back().is_some_and(|v| v == "7"));
+    key(cx, "up");
+    view.read_with(cx, |app, cx| {
+        assert_eq!(app.repl.input.read(cx).value().as_ref(), "count")
+    });
+    key(cx, "down");
+    view.read_with(cx, |app, cx| {
+        assert!(app.repl.input.read(cx).value().is_empty())
+    });
+    println!(
+        "Verified inline debug console, adapter suggestions, Tab, Escape, evaluation and history."
+    );
     handle
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);

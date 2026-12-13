@@ -37,6 +37,7 @@ mod quick_input;
 mod recent;
 mod reload;
 pub(crate) mod reopen;
+mod repl;
 mod review;
 mod saving;
 mod scm_gutter;
@@ -585,6 +586,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("debug.callStackUp", "Debug: Navigate Up Call Stack", ""),
     ("debug.callStackDown", "Debug: Navigate Down Call Stack", ""),
     ("debug.console", "View: Debug Console", "cmd-shift-y"),
+    ("debug.clearConsole", "Debug Console: Clear Console", ""),
+    ("debug.copyConsole", "Debug Console: Copy All", ""),
     ("debug.watchAdd", "Debug: Add Watch Expression…", ""),
     (
         "debug.watchClear",
@@ -746,6 +749,7 @@ pub struct Workbench {
     git_collapsed: [bool; 2],
     git_diff: Option<Task<()>>,
     debug: debug::Debugger,
+    repl: repl::Repl,
     testing: host::testing::Snapshot,
     git_task: Option<Task<()>>,
     explorer: explorer::Explorer,
@@ -870,6 +874,7 @@ impl Workbench {
             git_collapsed: [false; 2],
             git_diff: None,
             debug: Default::default(),
+            repl: repl::Repl::new(window, cx),
             testing: Default::default(),
             git_task: None,
             explorer: explorer::Explorer::new(window, cx),
@@ -1041,6 +1046,8 @@ impl Workbench {
                 return self.new_shell(window, cx);
             };
             window.focus(&terminal.focus_handle(cx), cx);
+        } else if tab == Bottom::Debug && self.repl.context.is_some() {
+            window.focus(&self.repl.input.focus_handle(cx), cx);
         } else {
             self.focus_editor(window, cx)
         }

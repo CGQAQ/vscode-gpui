@@ -436,6 +436,10 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.view.scm" => "scm",
         "workbench.view.extensions" => "extensions",
         "workbench.view.debug" => "debug.view",
+        "workbench.debug.action.focusRepl" => "debug.console",
+        "workbench.debug.action.toggleRepl" => "debug.toggleConsole",
+        "workbench.debug.panel.action.clearReplAction" => "debug.clearConsole",
+        "repl.action.copyAll" => "debug.copyConsole",
         "workbench.action.tasks.runTask" => "runTask",
         "workbench.action.tasks.reRunTask" => "rerunTask",
         "workbench.action.tasks.restartTask" | "workbench.action.tasks.rerunAllRunningTasks" => {

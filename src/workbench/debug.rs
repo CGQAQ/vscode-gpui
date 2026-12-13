@@ -231,12 +231,30 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match event {
+            Update::FocusConsole => return self.debug_action("console", window, cx),
+            Update::ToggleConsole => return self.debug_action("toggleConsole", window, cx),
+            Update::ClearConsole => return self.debug_action("clearConsole", window, cx),
+            Update::Console {
+                session,
+                context,
+                triggers,
+            } => {
+                if self.debug.session_id.as_ref() == Some(&session) {
+                    self.repl.configure(Some(context), triggers);
+                }
+                return;
+            }
+            Update::ConsoleItems { context, id, items } => {
+                self.repl.receive(id, context, items, cx);
+                return;
+            }
             Update::Sessions { selected, sessions } => {
                 if let Some(current) = sessions.iter().find(|s| selected.as_ref() == Some(&s.id)) {
                     self.debug.name.clone_from(&current.name);
                 }
                 self.debug.sessions = sessions;
                 if self.debug.session_id != selected {
+                    self.repl.reset(window, cx);
                     self.debug.clear_threads();
                     self.debug.exceptions.clear();
                     self.debug.exception_stop = None;
@@ -332,6 +350,7 @@ impl Workbench {
                 status,
                 reason,
             } => {
+                self.repl.configure(None, None);
                 if status == Status::Idle {
                     self.debug.reset();
                 } else {
@@ -394,6 +413,7 @@ impl Workbench {
                     };
                     self.debug.scroll.scroll_to_item(1 + headers + index);
                 }
+                self.repl.configure(None, None);
                 self.debug.frames = frames;
                 self.debug.more_frames = more;
                 self.debug.selected = Some(selected);
@@ -410,6 +430,9 @@ impl Workbench {
                 return;
             }
             Update::Output { text } => {
+                if self.repl.scroll.offset().y + self.repl.scroll.max_offset().y <= gpui::px(1.) {
+                    self.repl.scroll.scroll_to_bottom();
+                }
                 for line in text.lines() {
                     if self.debug.output.len() == 1000 {
                         self.debug.output.pop_front();
@@ -523,7 +546,25 @@ impl Workbench {
                 self.debug.watches.clear();
                 cx.notify();
             }
-            "console" => self.show_bottom(Bottom::Debug, window, cx),
+            "toggleConsole" if self.bottom == Bottom::Debug && self.bottom_visible => {
+                self.command(&Cmd("panel"), window, cx);
+            }
+            "console" | "toggleConsole" | "evaluate" => self.show_bottom(Bottom::Debug, window, cx),
+            "clearConsole" => {
+                self.debug.output.clear();
+                cx.notify();
+            }
+            "copyConsole" => {
+                if !self.debug.output.is_empty() {
+                    let lines = self
+                        .debug
+                        .output
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>();
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(lines.join("\n")));
+                }
+            }
             "toggle" | "condition" | "hitCondition" | "logMessage" => {
                 if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
                     && let Some(path) = doc.path.clone()
@@ -626,9 +667,6 @@ impl Workbench {
                 } else {
                     action
                 };
-                if action == "evaluate" {
-                    self.show_bottom(Bottom::Debug, window, cx);
-                }
                 let session_id = if action == "stopAll" {
                     None
                 } else {

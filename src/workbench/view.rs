@@ -6,6 +6,7 @@ mod hints;
 mod inline_toolbar;
 pub(super) mod language_status;
 mod preferences;
+mod repl;
 mod search;
 mod secondary;
 mod source_control;
@@ -1835,6 +1836,10 @@ impl Workbench {
     }
 
     fn bottom_view(&self, cx: &mut Context<Self>) -> Div {
+        static CLEAR: std::sync::LazyLock<Vec<u8>> =
+            std::sync::LazyLock::new(|| icons::codicon('\u{eabf}').unwrap());
+        static COPY: std::sync::LazyLock<Vec<u8>> =
+            std::sync::LazyLock::new(|| icons::codicon('\u{ebcc}').unwrap());
         let colors = theme::palette(cx);
         let mut strip = row().h(px(35.)).px(px(18.)).gap(px(22.)).flex_shrink_0();
         for (i, (tab, title)) in [
@@ -1884,9 +1889,21 @@ impl Workbench {
         }
         strip = strip
             .child(spacer())
+            .when(self.bottom == Bottom::Debug, |s| {
+                s.child(tool(
+                    "debug.copyConsole",
+                    self.product_icons.get("copy", &COPY),
+                    "Copy All",
+                    cx,
+                ))
+                .child(tool(
+                    "debug.clearConsole",
+                    self.product_icons.get("clear-all", &CLEAR),
+                    "Clear Console",
+                    cx,
+                ))
+            })
             .when(self.bottom == Bottom::Output, |s| {
-                static CLEAR: std::sync::LazyLock<Vec<u8>> =
-                    std::sync::LazyLock::new(|| icons::codicon('\u{eabf}').unwrap());
                 static LOCK: std::sync::LazyLock<Vec<u8>> =
                     std::sync::LazyLock::new(|| icons::codicon('\u{ea75}').unwrap());
                 static UNLOCK: std::sync::LazyLock<Vec<u8>> =
@@ -2004,20 +2021,7 @@ impl Workbench {
         let body = match self.bottom {
             Bottom::Terminal => self.terminal_view(cx).into_any_element(),
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),
-            Bottom::Debug => div()
-                .id("debug-console")
-                .px(px(18.))
-                .size_full()
-                .overflow_y_scroll()
-                .font_family("Menlo")
-                .text_size(px(12.))
-                .children(
-                    self.debug
-                        .output
-                        .iter()
-                        .map(|line| div().child(line.clone())),
-                )
-                .into_any_element(),
+            Bottom::Debug => self.debug_console(cx).into_any_element(),
             Bottom::Output => div()
                 .id("output-body")
                 .px(px(18.))

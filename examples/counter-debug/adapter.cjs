@@ -71,7 +71,7 @@ function handle({ seq: request_seq, command, arguments: args }) {
   try {
     switch (command) {
       case 'initialize': return respond({
-        supportsConfigurationDoneRequest: true, supportsConditionalBreakpoints: true,
+        supportsCompletionsRequest: true, supportsConfigurationDoneRequest: true, supportsConditionalBreakpoints: true,
         supportsHitConditionalBreakpoints: true, supportsLogPoints: true, supportsFunctionBreakpoints: true,
         supportsDataBreakpoints: true, supportsSetVariable: true, supportsSetExpression: true,
       });
@@ -135,6 +135,11 @@ function handle({ seq: request_seq, command, arguments: args }) {
         return respond({ value: String(count), type: 'number', variablesReference: 0 });
       }
       case 'counter': return respond({ count });
+      case 'completions': {
+        const prefix = args.text.slice(0, args.column - 1);
+        return respond({ targets: args.frameId === 7 && 'count'.startsWith(prefix) ?
+          [{ label: 'count', type: 'variable', detail: 'Counter value', length: prefix.length }] : [] });
+      }
       case 'evaluate': return args.expression === 'count'
         ? respond({ result: String(count), variablesReference: 0 }) : respond({}, 'Only count is available');
       case 'next': case 'stepIn': case 'stepOut': case 'continue':
