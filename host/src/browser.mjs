@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { realpath } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { isWithin } from './workspace.mjs';
+import { registerResolver, resolveManaged } from './managed-resolvers.mjs';
 
 // This function also runs in each dedicated worker thread. Keep it self-contained
 // so the packaged app can ship a single host bundle and no worker script files.
@@ -252,6 +253,14 @@ async function browserRuntime(load, { root, href, name, module, entryBlob }, api
 // The build registers this subclass only at the upstream service injection
 // point. Normal desktop entry points keep their original loader and hooks.
 export class ExtHostExtensionService extends NodeService {
+  registerRemoteAuthorityResolver(prefix, resolver, owner) {
+    return registerResolver(prefix, resolver, owner, () => super.registerRemoteAuthorityResolver(prefix, resolver));
+  }
+
+  $resolveAuthority(authority, attempt) {
+    return resolveManaged(this, authority, attempt);
+  }
+
   _getEntryPoint(extension) {
     return super._getEntryPoint(extension) || extension.browser;
   }

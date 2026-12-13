@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 444/564 | 442/473 | 0 |
+| MainContext | 449/564 | 447/473 | 0 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -20,7 +20,6 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | --- | ---: | --- | --- |
 | MainThreadAuthentication | 7/14 | $promptForClientRegistration, $promptForResourceClientSecret, $registerDynamicAuthenticationProvider, $sendDidChangeDynamicProviderInfo, $setSessionsForDynamicAuthProvider, $showContinueNotification, $showDeviceCodeModal |  |
 | MainThreadBrowserTunnelProxy | 0/5 | $closeNetworkConnection, $endNetworkConnection, $openNetworkConnection, $readNetworkConnection, $writeNetworkConnection |  |
-| MainThreadManagedSockets | 0/5 | $onDidManagedSocketClose, $onDidManagedSocketEnd, $onDidManagedSocketHaveData, $registerSocketFactory, $unregisterSocketFactory |  |
 | MainThreadMcp | 0/9 | $checkMcpServerAllowed, $deleteMcpCollection, $getTokenForProviderId, $getTokenFromServerMetadata, $logMcpAuthSetup, $onDidChangeState, $onDidPublishLog, $onDidReceiveMessage, $upsertMcpCollection |  |
 | MainThreadRemoteAgentHosts | 0/2 | $registerRemoteAgentHost, $unregisterRemoteAgentHost |  |
 | MainThreadSearch | 7/8 | $handleTelemetry |  |

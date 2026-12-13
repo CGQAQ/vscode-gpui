@@ -9,6 +9,7 @@ import { MainContext, ExtHostContext } from 'vs/workbench/api/common/extHost.pro
 import { Emitter } from 'vs/base/common/event.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { createTunnels } from './tunnels.mjs';
+import { createManagedSockets, checkManaged } from './managed-sockets.mjs';
 import { createWorkspaceFolders } from './workspace-folders.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { existsSync, promises as fs } from 'node:fs';
@@ -141,6 +142,9 @@ const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEd
 const ui = createUI({ ext, request, send, flushOutput, log, workspace: init.workspace, execute, dispatch, extensions: init.extensions.allExtensions });
 const tunnels = createTunnels({ ext, request, send, log, ui, configuration,
   extensions: init.extensions.allExtensions, newSource: parent => new CancellationTokenSource(parent) });
+const managed = createManagedSockets({ ext, request, send, ui, extensions: init.extensions.allExtensions,
+  trusted: () => trust.service.$requestWorkspaceTrust() });
+builtinCommands.push(...managed.commands);
 const embeddings = createEmbeddings({ ext, extensions: init.extensions.allExtensions, activate, request, send, ui, report });
 builtinCommands.push(...embeddings.contributions);
 const related = createRelated({ ext, extensions: init.extensions.allExtensions, activate, request, send, ui });
@@ -366,6 +370,7 @@ function editorLayout(layout) {
 }
 
 async function execute(id, args = [], current) {
+  if (id === checkManaged) return;
   // Only explicit native requests can begin or control microphone sessions.
   if (speech.handles(id)) return;
   if (profiles.commands.has(id)) return profiles.commands.get(id)();
@@ -523,6 +528,7 @@ const folderChanges = createWorkspaceFolders({
   refresh() {
     identity.cancel();
     dispatch(tunnels.reset());
+    managed.cancel();
     search.cancelLocal();
     semantic.cancel();
     speech.cancel();
@@ -539,6 +545,7 @@ const services = {
   ...docs.services, ...ui.services,
   MainThreadShare: share.service,
   MainThreadTunnelService: tunnels.service,
+  MainThreadManagedSockets: managed.service,
   MainThreadPower: power.service,
   MainThreadUriOpeners: openers.service,
   MainThreadWindow: { ...ui.services.MainThreadWindow, $openUri: openers.open },
@@ -694,6 +701,7 @@ const events = {
   timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,
   cancelProgress(event) {
+    if (managed.cancelProgress(event.id)) return;
     if (semantic.cancelProgress(event.id) || embeddings.cancelProgress(event.id)) return;
     if (speech.cancelProgress(event.id) || related.cancelProgress(event.id)) return;
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
@@ -735,6 +743,7 @@ const events = {
     // Only native actions enter the manual flow. Requests made through
     // workspace.openTunnel always carry the requesting extension's identity.
     if (tunnels.commands.has(id)) return dispatch(tunnels.commands.get(id)());
+    if (id === checkManaged && managed.commands.length) return dispatch(managed.run());
     if (speech.handles(id)) return dispatch(speech.run(id));
     if (id === shareCommand) return dispatch(share.share(true));
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
@@ -814,6 +823,7 @@ for await (const line of input) {
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
 dispatch(tunnels.shutdown());
+managed.cancel();
 downloads.shutdown();
 power.shutdown();
 semantic.cancel();

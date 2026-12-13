@@ -89,6 +89,8 @@ await build({
         if (!fallback.test(source)) throw new Error('Review Code - OSS asExternalUri fallback');
         const registerTunnel = 'extHostTunnelService.registerTunnelProvider(tunnelProvider, information)';
         if (source.split(registerTunnel).length !== 2) throw new Error('Review Code - OSS tunnel provider identity');
+        const registerResolver = 'extensionService.registerRemoteAuthorityResolver(authorityPrefix, resolver)';
+        if (source.split(registerResolver).length !== 2) throw new Error('Review Code - OSS resolver identity');
         const search = 'extHostSearch.registerAITextSearchProvider(scheme, provider)';
         if (source.split(search).length !== 2) throw new Error('Review Code - OSS AI text search identity');
         const compute = 'extHostEmbeddings.computeEmbeddings(embeddingsModel, input, token)';
@@ -100,10 +102,29 @@ await build({
         }
         return { loader: 'ts', contents: source.replace(chat, '').replace(interactive, '').replace(fallback, '')
           .replace(registerTunnel, registerTunnel.slice(0, -1) + ', extension.identifier.value)')
+          .replace(registerResolver, registerResolver.slice(0, -1) + ', extension.identifier.value)')
           .replace(relatedSignature, relatedSignature.slice(0, -1) + ', token?: vscode.CancellationToken)')
           .replace(relatedCall, relatedCall.slice(0, -1) + ', token)')
           .replace(search, 'extHostSearch.registerAITextSearchProvider(scheme, provider, extension.identifier.value)')
           .replaceAll(compute, 'extHostEmbeddings.computeEmbeddings(embeddingsModel, input, token, extension.identifier.value)') };
+      });
+      // The upstream host keeps one factory for the lifetime of a remote
+      // window. Local connection checks must also release it without waiting
+      // for a replacement. A disposed transport must not leak event listeners.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostManagedSockets\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const previous = 'socket.dispose();';
+        const release = 'socket.actual.end();\n\t\t\tsocket.dispose();';
+        const create = 'this._factory = new ManagedSocketFactory(socketFactoryId, makeConnection);';
+        const open = 'const socket = await this._factory.makeConnection();';
+        if (source.split(previous).length !== 3 || ![create, open, release].every(s => source.split(s).length === 2))
+          throw new Error('Review Code - OSS managed socket disposal');
+        return { loader: 'ts', contents: source
+          .replace(previous, 'this.$remoteSocketEnd(socket.socketId);')
+          .replace(release, 'try { socket.actual.end(); } finally { socket.dispose(); }')
+          .replace(create, 'if (!makeConnection) { this._factory = null; return; }\n' + create)
+          .replace(open, 'const factory = this._factory;\n' + open +
+            '\nif (this._factory !== factory) { socket.end(); throw new Error("Managed connection expired"); }') };
       });
       // The pinned API uses a display name for approval and closes by
       // mutable host/port alone. Bind both requester and provider callbacks

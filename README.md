@@ -182,6 +182,12 @@ With a matching extension installed, use **Workspace: Copy Canonical URI...** to
 
 Use **Workspace: Compare Edit Session Identities...** to compare two folders or select the same folder again after changing branches. The provider reports a complete, partial, absent or unknown match. The workbench keeps the IDs in memory only for that comparison.
 
+## Check a managed connection
+
+With a resolver extension enabled in a trusted workspace, run **Remote: Check Managed Connection...**. Choose the resolver if prompted. Enter a single target name using letters, digits, dots, underscores or hyphens. Review the extension ID and target before choosing **Check Once**. A resolver can start a process or contact that target.
+
+Code GPUI checks the server’s WebSocket upgrade response and closes the connection. You can cancel from progress. The check times out after 20 seconds. It does not sign in, open a remote folder or apply environment changes returned by the resolver.
+
 ## Forward a local port
 
 In a trusted workspace, run **Ports: Forward a Port...** and enter a port such as `3000`, `localhost:3000`, `127.0.0.1:3000` or `[::1]:3000`. Review the destination and choose **Forward Locally** to give the service another address on this computer. The listener binds to `127.0.0.1`. Other apps on this computer can use it. The workbench connects to the chosen service only when a client connects to the listener.

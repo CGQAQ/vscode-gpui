@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.277.0
+
+Add a native managed connection check for extension resolvers. Review the target, validate fragmented WebSocket upgrades and close the transport on failure, cancellation, replacement or completion. Remote workspace login remains open.
+
 ## 0.276.0
 
 Connect independent speech providers to selection playback, one-shot keyword recognition, live availability checks and reviewed dictation. Require per-session approval and cancel stale or background listening sessions.

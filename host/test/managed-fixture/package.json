@@ -1,0 +1,9 @@
+{
+  "publisher": "local",
+  "name": "managed",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["resolvers"],
+  "activationEvents": ["onResolveRemoteAuthority:sample", "onCommand:test.managed"],
+  "main": "./extension.cjs"
+}

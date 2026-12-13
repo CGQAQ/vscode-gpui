@@ -58,6 +58,15 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     })
                     .unwrap_or(usize::MAX)
             }
+            (None, 0) if text == "Check this managed connection?" => {
+                assert!(detail.is_some_and(|d| {
+                    d.starts_with("Resolver local.managed\nTarget sample+test\n")
+                }));
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new("Check Once"))
+                    .unwrap()
+            }
             _ if text.ends_with(" with local.speech?") => {
                 assert!(detail.is_some_and(|body| body.contains("Provider local.speech (sample)")));
                 buttons

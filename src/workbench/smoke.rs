@@ -690,6 +690,11 @@ pub(crate) fn run(cx: &mut App) {
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-fixture"));
     }
+    if std::env::var_os("CODE_GPUI_MANAGED_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/managed-fixture")];
+        modal::install(cx);
+    }
     if std::env::var_os("CODE_GPUI_RELATED_SEARCH_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/related-fixture")];
@@ -4110,6 +4115,41 @@ async fn exercise(
         wait_for!(|a: &Workbench, _: &App| a.gutters.idle());
         println!(
             "Verified native change markers, overview ruler, keyboard navigation and settings."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MANAGED_PROBE").is_some() {
+        const CHECK: &str = "workbench.action.remote.checkManagedConnection";
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_entries(cx)
+            .any(|(cmd, _)| cmd.id == CHECK));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.show_commands_filtered(CHECK, w, cx))
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .choices
+            .first()
+            .is_some_and(|row| row.title.contains("Check Managed Connection")));
+        key(cx, "enter");
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(&app.picker,Some(Picker::Extension{title:Some(title),items:None,..}) if title=="Check Managed Connection")
+        );
+        for ch in ["t", "e", "s", "t"] {
+            key(cx, ch);
+        }
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.progress.is_empty()
+            && app
+                .output
+                .iter()
+                .any(|line| line.contains("Managed connection verified by local.managed")));
+        view.read_with(cx, |app, _| app.execute("test.managed"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"[["resolve","test",1],"open","send","drain","end"]"#)));
+        println!(
+            "Verified resolver selection, managed connection approval, data delivery, drain and disposal."
         );
         return;
     }
