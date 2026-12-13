@@ -11,6 +11,8 @@
     ],
     "languageModelTools": [{
       "name": "gpui_scan_markers",
+      "toolReferenceName": "markers",
+      "canBeReferencedInPrompt": true,
       "displayName": "Scan task markers",
       "modelDescription": "Count uppercase TODO and FIXME markers and locate the first one by line number.",
       "inputSchema": {

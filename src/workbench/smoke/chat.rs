@@ -280,6 +280,70 @@ pub(super) async fn run(
         assert_eq!(turn.error, None);
         assert_eq!(turn.response, "2 words · 8 characters · 2 lines");
     });
+    command(cx, "workbench.action.chat.newChat");
+    view.read_with(cx, |a, _| {
+        assert_eq!(a.chat.tools.len(), 1);
+        assert_eq!(a.chat.tools[0].name, "markers");
+    });
+    for character in ["@", "s", "t", "a", "tab", "#", "m"] {
+        key(cx, character);
+    }
+    assert!(view.read_with(cx, |a, _| a.chat.menu == Some(chat::Menu::Suggestions)));
+    draw(cx, "chat-tool-completion");
+    key(cx, "tab");
+    assert_eq!(
+        view.read_with(cx, |a, cx| a.chat.input.read(cx).value())
+            .as_ref(),
+        "@stats #markers "
+    );
+    prompt(cx, "@stats 🔴 #markers TODO tests\nFIXME flaky TODO docs");
+    key(cx, "enter");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .chat
+        .current
+        .turns
+        .back()
+        .is_some_and(|t| !t.running));
+    view.read_with(cx, |a, _| {
+        let turn = a.chat.current.turns.back().unwrap();
+        assert_eq!(turn.error, None);
+        assert_eq!(turn.tools.len(), 1);
+        assert_eq!(
+            turn.response,
+            "2 TODOs and 1 FIXME. First marker on line 1."
+        );
+    });
+    command(cx, "workbench.action.chat.attachContext");
+    key(cx, "up");
+    key(cx, "enter");
+    assert!(view.read_with(cx, |a, _| a.chat.menu == Some(chat::Menu::Tools)));
+    draw(cx, "chat-tool-picker");
+    key(cx, "enter");
+    prompt(cx, "@stats Intro\nFIXME this");
+    draw(cx, "chat-tool-attached");
+    key(cx, "enter");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .chat
+        .current
+        .turns
+        .len()
+        == 2
+        && a.chat.current.running().is_none());
+    view.read_with(cx, |a, _| {
+        let turn = a.chat.current.turns.back().unwrap();
+        assert_eq!(turn.error, None);
+        assert_eq!(
+            turn.response,
+            "0 TODOs and 1 FIXME. First marker on line 2."
+        );
+        assert_eq!(turn.tools[0].id, "gpui_scan_markers");
+        assert!(a.chat.current.tools.is_empty());
+    });
+    draw(cx, "");
+    draw(cx, "chat-tool-result");
+    println!(
+        "Verified #tool completions, prompt offsets, picker and explicit participant tool invocation."
+    );
     println!(
         "Verified picker, draft isolation, UTF-16 selection and file references, direct model refusal and stale selection checks."
     );

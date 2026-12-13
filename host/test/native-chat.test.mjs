@@ -132,6 +132,19 @@ async function calls(h) {
   return h.message();
 }
 
+test('direct chat rejects tool references before authorizing or contacting a model', async t => {
+  const h = await setup(t);
+  for (const toolReferences of [null, {}, [{ id: 'demo_echo', extensionId: 'local.tools' }]]) {
+    chat(h, 'send', { session: 1, id: 1, model: 'local/guard', prompt: '#echo', toolReferences });
+    assert.match((await h.next('chatDone')).error, /participant.*tool references/);
+  }
+  assert.deepEqual(await calls(h), []);
+  chat(h, 'send', { session: 1, id: 1, model: 'local/echo', prompt: '#echo', toolReferences: [] });
+  assert.equal((await h.next('chatProgress')).text, '#echo');
+  await success(h, 1);
+  await h.stop();
+});
+
 test('native chat filters hidden and targeted models, updates versions and drops old history', async t => {
   const h = await setup(t);
   for (const name of ['hidden', 'target']) {

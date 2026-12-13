@@ -104,6 +104,8 @@ To attach local context, choose the paperclip in Chat, or run **Chat: Add File t
 
 Attachments require an explicit **@** participant. Direct model chat takes text only. A selection is a file reference with a range. The receiving extension can access the whole file, including unsaved changes, and may send data to its own service.
 
+After addressing a participant, type **#** to complete a tool name or choose **Add Context → Tools…** to see the contributing extension. A tool reference lets that participant decide how to use the tool. For an offline example, load the [marker provider](examples/language-models/provider) alongside both offline Chat extensions and send `@stats #markers TODO tests FIXME flaky`. The example scans typed text only.
+
 ## Run tests
 
 Choose the flask in the Activity Bar or **View: Show Testing**. Expand a suite, use its play button or run **Test: Run All Tests**. Click a test with a source location to open it. The results area shows output and failures. Extensions can provide debug and coverage profiles. Coverage is shown as counts per file. Choose **Test: Show Run History** to revisit up to 32 completed runs in this session. Select **Rerun These Tests** or **Back to Live Results**. The palette also offers **Test: Rerun Failed Tests from Last Run**.

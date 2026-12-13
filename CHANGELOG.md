@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.205.0
+
+Reference extension tools in participant chats using #name completions or the Add Context picker. Validate eligibility, ownership and UTF-16 prompt offsets, keep tool references distinct from files in typed history and resolve duplicate names through explicit choices. The offline Text Stats participant can invoke the marker scanner on typed text.
+
 ## 0.204.0
 
 Attach local files, editor selections and the current line to explicit chat participants. Review and remove references in the composer, preserve them with drafts and reject stale ranges before dispatch. The extension host delivers typed URI and Location references. Text Stats handles attachments offline, including live unsaved edits.

@@ -288,10 +288,12 @@ function withTool(context) {
   }));
 }
 
+const echoTool = { name: 'demo_echo', displayName: 'Echo', modelDescription: 'Echo text',
+  toolReferenceName: 'echo', canBeReferencedInPrompt: true };
+const picked = { id: echoTool.name, extensionId: 'local.tool' };
+
 function toolExtension(p) {
-  return [fixture(p, 'tool', { languageModelTools: [{
-    name: 'demo_echo', displayName: 'Echo', modelDescription: 'Echo text',
-  }] }, context => {
+  return [fixture(p, 'tool', { languageModelTools: [echoTool] }, context => {
     context.subscriptions.push(v.lm.registerTool('demo_echo', {
       prepareInvocation(options) {
         if (options.input.word === 'confirm') return {
@@ -310,6 +312,99 @@ function toolExtension(p) {
     }));
   }, { enabledApiProposals: ['chatParticipantAdditions'] })];
 }
+
+function referenceReader(context) {
+  context.subscriptions.push(v.chat.createChatParticipant('local.words', async (request, session, stream) => {
+    if (request.command === 'count') {
+      const result = await v.lm.invokeTool(request.toolReferences[0].name, {
+        input: { word: request.prompt }, toolInvocationToken: request.toolInvocationToken,
+      });
+      stream.markdown(result.content[0].value);
+      return;
+    }
+    stream.markdown(JSON.stringify({
+      prompt: request.prompt, files: request.references.map(ref => ref.name), tools: request.toolReferences,
+      history: session.history.filter(turn => turn instanceof v.ChatRequestTurn).map(turn => turn.toolReferences),
+      active: v.extensions.getExtension('local.tool').isActive,
+    }));
+  }));
+}
+
+test('typed UTF-16 tool references and files stay separate in chat and history until explicit invocation', async t => {
+  const h = await open(t, { provider: referenceReader, extra: toolExtension });
+  const prompt = '🔧 #echo,\u0085#echo!';
+  const first = { ...picked, range: [3, 8] };
+  const last = { ...picked, range: [10, 15] };
+  h.ask(prompt, { attachments: [{ path: h.path }], toolReferences: [first, last, first, picked, picked] });
+  const tools = [{ name: 'demo_echo', range: first.range }, { name: 'demo_echo', range: last.range }, { name: 'demo_echo' }];
+  assert.deepEqual(JSON.parse((await h.chunk()).text), {
+    prompt, files: ['test.js'], tools, history: [], active: false,
+  });
+  assert.ok(!(await h.done()).error);
+  h.ask('#echo', { id: 2 });
+  assert.deepEqual(JSON.parse((await h.chunk()).text), {
+    prompt: '#echo', files: [], tools: [], history: [tools], active: false,
+  });
+  assert.ok(!(await h.done()).error);
+  h.ask('confirm', { id: 3, command: 'count', toolReferences: [picked] });
+  const modal = await h.next('modalMessage');
+  assert.match(modal.detail, /local\.tool · demo_echo/);
+  h.result(modal, 1);
+  assert.deepEqual(JSON.parse((await h.chunk()).text), ['confirm', true, true, 'echo']);
+  assert.ok(!(await h.done()).error);
+  await h.stop();
+});
+
+test('malformed, forged and oversized tool references are rejected before participant activation', async t => {
+  const h = await open(t, { provider: referenceReader, extra: toolExtension });
+  let id = 0;
+  for (const toolReferences of [
+    null, {}, [null], [picked, {}], [{ id: picked.id }], [{ ...picked, extensionId: 'other.vendor' }],
+    [{ ...picked, id: 'unknown' }], Array(17).fill(picked),
+    ...[null, [], {}, [0], [0, 5, 6], [-1, 4], ['0', 5], [0, '5'], [0.5, 5.5], [0, 4], [1, 6],
+      [6, 11], [14, 19], [20, 25], [21, 26]].map(range => [{ ...picked, range }]),
+  ]) {
+    h.ask('#echo #echo- x#echo #Echo', { id: ++id, toolReferences });
+    assert.match((await h.done()).error, /tool/);
+  }
+  h.command('fixture.active');
+  assert.equal(await h.message(), false);
+  const ranges = Array.from({ length: 16 }, (_, i) => [i * 6, i * 6 + 5]);
+  h.ask(Array(16).fill('#echo').join(' '), { id: ++id, toolReferences: ranges.map(range => ({ ...picked, range })) });
+  assert.deepEqual(JSON.parse((await h.chunk()).text).tools.map(ref => ref.range), ranges);
+  assert.ok(!(await h.done()).error);
+  await h.stop();
+});
+
+test('a colliding short name requires an explicit picker selection', async t => {
+  const h = await open(t, { provider: referenceReader, extra: p => [...toolExtension(p),
+    fixture(p, 'other', { languageModelTools: [{ ...echoTool, name: 'other_echo' }] }, () => {}),
+  ] });
+  assert.equal((await h.next('chatTools')).tools.length, 2);
+  h.ask('#echo', { toolReferences: [{ ...picked, range: [0, 5] }] });
+  assert.match((await h.done()).error, /Ambiguous/);
+  h.ask('picked', { id: 2, toolReferences: [picked] });
+  assert.deepEqual(JSON.parse((await h.chunk()).text).tools, [{ name: 'demo_echo' }]);
+  assert.ok(!(await h.done()).error);
+  await h.stop();
+});
+
+test('tool eligibility is checked again after lazy participant activation', async t => {
+  const h = await open(t, {
+    provider: async context => {
+      await v.commands.executeCommand('setContext', 'chat.test', true);
+      context.subscriptions.push(v.chat.createChatParticipant('local.words', (_, __, stream) => stream.markdown('stale')));
+    },
+    extra: p => [fixture(p, 'tool', { languageModelTools: [{ ...echoTool, when: '!chat.test' }] }, () => {})],
+  });
+  assert.equal((await h.next('chatTools')).tools[0].id, picked.id);
+  h.ask('skip', { toolReferences: [picked] });
+  assert.deepEqual((await h.next('chatTools')).tools, []);
+  assert.match((await h.done()).error, /no longer available/);
+  h.ask('skip', { id: 2, toolReferences: [picked] });
+  assert.match((await h.done()).error, /no longer available/);
+  await h.stop();
+});
 
 test('chat tokens deliver tool context, preserve native permission prompts and expire on completion', async t => {
   const h = await open(t, { provider: withTool, extra: toolExtension });

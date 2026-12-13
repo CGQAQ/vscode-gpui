@@ -127,7 +127,7 @@ function treeText(root) {
   return '\n\n' + lines.join('\n') + '\n\n';
 }
 
-export function createChatParticipants({ ext, activate, extensions, send, report, execute, docs, hasModel }) {
+export function createChatParticipants({ ext, activate, extensions, send, report, execute, docs, hasModel, resolveTools }) {
   const api = ext.ExtHostChatAgents2;
   const descriptors = new Map();
   const owners = new Map();
@@ -370,15 +370,19 @@ export function createChatParticipants({ ext, activate, extensions, send, report
     if (!visible(entry, command)) throw new Error('Unknown or disabled chat participant or command.');
     const { variables, checkSelections } = await attachments(event.attachments, docs);
     if (token.isCancellationRequested) throw new CancellationError();
-    if (variables.length) turn.size += JSON.stringify(variables).length;
+    let tools = resolveTools(event.toolReferences, prompt);
     if (!entry.registration) {
       await raceCancellationError(activate('onChatParticipant:' + entry.id), token);
+      // The participant can change context keys or settings during activation.
+      if (tools.length) tools = resolveTools(event.toolReferences, prompt);
     }
     if (token.isCancellationRequested) throw new CancellationError();
     const registration = entry.registration;
     if (!registration || !visible(entry, command)) throw new Error('The chat participant is no longer available.');
     // The user may have edited a selection during stat or lazy activation.
     checkSelections();
+    variables.push(...tools);
+    if (variables.length) turn.size += JSON.stringify(variables).length;
     turn.registration = registration;
     const request = turn.request = {
       requestId: generateUuid(), sessionResource: session.resource, agentId: entry.id,

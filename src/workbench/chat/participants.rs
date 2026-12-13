@@ -193,7 +193,12 @@ impl Chat {
         self.suggestions = if input.is_composing() {
             vec![]
         } else {
-            suggestions(&self.participants, &input.value(), manual)
+            let text = input.value();
+            let mut candidates = suggestions(&self.participants, &text, manual);
+            if candidates.is_empty() && !manual && self.recipient(cx).is_some() {
+                candidates = tools::completions(&self.tools, &text);
+            }
+            candidates
         };
         self.menu = (!self.suggestions.is_empty()).then_some(Menu::Suggestions);
         if self.menu.is_some() {

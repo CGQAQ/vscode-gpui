@@ -113,6 +113,7 @@ impl Attachment {
 #[derive(Clone)]
 pub(in crate::workbench) enum Choice {
     Browse,
+    Tools,
     Selection(Attachment),
     File(Attachment),
 }
@@ -120,6 +121,10 @@ pub(in crate::workbench) enum Choice {
 impl Choice {
     pub(in crate::workbench) fn labels(&self) -> (String, String) {
         match self {
+            Self::Tools => (
+                "Tools…".into(),
+                "Choose a tool by name and publisher".into(),
+            ),
             Self::Browse => ("Files…".into(), "Choose one or more local files".into()),
             Self::Selection(item) => (format!("Selection · {}", item.label()), item.detail()),
             Self::File(item) => (item.label(), item.detail()),
@@ -170,6 +175,9 @@ impl Workbench {
                 items.push(Choice::File(item));
             }
         }
+        if !self.chat.tools.is_empty() {
+            items.push(Choice::Tools);
+        }
         items
     }
 
@@ -209,6 +217,7 @@ impl Workbench {
     pub(super) fn choose_context(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         match self.chat.context_choices.get(index).cloned() {
             Some(Choice::Browse) => self.browse_context(w, cx),
+            Some(Choice::Tools) => self.chat_menu(Menu::Tools, w, cx),
             Some(Choice::File(item) | Choice::Selection(item)) => self.add_context([item], w, cx),
             None => {}
         }
@@ -268,8 +277,12 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if index < self.chat.current.attachments.len() {
-            self.chat.current.attachments.remove(index);
+        let draft = &mut self.chat.current;
+        let files = draft.attachments.len();
+        if index < files {
+            draft.attachments.remove(index);
+        } else if index - files < draft.tools.len() {
+            draft.tools.remove(index - files);
         }
         w.focus(&self.chat.input.focus_handle(cx), cx);
         cx.notify();
@@ -281,7 +294,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<Vec<Attachment>> {
         let items = &self.chat.current.attachments;
-        if !items.is_empty() && participant.is_none() {
+        if (!items.is_empty() || !self.chat.current.tools.is_empty()) && participant.is_none() {
             self.message(
                 "warn",
                 "Choose a chat participant with @ or remove the attachments.",

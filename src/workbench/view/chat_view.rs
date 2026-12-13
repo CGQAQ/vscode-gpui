@@ -12,7 +12,7 @@ pub(super) fn glyph(code: char) -> &'static [u8] {
     static GLYPHS: LazyLock<BTreeMap<char, Vec<u8>>> = LazyLock::new(|| {
         [
             '\u{eac7}', '\u{ea82}', '\u{ea81}', '\u{ebcc}', '\u{eaa1}', '\u{ead7}', '\u{eb6b}',
-            '\u{eb6c}', '\u{ec13}', '\u{ec14}', '\u{ec34}',
+            '\u{eb6c}', '\u{ec13}', '\u{ec14}', '\u{ec34}', '\u{eb6d}',
         ]
         .into_iter()
         .filter_map(|c| icons::codicon(c).map(|svg| (c, svg)))
@@ -61,6 +61,17 @@ impl Workbench {
     fn chat_choices(&self, menu: Menu, cx: &mut Context<Self>) -> Div {
         let c = theme::palette(cx);
         let items: Vec<_> = match menu {
+            Menu::Tools => self
+                .chat
+                .tools
+                .iter()
+                .map(|tool| {
+                    (
+                        tool.display_name.clone(),
+                        format!("#{} · {} · {}", tool.name, tool.extension_id, tool.id),
+                    )
+                })
+                .collect(),
             Menu::Context => self
                 .chat
                 .context_choices
@@ -106,6 +117,7 @@ impl Workbench {
                         .next()
                         .map(str::to_owned)
                         .or_else(|| chat.attachments.first().map(|item| item.label()))
+                        .or_else(|| chat.tools.first().map(|item| item.display_name.clone()))
                         .unwrap_or_else(|| "Draft".into())
                         .chars()
                         .take(120)
@@ -188,9 +200,10 @@ impl Workbench {
             .child(
                 label(match menu {
                     Menu::Context => "Add Context",
+                    Menu::Tools => "Add a Tool",
                     Menu::Models => "Select Language Model",
                     Menu::History => "Recent Chats",
-                    Menu::Suggestions => "Chat Participants and Commands",
+                    Menu::Suggestions => "Chat Completions",
                 })
                 .mx(px(7.))
                 .my(px(4.)),
@@ -200,9 +213,23 @@ impl Workbench {
 
     fn chat_context(&self, turn: Option<&Turn>, cx: &mut Context<Self>) -> Div {
         let c = theme::palette(cx);
-        let items = turn
-            .map(|t| &t.attachments)
-            .unwrap_or(&self.chat.current.attachments);
+        let draft = &self.chat.current;
+        let (files, tools) = turn
+            .map(|t| (&t.attachments, &t.tools))
+            .unwrap_or((&draft.attachments, &draft.tools));
+        let items = files
+            .iter()
+            .map(|item| (icons::FILE, item.label(), item.detail()))
+            .chain(tools.iter().map(|tool| {
+                (
+                    glyph('\u{eb6d}'),
+                    format!("#{}", tool.name),
+                    format!(
+                        "{} · {} · {}",
+                        tool.display_name, tool.extension_id, tool.id
+                    ),
+                )
+            }));
         let id = turn.map(|t| t.id).unwrap_or(0);
         let chips = row()
             .id(("chat-context", id as usize))
@@ -210,8 +237,7 @@ impl Workbench {
             .gap(px(4.))
             .flex_wrap()
             .when(turn.is_none(), |r| r.max_h(px(80.)).overflow_y_scroll())
-            .children(items.iter().enumerate().map(|(ix, item)| {
-                let detail = item.detail();
+            .children(items.enumerate().map(|(ix, (glyph, label, detail))| {
                 row()
                     .id(SharedString::from(format!("chat-context-{id}-{ix}")))
                     .max_w(relative(1.))
@@ -223,8 +249,8 @@ impl Workbench {
                     .border_color(rgb(c.input_border))
                     .text_size(px(12.))
                     .text_color(rgb(c.text))
-                    .child(icon(icons::FILE, 13., c.dim))
-                    .child(div().min_w_0().truncate().child(item.label()))
+                    .child(icon(glyph, 13., c.dim))
+                    .child(div().min_w_0().truncate().child(label))
                     .tooltip(move |w, cx| Tooltip::new(detail.clone()).build(w, cx))
                     .when(turn.is_none(), |r| {
                         r.child(
@@ -275,9 +301,10 @@ impl Workbench {
                     .py(px(8.))
                     .px(px(12.))
                     .child(turn.prompt.clone())
-                    .when(!turn.attachments.is_empty(), |s| {
-                        s.child(self.chat_context(Some(turn), cx).mt(px(6.)))
-                    }),
+                    .when(
+                        !turn.attachments.is_empty() || !turn.tools.is_empty(),
+                        |s| s.child(self.chat_context(Some(turn), cx).mt(px(6.))),
+                    ),
             )
             .child(
                 row()
@@ -444,9 +471,10 @@ impl Workbench {
             .border_1()
             .border_color(rgb(c.input_border))
             .bg(rgb(c.input))
-            .when(!chat.current.attachments.is_empty(), |s| {
-                s.child(self.chat_context(None, cx))
-            })
+            .when(
+                !chat.current.attachments.is_empty() || !chat.current.tools.is_empty(),
+                |s| s.child(self.chat_context(None, cx)),
+            )
             .child(
                 Textarea::new(&chat.input)
                     .appearance(false)

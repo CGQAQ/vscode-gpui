@@ -987,6 +987,9 @@ pub enum Event {
         close: bool,
         saved_as: Option<String>,
     },
+    ChatTools {
+        tools: Vec<chat::Tool>,
+    },
     ChatParticipants {
         participants: Vec<chat::Participant>,
     },

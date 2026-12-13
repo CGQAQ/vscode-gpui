@@ -5,6 +5,7 @@ const previous = 'Use previous text';
 const showCount = 'code-gpui.text-chat.showCount';
 const words = new Intl.Segmenter('en', { granularity: 'word' });
 const characters = new Intl.Segmenter('en', { granularity: 'grapheme' });
+const plural = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's');
 
 // A reference is an explicit attachment. Never parse file paths from prompts.
 async function attachedText(references, token) {
@@ -43,7 +44,6 @@ function localCount(input) {
   for (const part of words.segment(input)) if (part.isWordLike) count++;
   for (const _ of characters.segment(input)) length++;
   const lines = input ? input.split(/\r\n?|\n/).length : 0;
-  const plural = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's');
   return [plural(count, 'word'), ' · ' + plural(length, 'character') + ' · ' + plural(lines, 'line')];
 }
 
@@ -60,8 +60,42 @@ function frequent(input) {
   return output.value ? output : 'No words found.';
 }
 
+async function scanMarkers(request, stream, token) {
+  if (request.references.length) {
+    return { errorDetails: { message: 'Remove file and selection attachments before scanning typed text.' } };
+  }
+  const tool = 'gpui_scan_markers';
+  if (request.toolReferences.some(ref => ref.name !== tool)) {
+    return { errorDetails: { message: 'Text Stats only supports the #markers tool.' } };
+  }
+  // Paperclip references have no range. For inline references, JS slice
+  // and VS Code both use UTF-16 offsets. Preserve the original line numbers.
+  let text = request.prompt;
+  const ranges = request.toolReferences.flatMap(ref => ref.range ? [ref.range] : []);
+  for (const [start, end] of ranges.sort((a, b) => b[0] - a[0])) {
+    if (text.slice(start, end).toLowerCase() !== '#markers') {
+      return { errorDetails: { message: 'Insert the #markers reference again.' } };
+    }
+    text = text.slice(0, start) + text.slice(end);
+  }
+  if (!text.trim() || text.length > 32768) {
+    return { errorDetails: { message: 'Enter up to 32,768 UTF-16 code units of text to scan.' } };
+  }
+  stream.progress('Scanning task markers locally');
+  const result = await v.lm.invokeTool(tool, {
+    input: { text, firstLine: 1 }, toolInvocationToken: request.toolInvocationToken,
+  }, token);
+  if (token.isCancellationRequested) return;
+  const { TODO, FIXME, first } = JSON.parse(result.content[0].value);
+  stream.markdown(first
+    ? plural(TODO, 'TODO') + ' and ' + plural(FIXME, 'FIXME') + '. First marker on line ' + first + '.'
+    : 'No TODO or FIXME markers found.');
+  return { metadata: { operation: 'markers' } };
+}
+
 async function handle(request, context, stream, token) {
   if (token.isCancellationRequested) return;
+  if (request.toolReferences.length) return scanMarkers(request, stream, token);
   let input = request.prompt;
   const attached = request.references.length > 0;
   if (attached) {
@@ -111,7 +145,7 @@ exports.activate = context => {
     v.commands.registerCommand(showCount, summary => v.window.showInformationMessage(summary)),
     participant.onDidReceiveFeedback(({ result, kind }) => {
       const vote = kind === v.ChatResultFeedbackKind.Helpful ? 'helpful' : 'unhelpful';
-      const operation = result.metadata?.operation ?? 'count';
-      v.window.showInformationMessage('You marked /' + operation + ' ' + vote + '.');
+      const operation = result.metadata?.operation === 'markers' ? '#markers' : '/' + (result.metadata?.operation ?? 'count');
+      v.window.showInformationMessage('You marked ' + operation + ' ' + vote + '.');
     }));
 };

@@ -31,6 +31,17 @@ pub struct Done {
     pub followups: Vec<Followup>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tool {
+    pub id: String,
+    pub extension_id: String,
+    #[serde(skip_serializing)]
+    pub name: String,
+    #[serde(skip_serializing)]
+    pub display_name: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Participant {

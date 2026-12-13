@@ -105,9 +105,10 @@ const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
 const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report, ui, send });
 const participants = createChatParticipants({
   ext, activate, send, report, execute, docs, extensions: init.extensions.allExtensions, hasModel: languageModels.hasModel,
+  resolveTools: (items, prompt) => languageModelTools.resolveReferences(items, prompt),
 });
 const languageModelTools = createLanguageModelTools({
-  ext, activate, extensions: init.extensions.allExtensions, ui, report, toolContext: participants.toolContext,
+  ext, activate, extensions: init.extensions.allExtensions, ui, report, send, toolContext: participants.toolContext,
 });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });

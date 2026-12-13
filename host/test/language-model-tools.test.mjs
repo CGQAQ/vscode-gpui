@@ -92,6 +92,27 @@ test('tool discovery, reference context, lazy activation, token counting and bin
   await h.stop();
 });
 
+test('the chat tool picker tracks explicit short names, context and settings without activating tools', async t => {
+  const h = await run(t, async v => {
+    await v.commands.executeCommand('setContext', 'demo.ready', true);
+    await v.commands.executeCommand('setContext', 'demo.ready', false);
+    await v.commands.executeCommand('setContext', 'demo.ready', true);
+    const before = v.lm.tools.map(tool => tool.name);
+    await v.workspace.getConfiguration('chat.extensionTools').update('enabled', false, v.ConfigurationTarget.Workspace);
+    return [before, v.lm.tools.length, v.extensions.getExtension('local.tools').isActive];
+  }, { tools: [
+    echo,
+    { ...echo, name: 'implicit', canBeReferencedInPrompt: undefined },
+    { ...echo, name: 'private_tool', canBeReferencedInPrompt: false },
+    { ...echo, name: 'invalid_name', toolReferenceName: 'not a token' },
+    { ...echo, name: 'invalid_flag', canBeReferencedInPrompt: 'true' },
+  ] });
+  const visible = [{ id: echo.name, name: 'repeat', displayName: 'Echo', extensionId: 'local.tools' }];
+  for (const tools of [visible, [], visible, []]) assert.deepEqual(await h.next('chatTools'), { type: 'chatTools', tools });
+  assert.deepEqual(await h.message(), [['demo_echo', 'implicit', 'private_tool', 'invalid_name', 'invalid_flag'], 0, false]);
+  await h.stop();
+});
+
 test('invalid input fails before activation, provider errors surface and disposal keeps manifest metadata', async t => {
   const h = await run(t, async v => {
     const invoke = async (word, name = 'demo_echo') => {

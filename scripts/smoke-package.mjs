@@ -43,7 +43,9 @@ const js = (name, text = 'pair()', from = 5, to = from) => {
   return path;
 };
 let blobWorker = false, counted = false;
-let chatStarted = false, chatReply = '', chatDone = false;
+const chat = { type: 'chat', op: 'send', session: 11, model: 'gpui-text/counter', participant: 'code-gpui.text-chat.stats' };
+const marker = { id: 'gpui_scan_markers', extensionId: 'code-gpui.marker-provider' };
+let chatTurn = 0, chatReply = '', chatDone = false;
 let lensSelected = false, inlineAccepted = false, replaced = false;
 let edited = false, expanded = false, signature = false, queried = false, formatted = false, highlighted = false;
 try {
@@ -176,10 +178,9 @@ try {
       assert.equal(msg.text, '1 TODO and 1 FIXME. First marker on line 1.');
       counted = true;
       send({ type: 'chat', op: 'models' });
-    } else if (msg.type === 'chatModels' && counted && !chatStarted) {
-      const model = 'gpui-text/counter';
-      assert.ok(msg.models.some(item => item.id === model), msg.error);
-      chatStarted = true;
+    } else if (msg.type === 'chatModels' && counted && !chatTurn) {
+      assert.ok(msg.models.some(item => item.id === chat.model), msg.error);
+      chatTurn = 1;
       const first = js('first', 'red red red');
       const second = js('second', 'yellow');
       const selection = js('selection', 'on disk');
@@ -188,17 +189,27 @@ try {
       const range = { start: { line: 0, character: 2 }, end: { line: 0, character: 11 } };
       send({ ...document, path: selection, text: '🔴blue blue outside', version: 2, dirty: true,
         languageId: 'javascript', anchor: range.start, activePosition: range.end });
-      send({ type: 'chat', op: 'send', session: 11, id: 1, model, participant: 'code-gpui.text-chat.stats',
-        command: 'top', prompt: 'Only the attachments', attachments: [
-          { path: first }, { path: second }, { path: selection, range },
-        ] });
-    } else if (msg.type === 'chatProgress' && msg.session === 11 && msg.id === 1) {
+      send({ ...chat, id: chatTurn, command: 'top', prompt: 'Only the attachments', attachments: [
+        { path: first }, { path: second }, { path: selection, range },
+      ] });
+    } else if (msg.type === 'chatProgress' && msg.session === chat.session && msg.id === chatTurn) {
       chatReply += msg.text ?? '';
-    } else if (msg.type === 'chatDone' && msg.session === 11 && msg.id === 1) {
+    } else if (msg.type === 'chatDone' && msg.session === chat.session && msg.id === chatTurn) {
       assert.ok(!msg.error && !msg.cancelled, msg.error);
-      assert.equal(chatReply, 'red × 3 · blue × 2 · yellow × 1');
-      chatDone = true;
-      child.stdin.end();
+      if (chatTurn === 1) {
+        assert.equal(chatReply, 'red × 3 · blue × 2 · yellow × 1');
+        // Inline offsets include the # and count the emoji as two units.
+        send({ ...chat, id: ++chatTurn, prompt: '🔴 #markers TODO tests\nFIXME flaky TODO docs',
+          toolReferences: [{ ...marker, range: [3, 11] }] });
+      } else if (chatTurn === 2) {
+        assert.equal(chatReply, '2 TODOs and 1 FIXME. First marker on line 1.');
+        send({ ...chat, id: ++chatTurn, prompt: 'Intro\nFIXME this', toolReferences: [marker] });
+      } else {
+        assert.equal(chatReply, '0 TODOs and 1 FIXME. First marker on line 2.');
+        chatDone = true;
+        child.stdin.end();
+      }
+      chatReply = '';
     }
   }
   const [code] = await exited;
@@ -206,8 +217,8 @@ try {
   assert.ok(edited);
   assert.ok(expanded);
   assert.ok(signature && queried && formatted && highlighted && lensSelected && inlineAccepted && replaced && counted);
-  assert.ok(chatDone, 'Expected a chat reply from file and selection attachments');
-  console.log('Bundled Node verified a chat participant with two files and an unsaved UTF-16 selection.');
+  assert.ok(chatDone, 'Expected a chat reply for each attachment and tool request');
+  console.log('Bundled Node verified chat with two files, an unsaved UTF-16 selection, inline and attached tools.');
   console.log('Bundled Node verified browser modules, file and Blob workers, edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions, completion replacement and an offline model/tool round trip.');
 } finally {
   if (child.exitCode === null) child.kill();
