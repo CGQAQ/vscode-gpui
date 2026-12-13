@@ -1,0 +1,19 @@
+{
+  "publisher": "gpui",
+  "name": "syntax-tokens",
+  "displayName": "Syntax token test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["tokenInformation", "documentSyntaxHighlighting"],
+  "contributes": {
+    "languages": [{ "id": "fixture-lang", "aliases": ["Fixture Language", "fixturelang"], "extensions": [".syntax-sample"] }],
+    "commands": [
+      { "command": "test.syntax.smoke", "title": "Check JavaScript syntax tokens" },
+      { "command": "test.syntax.full", "title": "Highlight sample" },
+      { "command": "test.syntax.position", "title": "Inspect token" },
+      { "command": "test.syntax.theme", "title": "Inspect highlighting theme changes" },
+      { "command": "test.syntax.gates", "title": "Inspect syntax API access" }
+    ]
+  }
+}

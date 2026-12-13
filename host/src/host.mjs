@@ -105,6 +105,7 @@ const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send);
 const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
+  cellDocument: uri => notebooks.cellDocument(uri), extensions: init.extensions.allExtensions,
   closeTab: id => tabs.service.$closeTab([id], false),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch, extensions: init.extensions.allExtensions });

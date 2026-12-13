@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.237.0
+
+Connect both syntax token queries to the editor’s Tree-sitter grammars and theme colors. Report UTF-16 token ranges and font styles, notify extensions of palette changes, and reject stale document results.
+
 ## 0.236.0
 
 Connect custom text editor navigation to the symbol picker, breadcrumbs, cursor position and Go to Line. Capture and restore opaque panel state on preview, preserve the selection until acceptance, and cancel stale requests after edits and disposal.

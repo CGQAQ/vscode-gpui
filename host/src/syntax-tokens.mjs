@@ -1,0 +1,104 @@
+import { URI } from 'vs/base/common/uri.js';
+import { FontStyle, StandardTokenType } from 'vs/editor/common/encodedTokenAttributes.js';
+import fileLanguages from './file-languages.json' with { type: 'json' };
+import { EditPositions } from './text-edits.mjs';
+
+const maxBytes = 2 * 1024 * 1024;
+const styles = FontStyle.Italic | FontStyle.Bold | FontStyle.Underline | FontStyle.Strikethrough;
+const types = new Set([StandardTokenType.Other, StandardTokenType.Comment, StandardTokenType.String, StandardTokenType.RegEx]);
+
+// As in Code OSS, an exact registered language id wins over display names
+// and aliases. The built-in modes also accept the short names used in fences.
+function languageResolver(languages, extensions) {
+  const aliases = new Map(Object.entries(fileLanguages));
+  for (const [name, id] of Object.entries({
+    'plain text': 'plaintext', 'javascript react': 'javascriptreact', 'typescript react': 'typescriptreact',
+    'json with comments': 'jsonc', 'shell script': 'shellscript', 'c++': 'cpp', 'c#': 'csharp',
+  })) aliases.set(name, id);
+  for (const id of languages) if (typeof id === 'string') aliases.set(id.toLowerCase(), id);
+  for (const extension of extensions) {
+    for (const mode of extension.contributes?.languages ?? []) {
+      if (typeof mode?.id !== 'string' || !Array.isArray(mode.aliases)) continue;
+      for (const name of mode.aliases) {
+        if (typeof name === 'string' && name.length <= 256) aliases.set(name.toLowerCase(), mode.id);
+      }
+    }
+  }
+  return name => languages.has(name) ? name : aliases.get(name.toLowerCase()) ?? name;
+}
+
+function validSource(source) {
+  return typeof source === 'string' && source.length > 0 && source.length <= maxBytes &&
+    source.isWellFormed() && Buffer.byteLength(source) <= maxBytes;
+}
+
+function unstyled(length) {
+  return { tokens: length ? [{ length, foreground: 0, fontStyle: FontStyle.None }] : [], colorMap: [''] };
+}
+
+// SyntaxHighlightingResult covers every UTF-16 code unit exactly once,
+// including line breaks. Reject an incomplete response as a whole.
+function fullResult(source, result) {
+  const { tokens, colorMap } = result ?? {};
+  if (!Array.isArray(tokens) || tokens.length > 50_000 || !Array.isArray(colorMap) ||
+      colorMap.length > 1024 || colorMap[0] !== '' ||
+      colorMap.some((color, index) => index && (typeof color !== 'string' || !/^#[\da-f]{8}$/i.test(color)))) return;
+  let offset = 0;
+  for (const token of tokens) {
+    const { length, foreground, fontStyle } = token ?? {};
+    if (!Number.isSafeInteger(length) || length <= 0 ||
+        !Number.isInteger(foreground) || foreground < 0 || foreground >= colorMap.length ||
+        !Number.isInteger(fontStyle) || fontStyle < 0 || fontStyle > styles) return;
+    offset += length;
+    if (offset > source.length || /[\uDC00-\uDFFF]/.test(source[offset])) return;
+  }
+  if (offset === source.length) return { tokens, colorMap };
+}
+
+export function createSyntaxTokens({ request, languages, extensions = [], model }) {
+  const resolve = languageResolver(languages, extensions);
+
+  async function compute(source, name, position) {
+    if (typeof name !== 'string' || !name || name.length > 256) return;
+    const language = resolve(name);
+    if (!language || language.length > 256 || !language.isWellFormed() || /[\0\r\n]/.test(language)) return;
+    const reply = await request({ type: 'syntaxTokens', source, language, position });
+    if (reply.ok) return reply.value;
+  }
+
+  return {
+    async $computeFullSyntaxHighlighting(source, languageId) {
+      if (typeof source !== 'string') return unstyled(0);
+      if (!validSource(source)) return unstyled(source.length);
+      return fullResult(source, await compute(source, languageId)) ?? unstyled(source.length);
+    },
+
+    // Let ExtHostLanguages supply its own Other/word range fallback whenever
+    // the model is missing, changed while tokenizing or the result is invalid.
+    async $tokensAtPosition(resource, { lineNumber, column }) {
+      const uri = URI.revive(resource);
+      const doc = model(uri);
+      if (!doc || doc.expired) return;
+      const { version } = doc;
+      const text = doc.text ?? doc.source;
+      const language = doc.languageId ?? doc.language;
+      if (!validSource(text)) return;
+      const crlf = doc.crlf ?? text.includes('\r\n');
+      const source = crlf ? text.replace(/\r(?!\n)|(?<!\r)\n/g, '\r\n') : text.replace(/\r\n?/g, '\n');
+      if (source !== text && !validSource(source)) return;
+      const positions = new EditPositions(source);
+      try { positions.offset(lineNumber, column); } catch { return; }
+      const result = await compute(source, language, { line: lineNumber - 1, character: column - 1 });
+      if (!types.has(result?.type) || model(uri) !== doc || doc.expired || doc.version !== version ||
+          (doc.text ?? doc.source) !== text || (doc.languageId ?? doc.language) !== language) return;
+      const range = result.range;
+      if (range?.startLineNumber !== lineNumber || range.endLineNumber !== lineNumber ||
+          range.startColumn > column || range.endColumn < column) return;
+      try {
+        positions.offset(lineNumber, range.startColumn);
+        positions.offset(lineNumber, range.endColumn);
+      } catch { return; }
+      return { type: result.type, range };
+    },
+  };
+}

@@ -17,6 +17,7 @@ import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
 import { createSemanticTokens } from './semantic-tokens.mjs';
+import { createSyntaxTokens } from './syntax-tokens.mjs';
 import { createFolding } from './folding.mjs';
 import { createCodeLenses } from './code-lenses.mjs';
 import { createInlayHints } from './inlay-hints.mjs';
@@ -231,7 +232,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   return { text, tabstops, crlf };
 }
 
-export function createDocuments({ comments, languageStatus, applyNotebookEdits, closeTab, workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration }) {
+export function createDocuments({ comments, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration }) {
   const { folders } = workspace;
   const docs = new Map();
   const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
@@ -923,7 +924,14 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
           send({ type: 'mode', path, languageId, version: doc.version });
         },
         ...languageStatus.service,
-        $tokensAtPosition() {},
+        ...createSyntaxTokens({
+          request, languages, extensions,
+          model(uri) {
+            if (uri.scheme !== 'file') return virtual.get(uri.toString()) ?? cellDocument?.(uri);
+            if (uri.query || uri.fragment || URI.file(uri.fsPath).toString() !== uri.toString()) return;
+            return docs.get(uri.fsPath) ?? diffDocuments.get(uri.fsPath);
+          },
+        }),
       },
       MainThreadDocuments: {
         async $tryOpenDocument(uri, options) {

@@ -1082,6 +1082,12 @@ pub enum Event {
     Diagnostics {
         items: Vec<Problem>,
     },
+    SyntaxTokens {
+        request_id: u64,
+        language: String,
+        source: String,
+        position: Option<Pos>,
+    },
     HighlightProviders {
         enabled: bool,
     },

@@ -561,6 +561,16 @@ pub(crate) fn run(cx: &mut App) {
         fs::write(&file, "ab 😀\r\ncd").unwrap();
         fs::write(root.join("sample.demo-comments"), "    hello").unwrap();
     }
+    if std::env::var_os("CODE_GPUI_SYNTAX_TOKENS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/syntax-tokens-fixture")];
+        launch.files = vec![root.join("syntax.js")];
+        fs::write(
+            &launch.files[0],
+            "const face = \"😀\";\n// note\nconst ok = /face+/gi;\n",
+        )
+        .unwrap();
+    }
     if std::env::var_os("CODE_GPUI_LOCALIZATION_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/localization-fixture")];
@@ -1077,6 +1087,26 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_SYNTAX_TOKENS_PROBE").is_some() {
+        wait_until!(view, cx, |app: &Workbench, _: &App| app
+            .is_loaded("gpui.syntax-tokens"));
+        view.read_with(cx, |app, _| app.execute("test.syntax.smoke"));
+        wait_until!(view, cx, |app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains("Syntax OK") || s.contains("Syntax failed")));
+        view.read_with(cx, |app, _| {
+            assert!(
+                app.output.iter().any(|s| s.contains("Syntax OK 2,1,3")),
+                "{:?}",
+                app.output
+            )
+        });
+        println!(
+            "Verified extension syntax highlighting, color map and UTF-16 string, comment and regex tokens."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_LOCALIZATION_PROBE").is_some() {
         wait_until!(view, cx, |a: &Workbench, cx: &App| a
             .palette_entries(cx)

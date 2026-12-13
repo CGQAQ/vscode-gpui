@@ -69,6 +69,8 @@ mod smart_select;
 pub(crate) mod smoke;
 mod source_control;
 mod symbols;
+mod syntax;
+mod syntax_tokens;
 mod tab_copies;
 mod tab_moves;
 mod tabs;
@@ -1441,8 +1443,7 @@ impl Workbench {
             this.refresh_decorations(cx);
             this.repaint_gutters(cx);
             this.refresh_highlights(true, cx);
-            let active = cx.global::<theme::Active>();
-            this.send(json!({"type":"colorTheme","id":active.id,"kind":active.kind}));
+            this.send_color_theme(cx);
             cx.notify();
         })
         .detach();

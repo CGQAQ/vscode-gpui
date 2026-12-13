@@ -609,8 +609,7 @@ impl Workbench {
             Event::Themes { items, selected } => {
                 self.contributed_themes = items;
                 self.refresh_color_themes(selected.as_deref(), cx);
-                let active = cx.global::<theme::Active>();
-                self.send(json!({"type":"colorTheme","id":active.id,"kind":active.kind}));
+                self.send_color_theme(cx);
                 if matches!(self.picker, Some(Picker::Themes)) {
                     self.filter(cx);
                 }
@@ -906,6 +905,7 @@ impl Workbench {
                 let ok = self.apply_inline(edit, remaining, window, cx);
                 self.reply(id, ok, Value::Null);
             }
+            Event::SyntaxTokens{request_id,language,source,position}=>self.syntax_tokens(request_id,language,source,position,cx),
             Event::HighlightProviders { enabled } => {
                 self.highlights.enabled = enabled;
                 self.refresh_highlights(true, cx);

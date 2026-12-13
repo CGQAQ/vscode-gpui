@@ -351,6 +351,12 @@ The workbench applies `workbench.colorCustomizations` and the comments, strings,
 
 The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. Complex TextMate selectors, font decorations and per-language token rules are outside this implementation. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
 
+### Syntax queries
+
+The proposed `documentSyntaxHighlighting` and `tokenInformation` APIs use the [native tokenizer](../src/workbench/syntax_tokens.rs). It uses the editor’s bundled Tree-sitter grammars. Extensions can obtain full-source color runs and query individual tokens in open documents, including provider documents, diffs and notebook cells. All positions and lengths count UTF-16 code units. Theme changes invalidate the palette through `onDidChangeSyntaxHighlighting`.
+
+The workbench accepts inputs up to 2 MiB and limits each result to 50,000 runs. It handles one level of embedded languages with a shared parsing time budget. If a grammar is unavailable or a limit is exceeded, the full-source query returns unstyled text and the point query uses the upstream fallback. Extension-contributed TextMate grammars are outside this path.
+
 ## Concurrent tasks
 
 The host reserves a slot for each independent task graph before requesting input or launch approval. It applies the root task’s `runOptions.instanceLimit` across pending and running instances with matching folder, source, label and definition. Every execution has its own ID. Replaying a direct `CustomExecution` keeps the original callback even when two tasks have identical descriptions. Each host retains up to 32 recent standalone run locators. Every restart or rerun requires new approvals.
@@ -394,7 +400,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `cancelLookup` | `id` cancels the matching editor preview |
 | `prepareFileOperation` | `session, operation, path, newPath?, folder` collects extension edits for an Explorer operation |
 | `fileOperation` | `operation, path, newPath?, folder` reports a successful Explorer or workspace edit create, rename or move to Trash. Code - OSS publishes `workspace.onDidCreateFiles`, `onDidRenameFiles` or `onDidDeleteFiles` separately from raw file watchers |
-| `colorTheme` | `id, kind, persist?` updates the Code - OSS color theme and optionally saves the ID in user settings |
+| `colorTheme` | `id, kind, persist?, syntaxRevision?` updates the Code - OSS color theme and optionally saves the ID in user settings |
 | `tabs` | `active, tabs, groups` describes the layout. Each group has a one-based `id`, ordered `indices` into the global tab list, a count of leading `pinned` tabs and a global `active` index. The count determines `Tab.isPinned` for each tab. The optional global `preview` index determines `Tab.isPreview`. Tabs have stable IDs, titles, dirty flags and typed inputs. An active index of -1 means no active tab |
 | `cancelProgress` | `id` requests cancellation of a running operation |
 | `treeAction` | Row clicks send `action: "open"` or `"toggle"`, tree `id`, `version`, row `handle`, and flags `toggle` and `range`. Menu actions send `action: "menu"`, tree `id`, snapshot `token`, optional row `handle` and `command`. The host rechecks conditions and ignores stale targets. |
@@ -439,6 +445,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `openExternal` | `requestId, url` asks for approval to open an HTTPS link in the system browser |
 | `panel` | `id, title, html, enableScripts, roots, viewId?, secondary?` creates or updates a webview |
 | `panelIcon` | `id` updates a panel tab without changing its webview. Supply `iconId, icon?` for a product icon or `root, light, dark` for paths relative to the owning extension. Omit artwork to restore the default. Both images must be local, at most 64 KiB each, and either simple SVG or PNG up to 128 × 128 pixels |
+| `syntaxTokens` | `requestId, source, language, position?` requests an indexed palette and token runs, or one token and its range at a zero-based position |
 | `viewMetadata` | `id, title, description, badge` updates a sidebar view without reloading it. `badge` holds `value, tooltip`. A null description or badge clears it |
 | `postMessage`, `reveal`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |
 | `languageStatus` | `revision, items` for the current editor from `languages.createLanguageStatusItem`. Match selectors, order by severity, show busy states and Codicons. The workbench can send `languageStatusAction` with `id, revision` to run a current action. Arguments stay in the host. |

@@ -611,6 +611,7 @@ Extensions can create, move and delete files alongside text edits. File operatio
 
 ## Architecture and limits
 
+- [Syntax queries](src/workbench/syntax_tokens.rs) let extensions inspect strings, comments, regular expressions and themed source colors using the editor’s bundled Tree-sitter grammars.
 - [Workbench](src/workbench) uses GPUI Kit's editor with Tree-sitter grammars, local file tabs, undo, search, a command palette, navigation, Git status and a PTY-backed terminal. The Source Control sidebar supports per-file staging and unstaging. A local shell and extension-created terminals share the panel.
 - [Documents](src/document.rs) support 37 [file encoding choices](docs/file-encoding.md) up to 16 MiB on disk and after decoding. Use the status bar to change indentation, encoding or [line endings](docs/editor-eol.md). For files that fail to open, run **File: Open File with Encoding…**. The save path checks the original bytes before replacement, preserves byte order, a leading BOM and uniform CRLF, and normalizes mixed line endings to LF on edit. Save As creates a new file. Clean text tabs reload when a file changes on disk. Dirty tabs keep their edits and warn about conflicts. Use **Save As** to keep both versions or **File: Revert File** to reload from disk. Workspace search skips files over 16 MiB.
 - [Extension host](host/README.md) runs upstream Microsoft's Node extension services and the matching RPC client together. Native adapters implement a subset of workbench services. [Rust](src/workbench/bridge.rs) owns the open files, checks document versions and converts UTF-16 coordinates. The host mirrors both editor groups and all selections of each visible text editor. Untitled tabs appear in the group while their text stays local until saved.
@@ -659,6 +660,9 @@ cargo run --locked --example webview_smoke
 
 # Full macOS workbench suite
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
+
+# Full syntax colors and token information through the extension API
+CODE_GPUI_DATA_DIR="$PWD/target/smoke/syntax-data" CODE_GPUI_SYNTAX_TOKENS_PROBE=1 cargo run --locked --features smoke -- --smoke-test
 
 # Custom text editor navigation, symbol previews and view-state restoration
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/nav-data" CODE_GPUI_CUSTOM_NAVIGATION_PROBE=1 cargo run --locked --features smoke -- --smoke-test

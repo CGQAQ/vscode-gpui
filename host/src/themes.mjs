@@ -96,6 +96,7 @@ export function createThemes({ extensions, ext, settings, send }) {
   };
   const defaultId = 'Default Dark Modern';
   let activeId = defaultId;
+  let activeSyntaxRevision;
   let selected = preference();
   return {
     async initialize() {
@@ -113,11 +114,16 @@ export function createThemes({ extensions, ext, settings, send }) {
       selected = next;
       if ((next ?? defaultId) !== activeId) send({ type: 'themes', items, selected: next ?? defaultId });
     },
-    async apply({ id, kind, persist }) {
-      if (activeId !== id) {
+    async apply({ id, kind, persist, syntaxRevision }) {
+      const changed = activeId !== id;
+      const revision = typeof syntaxRevision === 'string' ? syntaxRevision : undefined;
+      const paletteChanged = revision !== undefined && activeSyntaxRevision !== undefined && revision !== activeSyntaxRevision;
+      if (changed || revision !== undefined) activeSyntaxRevision = revision;
+      if (changed) {
         activeId = id;
         await ext.ExtHostTheming.$onColorThemeChange(kind);
       }
+      if (changed || paletteChanged) await ext.ExtHostLanguages.$acceptSyntaxHighlightingThemeChanged();
       if (persist && id !== preference()) {
         await settings.service.$updateConfigurationOption(ConfigurationTarget.USER, 'workbench.colorTheme', id);
       }

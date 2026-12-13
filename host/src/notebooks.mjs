@@ -595,17 +595,19 @@ export function createNotebooks({ ext, execute, activate, send, request, report,
     };
   }
 
+  function cellDocument(uri) {
+    if (uri.scheme !== CellUri.scheme) return;
+    const cell = CellUri.parse(uri);
+    if (!cell) return;
+    const book = byPath(cell.notebook.fsPath);
+    if (!book || book.closed || CellUri.generate(book.uri, cell.handle).toString() !== uri.toString()) return;
+    return book.cells.find(c => c.handle === cell.handle);
+  }
+
   const applyEdits = notebookEdits({ status, byPath, request, selection, single, acceptSelections, documents, clean, toModel, cellPreview, renderers, richBudget });
   return {
     syncEditors, saveTarget, activeContext, shutdown: status.shutdown,
-    cellText(uri) {
-      if (uri.scheme !== CellUri.scheme) return;
-      const cell = CellUri.parse(uri);
-      if (!cell) return;
-      const book = byPath(cell.notebook.fsPath);
-      if (!book || CellUri.generate(book.uri, cell.handle).toString() !== uri.toString()) return;
-      return book.cells.find(c => c.handle === cell.handle)?.source;
-    },
+    cellDocument, cellText: uri => cellDocument(uri)?.source,
     dirtyTargets: () => [...books.values()].filter(b => b.attached && b.dirty).map(b => saveTarget(b.path)),
     contentProviders() {
       // Manifest-only entries must be visible before serializer activation.
