@@ -22,6 +22,14 @@ Use **Tasks: Configure Default Build Task** or **Tasks: Configure Default Test T
 
 Save any edits to the configuration before you begin. If the file changes during review, reopen the command. Automatic edits support UTF-8 JSON with comments up to 2 MiB and 4,096 tasks. Edit conditional defaults and complex provider definitions directly in the configuration file.
 
+## Review folder-open tasks
+
+Set `"runOptions": { "runOn": "folderOpen" }` on a task in a local folder or saved workspace configuration. When you open a trusted workspace, the Tasks panel offers these tasks for review. Use **Tasks: Manage Automatic Tasks** to review or skip a task, skip all pending tasks in this window or turn off prompts across workspaces.
+
+Choosing **Review** shows the normal execution approval for the selected task. Check the command, arguments and folder before choosing **Run**. Changes to the task file, workspace or trust can invalidate a pending review.
+
+Set `"task.allowAutomaticTasks": "off"` in user settings to suppress prompts globally. The `"on"` setting enables prompts and still requires approval. Discovery offers up to 256 tasks. Provider tasks need a local configuration entry.
+
 ## Run tasks together
 
 Use **Tasks: Run Task** again while a build or watcher is running. Each run has its own approvals, output, exit status and terminal. If another request arrives while you are reading a command, the current review stays on screen. Use the selector in the Tasks panel to switch between pending reviews, running tasks and recent results. Each entry includes its run number and source.

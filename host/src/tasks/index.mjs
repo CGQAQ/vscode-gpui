@@ -1,9 +1,10 @@
 import { identity, matchesTask, refreshTask, rememberTask } from './repeat.mjs';
 import { createHash } from 'node:crypto';
+import { relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
-import { taskFolder, workspaceTasks } from './configuration.mjs';
+import { folderOrigin, taskFolder, unchanged, workspaceTasks } from './configuration.mjs';
 import { containingFolder } from '../workspace.mjs';
 import { createTaskSystems } from './systems.mjs';
 import { completeCustomExecution } from './terminals.mjs';
@@ -23,7 +24,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   const groups = new Map();
   const aliases = new Map();
   const completed = new Map(), repeating = new Map();
-  let previous, generation = 0;
+  let previous, generation = 0, lastFolderToken = 0;
   const catalogs = new WeakMap();
   const definitions = new Map(extensions.flatMap(e => e.contributes?.taskDefinitions ?? [])
     .filter(d => typeof d?.type === 'string').map(d => [d.type, d.when]));
@@ -62,7 +63,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
             task = { ...resolved, _id: fingerprint(resolved), name: task.name, group: task.group ?? resolved.group,
               isBackground: task.isBackground ?? resolved.isBackground,
               runOptions: { ...resolved.runOptions, ...task.runOptions },
-              configuredMatchers: task.configuredMatchers, [inputDefinitions]: task[inputDefinitions],
+              configuredMatchers: task.configuredMatchers, [inputDefinitions]: task[inputDefinitions], [folderOrigin]: task[folderOrigin],
               detail: task.detail ?? resolved.detail, dependencies: task.dependencies, order: task.order, hidden: task.hidden };
             break;
           }
@@ -132,7 +133,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
 
   // Always bind consent to one immutable launch plan. Even executeTask calls
   // originating in an extension must go through the native review panel.
-  async function prepare(value, debug) {
+  async function prepare(value, debug, folderToken) {
     if (disconnected) throw new Error('The workbench has closed');
     const task = value.definition ? value : known.get(value.id) ?? aliases.get(value.id);
     if (!task) throw new Error('Task is no longer available. Refresh the task list.');
@@ -142,11 +143,11 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       reserve(group);
       group.cancel = debug?.token.onCancellationRequested(() => stopGroup(group).catch(report));
       const file = debug ? debug.file : activeFile();
-      const source = task => [debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)]
+      const source = task => [folderToken ? 'Folder open' : debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)]
         .filter(Boolean).join(' · ');
       const folder = task => (taskFolder(task, workspace) ?? workspace.folders[0]).uri;
       const inputs = await taskInputs(group.ordered, task => ({
-        run: group.run, name: task.name, source: source(task), cwd: folder(task).fsPath,
+        run: group.run, name: task.name, source: source(task), cwd: folder(task).fsPath, folderToken,
       }), (task, variables) => systems.resolveVariables(folder(task), variables));
       if (!await resolveInputs(inputs.prompts, group.consent.token) || disconnected || group.cancelled) return;
       await preparePlans(group, workspace, file, matchers, inputs.values, systems);
@@ -154,7 +155,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       for (const [index, job] of group.reviews.entries()) {
         const { plan: prepared, execution: { task } } = job;
         const result = await request({
-          type: 'taskConfirm', run: group.run, name: task.name,
+          type: 'taskConfirm', run: group.run, name: task.name, folderToken,
           source: source(task),
           more: index + 1 < group.reviews.length,
           ...(group.reviews.length > 1 ? { step: index + 1, total: group.reviews.length } : {}),
@@ -163,13 +164,23 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         }, group.consent.token);
         if (!result.ok || result.value !== true || disconnected || group.cancelled) return;
       }
+      if (folderToken) {
+        if (!group.reviews.length || !await unchanged(task[folderOrigin]).catch(() => false)) {
+          group.cancelled = true;
+          warn(new Error('Folder-open task changed or is unavailable. Run Task to review it again.'));
+          return;
+        }
+        if (disconnected || group.cancelled) return;
+      }
       // Providers can lose execution support while a review is open.
       checkAvailable(group);
       group.approved = true;
       return group;
     } finally {
       group.consent.dispose();
-      if (group.cancelled && !disconnected) emit({ op: 'ended', run: group.run, cancelled: true });
+      if ((group.cancelled || (folderToken && !group.approved)) && !disconnected) {
+        emit({ op: 'ended', run: group.run, cancelled: true });
+      }
       if (!group.approved) release(group);
     }
   }
@@ -327,6 +338,36 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       .map(group => repeat(group)));
   }
 
+  // Never select by name alone. This route is private to the native task
+  // picker and cannot be invoked via commands.executeCommand. Provider-only
+  // tasks have no local configuration origin, regardless of their runOn flag.
+  async function folderOpen({ token, folder, index, digest, label, configPath }) {
+    if (!Number.isSafeInteger(token) || token <= lastFolderToken) return;
+    lastFolderToken = token;
+    const start = generation;
+    try {
+      const catalog = await fetchTasks(undefined, true);
+      if (disconnected || start !== generation) return;
+      const task = catalog.find(task => {
+        const origin = task[folderOrigin];
+        if (!origin || origin.folder !== folder || origin.index !== index ||
+          origin.digest !== digest || task.name !== label || typeof configPath !== 'string' ||
+          relative(origin.path, configPath) !== '') return false;
+        return folder === null ? task.source.scope === TaskScope.Workspace :
+          taskFolder(task, workspace) === workspace.folders[folder];
+      });
+      if (!task || !await unchanged(task[folderOrigin]).catch(() => false)) {
+        warn(new Error('Folder-open task changed or is unavailable. Run Task to review it again.'));
+        return;
+      }
+      if (disconnected || start !== generation) return;
+      const group = await prepare(task, undefined, token);
+      if (group && !disconnected && start === generation) dispatch(begin(group).done);
+    } finally {
+      if (!disconnected) emit({ op: 'folderReviewed', token });
+    }
+  }
+
   // Discovery is opt-in. Return provider definitions, never the execution
   // object, and let the trusted native picker validate and review each edit.
   async function detect({ token, folder }) {
@@ -419,6 +460,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       if (event.op === 'rerun') dispatch(repeat(undefined, event.run));
       if (event.op === 'pick') dispatch(choose(event.group));
       if (event.op === 'detect') dispatch(detect(event));
+      if (event.op === 'folderOpen') dispatch(folderOpen(event));
     },
     shutdown() {
       disconnected = true;

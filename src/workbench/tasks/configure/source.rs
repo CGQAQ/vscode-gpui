@@ -88,7 +88,7 @@ impl Target {
 }
 
 impl Source {
-    fn load(target: Target) -> Result<Self> {
+    pub(super) fn load(target: Target) -> Result<Self> {
         Ok(Self {
             disk: target.read()?,
             editor: None,

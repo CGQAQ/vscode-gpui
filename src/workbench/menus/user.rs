@@ -497,6 +497,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.debug.action.toggleRepl" => "debug.toggleConsole",
         "workbench.debug.panel.action.clearReplAction" => "debug.clearConsole",
         "repl.action.copyAll" => "debug.copyConsole",
+        tasks::MANAGE => tasks::MANAGE,
         tasks::CONFIGURE => tasks::CONFIGURE,
         tasks::DEFAULT_BUILD => tasks::DEFAULT_BUILD,
         tasks::DEFAULT_TEST => tasks::DEFAULT_TEST,

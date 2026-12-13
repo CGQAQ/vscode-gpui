@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.305.0
+
+Offer configured folder-open tasks for explicit review in trusted workspaces. Check the selected task again before execution. Support skipping pending tasks and suppressing prompts from user settings.
+
 ## 0.304.0
 
 Add native task configuration and default build and test task selection for folders and saved workspaces. Preserve comments, review edits before saving and reject changed files or unsaved configurations.

@@ -1,5 +1,6 @@
 //! Native task configuration. No task is resolved or executed just by opening
 //! a configuration file. Provider discovery is a separate, explicit choice.
+pub(super) mod automatic;
 mod edit;
 mod source;
 use super::*;

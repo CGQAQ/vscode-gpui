@@ -54,6 +54,26 @@ impl Workbench {
             .gap(px(10.))
             .flex_shrink_0()
             .h(px(30.));
+        // A folder-open proposal is not an execution request. Leave active
+        // reviews unobstructed and do not move focus out of the editor.
+        let count = self.tasks.folder.count();
+        let panel = panel.when(count > 0 && self.tasks.reviewing().is_none(), |panel| {
+            panel.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .flex_shrink_0()
+                    .child(div().flex_1().truncate().child(format!(
+                        "{count} folder-open {} awaiting review",
+                        if count == 1 { "task" } else { "tasks" }
+                    )))
+                    .child(
+                        button(colors, "task-folder-review", "Review…", true)
+                            .on_click(cx.listener(|app, _, w, cx| app.manage_folder_tasks(w, cx))),
+                    ),
+            )
+        });
         let Some(tasks) = self.tasks.current() else {
             return panel.child(
                 heading

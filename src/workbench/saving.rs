@@ -147,6 +147,7 @@ impl Workbench {
             self.run_search(cx);
             self.refresh_search_editors(cx);
         }
+        self.refresh_folder_tasks(cx);
         self.refresh_zen(cx);
         self.groups.set_focus_recent(
             self.settings

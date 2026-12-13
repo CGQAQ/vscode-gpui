@@ -735,6 +735,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("output.level", "Output: Set Log Level…", ""),
     ("output.lock", "Output: Toggle Auto Scrolling", ""),
+    (tasks::MANAGE, "Tasks: Manage Automatic Tasks", ""),
     (tasks::CONFIGURE, "Tasks: Configure Task", ""),
     (
         tasks::DEFAULT_BUILD,
@@ -2320,6 +2321,7 @@ impl Workbench {
                 self.sync_terminal_selection();
                 self.focus_editor(window, cx);
             }
+            tasks::MANAGE => self.manage_folder_tasks(window, cx),
             tasks::CONFIGURE | tasks::DEFAULT_BUILD | tasks::DEFAULT_TEST => {
                 self.configure_task(cmd.0, window, cx)
             }

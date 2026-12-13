@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { open, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { parse } from 'vs/base/common/json.js';
@@ -14,16 +16,33 @@ const generic = new Set([
 ]);
 const list = value => value == null ? [] : Array.isArray(value) ? value : [value];
 
-// Use the upstream JSONC parser. No runOn mode is acted on, including folderOpen.
+// Private provenance, never accepted from a task provider or execution DTO.
+export const folderOrigin = Symbol('Folder-open configuration');
+const digest = data => createHash('sha256').update(data).digest('hex');
+
+// Recheck the reviewed file after any asynchronous prompts. Do not block on
+// a device or a FIFO substituted for a regular .vscode/tasks.json.
+export async function unchanged(origin) {
+  const file = await open(origin.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > 2 * 1024 * 1024) return false;
+    return digest(await file.readFile()) === origin.digest;
+  } finally {
+    await file.close();
+  }
+}
+
+// Parsing alone must never schedule work. A native user selection is required.
 export async function workspaceTasks(workspace, warn, systems) {
   const sources = workspace.folders.filter(folder => folder.uri.scheme === 'file').map(folder => ({
     path: join(folder.uri.fsPath, '.vscode', 'tasks.json'),
-    label: '.vscode/tasks.json', scope: folder.uri,
+    label: '.vscode/tasks.json', scope: folder.uri, folder: workspace.folders.indexOf(folder),
   }));
   const file = workspace.configuration?.scheme === 'file' && workspace.configuration.fsPath;
-  if (file) sources.push({ path: file, label: basename(file), scope: TaskScope.Workspace });
+  if (file) sources.push({ path: file, label: basename(file), scope: TaskScope.Workspace, folder: null });
   const tasks = [];
-  for (const { path, ...source } of sources) {
+  for (const { path, folder, ...source } of sources) {
     try {
       const text = await readFile(path, 'utf8');
       const errors = [];
@@ -32,7 +51,15 @@ export async function workspaceTasks(workspace, warn, systems) {
       const config = source.scope === TaskScope.Workspace ? data?.tasks : data;
       if (config == null && source.scope === TaskScope.Workspace) continue;
       const platform = systems.platform(source.scope === TaskScope.Workspace ? undefined : source.scope);
-      tasks.push(...configuredTasks(config, source, platforms[platform] ?? platforms[process.platform]));
+      const configured = configuredTasks(config, source, platforms[platform] ?? platforms[process.platform]);
+      let hash;
+      for (const [index, task] of configured.entries()) {
+        if (task.runOptions.runOn === 'folderOpen') {
+          hash ??= digest(text);
+          task[folderOrigin] = { folder, path, digest: hash, index };
+        }
+        tasks.push(task);
+      }
     } catch (error) {
       // One malformed tasks file must not hide tasks in the other folders.
       if (error.code !== 'ENOENT') warn(new Error(path + ': ' + error.message));

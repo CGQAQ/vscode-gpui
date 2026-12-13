@@ -19,6 +19,7 @@ pub(super) struct Entry {
     pub group: Option<String>,
     pub default: bool,
     pub hidden: bool,
+    pub folder_open: bool,
 }
 
 pub(super) struct File<'a> {
@@ -64,12 +65,18 @@ impl<'a> File<'a> {
                 "Expected tasks version 2.0.0"
             );
         }
+        let mut options = field(plain, config, "runOptions")?;
         let mut list = field(plain, config, "tasks")?;
         if let Some(platform) = field(plain, config, PLATFORM)? {
             list = field(plain, platform.start, "tasks")?.or(list);
+            options = field(plain, platform.start, "runOptions")?.or(options);
         }
         let Some(list) = list else { return Ok(file) };
         ensure!(plain[list.start] == b'[', "Expected a tasks array");
+        let defaults = options
+            .map(|r| serde_json::from_slice::<Value>(&plain[r]))
+            .transpose()?
+            .unwrap_or_default();
         file.array = Some(list.start);
         let mut at = skip(plain, list.start + 1);
         while at < list.end - 1 {
@@ -107,6 +114,8 @@ impl<'a> File<'a> {
                     .map(str::to_owned),
                 default: group["isDefault"] == true,
                 hidden: get("hide") == true,
+                folder_open: get("runOptions").get("runOn").unwrap_or(&defaults["runOn"])
+                    == "folderOpen",
             });
             at = skip(plain, stop);
             if plain[at] == b',' {

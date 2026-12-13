@@ -1,6 +1,7 @@
 //! Keep reviewed task graphs separate, including nested requests from debug
 //! launches. Picker and toolbar callbacks refer to stable run keys, never rows.
 mod configure;
+pub(super) use configure::automatic::{FolderMenu, MANAGE};
 mod view;
 pub(super) use configure::{CONFIGURE, Config, DEFAULT_BUILD, DEFAULT_TEST};
 
@@ -125,6 +126,7 @@ pub(super) struct Tasks {
     selected: Option<u64>,
     next: u64,
     discovery: u64,
+    folder: configure::automatic::FolderTasks,
 }
 
 impl Tasks {
@@ -246,6 +248,7 @@ impl Tasks {
     fn update(&mut self, event: TaskEvent) {
         match event {
             TaskEvent::Detected { .. } => {}
+            TaskEvent::FolderReviewed { token } => self.folder.finish(token),
             TaskEvent::Reveal { run } => {
                 if let Some(id) = run
                     && let Some(item) = self.find_mut(&id)
@@ -357,6 +360,7 @@ impl Tasks {
     }
 
     pub(super) fn disconnected(&mut self) {
+        self.folder.disconnect();
         for run in &mut self.items {
             run.repeatable = false;
             if run.phase.busy() {
@@ -505,7 +509,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.trust.trusted || !self.tasks.review(id, review) {
+        if !self.trust.trusted
+            || !self.check_folder_task(review.folder_token, cx)
+            || !self.tasks.review(id, review)
+        {
             self.reply(id, false, Value::Null);
             return;
         }
@@ -516,7 +523,11 @@ impl Workbench {
         if self.tasks.reviewing() != Some(id) {
             return;
         }
-        let approved = approved && self.require_trust(cx);
+        let token = self.tasks.current().and_then(|run| match &run.phase {
+            Phase::Review(_, review) => review.folder_token,
+            _ => None,
+        });
+        let approved = approved && self.require_trust(cx) && self.check_folder_task(token, cx);
         if self.terminals.answer_debug(id, approved) {
             // Terminal reviews own no task. Drop all review text immediately.
             self.tasks.input_done(id, true);

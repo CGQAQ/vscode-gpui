@@ -5,6 +5,8 @@ pub struct Review {
     #[serde(skip)]
     pub debug_terminal: bool,
     pub run: Option<String>,
+    #[serde(rename = "folderToken")]
+    pub folder_token: Option<u64>,
     pub name: String,
     #[serde(default, rename = "inputCommand")]
     pub input_command: bool,
@@ -24,6 +26,9 @@ pub struct Review {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum TaskEvent {
+    FolderReviewed {
+        token: u64,
+    },
     Detected {
         token: u64,
         items: Vec<serde_json::Value>,

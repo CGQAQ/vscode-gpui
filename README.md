@@ -145,6 +145,10 @@ In a trusted workspace, run **Test: Run All Tests with Coverage** using an exten
 
 Use **Tasks: Configure Task** to open a task definition or add a shell, process or detected task in a trusted folder or saved workspace. [Configure a default build or test task](docs/tasks.md#configure-tasks) and review the change before saving. Execution requires separate approval.
 
+### Review folder-open tasks
+
+In a trusted workspace, **Tasks: Manage Automatic Tasks** lists [folder-open tasks](docs/tasks.md#review-folder-open-tasks). Review one, skip pending tasks or disable prompts. Each run still needs approval.
+
 ## Review a debug terminal
 
 A debugger can ask to run a program in the integrated terminal. In a trusted workspace, review the executable, individual arguments, working directory and environment changes. Approve the launch once or decline. Each request requires its own approval. The working directory must be inside the workspace. The debugger receives the process ID, and extensions cannot read this terminal through terminal data events.

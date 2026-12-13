@@ -172,6 +172,7 @@ impl Reservation {
         }));
         Box::new(Review {
             debug_terminal: true,
+            folder_token: None,
             run: None,
             input_command: false,
             step: 1,
