@@ -1,0 +1,9 @@
+{
+  "name": "scope-theme",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "contributes": {
+    "themes": [{ "id": "Nested Scopes", "uiTheme": "vs-dark", "path": "theme.json" }]
+  }
+}

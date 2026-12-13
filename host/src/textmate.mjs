@@ -38,11 +38,26 @@ export function createGrammars(extensions) {
   // concurrent regex programs and terminate a stalled match outside V8.
   const jobs = new Limiter(1);
   let worker;
+  const builtins = new Map(TEXTMATE_BUILTINS.languages);
+  let theme = [], revision = '[]';
+  function setTheme(rules) {
+    const next = JSON.stringify(rules);
+    if (next === revision) return false;
+    revision = next;
+    theme = rules;
+    // A rule stack carries its old theme's palette indices. Terminate the
+    // isolated worker to discard them and cancel any pending tokenization.
+    if (worker) {
+      void worker.terminate();
+      worker = undefined;
+    }
+    return true;
+  }
   function start() {
     const w = new Worker(TEXTMATE_WORKER, {
       eval: true, resourceLimits: { maxOldGenerationSizeMb: 128 },
       workerData: {
-        entries, builtins: TEXTMATE_BUILTINS.entries, roles: Array.from(roles),
+        entries, builtins: TEXTMATE_BUILTINS.entries, roles: Array.from(roles), theme,
         textmate: localRequire.resolve('vscode-textmate'),
         onig: localRequire.resolve('vscode-oniguruma'),
         wasm: localRequire.resolve('vscode-oniguruma/release/onig.wasm'),
@@ -54,11 +69,13 @@ export function createGrammars(extensions) {
   }
 
   async function tokenize(language, text, token = CancellationToken.None) {
-    const grammar = languages.get(language);
+    const active = theme;
+    const grammar = languages.get(language) ?? (active.length && builtins.has(language)
+      ? { scope: builtins.get(language), builtin: true } : undefined);
     if (!grammar || !text || text.length > 2 * 1024 * 1024 ||
         Buffer.byteLength(text) > 2 * 1024 * 1024 || jobs.size > 12) return;
     return jobs.queue(async () => {
-      if (token.isCancellationRequested) return;
+      if (token.isCancellationRequested || active !== theme) return;
       const w = worker ??= start();
       w.ref();
       let timer, cancellation, listener, stopped;
@@ -71,7 +88,7 @@ export function createGrammars(extensions) {
           };
           timer = setTimeout(stop, 1500);
           cancellation = token.onCancellationRequested(stop);
-          listener = rows => resolve(rows);
+          listener = rows => resolve(active === theme ? rows : undefined);
           w.once('message', listener);
           stopped = () => resolve();
           w.once('exit', stopped);
@@ -86,7 +103,7 @@ export function createGrammars(extensions) {
       }
     }).catch(() => undefined);
   }
-  return { enabled: languages.size > 0, tokenize };
+  return { get enabled() { return !!(languages.size || theme.length); }, setTheme, tokenize };
 }
 
 // Higher-priority semantic tokens win. Keep both uncovered ends of any

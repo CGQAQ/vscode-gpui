@@ -1,0 +1,7 @@
+{
+  "tokenColors": [
+    { "scope": "source.quartz meta.embedded.crystal", "settings": { "foreground": "#55cc33", "fontStyle": "italic" } },
+    { "scope": "source.quartz comment, source.js comment", "settings": { "foreground": "#c87766", "fontStyle": "underline" } },
+    { "scope": "source.quartz string.quoted", "settings": { "foreground": "#000" } }
+  ]
+}

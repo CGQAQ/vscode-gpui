@@ -929,7 +929,7 @@ After building the host and release editor on Windows, run `node scripts/package
 
 Install a language extension in a trusted workspace. Open a matching file or choose **Change Language Mode**. Grammar-only extensions can color local files, include another contributed grammar and inject patterns into a contributed scope. Semantic highlighting takes priority over syntax colors where both apply.
 
-The editor maps common TextMate scopes to the active theme’s syntax colors. An extension can inject rules into a built-in language such as JavaScript, Rust or Python. Native colors stay visible outside the injected spans. Languages without a bundled TextMate grammar still need a contributed base. Complex theme selectors have limited support. [Worker limits and syntax APIs](host/README.md#compatibility) describe how oversized or invalid grammars fall back.
+The editor maps common TextMate scopes to the active theme’s syntax colors. An extension can inject rules into a built-in language such as JavaScript, Rust or Python. Native colors stay visible outside the injected spans. Languages without a bundled TextMate grammar still need a contributed base. Theme extensions and `editor.tokenColorCustomizations.textMateRules` can target nested scopes. For example, `source.js string.quoted` selects quoted strings inside JavaScript and `comment > entity.name.function` matches an immediate parent. Foregrounds and font styles inherit independently. Use an empty `fontStyle` to clear inherited decoration. [Worker limits and syntax APIs](host/README.md#compatibility) describe how oversized or invalid grammars fall back.
 
 ## Color themes
 

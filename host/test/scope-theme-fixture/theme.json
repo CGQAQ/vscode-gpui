@@ -1,0 +1,11 @@
+{
+  "include": "./base.json",
+  "tokenColors": [
+    { "scope": ["source.quartz string.quoted", "source.js string.quoted"], "settings": { "foreground": "#ff55dd" } },
+    { "scope": "source.js constant.numeric", "settings": { "foreground": "#55cc33" } },
+    { "scope": "meta.embedded > constant.numeric", "settings": { "fontStyle": "bold" } },
+    { "scope": "comment > entity.name.function", "settings": { "foreground": "#00bbff", "fontStyle": "" } },
+    { "scope": "source.other string.quoted", "settings": { "foreground": "#c00" } },
+    { "scope": "constant.numeric.python", "settings": { "foreground": "#1e2400" } }
+  ]
+}

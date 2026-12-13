@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.331.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.332.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Check complex TextMate rules and inherited colors across nested language scopes.
+**Next up** · Route file opens and wait requests to the correct workspace on Windows.
 
 ## Where we stand
 
@@ -21,7 +21,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.331.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.332.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
@@ -44,12 +44,13 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Language themes** — Check complex TextMate rules and inherited colors across nested language scopes.
-2. **Window reuse** — Route file opens and wait requests to the correct workspace on Windows.
-3. **Local history** — Keep earlier versions accessible after a workspace edit renames a file.
+1. **Window reuse** — Route file opens and wait requests to the correct workspace on Windows.
+2. **Local history** — Keep earlier versions accessible after a workspace edit renames a file.
+3. **Extension views** — Verify browser workers started from webviews and their cleanup.
 
 ## Recent milestones
 
+- [x] **0.332** · [Style nested language scopes](README.md#use-a-language-grammar) with TextMate rules from a theme or Settings. Update open documents on a theme change and preserve semantic highlighting.
 - [x] **0.331** · [Restore a separate editor window](README.md#move-a-file-into-another-window) on the saved display. Preserve the selected split, cursor and unsaved changes. Return the editor to stop it reopening separately.
 - [x] **0.330** · [Move a split into a separate window](README.md#move-a-file-into-another-window) and keep editing from both windows. Preserve independent cursors and one recovery draft.
 - [x] **0.329** · [Follow a diagnostic through a Quick Fix](README.md#follow-a-diagnostic-through-a-quick-fix) in wrapped, folded source. Remove stale underlines, popovers and minimap markers as the document changes.
@@ -178,7 +179,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Git](src/workbench/source_control.rs) | 5/5 | Verify SSH and HTTPS transfers. Ambiguous renames and edited rename pairs still require manual review. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | 3/3 | Windows verification deferred. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
 | [Settings](src/workbench/settings.rs) | 2/2 | Nested objects and unsupported constraints still use JSON. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
-| [Languages](src/workbench/syntax_tokens.rs) | 3/3 | Expand support for complex TextMate theme selectors. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
+| [Languages](src/workbench/syntax_tokens.rs) | 3/3 | Add per-token backgrounds and language-specific semantic color rules. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | 4/4 | Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | 4/4 | Broaden browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
 | [Launch and recovery](src/main.rs) | 4/4 | Implement Windows window reuse. Track history across external renames and bulk edits. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |

@@ -18,29 +18,77 @@ function color(value) {
   return value.length > 5 ? value : '#' + [...value.slice(1)].map(ch => ch + ch).join('');
 }
 
-// Tree-sitter presents a smaller set of capture roles than TextMate. Prefer
-// explicit semantic colors over matching general TextMate foreground rules.
-function tokenColors(rules, theme) {
+// Only the flat fallback palette is published with the theme picker. Keep
+// the original ordered selectors for the host's TextMate registry.
+const selectors = new WeakMap();
+function tokenColors(rules, target, theme) {
   if (!Array.isArray(rules)) return;
   for (const rule of rules) {
+    if (target.length >= 4096) break;
     const foreground = color(rule?.settings?.foreground);
     if (!rule?.scope) {
+      if (!theme) continue;
       const background = color(rule?.settings?.background);
       if (foreground) theme.colors['editor.foreground'] = foreground;
       if (background) theme.colors['editor.background'] = background;
       continue;
     }
-    if (!foreground) continue;
-    for (const scope of String(rule.scope).split(',').map(s => s.trim())) {
-      if (scope.includes(' ')) continue;
-      for (const [name, role] of roles) {
-        if (scope === name || scope.startsWith(name + '.')) {
-          theme.tokens[role] = foreground;
-          break;
-        }
+    const font = rule.settings?.fontStyle;
+    const fontStyle = typeof font === 'string' && font.length < 128 &&
+      /^(?:(?:bold|italic|underline|strikethrough)\b|\s)*$/.test(font) ? font.trim() : undefined;
+    if (!foreground && fontStyle === undefined) continue;
+    for (const list of Array.isArray(rule.scope) ? rule.scope : [rule.scope]) {
+      if (typeof list !== 'string' || list.length > 8192) continue;
+      for (const text of list.split(',')) {
+        const scope = text.trim().replace(/\s+/g, ' ');
+        if (!scope || scope.length > 512 || scope.split(' ').length > 32) continue;
+        if (target.length >= 4096) return;
+        target.push({ scope, settings: { foreground, fontStyle } });
+        // A language suffix or a parent selector must never recolor the
+        // corresponding role in every other language.
+        const role = roles.get(scope);
+        if (theme && role && foreground) theme.tokens[role] = foreground;
       }
     }
   }
+}
+
+const groups = {
+  comments: ['comment', 'punctuation.definition.comment'],
+  strings: ['string', 'meta.embedded.assembly'],
+  keywords: ['keyword - keyword.operator', 'keyword.control', 'storage', 'storage.type'],
+  numbers: ['constant.numeric'],
+  types: ['entity.name.type', 'entity.name.class', 'support.type', 'support.class'],
+  functions: ['entity.name.function', 'support.function'],
+  variables: ['variable', 'entity.name.variable'],
+};
+
+function customizedRules(theme, id, { userLocal, workspace }) {
+  const rules = [...(selectors.get(theme) ?? [])];
+  function add(values) {
+    if (!values || typeof values !== 'object') return;
+    for (const [name, scope] of Object.entries(groups)) {
+      const value = values[name];
+      if (value) tokenColors([{ scope, settings: typeof value === 'string' ? { foreground: value } : value }], rules);
+    }
+    tokenColors(values.textMateRules, rules);
+  }
+  const layers = [userLocal, workspace].map(layer => layer.getValue('editor.tokenColorCustomizations'));
+  for (const values of layers) add(values);
+  for (const values of layers) {
+    for (const [key, entry] of Object.entries(values ?? {})) {
+      if (!key.startsWith('[') || !key.endsWith(']')) continue;
+      if (key.slice(1, -1).split('][').some(pattern => {
+        const head = pattern.startsWith('*'), tail = pattern.endsWith('*');
+        const part = pattern.slice(+head, tail ? -1 : undefined);
+        if (pattern === '*') return true;
+        if (!part || /[\[\]*]/.test(part)) return false;
+        return head ? tail ? id.includes(part) : id.endsWith(part)
+          : tail ? id.startsWith(part) : id === part;
+      })) add(entry);
+    }
+  }
+  return rules;
 }
 
 function readTheme(root, file, theme, stack = []) {
@@ -57,7 +105,7 @@ function readTheme(root, file, theme, stack = []) {
   const load = name => readTheme(root, resolve(dirname(path), name), theme, [...stack, path]);
   if (typeof data.include === 'string') load(data.include);
   if (typeof data.tokenColors === 'string') load(data.tokenColors);
-  else tokenColors(data.tokenColors ?? data.settings, theme);
+  else tokenColors(data.tokenColors ?? data.settings, selectors.get(theme), theme);
   for (const [key, value] of Object.entries(data.colors ?? {})) {
     if (/^[\w.-]+$/.test(key) && color(value)) theme.colors[key] = color(value);
   }
@@ -68,7 +116,7 @@ function readTheme(root, file, theme, stack = []) {
   }
 }
 
-export function createThemes({ extensions, ext, settings, send }) {
+export function createThemes({ extensions, ext, settings, send, semanticTokens }) {
   const items = [];
   for (const extension of extensions) {
     const entries = extension.contributes?.themes;
@@ -81,6 +129,7 @@ export function createThemes({ extensions, ext, settings, send }) {
         const id = entry?.id || label;
         if (!kind || typeof label !== 'string' || typeof id !== 'string') throw new Error('Invalid theme contribution');
         const theme = { id, label, kind, source: extension.identifier.value, colors: Object.create(null), tokens: Object.create(null) };
+        selectors.set(theme, []);
         readTheme(root, resolve(root, entry.path), theme);
         items.push(theme);
       } catch (error) {
@@ -98,17 +147,24 @@ export function createThemes({ extensions, ext, settings, send }) {
   let activeId = defaultId;
   let activeSyntaxRevision;
   let selected = preference();
+  function applyRules() {
+    const theme = items.find(t => t.id === activeId);
+    const rules = customizedRules(theme, activeId, settings.configuration);
+    return semanticTokens.setTheme(rules);
+  }
   return {
     async initialize() {
-      if (!selected) return;
       const item = items.find(theme => theme.id === selected || theme.label === selected);
       if (item || ['Default Light Modern', 'Light Modern'].includes(selected)) {
         activeId = item?.id ?? 'Default Light Modern';
         await ext.ExtHostTheming.$onColorThemeChange(item?.kind ?? 'light');
       }
+      if (applyRules()) semanticTokens.refresh();
     },
     publish() { send({ type: 'themes', items, selected }); },
     refresh() {
+      // The configuration listener also refreshes native token requests.
+      if (applyRules()) ext.ExtHostLanguages.$acceptSyntaxHighlightingThemeChanged().catch(console.warn);
       const next = preference();
       if (next === selected) return;
       selected = next;
@@ -121,6 +177,7 @@ export function createThemes({ extensions, ext, settings, send }) {
       if (changed || revision !== undefined) activeSyntaxRevision = revision;
       if (changed) {
         activeId = id;
+        if (applyRules()) semanticTokens.refresh();
         await ext.ExtHostTheming.$onColorThemeChange(kind);
       }
       if (changed || paletteChanged) await ext.ExtHostLanguages.$acceptSyntaxHighlightingThemeChanged();

@@ -59,6 +59,21 @@ function createRegistry(entries) {
 const registry = createRegistry([...workerData.builtins, ...workerData.entries]);
 let baseline;
 
+// Let the pinned TextMate engine resolve nested scopes, inherited rules
+// and direct-parent selectors. Its binary metadata has nine foreground bits.
+// Leave two palette slots for defaults and use an otherwise unused color
+// to distinguish a missing rule from an explicit black foreground.
+function installTheme(settings) {
+  if (!settings.length) return;
+  const colors = new Set(settings.map(rule => rule.settings.foreground?.toUpperCase()).filter(Boolean));
+  if (colors.size > 509) return;
+  let fallback, n = 0;
+  do { fallback = '#' + (n++).toString(16).padStart(6, '0').toUpperCase(); } while (colors.has(fallback));
+  registry.setTheme({ settings: [{ settings: { foreground: fallback } }, ...settings] });
+  return registry.getColorMap().map(color => color === fallback ? undefined : color);
+}
+const palette = installTheme(workerData.theme);
+
 // Keep the most specific recognizable role. Embedded expressions can reopen
 // normal syntax inside strings, while escapes retain the enclosing token type.
 function classify(scopes) {
@@ -84,24 +99,30 @@ function differs(a, b) {
   return a.length !== b.length || a.some((s, i) => s !== b[i]);
 }
 
-async function tokenize({ scope, text, overlay }) {
+async function tokenize({ scope, text, overlay, builtin }) {
+  if (builtin && !palette) return;
   const grammar = await registry.loadGrammar(scope);
   if (!grammar) return;
   const base = overlay && await (baseline ??= createRegistry(workerData.builtins)).loadGrammar(scope);
   if (overlay && !base) return;
   const rows = [];
-  let state = tm.INITIAL, original = tm.INITIAL, count = 0, baseCount = 0, applied = !overlay;
+  let state = tm.INITIAL, original = tm.INITIAL, count = 0, baseCount = 0, applied = !overlay && !builtin;
   const lines = text.split(/\r\n?|\n/);
   if (lines.length > 50_000) return;
   // A first JS/TS line can also compile hundreds of bundled regexes. Keep
   // the existing outer cancellation and worker timeout across both passes.
-  const lineLimit = overlay ? 200 : 50;
+  const lineLimit = overlay || builtin ? 200 : 50;
   for (const line of lines) {
     if (line.length > 32_768) return;
     const result = grammar.tokenizeLine(line, state, lineLimit);
     if (result.stoppedEarly || (count += result.tokens.length) > 50_000) return;
+    // The public API exposes scopes and styles separately. Start both
+    // passes with the same line state. Styled tokens can merge adjacent
+    // scopes, including those needed by $tokensAtPosition.
+    const styled = palette && grammar.tokenizeLine2(line, state, lineLimit);
+    if (styled?.stoppedEarly) return;
     state = result.ruleStack;
-    let prior, cursor = 0;
+    let prior, cursor = 0, styleIndex = 0;
     if (base) {
       prior = base.tokenizeLine(line, original, lineLimit);
       if (prior.stoppedEarly || (baseCount += prior.tokens.length) > 50_000) return;
@@ -112,17 +133,28 @@ async function tokenize({ scope, text, overlay }) {
       const start = token.startIndex, end = Math.min(line.length, token.endIndex);
       if (start >= end) continue;
       if (/[\uDC00-\uDFFF]/.test(line[start]) || /[\uDC00-\uDFFF]/.test(line[end])) return;
-      const span = [start, end, ...classify(token.scopes)];
-      if (prior) {
+      let [role, type] = classify(token.scopes);
+      let changed = !builtin && !overlay;
+      if (styled) {
+        const data = styled.tokens;
+        while (data[styleIndex + 2] <= start) styleIndex += 2;
+        if (data[styleIndex] > start || data[styleIndex + 2] < end) return;
+        const metadata = data[styleIndex + 1];
+        const foreground = palette[(metadata >>> 15) & 511];
+        const fontStyle = (metadata >>> 11) & 15;
+        if (foreground || fontStyle) {
+          role = '@tm/' + fontStyle.toString(16) + '/' + (foreground ?? role);
+          changed = true;
+        }
+      }
+      if (prior && !changed) {
         while (prior.tokens[cursor]?.endIndex <= start) ++cursor;
-        let changed = false;
         for (let i = cursor; prior.tokens[i]?.startIndex < end; ++i) {
           if (differs(token.scopes, prior.tokens[i].scopes)) { changed = true; break; }
         }
-        span.push(changed);
-        applied ||= changed;
       }
-      row.push(span);
+      applied ||= changed;
+      row.push([start, end, role, type, changed]);
     }
     rows.push(row);
   }

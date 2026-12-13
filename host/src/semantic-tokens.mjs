@@ -14,7 +14,7 @@ const maxTokens = 100_000;
 
 function nativeTokens({ legend, data }, positions, range) {
   const names = legend.tokenTypes.slice(0, 1024).map(name =>
-    typeof name === 'string' && name.length <= 128 && name.isWellFormed() && !/[\u0000-\u001f]/.test(name)
+    typeof name === 'string' && name.length <= 128 && name.isWellFormed() && !name.startsWith('@tm/') && !/[\u0000-\u001f]/.test(name)
       ? name : '');
   const result = [];
   // Input deltas always refer to the previous *input* token. Recompute
@@ -153,7 +153,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
       for (const [event, owner] of events) if (owner === handle) events.delete(event);
       refresh();
     },
-    request, cancel, refresh, api,
+    request, cancel, refresh, api, setTheme: grammars.setTheme,
     dismiss, invalidate,
     async execute(id, resource, range) {
       const uri = URI.revive(resource);

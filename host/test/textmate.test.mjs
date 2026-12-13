@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { launch, project } from './helpers.mjs';
 
 const fixture = resolve('test/grammar-fixture');
 const injection = resolve('test/builtin-injection-fixture');
+const scopeTheme = resolve('test/scope-theme-fixture');
 const source = 'let "😀" <42> /* block\nTODO more */';
 const end = { line: 1, character: 12 };
 const start = { line: 0, character: 0 };
@@ -75,6 +76,108 @@ test('contributed bases preempt built-in fallback and semantic tokens override t
   const spans = await highlight(h, doc, start, { line: 1, character: 0 });
   assert.deepEqual(spans, [[0, 0, 6, 'keyword'], [0, 6, 5, 'string'], [0, 11, 3, 'keyword'],
     [0, 14, 5, 'comment'], [0, 19, 5, 'keyword']]);
+  await h.stop();
+});
+
+test('TextMate resolves included rules, parents, inherited foreground and font resets in a live editor', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture, scopeTheme, resolve('test/syntax-tokens-fixture'));
+  const doc = document(p);
+  h.send(doc);
+  const { items: [theme] } = await h.next('themes');
+  // Qualified selectors do not leak into the flat role palette.
+  assert.deepEqual(theme.tokens, {});
+  assert.equal((await h.next('refreshSemanticTokens')).enabled, true);
+  h.send({ type: 'colorTheme', id: theme.id, kind: theme.kind });
+  assert.equal((await h.next('refreshSemanticTokens')).enabled, true);
+  const spans = await highlight(h, doc);
+  assert.deepEqual(spans.find(row => row[1] === 5), [0, 5, 2, '@tm/0/#FF55DD']);
+  assert.deepEqual(spans.find(row => row[1] === 10 && !row[0]), [0, 10, 2, '@tm/2/#55CC33']);
+  assert.deepEqual(spans.filter(row => row[0] === 1), [
+    [1, 0, 4, '@tm/0/#00BBFF'], [1, 4, 6, '@tm/4/#C87766'], [1, 10, 2, '@tm/4/#C87766'],
+  ]);
+  h.send({ type: 'command', id: 'test.syntax.full', args: ['<42>\r\n"😀"', 'Quartz'] });
+  const req = await h.next('syntaxTokens');
+  assert.deepEqual(req.runs, [[1, '@tm/1/#55CC33'], [2, '@tm/2/#55CC33'], [1, '@tm/1/#55CC33'],
+    [2, ''], [4, '@tm/0/#FF55DD']]);
+  h.result(req, null);
+  await h.message();
+  h.send({ type: 'colorTheme', id: 'Default Dark Modern', kind: 'dark' });
+  await h.next('refreshSemanticTokens');
+  assert.deepEqual((await highlight(h, doc)).find(row => row[1] === 5), [0, 5, 2, 'string']);
+  await h.stop();
+});
+
+test('built-in syntax responds to a theme without any contributed grammar and releases the overlay', async t => {
+  const p = project(t);
+  const h = await launch(t, p, scopeTheme);
+  const text = 'void"hello"; 12345; /* TODO */';
+  const doc = document(p, 'javascript', text);
+  const to = { line: 0, character: text.length };
+  h.send(doc);
+  h.send({ type: 'colorTheme', id: 'Nested Scopes', kind: 'dark' });
+  assert.equal((await h.next('refreshSemanticTokens')).enabled, true);
+  const spans = await highlight(h, doc, start, to);
+  assert.deepEqual(spans.find(row => row[1] === 5), [0, 5, 5, '@tm/0/#FF55DD']);
+  assert.deepEqual(spans.find(row => row[1] === 13), [0, 13, 5, '@tm/0/#55CC33']);
+  assert.ok(spans.every(row => row[1] >= 4));
+  h.send({ type: 'colorTheme', id: 'Default Dark Modern', kind: 'dark' });
+  assert.equal((await h.next('refreshSemanticTokens')).enabled, false);
+  assert.deepEqual(await highlight(h, doc, start, to), []);
+  await h.stop();
+});
+
+test('an active built-in injection can match an immediate-parent selector', async t => {
+  const p = project(t);
+  const h = await launch(t, p, injection, scopeTheme);
+  const text = 'void"hello"; 12345; /* TODO */';
+  const doc = document(p, 'javascript', text);
+  h.send(doc);
+  h.send({ type: 'colorTheme', id: 'Nested Scopes', kind: 'dark' });
+  const spans = await highlight(h, doc, start, { line: 0, character: text.length });
+  assert.deepEqual(spans.find(row => row[1] === 23), [0, 23, 4, '@tm/0/#00BBFF']);
+  await h.stop();
+});
+
+test('scoped workspace settings override the selected theme and a live reset restores its colors', async t => {
+  const p = project(t);
+  mkdirSync(resolve(p.root, '.vscode'));
+  const path = resolve(p.root, '.vscode/settings.json');
+  const rule = foreground => ({ scope: 'source.quartz string.quoted', settings: { foreground } });
+  writeFileSync(path, JSON.stringify({
+    'workbench.colorTheme': 'Nested Scopes',
+    'editor.tokenColorCustomizations': {
+      keywords: { foreground: '#00f', fontStyle: 'bold italic' },
+      textMateRules: [rule('#ff0000')],
+      '[Other][Nested*]': { textMateRules: [rule('#004488')] },
+      '[Default Dark Modern]': { textMateRules: [rule('#cc1122')] },
+    },
+  }));
+  const h = await launch(t, p, fixture, scopeTheme);
+  const doc = document(p);
+  h.send(doc);
+  await h.next('refreshSemanticTokens');
+  await h.next('refreshSemanticTokens');
+  const spans = await highlight(h, doc);
+  assert.deepEqual(spans[0], [0, 0, 3, '@tm/3/#0000FF']);
+  assert.deepEqual(spans.find(row => row[1] === 5), [0, 5, 2, '@tm/0/#004488']);
+  writeFileSync(path, JSON.stringify({ 'workbench.colorTheme': 'Nested Scopes' }));
+  await h.next('refreshSemanticTokens');
+  assert.deepEqual((await highlight(h, doc)).find(row => row[1] === 5), [0, 5, 2, '@tm/0/#FF55DD']);
+  await h.stop();
+});
+
+test('semantic tokens split themed runs while retaining both adjacent styles and UTF-16 columns', async t => {
+  const p = project(t);
+  const h = await launch(t, p, scopeTheme, resolve('test/semantic-fixture'));
+  const text = '"😀value and scale!"';
+  const doc = document(p, 'javascript', text);
+  h.send(doc);
+  h.send({ type: 'colorTheme', id: 'Nested Scopes', kind: 'dark' });
+  assert.deepEqual(await highlight(h, doc, { line: 0, character: 1 }, { line: 0, character: 19 }), [
+    [0, 1, 2, '@tm/0/#FF55DD'], [0, 3, 5, 'string'], [0, 8, 5, '@tm/0/#FF55DD'],
+    [0, 13, 5, 'comment'], [0, 18, 1, '@tm/0/#FF55DD'],
+  ]);
   await h.stop();
 });
 

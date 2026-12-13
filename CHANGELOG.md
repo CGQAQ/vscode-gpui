@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.332.0
+
+Apply ordered TextMate selectors, nested and direct-parent rules, inherited colors and font decorations to contributed and built-in languages. Recompute highlighting after theme or workspace changes and preserve higher-priority semantic tokens.
+
 ## 0.331.0
 
 Restore a detached editor from its saved session entry, including a split view, display, window position, text selection and focus. Reopen dirty text from the existing recovery draft. Keep the window attached during quit confirmation and skip invalid or stale layouts.

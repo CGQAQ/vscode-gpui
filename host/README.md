@@ -443,7 +443,7 @@ The [theme loader](src/themes.mjs) accepts theme-only packages without a JavaScr
 
 The workbench applies `workbench.colorCustomizations` and the comments, strings, numbers, keywords, types, functions and variables groups in `editor.tokenColorCustomizations`. Theme IDs support bracketed lists and leading or trailing wildcards. Each settings change starts with the original contributions.
 
-The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. Complex TextMate selectors, font decorations and per-language token rules are outside this implementation. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
+The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. The TextMate worker matches nested and direct-parent selectors in bundled and contributed grammars. It supports foreground colors, bold, italic, underline, strikethrough and explicit font resets. It accepts up to 4,096 selectors, 512 characters and 32 components per selector and 509 distinct foreground colors. Per-token backgrounds and language-specific semantic token selectors remain unsupported. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
 
 ### Syntax queries
 

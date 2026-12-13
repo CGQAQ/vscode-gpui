@@ -238,7 +238,7 @@ const debug = createDebug({
   ext, init, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
   resolveInputs: inputs.resolve, runDebugTask: tasks.runDebugTask,
 });
-const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send });
+const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send, semanticTokens: docs.semanticTokens });
 // API commands live inside Code OSS and are not announced through
 // $registerCommand. Expose aliases only for handlers this host implements.
 const providerCommands = new Set([...docs.api.keys(), '_resolveNotebookContentProvider']);

@@ -16,15 +16,12 @@ pub(super) fn launch(root: &Path, file: &Path) -> Launch {
         ("grammar-fixture", "let \"hello\" <12345> /* TODO */\n")
     };
     fs::write(file, source).unwrap();
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test");
     Launch {
         project: workspace::Project::single(root.to_owned()),
         disable_extensions: false,
         files: vec![file.to_owned().into()],
-        extensions: vec![
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("host/test")
-                .join(fixture),
-        ],
+        extensions: vec![fixtures.join(fixture), fixtures.join("scope-theme-fixture")],
     }
 }
 
@@ -42,24 +39,33 @@ pub(super) async fn exercise(
     };
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .is_loaded(extension)
+        && app.is_loaded("gpui.scope-theme")
+        && app.themes.iter().any(|theme| theme.id == "Nested Scopes")
         && app.tabs[app.active].doc().unwrap().language() == language);
+    let nested = [0xff55dd, 0x55cc33, 0x00bbff];
     let light = [0xa31515, 0x098658, 0x795e26];
-    for (step, colors) in [[0xce9178, 0xb5cea8, 0xdcdcaa], light, light]
+    for (step, colors) in [[0xce9178, 0xb5cea8, 0xdcdcaa], nested, light, light]
         .into_iter()
         .enumerate()
     {
-        if step == 1 {
+        if step == 1 || step == 2 {
             view.downgrade()
                 .update_in(cx, |a, w, cx| a.pick(Picker::Themes, w, cx))
                 .unwrap();
-            for ch in ["l", "i", "g", "h", "t", "enter"] {
+            let (id, keys) = if step == 1 {
+                ("Nested Scopes", ["n", "e", "s", "t", "e", "enter"])
+            } else {
+                ("Default Light Modern", ["l", "i", "g", "h", "t", "enter"])
+            };
+            for ch in keys {
                 key(cx, ch);
             }
-            wait_until!(view, cx, |_: &Workbench, cx: &App| theme::palette(cx)
-                .sidebar
-                == 0xf8f8f8);
+            wait_until!(view, cx, |_: &Workbench, cx: &App| cx
+                .global::<theme::Active>()
+                .id
+                == id);
         }
-        if step == 2 {
+        if step == 3 {
             view.downgrade()
                 .update_in(cx, |app, w, cx| {
                     app.extension_paths = vec![
@@ -74,7 +80,7 @@ pub(super) async fn exercise(
                 && !app.is_loaded(extension));
         }
         // Only the TODO injection should disappear in a built-in language.
-        let expected = [step != 2 || builtin(), step != 2 || builtin(), step != 2];
+        let expected = [step != 3 || builtin(), step != 3 || builtin(), step != 3];
         let mut matches = [false; 3];
         for _ in 0..40 {
             cx.background_executor()
@@ -110,7 +116,15 @@ pub(super) async fn exercise(
                 break;
             }
         }
-        draw(cx, ["grammar", "grammar-light", "grammar-removed"][step]);
+        draw(
+            cx,
+            [
+                "grammar",
+                "grammar-nested",
+                "grammar-light",
+                "grammar-removed",
+            ][step],
+        );
         assert_eq!(matches, expected, "TextMate colors at step {step}");
     }
     println!("Verified {language} syntax colors, injected scope, theme change and removal.");

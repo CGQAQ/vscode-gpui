@@ -27,8 +27,11 @@ fn role(name: &str) -> Option<u32> {
 // Input deltas count UTF-16 code units, GPUI counts Unicode scalar values.
 // Decode relative to the last input and encode relative to the last *emitted*
 // token, so dropping a custom type never shifts the rest of a line.
-fn translate(text: &Rope, legend: &[String], data: &[u32]) -> SemanticTokens {
-    let types: Vec<_> = legend.iter().map(|name| role(name)).collect();
+fn translate_with(
+    text: &Rope,
+    data: &[u32],
+    mut classify: impl FnMut(usize, Position, Position) -> Option<u32>,
+) -> SemanticTokens {
     let mut tokens = SemanticTokens::default();
     let mut previous = Position::default();
     let mut input = Position::default();
@@ -41,9 +44,6 @@ fn translate(text: &Rope, legend: &[String], data: &[u32]) -> SemanticTokens {
             break;
         };
         input = Position::new(row, column);
-        let Some(&Some(token_type)) = types.get(kind as usize) else {
-            continue;
-        };
         let Some(end) = column.checked_add(length) else {
             continue;
         };
@@ -56,6 +56,9 @@ fn translate(text: &Rope, legend: &[String], data: &[u32]) -> SemanticTokens {
         if start >= end {
             continue;
         }
+        let Some(token_type) = classify(kind as usize, start, end) else {
+            continue;
+        };
         tokens.data.push(SemanticToken {
             delta_line: row - previous.line,
             delta_start: if row == previous.line {
@@ -96,7 +99,7 @@ impl DocumentRangeSemanticTokensProvider for Provider {
             return Task::ready(Ok(SemanticTokens::default()));
         };
         // GPUI 0.13 skips its semantic pass when the editor has no parser.
-        // Use a separate decoration collection for those languages only.
+        // Languages without a parser need decorations for role colors too.
         let native_parser = self.owner.upgrade().is_some_and(|owner| {
             owner
                 .read(cx)
@@ -110,44 +113,46 @@ impl DocumentRangeSemanticTokensProvider for Provider {
                 .is_some_and(|grammar| grammar.language.is_some())
         });
         let text = text.clone();
-        if native_parser {
-            self.syntax.clear(cx);
-            return cx.background_executor().spawn(async move {
-                let (legend, data) = rx.recv().await.unwrap_or_default();
-                Ok(translate(&text, &legend, &data))
-            });
-        }
         let syntax = self.syntax.clone();
         let theme = cx.theme().highlight_theme.clone();
         let worker = cx.background_executor().spawn(async move {
             let (legend, data) = rx.recv().await.unwrap_or_default();
-            let tokens = translate(&text, &legend, &data);
-            let styles = ROLES
+            // GPUI's fixed semantic legend has no slot for arbitrary theme
+            // colors. Only those resolved spans use the decoration layer in
+            // native languages. The host has already split them around
+            // higher-priority semantic tokens.
+            let resolve = |name: &str| theme.style.syntax.style(name);
+            let styles: Vec<_> = legend
                 .iter()
-                .map(|name| theme.style.syntax.style(name))
-                .collect::<Vec<_>>();
-            let mut pos = Position::default();
-            tokens
-                .data
-                .into_iter()
-                .filter_map(|token| {
-                    pos.line += token.delta_line;
-                    if token.delta_line != 0 {
-                        pos.character = 0;
-                    }
-                    pos.character += token.delta_start;
-                    let style = (*styles.get(token.token_type as usize)?)?;
-                    let start = text.position_to_offset(&pos);
-                    let end = text
-                        .position_to_offset(&Position::new(pos.line, pos.character + token.length));
-                    Some(TextDecoration::new(start..end, style))
+                .map(|name| {
+                    let role = role(name);
+                    let style = syntax::textmate_style(name, resolve).or_else(|| {
+                        if native_parser {
+                            None
+                        } else {
+                            resolve(ROLES[role? as usize])
+                        }
+                    });
+                    (role, style)
                 })
-                .collect()
+                .collect();
+            let mut marks = Vec::new();
+            let tokens = translate_with(&text, &data, |index, start, end| {
+                let &(role, style) = styles.get(index)?;
+                if let Some(style) = style {
+                    let range = text.position_to_offset(&start)..text.position_to_offset(&end);
+                    marks.push(TextDecoration::new(range, style));
+                    None
+                } else {
+                    role
+                }
+            });
+            (tokens, marks)
         });
         cx.spawn(async move |cx| {
-            let marks = worker.await;
+            let (tokens, marks) = worker.await;
             cx.update(|cx| syntax.set(marks, cx));
-            Ok(SemanticTokens::default())
+            Ok(tokens)
         })
     }
 }
@@ -155,6 +160,31 @@ impl DocumentRangeSemanticTokensProvider for Provider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn translate(text: &Rope, legend: &[String], data: &[u32]) -> SemanticTokens {
+        translate_with(text, data, |i, _, _| role(legend.get(i)?))
+    }
+
+    #[test]
+    fn custom_decorations_keep_the_next_semantic_delta_relative_to_the_previous_semantic_token() {
+        let text = Rope::from("fn😀x");
+        let mut decorations = Vec::new();
+        let tokens = translate_with(
+            &text,
+            &[0, 0, 2, 0, 0, 0, 2, 2, 1, 0, 0, 2, 1, 2, 0],
+            |i, a, b| {
+                if i == 1 {
+                    decorations.push(text.position_to_offset(&a)..text.position_to_offset(&b));
+                    return None;
+                }
+                Some(i as u32)
+            },
+        );
+        assert_eq!(decorations.len(), 1);
+        assert_eq!(decorations[0], 2..6);
+        assert_eq!(tokens.data.len(), 2);
+        assert_eq!(tokens.data[1].delta_start, 3);
+    }
 
     #[test]
     fn semantic_roles_and_utf16_deltas_survive_skipped_tokens() {
