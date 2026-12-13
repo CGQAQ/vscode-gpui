@@ -73,7 +73,8 @@ impl Notebook {
         let show_selector = !self.disconnected && width >= 430.;
         let show_variables = kernel.variables && !kernel.busy && width >= 575.;
         let show_stop = kernel.busy && kernel.interruptible;
-        let mut available = width;
+        let show_save = self.path.is_none() && !self.disconnected && width >= 600.;
+        let mut available = if show_save { width - 86. } else { width };
         if show_selector {
             available -= 156.;
         }
@@ -108,6 +109,9 @@ impl Notebook {
                     .text_color(rgb(colors.dim))
                     .child(status),
             )
+            .when(show_save, |row| {
+                row.child(action("saveNotebookAs", None, "Save As…", cx))
+            })
             .when(show_stop, |row| {
                 row.child(
                     action("notebook.interruptExecution", None, "■  Stop", cx)
@@ -142,7 +146,7 @@ impl Notebook {
         let cell_buttons = app.notebook_cell_buttons(&self.id, width);
         let visibility = app
             .settings
-            .at(Some(&self.path), "notebook.showCellStatusBar", "")
+            .at(self.path.as_deref(), "notebook.showCellStatusBar", "")
             .as_str();
         let notebook = self.id.clone();
         let list = div()
@@ -171,7 +175,7 @@ impl Notebook {
                 };
                 let stop = if multiple { running } else { cell.running };
                 let handle = cell.handle;
-                let metrics = app.metrics(Some(&self.path), &cell.language);
+                let metrics = app.metrics(self.path.as_deref(), &cell.language);
                 let lines = cell.editor.read(cx).text().lines_len().clamp(2, 18);
                 let caption = if cell.markup {
                     "Markdown"

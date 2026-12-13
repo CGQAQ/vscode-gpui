@@ -688,7 +688,7 @@ fn entry_path(tab: &Tab) -> Option<&Path> {
         // Validate each file once against its writable document, including
         // when a linked view comes first in the tab list.
         Tab::Linked(_) => None,
-        Tab::Notebook(book) => Some(&book.path),
+        Tab::Notebook(book) => book.path.as_deref(),
         _ => tab.path(),
     }
 }

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.256.0
+
+Create untitled notebooks from the command palette or extension API. Keep drafts editable after cancelling Save As and preserve cell identities while controllers run.
+
 ## 0.255.0
 
 Add a roadmap for delivered features, remaining limits and upcoming work. Keep its release and registration counts in sync with the version and protocol checks, and report test reach using only in-scope methods.

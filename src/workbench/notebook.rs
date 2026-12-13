@@ -31,7 +31,8 @@ pub(super) struct Notebook {
     pub(super) id: String,
     pub(super) title: String,
     pub(super) dirty: bool,
-    pub(super) path: PathBuf,
+    pub(super) path: Option<PathBuf>,
+    pub(super) untitled_uri: Option<String>,
     pub(super) view_type: String,
     pub(super) kernel: Kernel,
     language: String,
@@ -131,7 +132,7 @@ impl Workbench {
     pub(super) fn notebook_index(&self, path: &Path) -> Option<usize> {
         self.tabs
             .iter()
-            .position(|t| matches!(t, Tab::Notebook(b) if b.path == path))
+            .position(|t| matches!(t, Tab::Notebook(b) if b.path.as_deref() == Some(path)))
     }
 
     pub(super) fn notebook_by_id(&self, id: &str) -> Option<usize> {
@@ -256,8 +257,13 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match command {
-            "openNotebook" if self.host.is_none() => {
+            "openNotebook" | "newNotebook" if self.host.is_none() => {
                 self.message("info", "Load a notebook extension first.", cx)
+            }
+            "newNotebook" => {
+                if self.require_trust(cx) {
+                    self.send(json!({"type":"notebook","op":"new"}));
+                }
             }
             "openNotebook" => self.prompt(command, window, cx),
             "asNotebook" => {
@@ -311,6 +317,10 @@ impl Workbench {
         };
         if book.disconnected {
             self.message("error", "The notebook extension host has stopped.", cx);
+            return;
+        }
+        if command == "saveNotebookAs" {
+            self.prompt_notebook_as(self.active, false, window, cx);
             return;
         }
         let operation = match command {
@@ -457,33 +467,42 @@ impl Workbench {
     }
 
     pub(super) fn prompt_notebook_as(
-        &self,
+        &mut self,
         ix: usize,
+        close: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(Tab::Notebook(book)) = self.tabs.get(ix) else {
             return;
         };
-        let id = book.id.clone();
-        let folder = book.path.parent().unwrap_or(&self.workspace.root);
-        let prompt = cx.prompt_for_new_path(folder, Some(&format!("Copy of {}", book.title)));
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(path))) = prompt.await {
-                let _ = this.update_in(cx, |app, _, cx| {
-                    if let Some(ix) = app.notebook_by_id(&id)
-                        && let Err(error) = app.save_notebook_as(ix, path)
-                    {
-                        app.message("error", error.to_string(), cx);
-                    }
-                });
-            }
-        })
-        .detach();
+        if book.disconnected || self.host.is_none() {
+            self.message("error", "Notebook extension host disconnected", cx);
+            return;
+        }
+        let target = host::SaveTarget::Notebook {
+            path: book.path.clone(),
+            id: book.id.clone(),
+            revision: book.revision,
+        };
+        let reason = if close {
+            saving::Reason::Close
+        } else {
+            saving::Reason::Manual
+        };
+        self.prompt_workspace_save(target, reason, window, cx);
     }
 
-    pub(super) fn save_notebook_as(&mut self, ix: usize, path: PathBuf) -> anyhow::Result<()> {
+    pub(super) fn save_notebook_as(
+        &mut self,
+        ix: usize,
+        path: PathBuf,
+        close: bool,
+    ) -> anyhow::Result<()> {
         let (_, action) = self.notebook_save_as_action(ix, path)?;
+        if let Tab::Notebook(book) = &mut self.tabs[ix] {
+            book.saving = Some(close);
+        }
         self.send(action);
         Ok(())
     }
@@ -575,7 +594,9 @@ impl Workbench {
                 };
                 match answer {
                     Ok(0) => {
-                        if let Err(e) = this.save_notebook(ix, true) {
+                        if matches!(&this.tabs[ix], Tab::Notebook(book) if book.path.is_none()) {
+                            this.prompt_notebook_as(ix, true, window, cx);
+                        } else if let Err(e) = this.save_notebook(ix, true) {
                             this.message("error", e.to_string(), cx);
                         }
                     }
@@ -661,6 +682,11 @@ impl Workbench {
         if let Action::Opened {
             placement,
             path,
+            untitled_uri,
+            title,
+            dirty,
+            revision,
+            next_handle,
             source,
             reopen,
             cell,
@@ -672,13 +698,16 @@ impl Workbench {
         } = action
         {
             let mut replace = None;
+            let mut close = false;
             if let Some(source) = source {
+                let Some(path) = path.as_ref() else { return };
                 let index = self.notebook_by_id(&source.id);
-                let collision = self.index(&path).is_some() || self.notebook_index(&path).is_some();
+                let collision = self.index(path).is_some() || self.notebook_index(path).is_some();
                 if let Some(ix) = index
                     && let Tab::Notebook(book) = &mut self.tabs[ix]
-                    && book.saving_as.as_ref() == Some(&path)
+                    && book.saving_as.as_ref() == Some(path)
                 {
+                    close = book.saving == Some(true);
                     book.saving = None;
                     book.saving_as = None;
                     if source.unchanged
@@ -703,7 +732,7 @@ impl Workbench {
                 }
                 self.send(json!({"type":"notebook","op":"close","id":source.id}));
             }
-            if let Some(ix) = self.index(&path) {
+            if let Some(ix) = path.as_deref().and_then(|path| self.index(path)) {
                 if reopen.is_some() {
                     self.send(json!({"type":"notebook","op":"close","id":id}));
                     return;
@@ -717,22 +746,29 @@ impl Workbench {
                 // Switching editor types does not close the file.
                 self.active = self.discard_tab(ix, window, cx);
             }
-            let next_handle = cells.len() as u64;
+            let next_handle = next_handle.unwrap_or(cells.len() as u64);
             let selection = Selection::new(selections, cell, cells.len());
             let budget = Default::default();
             let cells = cells
                 .into_iter()
                 .map(|data| Self::make_cell(data, &id, &budget, window, cx))
-                .collect();
-            self.workspace.reveal(&path);
+                .collect::<Vec<_>>();
+            if let Some(path) = &path {
+                self.workspace.reveal(path);
+            }
             let scroll = ScrollHandle::default();
-            if next_handle != 0 {
+            if !cells.is_empty() {
                 scroll.scroll_to_item(selection.focus);
             }
             let tab = Tab::Notebook(Box::new(Notebook {
                 id,
-                title: name(&path),
+                title: path
+                    .as_deref()
+                    .map(name)
+                    .or(title)
+                    .unwrap_or_else(|| "Untitled".into()),
                 path,
+                untitled_uri,
                 view_type,
                 kernel,
                 language,
@@ -742,15 +778,17 @@ impl Workbench {
                 selection,
                 scroll,
                 viewport: None,
-                revision: 0,
-                dirty: false,
+                revision,
+                dirty,
                 saving: None,
                 saving_as: None,
                 disconnected: false,
             }));
             if let Some(ix) = replace {
                 self.tabs[ix] = tab;
-                if self.active == ix {
+                if close {
+                    self.remove(ix, window, cx);
+                } else if self.active == ix {
                     self.activate(ix, false, window, cx);
                 } else {
                     self.sync_tabs();
@@ -760,7 +798,7 @@ impl Workbench {
             self.tabs.push(tab);
             let index = self.place_tab(self.tabs.len() - 1, placement, false, window, cx);
             if let Some(slot) = reopen {
-                self.place_reopened(index, slot);
+                self.place_reopened(index, *slot);
             }
             return;
         }
@@ -902,7 +940,8 @@ mod tests {
         let mut book = Notebook {
             id: "book".into(),
             title: "notes".into(),
-            path: "notes.gpnb".into(),
+            path: Some("notes.gpnb".into()),
+            untitled_uri: None,
             view_type: "test".into(),
             kernel: Kernel::default(),
             language: "plaintext".into(),

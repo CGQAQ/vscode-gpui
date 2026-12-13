@@ -15,6 +15,8 @@ cargo run --locked -- "$scratch" "$scratch/notes.gpnb" --extension examples/note
 3. Use **+ Code** or **+ Markdown** to insert a cell below the current cell. **Delete** removes a cell. **⌘S** saves through the extension serializer. The editor checks for external modifications before replacing the file.
 4. Choose **File → Save As…** and give the copy a new name matching the same notebook type, such as `results.gpnb`. The copy takes the original tab’s place and keeps the selected cell ranges. Subsequent saves update the copy. The original file remains unchanged.
 
+To start from scratch, run **Notebook: New Notebook…**. If several notebook types are available, pick one. Add a cell and save to choose a destination. Cancelling the dialog leaves the draft open. Extensions can create a draft with `workspace.openNotebookDocument(type, data)` or omit the data for an empty notebook.
+
 Finish running cells before using Save As. Choose an existing folder on a filesystem that supports hard links. This lets the host publish the complete file without overwriting a destination created while the serializer was running. If the notebook changes while saving, the original stays open.
 
 Only run code with a kernel and workspace you trust. The app does not execute cells when you open a notebook.

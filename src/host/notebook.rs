@@ -104,9 +104,16 @@ pub enum Action {
     Opened {
         #[serde(flatten)]
         placement: super::Placement,
-        path: PathBuf,
+        path: Option<PathBuf>,
+        untitled_uri: Option<String>,
+        title: Option<String>,
+        #[serde(default)]
+        dirty: bool,
+        #[serde(default)]
+        revision: u64,
+        next_handle: Option<u64>,
         source: Option<SaveAsSource>,
-        reopen: Option<crate::workbench::reopen::Slot>,
+        reopen: Option<Box<crate::workbench::reopen::Slot>>,
         cell: Option<usize>,
         #[serde(default)]
         selections: Vec<std::ops::Range<usize>>,

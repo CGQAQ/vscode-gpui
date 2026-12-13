@@ -45,7 +45,7 @@ impl Tab {
                 json!({"kind":"custom","path":editor.path,"viewType":editor.pane.view_type})
             }
             Self::Notebook(book) => {
-                json!({"kind":"notebook","path":book.path,"viewType":book.view_type,"notebookId":book.id})
+                json!({"kind":"notebook","path":book.path,"uri":book.untitled_uri,"viewType":book.view_type,"notebookId":book.id})
             }
             Self::Settings(_) => json!({"kind":"settings"}),
             Self::Extension(_) => json!({"kind":"extension"}),

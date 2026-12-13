@@ -11,6 +11,7 @@ export function workspaceSaves({ docs, notebooks, custom, saveAsPrompt, report }
       const path = local ? uri.fsPath : 'virtual:' + uri.toString();
       const provider = local && (notebooks.saveTarget(path) ?? custom.saveTarget(path));
       try {
+        if (notebooks.untitled(uri)) return await notebooks.saveUntitled(uri);
         if (uri.scheme === 'untitled') return await docs.virtual.saveDraft(docs.editorDocument(path));
         if (!options?.saveAs) {
           const ok = provider ? await provider.save() : await docs.save(path);
@@ -39,6 +40,7 @@ export function workspaceSaves({ docs, notebooks, custom, saveAsPrompt, report }
           if (!await provider.save()) return false;
         }
         if (includeUntitled) {
+          if (!await notebooks.saveUntitledAll()) return false;
           for (const draft of docs.virtual.dirtyDrafts()) {
             if (!await docs.virtual.saveDraft(draft)) return false;
           }

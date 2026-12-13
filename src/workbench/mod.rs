@@ -1099,6 +1099,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("codeAction", "Quick Fix…", "cmd-."),
     ("format", "Format Document", "alt-shift-f"),
     ("formatSelection", "Format Selection", "cmd-k cmd-f"),
+    ("newNotebook", "Notebook: New Notebook…", ""),
     ("openNotebook", "Notebook: Open Notebook…", ""),
     ("asNotebook", "Notebook: Reopen Active File as Notebook", ""),
     ("selectAllCells", "Notebook: Select All Cells", ""),
@@ -1779,7 +1780,8 @@ impl Workbench {
             "showAllSymbols" => self.workspace_symbols("#", window, cx),
             "line" => self.pick(Picker::Line, window, cx),
             "new" => self.new_file(window, cx),
-            "openNotebook"
+            "newNotebook"
+            | "openNotebook"
             | "asNotebook"
             | "runCell"
             | "addCode"

@@ -587,9 +587,13 @@ impl Workbench {
             self.binary_action(ix, "save", false);
             return Ok(());
         }
-        if matches!(self.tabs.get(ix), Some(Tab::Notebook(_))) {
+        if let Some(Tab::Notebook(book)) = self.tabs.get(ix) {
             if let Some(path) = destination {
-                return self.save_notebook_as(ix, path);
+                return self.save_notebook_as(ix, path, false);
+            }
+            if book.path.is_none() {
+                self.prompt_notebook_as(ix, false, window, cx);
+                return Ok(());
             }
             return self.save_notebook(ix, false);
         }
@@ -688,9 +692,9 @@ impl Workbench {
             }
             return;
         }
-        if matches!(self.tabs.get(self.active), Some(Tab::Notebook(_))) {
-            if save_as {
-                self.prompt_notebook_as(self.active, window, cx);
+        if let Some(Tab::Notebook(book)) = self.tabs.get(self.active) {
+            if save_as || book.path.is_none() {
+                self.prompt_notebook_as(self.active, false, window, cx);
             } else if let Err(e) = self.save_notebook(self.active, false) {
                 self.message("error", e.to_string(), cx);
             }

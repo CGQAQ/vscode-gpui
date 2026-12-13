@@ -3,7 +3,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { CellEditType as Edit, CellKind, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
-import { filePath } from './documents.mjs';
 
 function requireValid(condition) {
   if (!condition) throw new Error('Invalid notebook edit');
@@ -98,7 +97,7 @@ function prepare(book, edits, { clean, toModel, cellPreview, renderers, budget }
 }
 
 export function notebookEdits(context) {
-  const { byPath, request, documents, selection, single, acceptSelections } = context;
+  const { byUri, request, documents, selection, single, acceptSelections } = context;
   return async edits => {
     let plans;
     try {
@@ -107,7 +106,7 @@ export function notebookEdits(context) {
       let inserted = 0, size = 0;
       for (const edit of edits) {
         requireValid(edit.cellEdit && !edit.textEdit && !edit.newResource && !edit.oldResource);
-        const book = byPath(filePath(edit.resource));
+        const book = byUri(edit.resource);
         requireValid(book && editable(book));
         inserted += edit.cellEdit.cells?.length ?? 0;
         const json = JSON.stringify(edit.cellEdit, (key, value) => {
@@ -122,7 +121,7 @@ export function notebookEdits(context) {
       const shared = { ...context, budget: { bytes: context.richBudget } };
       plans = [...grouped].map(([book, group]) => prepare(book, group, shared));
       if (edits.some(e => e.metadata?.needsConfirmation)) {
-        const label = 'Apply notebook edits to ' + plans.map(p => p.book.path).join(', ');
+        const label = 'Apply notebook edits to ' + plans.map(p => p.book.path ?? p.book.uri.path).join(', ');
         const result = await request({ type: 'pick', title: 'Confirm Workspace Edit', placeholder: label,
           items: [{ handle: 0, label: 'Cancel' }, { handle: 1, label }] });
         if (!result.ok || result.value !== 1) return false;
@@ -131,13 +130,15 @@ export function notebookEdits(context) {
     if (!plans.every(plan => plan.current())) return false;
     for (const { book } of plans) book.pendingEdit = true;
     try {
-      const result = await request({ type: 'notebookEdits', edits: plans.map(plan => plan.wire) });
+      const visible = plans.filter(({ book }) => book.attached);
+      const result = visible.length ? await request({ type: 'notebookEdits', edits: visible.map(plan => plan.wire) })
+        : { ok: true };
       if (!result.ok || plans.some(({ book, wire }) => book.closed || book.revision !== wire.revision)) return false;
       await Promise.all(plans.map(plan => plan.commit(documents)));
       for (const { book } of plans) context.status.sync(book, true);
       await Promise.all(plans.map(({ book, wire }, i) => {
         if (!wire.splices.length) return;
-        const ranges = result.value?.[i];
+        const ranges = result.value?.[visible.indexOf(plans[i])];
         return acceptSelections(book, Array.isArray(ranges) ? selection(book, ranges) : single(book, ranges ?? 0));
       }));
       return true;

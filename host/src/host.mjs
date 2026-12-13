@@ -132,7 +132,7 @@ const custom = createCustomEditors({
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
 });
 const notebooks = createNotebooks({
-  execute,
+  execute, saveAsPrompt: ui.saveAsPrompt,
   menusChanged: () => menus.changed(),
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });

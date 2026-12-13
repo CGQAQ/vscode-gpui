@@ -65,9 +65,10 @@ impl Workbench {
             .filter(|tab| matches_target(&target, tab))
             .map(|tab| {
                 let (path, title) = match tab {
-                    Tab::Notebook(book) => {
-                        (Some(book.path.as_path()), format!("Copy of {}", book.title))
-                    }
+                    Tab::Notebook(book) => match book.path.as_deref() {
+                        Some(path) => (Some(path), format!("Copy of {}", book.title)),
+                        None => (None, book.title.clone()),
+                    },
                     Tab::Virtual(doc) => (None, doc.title.clone()),
                     _ => (
                         tab.path(),
@@ -124,6 +125,18 @@ impl Workbench {
                             return None;
                         }
                         let ix = app.tabs.iter().position(|t| source.current(&target, t))?;
+                        // The serializer owns the final write. A close request
+                        // must wait for the replacement notebook to arrive.
+                        if matches!(target, SaveTarget::Notebook { .. })
+                            && !matches!(reason, Reason::Extension(_))
+                        {
+                            if let Err(error) =
+                                app.save_notebook_as(ix, path, reason == Reason::Close)
+                            {
+                                app.message("error", error.to_string(), cx);
+                            }
+                            return None;
+                        }
                         match app.save_workspace_target(ix, path, w, cx) {
                             Ok(result) => {
                                 if reason == Reason::Close {

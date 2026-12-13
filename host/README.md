@@ -147,6 +147,8 @@ User settings live under `CODE_GPUI_DATA_DIR/settings.json`. A `.code-workspace`
 
 Extensions with the `debugVisualization` proposal can contribute [debug visualizers](src/debug/visualizers.mjs) for matching variables. Select the visualization control on a paused variable to choose a contributed command or tree. Tree children load on expansion. Resuming, switching frames or removing a provider discards its pending choices and tree handles.
 
+Use `workspace.openNotebookDocument(type, data?)` to create an untitled notebook. Supplied data starts dirty. An empty draft starts clean. `showNotebookDocument` opens its editor, and the first save prompts for a destination matching the serializer.
+
 [Notebook kernels](src/notebook-kernels.mjs) track controller affinity per document. The toolbar shows discovery and execution state, offers kernel sources and interrupt actions, and opens a variable picker for controllers with a variable provider. Changing a provider or closing the notebook cancels stale picker requests.
 
 The `workspaceTrust` proposal checks [local resource trust](src/workspace-trust.mjs) against approved workspace roots and the workspace file. Requests for other existing files and directories use a native confirmation. Approval lasts for the current host session. These responses communicate trust to extensions. They do not sandbox extension code or grant workspace trust in Restricted Mode.

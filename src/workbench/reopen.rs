@@ -211,7 +211,10 @@ impl Workbench {
                 local: page.local,
             },
             Tab::Notebook(book) if self.host.is_some() => Editor::Notebook {
-                path: book.path.clone(),
+                path: match &book.path {
+                    Some(path) => path.clone(),
+                    None => return,
+                },
                 cell: book.selection.focus,
                 selections: book.selection.ranges.clone(),
             },

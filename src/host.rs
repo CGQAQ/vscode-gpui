@@ -726,7 +726,7 @@ pub enum SaveTarget {
         version: u64,
     },
     Notebook {
-        path: PathBuf,
+        path: Option<PathBuf>,
         id: String,
         revision: u64,
     },

@@ -442,6 +442,13 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/inline-debug")];
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_CREATE_PROBE").is_some() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        launch.extensions = vec![
+            base.join("examples/notebook-extension"),
+            base.join("host/test/notebook-create-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_KERNEL_PROBE").is_some() {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         launch.extensions = vec![
@@ -6447,6 +6454,61 @@ async fn exercise(
         draw(cx, "reopen-editor");
         eprintln!(
             "Verified Reopen Closed Editor, pinned groups, UTF-16 selections, batches and already-open guards."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_CREATE_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.read_with(cx, |app, _| app.execute("test.createNotebook"));
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
+            Some(Tab::Notebook(book)) if book.path.is_none() && book.dirty
+                && book.untitled_uri.as_deref() == Some("untitled:Untitled-1.gpnb?gpui.text-notebook"))
+        );
+        draw(cx, "notebook-untitled");
+        let save = |cx: &mut gpui::AsyncApp, path| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| {
+                    app.saves.destinations.push_back(path);
+                    app.command(&Cmd("save"), w, cx);
+                })
+                .unwrap();
+        };
+        save(cx, None);
+        wait_for!(|app: &Workbench, _: &App| app.saves.destinations.is_empty());
+        view.read_with(cx, |app, _| assert!(app.tabs[app.active].dirty()));
+        let path = root.join("populated.gpnb");
+        save(cx, Some(path.clone()));
+        wait_for!(
+            |app: &Workbench, _: &App| app.notebook_index(&path) == Some(app.active)
+                && !app.tabs[app.active].dirty()
+        );
+        let data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(data["cells"][0]["text"], "hello");
+        assert_eq!(data["metadata"]["label"], "notebook metadata");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("newNotebook"), w, cx))
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
+            Some(Tab::Notebook(book)) if book.path.is_none() && !book.dirty && book.cell_handle(0).is_none())
+        );
+        let empty = root.join("empty.gpnb");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("addCode"), w, cx);
+                assert!(app.tabs[app.active].dirty());
+                app.saves.destinations.push_back(Some(empty.clone()));
+                app.prompt_notebook_as(app.active, true, w, cx);
+            })
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| app.notebook_index(&path) == Some(app.active)
+                && app.notebook_index(&empty).is_none()
+                && empty.exists()
+        );
+        println!(
+            "Verified untitled notebook creation, cancellation, Save As and close after save."
         );
         return;
     }

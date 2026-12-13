@@ -1,0 +1,10 @@
+{
+  "name": "notebook-create-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./index.cjs",
+  "contributes": {
+    "commands": [{ "command": "test.createNotebook", "title": "Test Untitled Notebook" }]
+  }
+}

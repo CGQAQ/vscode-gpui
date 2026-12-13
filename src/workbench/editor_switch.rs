@@ -96,7 +96,7 @@ impl Editors {
                 Tab::Web(view) => view.view_type.clone().unwrap_or_default(),
                 _ => {
                     let path = match tab {
-                        Tab::Notebook(book) => Some(book.path.as_path()),
+                        Tab::Notebook(book) => book.path.as_deref(),
                         _ => tab.path(),
                     };
                     path.map(|p| {

@@ -32,7 +32,7 @@ impl Files {
 impl Tab {
     pub(super) fn decoration_path(&self) -> Option<&Path> {
         match self {
-            Self::Notebook(book) => Some(&book.path),
+            Self::Notebook(book) => book.path.as_deref(),
             _ => self.path(),
         }
     }

@@ -24,7 +24,7 @@ function input({ kind, path, title, viewType, original, modified, uri }) {
     case 'custom':
       return { kind: Input.CustomEditorInput, uri: resource(path), viewType };
     case 'notebook':
-      return { kind: Input.NotebookInput, uri: resource(path), notebookType: viewType };
+      return { kind: Input.NotebookInput, uri: uri ? URI.parse(uri, true) : resource(path), notebookType: viewType };
     case 'webview':
       // Match the internal editor type exposed by Code - OSS's WebviewViewTypeTransformer.
       return { kind: Input.WebviewEditorInput, viewType: 'mainThreadWebview-' + viewType };
