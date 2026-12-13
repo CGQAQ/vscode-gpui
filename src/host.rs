@@ -175,8 +175,15 @@ pub struct VirtualChange {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct Untitled {
+    pub encoding: String,
+    pub associated: bool,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VirtualDocument {
+    pub draft: Option<Untitled>,
     pub crlf: Option<bool>,
     pub debug_session: Option<String>,
     pub debug_context: Option<String>,
@@ -723,6 +730,9 @@ pub enum Event {
     },
     Menus(Menus),
     Diff(Box<Diff>),
+    ReserveUntitled {
+        number: usize,
+    },
     VirtualDocument(Box<VirtualDocument>),
     VirtualSaveRequest {
         request_id: u64,

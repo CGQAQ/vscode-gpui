@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) struct ProviderTab {
     pub uri: String,
+    pub draft: Option<host::Untitled>,
     pub debug_session: Option<String>,
     pub debug_lines: Option<gpui_kit::component::input::LineDecorationCollection>,
     pub title: String,
@@ -36,6 +37,9 @@ struct Write {
 
 impl ProviderTab {
     pub(super) fn dirty(&self) -> bool {
+        if let Some(draft) = &self.draft {
+            return draft.associated || !self.text.is_empty();
+        }
         self.text != self.saved || self.crlf != self.saved_crlf
     }
     pub(super) fn saving(&self) -> bool {
@@ -102,6 +106,7 @@ impl Workbench {
     ) {
         let host::VirtualDocument {
             crlf,
+            draft,
             debug_session,
             debug_context,
             request_id,
@@ -137,11 +142,20 @@ impl Workbench {
             let Tab::Virtual(doc) = &mut self.tabs[ix] else {
                 unreachable!()
             };
-            if model != doc.model || doc.debug_session != debug_session {
+            if model != doc.model
+                || doc.debug_session != debug_session
+                || doc.draft.is_some() != draft.is_some()
+            {
                 if let Some(id) = request_id {
                     self.reply(id, false, Value::Null);
                 }
                 return;
+            }
+            if draft.is_some() && doc.language != language_id {
+                doc.language = language_id;
+                let grammar = document::grammar(&doc.language).to_owned();
+                doc.editor
+                    .update(cx, |s, cx| s.set_highlighter(grammar, cx));
             }
             if version > doc.version && !doc.dirty() && !doc.saving() {
                 let (a, b) = doc.current(cx);
@@ -161,6 +175,7 @@ impl Workbench {
             // A change event never reopens, repositions or activates an editor.
             if request_id.is_none() {
                 self.virtual_selection(ix, cx);
+                self.sync_tabs();
                 return;
             }
             doc.title = title;
@@ -216,6 +231,7 @@ impl Workbench {
                 })
             });
             self.tabs.push(Tab::Virtual(Box::new(ProviderTab {
+                draft,
                 debug_session,
                 debug_lines,
                 model,
@@ -239,7 +255,9 @@ impl Workbench {
             })));
             self.tabs.len() - 1
         };
-        if self.settings.at(None, "workbench.editor.enablePreview", "") == false {
+        if matches!(&self.tabs[ix], Tab::Virtual(doc) if doc.draft.is_some())
+            || self.settings.at(None, "workbench.editor.enablePreview", "") == false
+        {
             placement.preview = Some(false);
         }
         let ix = self.place_tab(ix, placement, false, window, cx);
@@ -395,7 +413,7 @@ impl Workbench {
         let Tab::Virtual(doc) = &self.tabs[ix] else {
             return;
         };
-        if !doc.dirty() || doc.saving() || !doc.writable {
+        if doc.draft.is_some() || !doc.dirty() || doc.saving() || !doc.writable {
             return;
         }
         match (reason, self.auto_mode(None, &doc.language)) {
@@ -443,6 +461,15 @@ impl Workbench {
             return;
         };
         doc.delay = None;
+        if doc.draft.is_some() {
+            let target = host::SaveTarget::Virtual {
+                uri: doc.uri.clone(),
+                version: doc.version,
+                model: doc.model,
+            };
+            self.prompt_workspace_save(target, reason, w, cx);
+            return;
+        }
         let ready = doc.writable
             && !doc.saving()
             && doc.editor.read(cx).value() == doc.text
@@ -525,11 +552,16 @@ impl Workbench {
         if !doc.writable || doc.saving() {
             return;
         }
+        let draft = doc.draft.is_some();
         let ask = doc.dirty().then(|| {
             w.prompt(
                 PromptLevel::Warning,
                 &format!("Revert {}?", doc.title),
-                Some("Unsaved edits will be replaced with the provider's current contents."),
+                Some(if draft {
+                    "The untitled editor will close and its changes will be lost."
+                } else {
+                    "Unsaved edits will be replaced with the provider's current contents."
+                }),
                 &["Cancel", "Revert"],
                 cx,
             )
@@ -538,14 +570,21 @@ impl Workbench {
         let version = doc.version;
         let event =
             json!({"type":"virtualRevert","uri":doc.uri,"model":doc.model,"version":version});
-        cx.spawn(async move |this,cx| {
-            if let Some(prompt) = ask && !matches!(prompt.await,Ok(1)){return}
-            let _ = this.update(cx,|app,_| {
-                if app.tabs.iter().any(|t| matches!(t,Tab::Virtual(d) if d.editor == editor && d.version == version && !d.saving())){
-                    app.send(event);
+        cx.spawn_in(w, async move |this, cx| {
+            if let Some(prompt) = ask && !matches!(prompt.await, Ok(1)) {
+                return;
+            }
+            let _ = this.update_in(cx, |app, window, cx| {
+                if let Some(ix) = app.tabs.iter().position(|t| matches!(t, Tab::Virtual(d) if d.editor == editor && d.version == version && !d.saving())) {
+                    if draft {
+                        app.remove(ix, window, cx);
+                    } else {
+                        app.send(event);
+                    }
                 }
             });
-        }).detach();
+        })
+        .detach();
     }
 
     pub(super) fn save_provider_copy(

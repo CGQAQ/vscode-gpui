@@ -673,7 +673,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
-            if save_as {
+            if save_as && doc.draft.is_none() {
                 self.save_provider_copy(doc, window, cx);
             } else if doc.writable {
                 self.request_save(self.active, saving::Reason::Manual, window, cx);

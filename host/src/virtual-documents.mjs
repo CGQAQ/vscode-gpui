@@ -1,11 +1,13 @@
 import { URI } from 'vs/base/common/uri.js';
 import { FileChangeType } from 'vs/platform/files/common/files.js';
 import { posix } from 'node:path';
+import { stat } from 'node:fs/promises';
 import { targetColumn } from './tabs.mjs';
-import { decodeText } from './text-encoding.mjs';
+import { decodeText, openEncoding } from './text-encoding.mjs';
 import { providerFiles } from './provider-files.mjs';
 import { consumerFiles } from './consumer-files.mjs';
 import { detectMode } from './modes.mjs';
+import fileLanguages from './file-languages.json' with { type: 'json' };
 
 // Native provider tabs have separate IDs and never enter the local-file map,
 // even when a URI's path is identical to an open file's absolute path.
@@ -16,12 +18,15 @@ function validate(text) {
   return text;
 }
 
-export function createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits, invalidate }) {
+export function createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits, invalidate,
+  configuration, languages, activateLanguage, saveAsPrompt }) {
   const providers = new Map();
   const fileSystems = new Map();
   const documents = new Map();
   const files = providerFiles(ext);
   let model = 0;
+  let untitled = 0;
+  const nativeDrafts = new Set();
   let resolveDebugSource;
   const listeners = new Set();
   const lookup = (map, scheme) => [...map].find(([, value]) => value === scheme)?.[0];
@@ -29,6 +34,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     ext.ExtHostFileSystemInfo.$acceptProviderInfos({ scheme }, capabilities);
 
   async function read(uri, bytes = false) {
+    if (uri.scheme === 'untitled') return documents.get(uri.toString())?.text;
     if (uri.scheme === 'debug') {
       await open(uri);
       const doc = documents.get(uri.toString());
@@ -53,9 +59,60 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     }
   }
 
-  async function open(resource) {
+  // Untitled models live in memory until shown. Never route their paths
+  // through file-system providers or use an associated path as a save grant.
+  function syncDraftNames(tabs) {
+    nativeDrafts.clear();
+    for (const tab of tabs) {
+      if (tab.kind === 'text' && !tab.path) nativeDrafts.add(tab.title);
+    }
+  }
+
+  async function createDraft(options = {}, uri) {
+    const associated = !!uri;
+    if (associated) {
+      if (!uri.path || uri.authority || nativeDrafts.has(uri.path)) throw new Error('Invalid or occupied untitled path');
+      const exists = await stat(uri.fsPath).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (exists) throw new Error('A file already exists at this path');
+      if (documents.has(uri.toString())) return uri;
+    } else {
+      do {
+        uri = URI.from({ scheme: 'untitled', path: 'Untitled-' + ++untitled });
+      } while (documents.has(uri.toString()) || nativeDrafts.has(uri.path));
+      send({ type: 'reserveUntitled', number: untitled });
+    }
+    const content = validate(options.content ?? '');
+    const settings = configuration.defaults.merge(configuration.userLocal, configuration.workspace);
+    const mode = options.language || detectMode(uri.path, content) || (associated
+      ? fileLanguages[posix.extname(uri.path).slice(1).toLowerCase()] : settings.getValue('files.defaultLanguage'));
+    const languageId = languages.has(mode) ? mode : 'plaintext';
+    const scoped = settings.override(languageId);
+    const encoding = openEncoding(options.encoding) ?? openEncoding(scoped.getValue('files.encoding')) ?? 'utf8';
+    const eol = scoped.getValue('files.eol');
+    let endings = 0, pairs = 0;
+    for (let i = 0; i < content.length; i++) {
+      if (content[i] === '\r') {
+        endings++;
+        if (content[i + 1] === '\n') { pairs++; i++; }
+      } else if (content[i] === '\n') endings++;
+    }
+    const crlf = endings ? pairs > endings / 2
+      : eol === '\r\n' || (eol !== '\n' && process.platform === 'win32');
+    const text = validate(content.replace(/\r\n|\r|\n/g, crlf ? '\r\n' : '\n'));
+    const draft = { associated, encoding };
+    await add({ uri, text, crlf, languageId, draft, writable: true, dirty: associated || !!text });
+    // Code OSS explicitly signals dirty on creation, including empty drafts.
+    await ext.ExtHostDocuments.$acceptDirtyStateChanged(uri, true);
+    activateLanguage(languageId);
+    return uri;
+  }
+
+  async function open(resource, options) {
     const uri = URI.revive(resource);
     const existing = documents.get(uri.toString());
+    if (uri.scheme === 'untitled') return existing ? uri : createDraft(options, uri);
     if (uri.scheme === 'debug') {
       if (existing?.debug && !existing.expired) return uri;
       if (existing || !resolveDebugSource) throw new Error('Debug source is no longer available');
@@ -72,16 +129,23 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     return adopt(uri, file.text, false, file);
   }
 
+  async function add(doc) {
+    const { uri, text, crlf, languageId, dirty, writable, draft, file } = doc;
+    documents.set(uri.toString(), {
+      version: 1, pending: 0, revision: 0, model: ++model, ...doc,
+    });
+    await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ addedDocuments: [{
+      uri, versionId: 1, lines: text.split(/\r\n|\r|\n/), EOL: crlf ? '\r\n' : '\n',
+      languageId, isDirty: dirty, isReadonly: !writable, encoding: draft?.encoding ?? file?.encoding ?? 'utf8',
+    }] });
+  }
+
   async function adopt(uri, text, diff = false, file, debug) {
     validate(text);
     if (!documents.has(uri.toString())) {
       const languageId = debug?.languageId || detectMode(uri.path, text) || 'plaintext';
-      documents.set(uri.toString(), { uri, text, crlf: text.includes('\r\n'), languageId, debug, version: 1, managed: diff, pending: 0, revision: 0,
-        model: ++model, diffOnly: diff, file, writable: !!file?.writable, dirty: false });
-      await ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta({ addedDocuments: [{
-        uri, versionId: 1, lines: text.split(/\r\n|\r|\n/), EOL: text.includes('\r\n') ? '\r\n' : '\n',
-        languageId, isDirty: false, isReadonly: !file?.writable, encoding: file?.encoding ?? 'utf8',
-      }] });
+      await add({ uri, text, crlf: text.includes('\r\n'), languageId, debug, managed: diff,
+        diffOnly: diff, file, writable: !!file?.writable, dirty: false });
     } else {
       const doc = documents.get(uri.toString());
       if (debug) {
@@ -100,7 +164,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
   async function update(resource, text, notify = true) {
     const uri = URI.revive(resource);
     const doc = documents.get(uri.toString());
-    if (!doc || doc.dirty || doc.saving) return;
+    if (!doc || doc.draft || doc.dirty || doc.saving) return;
     const revision = ++doc.revision;
     text ??= await read(uri);
     if (documents.get(uri.toString()) !== doc || doc.revision !== revision || text === doc.text) return;
@@ -120,7 +184,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
   function snapshot(doc) {
     const { uri, text, version, languageId } = doc;
     return {
-      type: 'virtualDocument', uri: uri.toString(), debugSession: doc.debug?.session,
+      type: 'virtualDocument', uri: uri.toString(), debugSession: doc.debug?.session, draft: doc.draft,
       title: doc.debug?.title || posix.basename(uri.path) || uri.authority || uri.scheme,
       languageId, version, text, crlf: doc.crlf, model: doc.model, writable: doc.writable,
     };
@@ -209,10 +273,60 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
   }
 
   async function save(doc) {
+    if (doc?.draft) return !!await saveDraft(doc);
     if (!doc?.writable || !doc.displayed || doc.saving) return false;
     return !doc.dirty || (await request({
       type: 'virtualSaveRequest', uri: doc.uri.toString(), model: doc.model, version: doc.version,
     })).ok;
+  }
+
+  async function saveDraft(doc) {
+    if (!doc?.draft || doc.saving || doc.pending || documents.get(doc.uri.toString()) !== doc) return;
+    doc.saving = true;
+    try {
+      // Let the user see and retain the exact draft on cancellation. The
+      // native picker validates its model and revision again on completion.
+      if (!doc.displayed) await show(doc.uri, { pinned: true, preserveFocus: true });
+      if (!doc.displayed || documents.get(doc.uri.toString()) !== doc) return;
+      const result = await saveAsPrompt({
+        kind: 'virtual', uri: doc.uri.toString(), model: doc.model, version: doc.version,
+      });
+      if (result.ok && result.value?.path) return URI.file(result.value.path);
+    } finally {
+      doc.saving = false;
+    }
+  }
+
+  async function setDraftLanguage(uri, languageId) {
+    const doc = documents.get(uri.toString());
+    if (!doc?.draft || !languages.has(languageId)) throw new Error('Unknown document or language');
+    if (doc.languageId === languageId) return;
+    doc.languageId = languageId;
+    invalidate();
+    if (doc.displayed || doc.pending) send(snapshot(doc));
+    await ext.ExtHostDocuments.$acceptModelLanguageChanged(doc.uri, languageId);
+    activateLanguage(languageId);
+  }
+
+  // A workspace edit can target both visible resources and models which
+  // have never been shown. Keep the latter stable across native validation
+  // and publish them only after the native transaction succeeds.
+  async function applyDrafts(changes, commit) {
+    const drafts = changes.map(change => documents.get(change.uri));
+    if (drafts.some((doc, i) => !doc?.draft || doc.applying || doc.displayed || doc.pending ||
+        doc.model !== changes[i].model || doc.version !== changes[i].version)) return false;
+    const { promise, resolve } = Promise.withResolvers();
+    for (const doc of drafts) doc.applying = promise;
+    try {
+      if (!await commit()) return false;
+      await Promise.all(changes.map((item, i) => changed({
+        ...item, version: item.version + 1, dirty: drafts[i].draft.associated || !!item.text,
+      })));
+      return true;
+    } finally {
+      for (const doc of drafts) delete doc.applying;
+      resolve();
+    }
   }
 
   async function revert({ uri, model, version }) {
@@ -252,6 +366,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     const key = uri.toString();
     const doc = documents.get(key);
     if (!doc) throw new Error('Document closed while opening');
+    while (doc.applying) await doc.applying;
     doc.pending++;
     try {
       const event = snapshot(doc);
@@ -285,6 +400,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
 
   return {
     open, read, adopt, show, showDebugSource, endDebugSession, edit, changed, write, save, revert,
+    createDraft, syncDraftNames, setDraftLanguage, applyDrafts, saveDraft,
     supports: scheme => lookup(providers, scheme) !== undefined || lookup(fileSystems, scheme) !== undefined,
     onChange(callback) {
       listeners.add(callback);
@@ -296,7 +412,8 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     },
     setDebugSourceResolver(callback) { resolveDebugSource = callback; },
     get: key => documents.get(key),
-    dirty: () => [...documents.values()].filter(doc => doc.displayed && doc.dirty),
+    dirty: () => [...documents.values()].filter(doc => doc.displayed && !doc.draft && doc.dirty),
+    dirtyDrafts: () => [...documents.values()].filter(doc => doc.draft && doc.dirty),
     async syncTabs(retained, editors) {
       for (const [key, doc] of documents) {
         doc.displayed = editors.has(key);

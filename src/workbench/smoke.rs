@@ -561,6 +561,10 @@ pub(crate) fn run(cx: &mut App) {
         fs::write(&file, "ab 😀\r\ncd").unwrap();
         fs::write(root.join("sample.demo-comments"), "    hello").unwrap();
     }
+    if std::env::var_os("CODE_GPUI_UNTITLED_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/untitled-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_SYNTAX_TOKENS_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/syntax-tokens-fixture")];
@@ -1087,6 +1091,52 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_UNTITLED_PROBE").is_some() {
+        wait_until!(view, cx, |app: &Workbench, _: &App| app
+            .is_loaded("gpui.untitled-test"));
+        view.read_with(cx, |app, _| {
+            app.send(json!({"type":"command","id":"test.untitled","args":["smoke"]}));
+        });
+        wait_until!(view, cx, |app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|s| s.contains("Draft shown")));
+        let path = root.join("saved-draft.js");
+        let count = view.read_with(cx, |app, _| app.tabs.len());
+        for (destination, result) in [
+            (None, "Draft cancelled"),
+            (Some(path.clone()), "Draft saved"),
+        ] {
+            view.update(cx, |app, _| {
+                let Tab::Virtual(doc) = &app.tabs[app.active] else {
+                    panic!("No draft")
+                };
+                assert!(doc.dirty() && doc.crlf && doc.writable);
+                assert_eq!(doc.language, "javascript");
+                assert_eq!(doc.text.as_ref(), "draft 😀\nnext!");
+                app.saves.destinations.push_back(destination);
+                app.send(json!({"type":"command","id":"test.untitled","args":["smokeSave"]}));
+            });
+            wait_until!(view, cx, |app: &Workbench, _: &App| app
+                .output
+                .iter()
+                .any(|s| s.contains(result)));
+        }
+        view.read_with(cx, |app, _| {
+            assert_eq!(app.tabs.len(), count);
+            assert_eq!(app.index(&path), Some(app.active));
+            assert!(!app.tabs[app.active].dirty());
+        });
+        let expected: Vec<_> = "\u{feff}draft 😀\r\nnext!"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!(fs::read(&path).unwrap(), expected);
+        println!(
+            "Verified extension-created drafts, background edits, editor edits, cancellation and UTF-16 Save As."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_SYNTAX_TOKENS_PROBE").is_some() {
         wait_until!(view, cx, |app: &Workbench, _: &App| app
             .is_loaded("gpui.syntax-tokens"));

@@ -232,7 +232,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   return { text, tabstops, crlf };
 }
 
-export function createDocuments({ comments, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration }) {
+export function createDocuments({ comments, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt }) {
   const { folders } = workspace;
   const docs = new Map();
   const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
@@ -243,7 +243,8 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   const editTransaction = (source, edits, eol, path, currentCrlf) =>
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf);
   const activating = new Set();
-  const virtual = createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits, invalidate: () => apiQueries.invalidate() });
+  const virtual = createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits,
+    configuration, languages, activateLanguage, saveAsPrompt, invalidate: () => apiQueries.invalidate() });
   const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
   // Providers and workspace edits address models by path. Editor RPCs address
   // a particular view of that model, even when several panes show one file.
@@ -389,6 +390,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   }
 
   async function syncEditors({ tabs, groups, active: index }) {
+    virtual.syncDraftNames(tabs);
     // Before group snapshots, local editor IDs were paths. Only the selected
     // text tab can be addressed safely by the legacy TextEditor.hide API.
     legacyTextTab = !groups && tabs[index]?.kind === 'text' ? tabs[index] : undefined;
@@ -590,11 +592,15 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         languages.add(languageId);
         await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
       }
-      // An activation handler can itself wait for an edit acknowledgement.
-      const activation = Promise.all([activate('onLanguage:' + languageId), activate('onLanguage')]).catch(report);
-      activating.add(activation);
-      activation.finally(() => activating.delete(activation));
+      activateLanguage(languageId);
     }
+  }
+
+  function activateLanguage(languageId) {
+    // An activation handler can itself wait for an edit acknowledgement.
+    const activation = Promise.all([activate('onLanguage:' + languageId), activate('onLanguage')]).catch(report);
+    activating.add(activation);
+    activation.finally(() => activating.delete(activation));
   }
 
   async function openFile(resource, show, options) {
@@ -784,7 +790,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       if (!e.textEdit || e.metadata?.needsConfirmation || !e.resource?.scheme) return false;
       if (e.resource.scheme !== 'file') {
         const doc = virtual.get(URI.revive(e.resource).toString());
-        if (!doc?.writable || !doc.displayed || (e.versionId != null && e.versionId !== doc.version)) return false;
+        if (!doc?.writable || (!doc.displayed && !doc.draft) || (e.versionId != null && e.versionId !== doc.version)) return false;
         if (!providerGroups.has(doc)) providerGroups.set(doc, []);
         providerGroups.get(doc).push(e.textEdit);
         continue;
@@ -801,9 +807,12 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       return edit(path, version, groups.get(path));
     }
     const virtualChanges = [];
+    const draftChanges = [];
     for (const [doc, group] of providerGroups) {
       const { text, crlf } = editTransaction(doc.text, group, undefined, doc.uri.path, doc.crlf);
-      if (text !== doc.text || (crlf !== undefined && crlf !== doc.crlf)) virtualChanges.push(virtual.edit(doc, text, crlf));
+      if (text !== doc.text || (crlf !== undefined && crlf !== doc.crlf)) {
+        (doc.displayed ? virtualChanges : draftChanges).push(virtual.edit(doc, text, crlf));
+      }
     }
     const changes = [];
     for (const [path, group] of groups) {
@@ -828,6 +837,10 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       }
     }
     if (guard && !guard.current()) return false;
+    if (draftChanges.length) {
+      return virtual.applyDrafts(draftChanges, async () =>
+        (!changes.length && !virtualChanges.length) || (await request({ type: 'workspaceEdit', changes, virtualChanges })).ok);
+    }
     if (virtualChanges.length) return (await request({ type: 'workspaceEdit', changes, virtualChanges })).ok;
     if (!changes.length) return true;
     if (changes.length === 1 && changes[0].version != null) {
@@ -916,6 +929,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       ...virtual.services,
       MainThreadLanguages: {
         async $changeLanguage(resource, languageId) {
+          if (resource.scheme === 'untitled') return virtual.setDraftLanguage(URI.revive(resource), languageId);
           const path = filePath(resource);
           const doc = docs.get(path);
           if (!doc || !languages.has(languageId)) throw new Error('Unknown document or language');
@@ -934,8 +948,9 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         }),
       },
       MainThreadDocuments: {
+        $tryCreateDocument: options => virtual.createDraft(options),
         async $tryOpenDocument(uri, options) {
-          if (uri.scheme !== 'file') return virtual.open(uri);
+          if (uri.scheme !== 'file') return virtual.open(uri, options);
           // showTextDocument(uri) first asks for the model without column
           // information. Preserve the pane selection even when an empty
           // group has focus and only its neighbours contain visible editors.

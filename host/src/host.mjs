@@ -108,6 +108,7 @@ const syntax = await createLanguageSyntax(init.extensions.allExtensions, languag
 const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
   cellDocument: uri => notebooks.cellDocument(uri), extensions: init.extensions.allExtensions,
   closeTab: id => tabs.service.$closeTab([id], false),
+  saveAsPrompt: target => ui.saveAsPrompt(target),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch, extensions: init.extensions.allExtensions });
 const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report, ui });

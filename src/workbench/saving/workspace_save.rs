@@ -47,6 +47,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.prompt_workspace_save(target, Reason::Extension(request), window, cx);
+    }
+
+    pub(in crate::workbench) fn prompt_workspace_save(
+        &mut self,
+        target: SaveTarget,
+        reason: Reason,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(host) = &self.host else { return };
         let sender = host.sender.clone();
         let sources: Vec<_> = self
@@ -77,7 +87,9 @@ impl Workbench {
             })
             .collect();
         if sources.is_empty() {
-            self.reply(request, matches!(target, SaveTarget::Untitled), Value::Null);
+            if let Reason::Extension(request) = reason {
+                self.reply(request, matches!(target, SaveTarget::Untitled), Value::Null);
+            }
             return;
         }
         cx.spawn_in(window, async move |this, cx| {
@@ -113,7 +125,12 @@ impl Workbench {
                         }
                         let ix = app.tabs.iter().position(|t| source.current(&target, t))?;
                         match app.save_workspace_target(ix, path, w, cx) {
-                            Ok(result) => Some(result),
+                            Ok(result) => {
+                                if reason == Reason::Close {
+                                    app.remove(ix, w, cx);
+                                }
+                                Some(result)
+                            }
                             Err(error) => {
                                 app.message("error", error.to_string(), cx);
                                 None
@@ -126,9 +143,11 @@ impl Workbench {
                     break;
                 }
             }
-            let _ = sender.send(
-                json!({"type":"result","requestId":request,"ok":value.is_some(),"value":value}),
-            );
+            if let Reason::Extension(request) = reason {
+                let _ = sender.send(
+                    json!({"type":"result","requestId":request,"ok":value.is_some(),"value":value}),
+                );
+            }
         })
         .detach();
     }
@@ -176,6 +195,42 @@ impl Workbench {
                 self.index(&path).is_none() && self.notebook_index(&path).is_none(),
                 "The destination is open in another tab"
             );
+            if let Some(draft) = &doc.draft {
+                // First save replaces the draft in its own pane. Keep the
+                // draft intact if encoding, revision or destination checks fail.
+                let format = document::TextEncoding::parse(&draft.encoding)
+                    .context("Unknown untitled document encoding")?;
+                let crlf = doc.crlf;
+                let saved = document::save_with_format(
+                    &path,
+                    &doc.text,
+                    &Default::default(),
+                    true,
+                    crlf,
+                    format,
+                )?;
+                let (anchor, active) = doc.current(cx);
+                self.add_doc(Some(path.clone()), saved, w, cx);
+                self.tabs[ix] = self.tabs.pop().unwrap();
+                let doc = self.tabs[ix].doc_mut().unwrap();
+                doc.crlf = crlf;
+                doc.saved.crlf = crlf;
+                self.set_selection(ix, anchor, active, cx);
+                let doc = self.tabs[ix].doc_mut().unwrap();
+                doc.capture_selections(cx);
+                let snapshot = doc.snapshot(ix == self.active);
+                self.send(snapshot);
+                self.send(json!({"type":"save","path":path}));
+                self.workspace.refresh();
+                self.record_recent(recent::Entry::File(path.clone()), cx);
+                self.title(w);
+                if self.active == ix {
+                    self.activate(ix, true, w, cx);
+                }
+                self.refresh_git(cx);
+                cx.notify();
+                return Ok(json!({"path":path}));
+            }
             document::save_eol(&path, &doc.text, &Default::default(), true, doc.crlf)?;
             self.workspace.refresh();
             if self.active == ix {

@@ -11,6 +11,7 @@ export function workspaceSaves({ docs, notebooks, custom, saveAsPrompt, report }
       const path = local ? uri.fsPath : 'virtual:' + uri.toString();
       const provider = local && (notebooks.saveTarget(path) ?? custom.saveTarget(path));
       try {
+        if (uri.scheme === 'untitled') return await docs.virtual.saveDraft(docs.editorDocument(path));
         if (!options?.saveAs) {
           const ok = provider ? await provider.save() : await docs.save(path);
           return ok ? uri : undefined;
@@ -37,7 +38,12 @@ export function workspaceSaves({ docs, notebooks, custom, saveAsPrompt, report }
         for (const provider of [...notebooks.dirtyTargets(), ...custom.dirtyTargets()]) {
           if (!await provider.save()) return false;
         }
-        // Untitled editors have no file URI or extension-host document yet.
+        if (includeUntitled) {
+          for (const draft of docs.virtual.dirtyDrafts()) {
+            if (!await docs.virtual.saveDraft(draft)) return false;
+          }
+        }
+        // Native drafts created by File > New have no extension-host model.
         return !includeUntitled || (await saveAsPrompt({ kind: 'untitled' })).ok;
       } catch (error) {
         report(error);

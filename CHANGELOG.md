@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.240.0
+
+Let extensions create and edit untitled documents before opening an editor. Keep mixed draft and file changes together, track language and encoding, and use native Save As with revision checks for the first save.
+
 ## 0.239.0
 
 Move editor tabs through MainThreadEditorTabs, including background tabs and linked file views. Preserve pinning, focus and tab identity when reordering or moving across editor groups.
