@@ -1,6 +1,6 @@
 //! A search result is also a replace preview. Only exact, still-current byte
 //! ranges can be applied. The caller commits all changes through workspace_edit.
-use super::{Project, search_files};
+use super::{Excludes, Project, search_files};
 use crate::{
     document::{self, Encoding, Pos},
     host::Change,
@@ -29,6 +29,7 @@ pub struct Query {
     pub word: bool,
     pub include: String,
     pub exclude: String,
+    pub ignore_excludes: bool,
     pub replace: Option<String>,
     pub editor: Option<EditorOptions>,
 }
@@ -37,7 +38,6 @@ pub struct Query {
 pub struct EditorOptions {
     pub context: usize,
     pub only_open: bool,
-    pub ignore_excludes: bool,
     pub path: Option<PathBuf>,
 }
 
@@ -258,6 +258,7 @@ pub fn find(
 ) -> Result<Results> {
     find_all(
         &Project::open(vec![root.to_owned()])?,
+        &Excludes::default(),
         query,
         buffers,
         |_| Encoding::Utf8,
@@ -267,6 +268,7 @@ pub fn find(
 
 pub fn find_all(
     project: &Project,
+    exclusions: &Excludes,
     query: &Query,
     buffers: &Buffers,
     fallback: impl Fn(&Path) -> Encoding,
@@ -301,6 +303,13 @@ pub fn find_all(
             let mut open = buffers
                 .keys()
                 .filter(|p| project.folder(p) == Some(folder))
+                .filter(|path| {
+                    let rules = &exclusions.folder(&root).search;
+                    query.ignore_excludes
+                        || path.strip_prefix(&root).is_ok_and(|rel| {
+                            rules.excepted(rel) || !rules.excluded_with_parents(&root, path)
+                        })
+                })
                 .cloned()
                 .collect::<Vec<_>>();
             open.sort();
@@ -308,9 +317,11 @@ pub fn find_all(
         } else {
             Box::new(search_files(
                 project,
+                exclusions,
                 &root,
                 Some(MAX_BYTES),
-                options.is_some_and(|o| o.ignore_excludes),
+                query.ignore_excludes,
+                &cancelled,
             ))
         };
         for path in paths {
@@ -538,7 +549,15 @@ mod tests {
             "javascript" => Encoding::ShiftJis,
             _ => Encoding::Windows1252,
         };
-        let hits = find_all(&project, &query, &buffers, fallback, || false)?.hits;
+        let hits = find_all(
+            &project,
+            &Default::default(),
+            &query,
+            &buffers,
+            fallback,
+            || false,
+        )?
+        .hits;
         assert_eq!(hits.len(), 4);
         let edits = changes(&hits, &buffers)?;
         let edit = |path: &Path| edits.iter().find(|e| e.path == path).unwrap();

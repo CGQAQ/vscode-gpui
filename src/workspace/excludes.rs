@@ -1,0 +1,356 @@
+//! Compile workspace-relative exclusion expressions once per settings change.
+//! User, workspace and folder values merge by glob key, including false values.
+use super::{Project, operations};
+use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use serde_json::{Map, Value};
+use std::{
+    collections::HashMap,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+pub(super) const VCS: [&str; 4] = [".git", ".hg", ".svn", ".jj"];
+
+#[derive(PartialEq)]
+struct Config {
+    files: Map<String, Value>,
+    search: Map<String, Value>,
+    explorer_ignore: bool,
+    search_ignore: bool,
+    parent_ignore: bool,
+    global_ignore: bool,
+}
+
+impl Config {
+    fn merged<'a>(layers: impl IntoIterator<Item = &'a Value>) -> Self {
+        let mut files = Map::new();
+        for name in VCS.into_iter().chain([".DS_Store", "Thumbs.db"]) {
+            files.insert(format!("**/{name}"), Value::Bool(true));
+        }
+        let mut search = Map::new();
+        // Keep the native generated-directory defaults, but allow each to be
+        // overridden just like the built-in VS Code patterns.
+        for name in [
+            "node_modules",
+            "bower_components",
+            "*.code-search",
+            "target",
+            ".venv",
+            "__pycache__",
+        ] {
+            search.insert(format!("**/{name}"), Value::Bool(true));
+        }
+        let mut explorer_ignore = false;
+        let mut search_ignore = true;
+        let mut parent_ignore = false;
+        let mut global_ignore = false;
+        for layer in layers {
+            for (key, map) in [
+                ("files.exclude", &mut files),
+                ("search.exclude", &mut search),
+            ] {
+                if let Some(rules) = layer.get(key).and_then(Value::as_object) {
+                    map.extend(rules.clone());
+                }
+            }
+            for (key, dest) in [
+                ("explorer.excludeGitIgnore", &mut explorer_ignore),
+                ("search.useIgnoreFiles", &mut search_ignore),
+                ("search.useParentIgnoreFiles", &mut parent_ignore),
+                ("search.useGlobalIgnoreFiles", &mut global_ignore),
+            ] {
+                if let Some(value) = layer.get(key).and_then(Value::as_bool) {
+                    *dest = value;
+                }
+            }
+        }
+        Self {
+            files,
+            search,
+            explorer_ignore,
+            search_ignore,
+            parent_ignore,
+            global_ignore,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Excludes {
+    folders: Arc<HashMap<PathBuf, Arc<Folder>>>,
+    defaults: Arc<Folder>,
+}
+
+impl Default for Excludes {
+    fn default() -> Self {
+        static DEFAULTS: std::sync::LazyLock<Arc<Folder>> =
+            std::sync::LazyLock::new(|| Arc::new(Folder::new(Config::merged([]))));
+        Self {
+            folders: Default::default(),
+            defaults: DEFAULTS.clone(),
+        }
+    }
+}
+
+impl Excludes {
+    /// Keep one immutable snapshot for in-flight walks. Unrelated preferences
+    /// must not discard a live search or reopen a cancelled Search Editor.
+    pub fn update(
+        &mut self,
+        project: &Project,
+        user: &Value,
+        workspace: &Value,
+        folders: &[(PathBuf, Value)],
+    ) -> bool {
+        let mut next = HashMap::new();
+        for root in &project.folders {
+            let folder = folders
+                .iter()
+                .find(|(path, _)| *path == root.path)
+                .map(|(_, value)| value);
+            let config = Config::merged([user, workspace].into_iter().chain(folder));
+            if config == self.defaults.config {
+                continue;
+            }
+            let compiled = self
+                .folders
+                .get(&root.path)
+                .filter(|old| old.config == config)
+                .or_else(|| {
+                    next.values()
+                        .find(|old: &&Arc<Folder>| old.config == config)
+                })
+                .cloned()
+                .unwrap_or_else(|| Arc::new(Folder::new(config)));
+            next.insert(root.path.clone(), compiled);
+        }
+        if self.folders.len() == next.len()
+            && next.iter().all(|(path, value)| {
+                self.folders
+                    .get(path)
+                    .is_some_and(|old| Arc::ptr_eq(old, value))
+            })
+        {
+            return false;
+        }
+        self.folders = Arc::new(next);
+        true
+    }
+
+    pub fn same_snapshot(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.folders, &other.folders)
+    }
+
+    pub(super) fn folder(&self, root: &Path) -> &Arc<Folder> {
+        self.folders.get(root).unwrap_or(&self.defaults)
+    }
+}
+
+pub(super) struct Folder {
+    config: Config,
+    explorer: Rules,
+    pub search: Rules,
+}
+
+impl Folder {
+    fn new(config: Config) -> Self {
+        let mut combined = config.files.clone();
+        combined.extend(config.search.clone());
+        Self {
+            explorer: Rules::new(&config.files),
+            search: Rules::new(&combined),
+            config,
+        }
+    }
+
+    pub fn configure_walk(&self, walker: &mut ignore::WalkBuilder, bypass: bool) {
+        let filtered = self.config.search_ignore && !bypass;
+        walker
+            .standard_filters(filtered)
+            .hidden(false)
+            .parents(filtered && self.config.parent_ignore)
+            .git_global(filtered && self.config.global_ignore)
+            .require_git(false);
+        if filtered {
+            walker.add_custom_ignore_filename(".rgignore");
+        }
+    }
+
+    pub fn explorer<'a>(
+        &'a self,
+        root: &'a Path,
+        parent: &Path,
+    ) -> impl Fn(&Path, bool) -> bool + 'a {
+        let ignores = if self.config.explorer_ignore {
+            parent
+                .ancestors()
+                .take_while(|path| path.starts_with(root))
+                .filter_map(|dir| read_ignore(root, dir))
+                .collect::<Vec<_>>()
+        } else {
+            vec![]
+        };
+        let hidden_parent = self.explorer.excluded_with_parents(root, parent);
+        move |path, is_dir| {
+            let rel = path.strip_prefix(root).expect("Explorer child within root");
+            if self.explorer.excepted(rel) || (is_dir && self.explorer.can_descend(rel)) {
+                return true;
+            }
+            !hidden_parent
+                && !self.explorer.excluded(root, path)
+                && !ignores
+                    .iter()
+                    .map(|rules| rules.matched_path_or_any_parents(path, is_dir))
+                    .find(|decision| !decision.is_none())
+                    .is_some_and(|decision| decision.is_ignore())
+        }
+    }
+}
+
+fn read_ignore(root: &Path, dir: &Path) -> Option<Gitignore> {
+    let mut text = String::new();
+    // A linked or special .gitignore must not make the UI read arbitrary
+    // content or block on a pipe.
+    operations::open_config(root, &dir.join(".gitignore"))
+        .ok()?
+        .take(128 * 1024 + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    if text.len() > 128 * 1024 {
+        return None;
+    }
+    let mut rules = GitignoreBuilder::new(dir);
+    for line in text.lines() {
+        let _ = rules.add_line(None, line);
+    }
+    rules.build().ok()
+}
+
+pub(super) struct Rules {
+    excluded: GlobSet,
+    when: Vec<Option<String>>,
+    exceptions: GlobSet,
+    parents: GlobSet,
+    skipped: Vec<&'static str>,
+}
+
+fn pattern(raw: &str) -> Option<Glob> {
+    if raw.is_empty() || raw.len() > 4096 || Path::new(raw).is_absolute() {
+        return None;
+    }
+    GlobBuilder::new(raw)
+        .literal_separator(true)
+        .case_insensitive(cfg!(any(windows, target_os = "macos")))
+        .build()
+        .ok()
+}
+
+impl Rules {
+    fn new(settings: &Map<String, Value>) -> Self {
+        let mut excluded = GlobSetBuilder::new();
+        let mut exceptions = GlobSetBuilder::new();
+        let mut parents = GlobSetBuilder::new();
+        let mut when = vec![];
+        let mut skipped = VCS.to_vec();
+        for (key, value) in settings {
+            let key = key.trim().trim_end_matches('/');
+            if let Some(exception) = key.strip_prefix('!') {
+                let name = exception.trim().trim_start_matches("./");
+                if value != true || name.len() > 4096 {
+                    continue;
+                }
+                let Some(glob) = pattern(name) else { continue };
+                exceptions.add(glob);
+                skipped.retain(|folder| {
+                    !name
+                        .split(['/', '{', '}', ','])
+                        .any(|part| part.eq_ignore_ascii_case(folder))
+                });
+                // A leading path to a re-included child must remain expandable.
+                for (end, _) in name.match_indices('/') {
+                    let prefix = &name[..end];
+                    if let Some(parent) = pattern(prefix) {
+                        parents.add(parent);
+                    }
+                    if prefix.split('/').next_back() == Some("**") {
+                        break;
+                    }
+                }
+                continue;
+            }
+            let key = key.strip_prefix("./").unwrap_or(key);
+            let Some(glob) = pattern(key.strip_suffix("/**").unwrap_or(key)) else {
+                continue;
+            };
+            let clause = match value {
+                Value::Bool(true) => None,
+                Value::Object(map) if let Some(Value::String(condition)) = map.get("when") => {
+                    Some(condition.clone())
+                }
+                _ => continue,
+            };
+            excluded.add(glob);
+            when.push(clause);
+        }
+        let build = |set: GlobSetBuilder| set.build().unwrap_or_else(|_| GlobSet::empty());
+        Self {
+            excluded: build(excluded),
+            exceptions: build(exceptions),
+            parents: build(parents),
+            when,
+            skipped,
+        }
+    }
+
+    pub fn has_exceptions(&self) -> bool {
+        !self.exceptions.is_empty()
+    }
+
+    fn protected(&self, rel: &Path) -> bool {
+        rel.iter().any(|part| {
+            self.skipped
+                .iter()
+                .any(|name| part.eq_ignore_ascii_case(name))
+        })
+    }
+
+    pub fn excepted(&self, rel: &Path) -> bool {
+        self.has_exceptions()
+            && !self.protected(rel)
+            && rel.ancestors().any(|part| self.exceptions.is_match(part))
+    }
+
+    pub fn can_descend(&self, rel: &Path) -> bool {
+        !self.parents.is_empty() && !self.protected(rel) && self.parents.is_match(rel)
+    }
+
+    pub fn excluded_with_parents(&self, root: &Path, path: &Path) -> bool {
+        path.ancestors()
+            .take_while(|p| *p != root)
+            .any(|p| self.excluded(root, p))
+    }
+
+    pub fn excluded(&self, root: &Path, path: &Path) -> bool {
+        let Ok(rel) = path.strip_prefix(root) else {
+            return true;
+        };
+        self.excluded.matches(rel).into_iter().any(|index| {
+            let Some(template) = &self.when[index] else {
+                return true;
+            };
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                return false;
+            };
+            let sibling = template.replacen("$(basename)", stem, 1);
+            // Settings describe a sibling name, never a relative path.
+            !sibling.contains(['/', '\\', ':', '\0'])
+                && !matches!(sibling.as_str(), "" | "." | "..")
+                && path.with_file_name(sibling).symlink_metadata().is_ok()
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

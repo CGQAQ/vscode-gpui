@@ -136,6 +136,16 @@ impl Workbench {
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         self.recheck_proxy_authorization();
+        if self.settings.update_excludes(&mut self.workspace) {
+            self.workspace.refresh();
+            self.quick_files.clear();
+            if matches!(self.picker, Some(Picker::Files)) {
+                self.filter(cx);
+                self.index_quick_files(cx);
+            }
+            self.run_search(cx);
+            self.refresh_search_editors(cx);
+        }
         self.refresh_zen(cx);
         self.groups.set_focus_recent(
             self.settings

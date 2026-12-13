@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.294.0
+
+Add folder-aware exclusion settings to Explorer, Quick Open, Find in Files and Search Editors. Handle sibling conditions and ignore files. Keep manual filters when the user disables configured exclusions.
+
 ## 0.293.0
 
 Add reviewed Git Fetch, fast-forward Pull, single-branch Push, Stash and Apply Stash to Source Control. Check the approved repository and branch again before execution. Exercise success, cancellation, divergence and stale state with disposable local repositories.

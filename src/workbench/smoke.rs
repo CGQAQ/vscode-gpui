@@ -246,6 +246,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = problems_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EXCLUDES_PROBE").is_some() {
+        let launch = excludes_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SAVED_SEARCH_PROBE").is_some() {
         let launch = saved_search_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1046,6 +1050,8 @@ mod cli_probe;
 mod custom_navigation_probe;
 #[path = "smoke/edit_sequence.rs"]
 mod edit_sequence_probe;
+#[path = "smoke/excludes.rs"]
+mod excludes_probe;
 #[path = "smoke/explorer_selection.rs"]
 mod explorer_selection;
 #[path = "smoke/git_actions.rs"]
@@ -1406,6 +1412,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PROBLEMS_PROBE").is_some() {
         problems_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXCLUDES_PROBE").is_some() {
+        excludes_probe::exercise(&view, &root, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SAVED_SEARCH_PROBE").is_some() {

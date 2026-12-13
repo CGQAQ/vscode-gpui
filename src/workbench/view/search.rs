@@ -63,7 +63,8 @@ impl Workbench {
                     })),
             );
         }
-        let filtered = !state.include.read(cx).value().is_empty()
+        let filtered = state.ignore_excludes
+            || !state.include.read(cx).value().is_empty()
             || !state.exclude.read(cx).value().is_empty();
         tools = tools.child(spacer()).child(
             tool_button("search-filters", "Toggle Search Details", cx)
@@ -146,6 +147,35 @@ impl Workbench {
                     div()
                         .mx(px(10.))
                         .child(Input::new(&state.exclude).cleanable(true)),
+                )
+                .child(
+                    row()
+                        .id("search-use-excludes")
+                        .mx(px(10.))
+                        .gap(px(6.))
+                        .cursor_pointer()
+                        .text_size(px(12.))
+                        .child(
+                            div()
+                                .size(px(15.))
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .border_1()
+                                .border_color(rgb(colors.dim))
+                                .rounded(px(2.))
+                                .bg(rgb(colors.input))
+                                .when(!state.ignore_excludes, |s| s.child("✓")),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .child("Use Exclude Settings and Ignore Files"),
+                        )
+                        .on_click(cx.listener(|app, _, window, cx| {
+                            app.command(&Cmd("search.toggleExcludes"), window, cx);
+                        })),
                 );
         }
         col()

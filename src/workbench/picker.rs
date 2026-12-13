@@ -168,13 +168,23 @@ fn score(label: &str, query: &str) -> Option<usize> {
 impl Workbench {
     pub(super) fn quick_open(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.pick_with_query(Picker::Files, query, window, cx);
+        self.index_quick_files(cx);
+    }
+
+    pub(super) fn index_quick_files(&mut self, cx: &mut Context<Self>) {
         let root = self.workspace.project.clone();
         let revision = self.folder_changes.revision;
-        let index = cx.background_spawn(async move { workspace::list_files(&root) });
+        let exclusions = self.workspace.excludes.clone();
+        let index = cx.background_spawn(async move {
+            let files = workspace::list_files(&root, &exclusions);
+            (files, exclusions)
+        });
         cx.spawn(async move |this, cx| {
-            let files = index.await;
+            let (files, exclusions) = index.await;
             let _ = this.update(cx, |this, cx| {
-                if this.folder_changes.revision != revision {
+                if this.folder_changes.revision != revision
+                    || !this.workspace.excludes.same_snapshot(&exclusions)
+                {
                     return;
                 }
                 this.quick_files = files;

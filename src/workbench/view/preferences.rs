@@ -22,6 +22,42 @@ const SETTINGS: &[Setting] = &[
         values: &["1000", "500", "2000", "5000"],
     },
     Setting {
+        key: "files.exclude",
+        title: "Files · Exclude",
+        help: "Hide paths in Explorer and search. Use workspace-relative glob patterns and prefix exceptions with !.",
+        values: &[],
+    },
+    Setting {
+        key: "search.exclude",
+        title: "Search · Exclude",
+        help: "Add search-only exclusions or set an inherited pattern to false to include it.",
+        values: &[],
+    },
+    Setting {
+        key: "explorer.excludeGitIgnore",
+        title: "Explorer · Exclude Git Ignore",
+        help: "Hide files and folders matching .gitignore rules in Explorer.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "search.useIgnoreFiles",
+        title: "Search · Use Ignore Files",
+        help: "Apply .gitignore, .ignore and .rgignore rules in search and Quick Open.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "search.useParentIgnoreFiles",
+        title: "Search · Use Parent Ignore Files",
+        help: "Use ignore files in parent directories when Use Ignore Files is enabled.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "search.useGlobalIgnoreFiles",
+        title: "Search · Use Global Ignore Files",
+        help: "Apply global Git ignore rules when Use Ignore Files is enabled.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "files.encoding",
         title: "Files · Encoding",
         help: "Default encoding for new local text files and files without a Unicode byte order mark.",
@@ -462,14 +498,35 @@ impl Workbench {
             }
             .or_else(|| self.settings.user.get(key));
             let current = value
+                .filter(|_| !item.values.is_empty())
                 .map(|v| {
                     v.as_str()
                         .map(str::to_owned)
                         .unwrap_or_else(|| v.to_string())
                 })
-                .unwrap_or_else(|| item.values[0].into());
+                .unwrap_or_else(|| item.values.first().copied().unwrap_or_default().into());
             let mut options = row().gap(px(4.)).flex_wrap();
-            if key == "files.encoding" {
+            if item.values.is_empty() {
+                options = options.child(
+                    row()
+                        .id(key)
+                        .cursor_pointer()
+                        .text_color(rgb(colors.link))
+                        .hover(|s| s.underline())
+                        .child("Edit in settings JSON")
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            app.open_preference_file(
+                                if workspace {
+                                    "settings.workspace"
+                                } else {
+                                    "settings.user"
+                                },
+                                w,
+                                cx,
+                            );
+                        })),
+                );
+            } else if key == "files.encoding" {
                 let id = current.clone();
                 let label = document::TextEncoding::parse(&id)
                     .unwrap_or_default()
@@ -543,7 +600,7 @@ impl Workbench {
                     );
                 }
             }
-            if !item.values.contains(&current.as_str()) {
+            if !item.values.is_empty() && !item.values.contains(&current.as_str()) {
                 options = options.child(
                     div()
                         .text_color(rgb(colors.dim))

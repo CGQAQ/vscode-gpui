@@ -234,9 +234,10 @@ mod tests {
             project.relative(&inner.join("index.ts")),
             Path::new("Shared/index.ts")
         );
-        assert_eq!(list_files(&project).len(), 3);
+        assert_eq!(list_files(&project, &Default::default()).len(), 3);
         let result = search::find_all(
             &project,
+            &Default::default(),
             &Query {
                 term: "hello".into(),
                 include: "./index.ts".into(),

@@ -81,6 +81,15 @@ impl Settings {
         })
     }
 
+    pub fn update_excludes(&self, workspace: &mut Workspace) -> bool {
+        workspace.excludes.update(
+            &workspace.project,
+            &self.user,
+            &self.workspace,
+            &self.folders,
+        )
+    }
+
     pub fn get(&self, key: &str, language: &str) -> &Value {
         self.at(None, key, language)
     }

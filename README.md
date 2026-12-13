@@ -383,6 +383,21 @@ Choose **Save** to store the query, filters and read-only results in a `.code-se
 
 Open the file or restore the window to see the saved snapshot. Rerun the search to update the results and navigate to source files. If another program changed the search file, choose **Revert File** to read the new version or **Save As** to keep your changes separately. Unsaved searches can be reopened with **Reopen Closed Editor** in the same window.
 
+## Exclude files from Explorer and search
+
+Set `files.exclude` in user, trusted workspace or folder settings. Search and Quick Open also use `search.exclude`. For example, these settings hide generated JavaScript when a sibling TypeScript source exists and omit snapshots from search.
+
+```json
+{
+  "files.exclude": { "**/*.js": { "when": "$(basename).ts" } },
+  "search.exclude": { "**/__snapshots__": true }
+}
+```
+
+Set a pattern to `false` to override it. Use a leading `!` for exceptions. Set `explorer.excludeGitIgnore` to honor Git ignore rules in Explorer. Search also supports `search.useIgnoreFiles`, `search.useParentIgnoreFiles` and `search.useGlobalIgnoreFiles`. Refresh the tree or rerun a search after editing ignore files.
+
+Turn off **Use Exclude Settings and Ignore Files** for a broader search. Explicit include and exclude filters still apply and version control internals stay hidden. A saved Search Editor remembers this choice.
+
 ## Search and replace across files
 
 Use **⇧⌘F** to find or **⇧⌘H** to replace. Toggle case sensitivity, whole words or regular expressions. The **…** menu shows include and exclude fields for comma-separated globs such as `**/*.{ts,tsx}, *.js`. Searches use open buffers, including unsaved changes. In regex mode, use `\n` for a line break and `$1` or `${name}` for captures.

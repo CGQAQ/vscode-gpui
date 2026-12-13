@@ -210,7 +210,7 @@ impl Editor {
                 old
             }
             IGNORE => {
-                options.ignore_excludes ^= true;
+                self.search.ignore_excludes ^= true;
                 old
             }
             _ => old,

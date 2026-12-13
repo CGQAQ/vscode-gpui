@@ -42,7 +42,7 @@ pub(super) fn parse(text: &str) -> Result<(Query, Vec<Row>)> {
                         "RegExp" => query.regex = true,
                         "WordMatch" => query.word = true,
                         "OpenEditors" => options.only_open = true,
-                        "IgnoreExcludeSettings" => options.ignore_excludes = true,
+                        "IgnoreExcludeSettings" => query.ignore_excludes = true,
                         _ => bail!("Unsupported search flag {flag}"),
                     }
                 }
@@ -110,7 +110,7 @@ pub(super) fn serialize(
         (query.word, "WordMatch"),
         (query.regex, "RegExp"),
         (options.only_open, "OpenEditors"),
-        (options.ignore_excludes, "IgnoreExcludeSettings"),
+        (query.ignore_excludes, "IgnoreExcludeSettings"),
     ]
     .into_iter()
     .filter_map(|(on, flag)| on.then_some(flag))
@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(query.include, "*.{txt,md}");
         assert_eq!(query.exclude, "./private/**");
         let options = query.editor.as_ref().unwrap();
-        assert!(options.only_open && options.ignore_excludes);
+        assert!(options.only_open && query.ignore_excludes);
         assert_eq!(options.context, 3);
         assert_eq!(
             rows,
@@ -301,6 +301,7 @@ mod tests {
         let run = |query: &Query| {
             find_all(
                 &project,
+                &Default::default(),
                 query,
                 &buffers,
                 |_| document::Encoding::Utf8,

@@ -1,6 +1,8 @@
 //! The explorer reads only expanded folders. Quick Open and Search walk the
 //! full workspace in background tasks with their own ignore rules.
 
+mod excludes;
+pub use excludes::Excludes;
 pub mod operations;
 mod project;
 pub mod resource;
@@ -47,6 +49,7 @@ pub struct Entry {
 pub struct Workspace {
     pub root: PathBuf,
     pub project: Project,
+    pub excludes: Excludes,
     expanded: HashSet<PathBuf>,
     rows: Vec<Entry>,
 }
@@ -70,6 +73,7 @@ impl Workspace {
                 HashSet::new()
             },
             project,
+            excludes: Default::default(),
             rows: Vec::new(),
         };
         workspace.refresh();
@@ -114,6 +118,7 @@ impl Workspace {
             }
             read_children(
                 &self.project,
+                &self.excludes,
                 root,
                 root,
                 usize::from(multi),
@@ -171,6 +176,7 @@ impl Workspace {
             let root = &self.project.folder(path).unwrap().path;
             read_children(
                 &self.project,
+                &self.excludes,
                 root,
                 path,
                 depth + 1,
@@ -230,6 +236,7 @@ fn expandable_link(root: &Path, path: &Path) -> bool {
 
 fn read_children(
     project: &Project,
+    excludes: &Excludes,
     root: &Path,
     path: &Path,
     depth: usize,
@@ -238,10 +245,8 @@ fn read_children(
 ) {
     let Ok(dir) = fs::read_dir(path) else { return };
     let mut children = Vec::new();
+    let visible = excludes.folder(root).explorer(root, path);
     for entry in dir.flatten() {
-        if excluded(&entry.file_name()) {
-            continue;
-        }
         let path = entry.path();
         if project.is_root(&path) {
             continue;
@@ -249,6 +254,9 @@ fn read_children(
         let is_dir = entry
             .file_type()
             .is_ok_and(|t| t.is_dir() || t.is_symlink() && expandable_link(root, &path));
+        if !visible(&path, is_dir) {
+            continue;
+        }
         children.push(Entry {
             expanded: is_dir && expanded.contains(&path),
             path,
@@ -268,20 +276,18 @@ fn read_children(
         let child = entry.expanded.then(|| entry.path.clone());
         rows.push(entry);
         if let Some(child) = child {
-            read_children(project, root, &child, depth + 1, expanded, rows);
+            read_children(project, excludes, root, &child, depth + 1, expanded, rows);
         }
     }
 }
 
-fn files(project: &Project, root: &Path, limit: Option<u64>) -> impl Iterator<Item = PathBuf> {
-    search_files(project, root, limit, false)
-}
-
 fn search_files(
     project: &Project,
+    excludes: &Excludes,
     root: &Path,
     limit: Option<u64>,
-    ignore_excludes: bool,
+    bypass: bool,
+    cancelled: impl Fn() -> bool,
 ) -> impl Iterator<Item = PathBuf> {
     let nested: HashSet<_> = project
         .folders
@@ -289,32 +295,61 @@ fn search_files(
         .filter(|f| f.path != root && f.path.starts_with(root))
         .map(|f| f.path.clone())
         .collect();
-    WalkBuilder::new(absolute(root).unwrap_or_else(|_| root.to_owned()))
-        .standard_filters(!ignore_excludes)
-        .hidden(false)
-        .require_git(false)
-        .max_filesize(limit)
-        .sort_by_file_name(OsStr::cmp)
-        .filter_entry(move |entry| {
-            let generated = entry.file_type().is_some_and(|t| t.is_dir())
-                && matches!(
-                    entry.file_name().to_str(),
-                    Some("node_modules" | "target" | ".venv" | "__pycache__")
-                );
-            entry.depth() == 0
-                || !(excluded(entry.file_name()) || generated || nested.contains(entry.path()))
-        })
-        .build()
-        .flatten()
+    let folder = excludes.folder(root);
+    // The ignore walker prunes ignored directories before its filter runs.
+    // For exception keys, visit only paths leading to an exception in a
+    // second, unfiltered walk. The first walk omits these files to avoid
+    // duplicate results, even for a broad exception like !**/README.md.
+    let walk = |exceptions: bool| {
+        let root = absolute(root).unwrap_or_else(|_| root.to_owned());
+        let nested = nested.clone();
+        let folder = folder.clone();
+        let mut walker = WalkBuilder::new(&root);
+        folder.configure_walk(&mut walker, exceptions || bypass);
+        walker
+            .max_filesize(limit)
+            .sort_by_file_name(OsStr::cmp)
+            .filter_entry(move |entry| {
+                if entry.depth() == 0 {
+                    return true;
+                }
+                let path = entry.path();
+                if nested.contains(path) {
+                    return false;
+                }
+                if bypass {
+                    // Do not let a broad Search toggle descend into repository internals.
+                    return !excludes::VCS
+                        .iter()
+                        .any(|name| entry.file_name().eq_ignore_ascii_case(name));
+                }
+                let Ok(rel) = path.strip_prefix(&root) else {
+                    return false;
+                };
+                let dir = entry.file_type().is_some_and(|ty| ty.is_dir());
+                let rules = &folder.search;
+                if exceptions {
+                    rules.excepted(rel) || (dir && rules.can_descend(rel))
+                } else {
+                    !rules.excluded(&root, path) && (dir || !rules.excepted(rel))
+                }
+            })
+            .build()
+            .flatten()
+    };
+    let exceptions = (!bypass && folder.search.has_exceptions()).then(|| walk(true));
+    walk(false)
+        .chain(exceptions.into_iter().flatten())
+        .take_while(move |_| !cancelled())
         .filter(|entry| entry.file_type().is_some_and(|t| t.is_file()))
         .map(|entry| entry.into_path())
 }
 
-pub fn list_files(project: &Project) -> Vec<PathBuf> {
+pub fn list_files(project: &Project, excludes: &Excludes) -> Vec<PathBuf> {
     project
         .folders
         .iter()
-        .flat_map(|f| files(project, &f.path, None))
+        .flat_map(|f| search_files(project, excludes, &f.path, None, false, || false))
         .collect()
 }
 
@@ -446,7 +481,7 @@ mod tests {
         for name in ["ignored", ".git", "target", "node_modules", ".config"] {
             write(root, &format!("{name}/file"), "hello");
         }
-        let files = list_files(&Project::single(root.to_owned()));
+        let files = list_files(&Project::single(root.to_owned()), &Default::default());
         assert_eq!(files, [root.join(".config/file"), root.join(".gitignore")]);
         let hits = search(root, "hello");
         assert_eq!(hits.len(), 1);

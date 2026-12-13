@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.293.0"
+version = "0.294.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1123,6 +1123,7 @@ dependencies = [
  "dunce",
  "encoding_rs",
  "futures-util",
+ "globset",
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",

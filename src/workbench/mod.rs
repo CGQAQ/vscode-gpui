@@ -454,6 +454,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("explorer", "View: Show Explorer", "cmd-shift-e"),
     ("search", "Search: Find in Files", "cmd-shift-f"),
     ("search.replace", "Search: Replace in Files", "cmd-shift-h"),
+    (
+        "search.toggleExcludes",
+        "Search: Toggle Exclude Settings and Ignore Files",
+        "",
+    ),
     (search_editor::NEW, "Search: New Search Editor", ""),
     (search_editor::OPEN, "Search: Open Search Editor", ""),
     (
@@ -512,7 +517,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (
         search_editor::IGNORE,
-        "Search Editor: Toggle Ignore Files",
+        "Search Editor: Toggle Exclude Settings and Ignore Files",
         "",
     ),
     (search_editor::CASE, "Search Editor: Toggle Match Case", ""),
@@ -2096,6 +2101,14 @@ impl Workbench {
             }
             "search" => self.show_side(Sidebar::Search, window, cx),
             id if search_editor::handles(id) => self.search_editor_command(id, window, cx),
+            "search.toggleExcludes" => {
+                self.search.filters = true;
+                self.search.ignore_excludes = !self.search.ignore_excludes;
+                self.run_search(cx);
+                if self.sidebar != Sidebar::Search || !self.sidebar_visible {
+                    self.show_side(Sidebar::Search, window, cx);
+                }
+            }
             "search.replace" => {
                 self.search.replacing = true;
                 self.run_search(cx);

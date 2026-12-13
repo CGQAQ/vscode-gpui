@@ -47,6 +47,7 @@ pub(super) struct Search {
     pub exclude: Entity<InputState>,
     pub replacing: bool,
     pub filters: bool,
+    pub ignore_excludes: bool,
     pub case: bool,
     pub word: bool,
     pub regex: bool,
@@ -82,7 +83,9 @@ impl Search {
         };
         let query = field("Search", term);
         let replacement = field("Replace", settings.replace.unwrap_or_default());
-        let filters = !settings.include.is_empty() || !settings.exclude.is_empty();
+        let filters = settings.ignore_excludes
+            || !settings.include.is_empty()
+            || !settings.exclude.is_empty();
         let include = field("files to include", settings.include);
         let exclude = field("files to exclude", settings.exclude);
         let id = query.entity_id().as_u64();
@@ -115,6 +118,7 @@ impl Search {
             exclude,
             replacing: false,
             filters,
+            ignore_excludes: settings.ignore_excludes,
             case: settings.case,
             word: settings.word,
             regex: settings.regex,
@@ -166,6 +170,7 @@ impl Search {
             include: self.include.read(cx).value().to_string(),
             exclude: self.exclude.read(cx).value().to_string(),
             regex: self.regex,
+            ignore_excludes: self.ignore_excludes,
             word: self.word,
             case: self.case,
             editor: self.editor.clone(),
@@ -222,6 +227,7 @@ impl Workbench {
             return;
         }
         let root = self.workspace.project.clone();
+        let exclusions = self.workspace.excludes.clone();
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(220))
@@ -241,6 +247,7 @@ impl Workbench {
                 .background_spawn(async move {
                     search::find_all(
                         &root,
+                        &exclusions,
                         &query,
                         &buffers,
                         |path| settings.default_encoding(Some(path)).encoding,

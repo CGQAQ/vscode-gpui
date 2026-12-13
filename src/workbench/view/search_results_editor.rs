@@ -42,7 +42,7 @@ impl Workbench {
             );
         }
         let filtered = options.only_open
-            || options.ignore_excludes
+            || state.ignore_excludes
             || !state.include.read(cx).value().is_empty()
             || !state.exclude.read(cx).value().is_empty();
         tools = tools
@@ -104,7 +104,11 @@ impl Workbench {
             let mut flags = row().gap(px(5.)).text_size(px(12.));
             for (id, label, on) in [
                 (editor::ONLY_OPEN, "Open Editors Only", options.only_open),
-                (editor::IGNORE, "Skip Ignore Files", options.ignore_excludes),
+                (
+                    editor::IGNORE,
+                    "Include Excluded Files",
+                    state.ignore_excludes,
+                ),
             ] {
                 flags = flags.child(
                     tool_button(id, label, cx)
