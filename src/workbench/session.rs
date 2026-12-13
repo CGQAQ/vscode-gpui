@@ -83,6 +83,11 @@ struct Snapshot {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     webviews: Vec<WebviewDraft>,
     panes: Vec<Vec<Entry>>,
+    // Entries here refer to positions in the saved pane, never live tab IDs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    recent_editors: Vec<Vec<usize>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    recent_groups: Vec<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     empty_groups: Vec<usize>,
     #[serde(default)]
@@ -112,6 +117,15 @@ struct Snapshot {
     secondary_width: f32,
     panel_height: f32,
     wrap: bool,
+}
+
+// Filtering and failed file opens leave holes. Take each mapping once so
+// duplicate, missing and out-of-range references cannot displace survivors.
+fn remap_recent(order: &[usize], slots: &mut [Option<usize>]) -> Vec<usize> {
+    order
+        .iter()
+        .filter_map(|&i| slots.get_mut(i)?.take())
+        .collect()
 }
 
 pub(super) struct Store {
@@ -330,9 +344,12 @@ impl Workbench {
     }
 
     fn snapshot_session(&self, discard: bool) -> Snapshot {
-        let panes = (0..self.groups.len())
+        let mut slots = vec![None; self.tabs.len()];
+        let (panes, recent_editors) = (0..self.groups.len())
             .map(|group| {
-                self.groups
+                let mut next = 0;
+                let pane = self
+                    .groups
                     .indices(group)
                     .iter()
                     .enumerate()
@@ -341,6 +358,8 @@ impl Workbench {
                         if discard && doc.path.is_none() {
                             return None;
                         }
+                        slots[ix] = Some(next);
+                        next += 1;
                         Some(Entry {
                             path: doc.path.clone(),
                             fallback: Some(doc.saved.format().fallback())
@@ -361,12 +380,16 @@ impl Workbench {
                             mode: doc.mode.clone(),
                         })
                     })
-                    .collect()
+                    .collect::<Vec<_>>();
+                let order = remap_recent(self.groups.recent_editors(group), &mut slots);
+                (pane, order)
             })
-            .collect();
+            .unzip();
         Snapshot {
             webviews: self.webview_drafts(),
             panes,
+            recent_editors,
+            recent_groups: self.groups.recent_groups(),
             empty_groups: self.groups.reserved_empty_groups(),
             maximized: self.groups.maximized(),
             layout: Some(self.groups.layout.clone()),
@@ -427,11 +450,14 @@ impl Workbench {
                 layout
             });
         self.groups.apply_layout(layout, state.stacked);
-        let mut selected = vec![None; count];
+        let mut group_ids = vec![None; count];
+        let mut panes = Vec::with_capacity(count);
         let mut conflicts = 0;
         let mut recovered = 0;
         for (group, pane) in state.panes.into_iter().enumerate() {
-            for entry in pane {
+            let mut tabs = vec![None; pane.len()];
+            let mut selected = None;
+            for (slot, entry) in pane.into_iter().enumerate() {
                 if let Some(path) = &entry.path
                     && (!path.is_absolute() || self.index(path).is_some())
                 {
@@ -499,36 +525,54 @@ impl Workbench {
                 {
                     self.groups.preview_tab(ix);
                 }
-                if entry.selected || selected[group].is_none() {
-                    selected[group] = Some(ix);
+                tabs[slot] = Some(ix);
+                if entry.selected {
+                    selected = Some(ix);
                 }
             }
+            let first = tabs.iter().copied().flatten().next();
+            if first.is_none() && !state.empty_groups.contains(&group) {
+                continue;
+            }
+            let order = state
+                .recent_editors
+                .get(group)
+                .map(|order| remap_recent(order, &mut tabs))
+                .unwrap_or_default();
+            group_ids[group] = Some(panes.len());
+            panes.push((selected.or_else(|| order.first().copied()).or(first), order));
         }
         // Prune panes which only held transient tabs or missing files.
         // Explicitly empty layout slots survive even in a blank workspace.
-        for (group, ix) in selected.iter().enumerate().rev() {
-            if ix.is_none() && !state.empty_groups.contains(&group) {
+        for (group, id) in group_ids.iter().enumerate().rev() {
+            if id.is_none() {
                 self.groups.close_empty(group);
             }
         }
-        for ix in selected.iter().copied().flatten() {
+        for ix in panes.iter().filter_map(|(selected, _)| *selected) {
             self.groups.sync(self.tabs.len(), ix);
         }
-        if state.empty_groups.contains(&state.focused) {
-            let offset = selected
-                .iter()
-                .enumerate()
-                .take(state.focused)
-                .filter(|(i, ix)| ix.is_none() && !state.empty_groups.contains(i))
-                .count();
-            self.focus_group_at(state.focused - offset, w, cx);
-        } else if let Some(ix) = selected
-            .get(state.focused)
-            .copied()
-            .flatten()
-            .or_else(|| selected.into_iter().flatten().next())
+        let focused = group_ids.get(state.focused).copied().flatten();
+        let recent_groups = remap_recent(&state.recent_groups, &mut group_ids);
+        if let Some(group) = focused
+            .or_else(|| recent_groups.first().copied())
+            .or_else(|| panes.iter().position(|(selected, _)| selected.is_some()))
         {
-            self.activate(ix, true, w, cx);
+            if let Some(ix) = panes[group].0 {
+                self.activate(ix, true, w, cx);
+            } else {
+                self.focus_group_at(group, w, cx);
+            }
+        }
+        // Activating each saved selection updates recency. Replay the real
+        // visit order only after keyboard focus has been restored.
+        for (group, (_, order)) in panes.into_iter().enumerate() {
+            if !order.is_empty() {
+                self.groups.restore_recent_editors(group, &order);
+            }
+        }
+        if !recent_groups.is_empty() {
+            self.groups.restore_recent_groups(&recent_groups);
         }
         self.groups
             .set_maximized(state.maximized && self.groups.len() == count);
@@ -802,6 +846,8 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     });
     drop(first);
     fs::write(&file, "external").unwrap();
+    let recent = root.join("recent.txt");
+    let missing = root.join("missing.txt");
     let second = cx.new(|cx| Workbench::new(launch(), w, cx));
     second.update(cx, |app, cx| {
         if zen_test {
@@ -843,10 +889,42 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         let restored = app.tabs[0].doc().unwrap();
         assert!(restored.disk_warning && restored.saved.crlf && !restored.crlf);
         assert!(app.save(0, None, w, cx).is_err());
-        assert_eq!(fs::read_to_string(file).unwrap(), "external");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "external");
         app.reopen_closed(w, cx);
         assert_eq!(app.active_path(), Some(closed.as_path()));
+
+        // Discard drops the untitled drafts and all of pane 1. The selected
+        // file will also disappear before the next window reads the session.
+        app.groups.merge();
+        for path in [&recent, &missing] {
+            fs::write(path, "saved").unwrap();
+            assert!(app.open_file(path, Some(Pos::default()), w, cx));
+        }
+        for path in [&file, &recent, &closed, &missing] {
+            app.activate(app.index(path).unwrap(), false, w, cx);
+        }
+        assert!(app.groups.add_empty_after(0, true));
+        app.focus_group_at(1, w, cx);
+        app.new_file(w, cx);
+        assert!(app.groups.add_empty_after(1, false));
+        assert!(app.groups.add_empty_after(2, false));
+        app.focus_group_at(0, w, cx);
+        assert_eq!(app.groups.recent_groups(), [0, 3, 2, 1]);
         app.finish_session(true).unwrap();
+        app.session.take();
+    });
+    drop(second);
+    fs::remove_file(&missing).unwrap();
+    let third = cx.new(|cx| Workbench::new(launch(), w, cx));
+    third.update(cx, |app, _| {
+        assert_eq!(app.active_path(), Some(closed.as_path()));
+        assert_eq!(app.groups.recent_groups(), [0, 2, 1]);
+        assert_eq!(app.groups.reserved_empty_groups(), [1, 2]);
+        assert_eq!(
+            app.groups.recent_editors(0),
+            [&closed, &recent, &file].map(|path| app.index(path).unwrap())
+        );
+        app.finish_session(false).unwrap();
     });
     println!(
         "Verified draft recovery across three nested editor groups and external change protection."
@@ -856,6 +934,15 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_order_ignores_missing_duplicate_and_invalid_references() {
+        let mut slots = [Some(4), None, Some(0), Some(2)];
+        assert_eq!(
+            remap_recent(&[1, usize::MAX, 3, 3, 4, 0, 0, 2], &mut slots),
+            [2, 4, 0]
+        );
+    }
 
     fn draft(path: Option<PathBuf>) -> Entry {
         Entry {
@@ -1023,6 +1110,8 @@ mod tests {
                 state: Some("null".into()),
             }],
             panes: vec![vec![draft(None)], vec![]],
+            recent_editors: vec![],
+            recent_groups: vec![],
             empty_groups: vec![],
             maximized: false,
             layout: None,

@@ -91,6 +91,7 @@ test('Closing tabs or the editor group waits for the native decision and snapsho
   h.send({ type: 'command', id: 'tabs.close', args: [[1, 0]] });
   const cancelled = await h.next('closeTabs');
   assert.deepEqual(cancelled.ids, [page.id, scratch.id]);
+  assert.ok(!Object.hasOwn(cancelled, 'closeGroups'));
   assert.equal(cancelled.preserveFocus, true);
   h.result(cancelled, undefined, false);
   assert.equal(await h.message(), false);
@@ -99,6 +100,7 @@ test('Closing tabs or the editor group waits for the native decision and snapsho
   h.send({ type: 'command', id: 'test.liveTabs', args: ['closeActive'] });
   const close = await h.next('closeTabs');
   assert.deepEqual(close.ids, [scratch.id]);
+  assert.ok(!Object.hasOwn(close, 'closeGroups'));
   assert.equal(close.preserveFocus, false);
   sync(h, 0, page);
   h.result(close);
@@ -106,6 +108,7 @@ test('Closing tabs or the editor group waits for the native decision and snapsho
   h.command('tabs.close');
   const all = await h.next('closeTabs');
   assert.deepEqual(all.ids, [page.id]);
+  assert.deepEqual(all.closeGroups, [0]);
   sync(h, -1);
   h.result(all);
   assert.equal(await h.message(), true);

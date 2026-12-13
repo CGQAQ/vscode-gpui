@@ -611,7 +611,8 @@ pub(crate) fn run(cx: &mut App) {
         .unwrap();
         launch.extensions.clear();
     }
-    if std::env::var_os("CODE_GPUI_TAB_MOVE_PROBE").is_some()
+    if std::env::var_os("CODE_GPUI_RECENT_CLOSE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_TAB_MOVE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_GROUP_NAV_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_SIZING_PROBE").is_some()
@@ -994,6 +995,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some() {
         layout_probe::run(&view, cx, draw, key, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_RECENT_CLOSE_PROBE").is_some() {
+        layout_probe::recent_close(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_MOVE_PROBE").is_some() {

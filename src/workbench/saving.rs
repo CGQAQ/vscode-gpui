@@ -123,6 +123,11 @@ impl Workbench {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.refresh_zen(cx);
+        self.groups.set_focus_recent(
+            self.settings
+                .get("workbench.editor.focusRecentEditorAfterClose", "")
+                != false,
+        );
         self.groups
             .set_close_empty(self.settings.get("workbench.editor.closeEmptyGroups", "") != false);
         self.groups.set_open_position(

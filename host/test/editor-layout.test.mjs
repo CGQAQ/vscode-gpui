@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
@@ -96,7 +97,7 @@ test('extensions discover and execute indexed, directional and move-group comman
 test('extensions discover editor placement settings, group creation and movement commands', async t => {
   const h = await launch(t, project(t), fixture);
   h.command('test.layoutSettings');
-  assert.deepEqual(await h.message(), [true, 'right', 'right']);
+  assert.deepEqual(await h.message(), [true, 'right', 'right', true]);
   const requested = [...movement, 'moveActiveEditor'];
   h.send({ type: 'command', id: 'test.layoutCommands', args: [requested] });
   assert.deepEqual(await h.message(), requested.sort());
@@ -105,6 +106,43 @@ test('extensions discover editor placement settings, group creation and movement
     h.result(await request(h, id), null);
     await inspect(h, { orientation: 0, groups: [{}] }, [[]]);
   }
+  await h.stop();
+});
+
+test('explicit group closes include populated and empty panes when automatic group removal is disabled', async t => {
+  const p = project(t);
+  mkdirSync(resolve(p.root, '.vscode'));
+  writeFileSync(resolve(p.root, '.vscode', 'settings.json'), JSON.stringify({
+    'workbench.editor.closeEmptyGroups': false,
+    'workbench.editor.focusRecentEditorAfterClose': false,
+  }));
+  const h = await launch(t, p, fixture);
+  h.command('test.layoutSettings');
+  assert.deepEqual(await h.message(), [false, 'right', 'right', false]);
+  const tabs = [
+    { id: 'file', title: 'test.js', path: p.path, kind: 'text' },
+    { id: 'B', title: 'B', kind: 'text' }, { id: 'C', title: 'C', kind: 'text' },
+  ];
+  const first = { id: 1, indices: [0], active: 0 };
+  h.send({ type: 'document', path: p.path, active: true, text: 'source', languageId: 'javascript', version: 1 });
+  h.send({ type: 'tabs', tabs, active: 0, groups: [
+    first, { id: 2, indices: [], active: -1 }, { id: 3, indices: [1, 2], active: 1 },
+  ] });
+  const close = (...args) => h.send({ type: 'command', id: 'test.layoutCloseGroup', args });
+  close(3);
+  const cancelled = await h.next('closeTabs');
+  assert.deepEqual(cancelled.closeGroups, [2]);
+  assert.deepEqual(cancelled.ids, ['B', 'C']);
+  assert.equal(cancelled.preserveFocus, false);
+  h.result(cancelled, null, false);
+  assert.deepEqual(await h.message(), { focused: 1, editor: p.path, groups: [['test.js'], [], ['B', 'C']], closed: false });
+  close(3, 2, 3);
+  const combined = await h.next('closeTabs');
+  assert.deepEqual(combined.closeGroups, [1, 2]);
+  assert.deepEqual(combined.ids, ['B', 'C']);
+  h.send({ type: 'tabs', tabs: [tabs[0]], active: 0, groups: [first] });
+  h.result(combined);
+  assert.deepEqual(await h.message(), { focused: 1, editor: p.path, groups: [['test.js']], closed: true });
   await h.stop();
 });
 

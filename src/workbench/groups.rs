@@ -1,5 +1,6 @@
 //! Tabs live in Workbench.tabs. Each global index occurs in exactly one pane.
 //! Append with sync(), and call removed() once after every Vec::remove.
+mod activation;
 mod movement;
 mod sizing;
 
@@ -8,6 +9,7 @@ use serde_json::{Value, json};
 
 #[derive(Default)]
 struct Pane {
+    mru: Vec<usize>,
     indices: Vec<usize>,
     // A layout can deliberately leave an empty drop target. Sparse
     // ViewColumn placeholders, in contrast, can disappear with their tail.
@@ -194,6 +196,7 @@ pub(super) struct Groups {
     maximized: bool,
     expanded: bool,
     close_empty_groups: bool,
+    focus_recent: bool,
     focused: usize,
     recent: Vec<usize>,
 }
@@ -211,6 +214,7 @@ impl Default for Groups {
             maximized: false,
             expanded: false,
             close_empty_groups: true,
+            focus_recent: true,
             open_position: OpenPosition::Right,
             focused: 0,
             recent: Vec::new(),
@@ -219,6 +223,10 @@ impl Default for Groups {
 }
 
 impl Groups {
+    pub(super) fn closes_empty(&self) -> bool {
+        self.close_empty_groups
+    }
+
     pub(super) fn set_close_empty(&mut self, enabled: bool) {
         self.close_empty_groups = enabled;
     }
@@ -243,6 +251,7 @@ impl Groups {
     pub(super) fn restore_tab(&mut self, group: usize, ix: usize) {
         let pane = &mut self.panes[group];
         pane.indices.push(ix);
+        pane.mru.push(ix);
         pane.reserved = false;
     }
 
@@ -359,6 +368,7 @@ impl Groups {
             stacked,
             Pane {
                 indices: vec![ix],
+                mru: vec![ix],
                 pinned,
                 ..Default::default()
             },
@@ -398,6 +408,7 @@ impl Groups {
         let slot = self.open_slot(self.focused);
         let pane = &mut self.panes[self.focused];
         let inserted = pane.insert(ix, slot, false);
+        pane.add_inactive(ix);
         if pane.indices.len() > 1 && inserted <= pane.selected {
             pane.selected += 1;
         }
@@ -413,6 +424,7 @@ impl Groups {
             // A reset without individual remove notifications loses tab identity.
             *self = Self {
                 close_empty_groups: self.close_empty_groups,
+                focus_recent: self.focus_recent,
                 open_position: self.open_position,
                 ..Self::default()
             };
@@ -432,7 +444,16 @@ impl Groups {
         } else {
             self.focused
         };
-        self.panes[target].indices.extend(known..len);
+        let pane = &mut self.panes[target];
+        pane.indices.extend(known..len);
+        // Unseen background opens follow the active editor, newest first.
+        let first = if pane.mru.is_empty() {
+            pane.mru.push(known);
+            known + 1
+        } else {
+            known
+        };
+        pane.mru.splice(1..1, (first..len).rev());
     }
 
     pub(super) fn sync_background(&mut self, len: usize) {
@@ -446,7 +467,7 @@ impl Groups {
             && let Some((group, pos)) = self.locate(active.min(len.saturating_sub(1)))
         {
             self.select_group(group);
-            self.panes[group].selected = pos;
+            self.panes[group].activate(pos);
         }
     }
 
@@ -465,6 +486,14 @@ impl Groups {
                 self.focused -= 1;
             }
             if lost_focus {
+                // Skip untouched holes from sparse extension column requests.
+                // Explicitly empty groups remain valid focus destinations.
+                if let Some(next) = self.recent_groups().into_iter().find(|&i| {
+                    let pane = &self.panes[i];
+                    !pane.indices.is_empty() || pane.reserved
+                }) {
+                    self.focused = next;
+                }
                 self.record_group_focus();
             }
         }
@@ -472,7 +501,7 @@ impl Groups {
 
     fn take_tab(&mut self, group: usize, pos: usize) {
         let pane = &mut self.panes[group];
-        pane.remove(pos);
+        pane.depart(pos, self.focus_recent);
         if !self.close_empty_groups && pane.indices.is_empty() {
             pane.reserved = true;
         }
@@ -494,7 +523,10 @@ impl Groups {
         {
             self.collapse_empty(self.len() - 1);
         }
-        if !preserve_empty_focus && self.selected(self.focused).is_none() {
+        if !preserve_empty_focus
+            && self.selected(self.focused).is_none()
+            && !self.panes[self.focused].reserved
+        {
             let next = (0..self.len())
                 .filter(|&group| self.selected(group).is_some())
                 .min_by_key(|group| group.abs_diff(self.focused))
@@ -561,7 +593,7 @@ impl Groups {
                 {
                     *preview -= 1;
                 }
-                for i in &mut pane.indices {
+                for i in pane.indices.iter_mut().chain(&mut pane.mru) {
                     if *i > ix {
                         *i -= 1;
                     }
@@ -570,7 +602,7 @@ impl Groups {
             self.close_after_departure(group, preserve_empty_focus);
         }
         self.selected(self.focused).unwrap_or_else(|| {
-            if preserve_empty_focus && self.panes.iter().any(|p| !p.indices.is_empty()) {
+            if self.panes.iter().any(|p| !p.indices.is_empty()) {
                 NO_EDITOR
             } else {
                 0
@@ -603,14 +635,15 @@ impl Groups {
         let (from, pos) = self.locate(ix).expect("placing an existing editor");
         self.select_group(target);
         if from == target {
-            self.panes[from].selected = pos;
+            self.panes[from].activate(pos);
             return;
         }
         let pinned = pos < self.panes[from].pinned;
         self.take_tab(from, pos);
         let slot = self.open_slot(target);
         let pane = &mut self.panes[target];
-        pane.selected = pane.insert(ix, slot, pinned);
+        let inserted = pane.insert(ix, slot, pinned);
+        pane.activate(inserted);
         if from > target {
             self.close_after_departure(from, false);
         }
@@ -625,7 +658,7 @@ impl Groups {
         }
         if from == group {
             self.select_group(group);
-            self.panes[group].selected = pos;
+            self.panes[group].activate(pos);
             return true;
         }
         self.insert_at(ix, group, self.indices(group).len())
@@ -660,9 +693,14 @@ impl Groups {
         }
         let destination = slot - usize::from(group == from && slot > pos);
         let pinned = pos < self.panes[from].pinned;
-        self.take_tab(from, pos);
+        if from == group {
+            self.panes[from].remove(pos);
+        } else {
+            self.take_tab(from, pos);
+        }
         let target = &mut self.panes[group];
-        target.selected = target.insert(ix, destination, pinned);
+        let inserted = target.insert(ix, destination, pinned);
+        target.activate(inserted);
         self.select_group(group);
         self.close_after_departure(from, false);
         true
@@ -691,6 +729,7 @@ impl Groups {
             group,
             Pane {
                 indices: vec![ix],
+                mru: vec![ix],
                 ..Default::default()
             },
         );
@@ -720,10 +759,12 @@ impl Groups {
                 );
                 target.pinned += pane.pinned;
                 target.indices.append(&mut pane.indices);
+                target.mru.append(&mut pane.mru);
             }
-            target.selected = selected
+            let slot = selected
                 .and_then(|ix| target.indices.iter().position(|&i| i == ix))
                 .unwrap_or(0);
+            target.activate(slot);
             self.select_group(self.focused.min(last));
         } else {
             self.panes.resize_with(count, Pane::default);
@@ -1112,6 +1153,7 @@ mod tests {
     #[test]
     fn close_in_either_group_reindexes_without_stealing_focus() {
         let mut g = Groups::default();
+        g.set_focus_recent(false);
         g.sync(6, 2);
         assert!(g.move_to(1, 1));
         assert!(g.move_to(4, 1));

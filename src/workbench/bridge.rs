@@ -413,10 +413,10 @@ impl Workbench {
             Event::CloseTabs {
                 request_id,
                 ids,
-                empty_groups,
+                close_groups,
                 preserve_focus,
             } => {
-                let closed = self.close_group_tabs(&ids,&empty_groups, preserve_focus, window, cx);
+                let closed = self.close_group_tabs(&ids,&close_groups, preserve_focus, window, cx);
                 self.reply(request_id, closed, json!(closed));
             }
             Event::PasteSupport(support) => self.extension_paste.support = support,

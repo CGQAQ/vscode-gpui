@@ -431,7 +431,7 @@ impl Workbench {
     pub(super) fn close_group_tabs(
         &mut self,
         ids: &[String],
-        empty_groups: &[usize],
+        close_groups: &[usize],
         preserve_focus: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -452,32 +452,67 @@ impl Workbench {
             }
             indices.push(ix);
         }
-        if empty_groups
-            .iter()
-            .any(|&group| group >= self.groups.len() || !self.groups.indices(group).is_empty())
-        {
-            return false;
-        }
-        // Remove empty groups first, in descending order, while the original
-        // group indices still match the host's tab model.
-        for &group in empty_groups
-            .iter()
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .rev()
-        {
-            self.close_empty_group(group, w, cx);
-        }
         indices.sort_unstable();
         indices.dedup();
+        let requested = close_groups
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        if !requested.is_empty() {
+            // A group may have gained or lost tabs since the host snapshot.
+            // Validate all memberships before closing anything.
+            if requested.last().is_some_and(|&g| g >= self.groups.len()) {
+                return false;
+            }
+            let mut members: Vec<_> = requested
+                .iter()
+                .flat_map(|&g| self.groups.indices(g).iter().copied())
+                .collect();
+            members.sort_unstable();
+            if members != indices {
+                return false;
+            }
+        }
         let focus = w
             .focused(cx)
             .filter(|_| preserve_focus && !indices.contains(&self.active));
+        let auto_close = self.groups.closes_empty();
+        if auto_close {
+            // Already empty groups must go before tab removals can renumber them.
+            for &group in requested.iter().rev() {
+                if self.groups.indices(group).is_empty() {
+                    self.close_empty_group(group, w, cx);
+                }
+            }
+        }
         self.closed_editors.begin_batch();
-        for ix in indices.into_iter().rev() {
-            self.remove(ix, w, cx);
+        // Close inactive tabs first so selection never jumps through tabs that
+        // are also closing. Retain tab identities while global indices change.
+        let mut ordered = indices
+            .into_iter()
+            .map(|ix| {
+                (
+                    ix == self.active,
+                    self.groups.visible(ix),
+                    self.tabs[ix].tab_id(),
+                )
+            })
+            .collect::<Vec<_>>();
+        ordered.reverse();
+        ordered.sort_by_key(|&(active, visible, _)| (active, visible));
+        for (_, _, id) in ordered {
+            if let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == id) {
+                self.remove(ix, w, cx);
+            }
         }
         self.closed_editors.end_batch();
+        if !auto_close {
+            // Explicit group closes override the preference to retain empty
+            // groups. An ordinary tab close never enters this loop.
+            for &group in requested.iter().rev() {
+                self.close_empty_group(group, w, cx);
+            }
+        }
         if let Some(focus) = focus {
             w.focus(&focus, cx);
         }

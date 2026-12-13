@@ -69,11 +69,13 @@ test('Closing one group targets only its members, preserves the other editor and
   close(1);
   const cancel = await h.next('closeTabs');
   assert.deepEqual(cancel.ids, [right.id]);
+  assert.deepEqual(cancel.closeGroups, [1]);
   h.result(cancel, undefined, false);
   assert.equal(await h.message(), false);
   close(0);
   const request = await h.next('closeTabs');
   assert.deepEqual(request.ids, [left.id, other.id]);
+  assert.deepEqual(request.closeGroups, [0]);
   assert.equal(request.preserveFocus, true);
   tabs(0, [right], [0, 0]);
   h.result(request);
@@ -233,7 +235,7 @@ test('sparse columns preserve actual editor positions and close empty groups via
   assert.deepEqual(state.visible, [[1, left.title], [9, right.title]]);
   h.send({ type: 'command', id: 'tabs.closeGroup', args: [4] });
   const close = await h.next('closeTabs');
-  assert.deepEqual(close.emptyGroups, [4]);
+  assert.deepEqual(close.closeGroups, [4]);
   assert.deepEqual(close.ids, []);
   tabs(0, [left, right], [0, 0], ...Array(6).fill([-1]), [1, 1]);
   h.result(close);

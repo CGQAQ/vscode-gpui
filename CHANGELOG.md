@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.215.0
+
+Return to the most recently used editor after a close or move, with an option to prefer the adjacent tab. Restore per-group visit order after reopening a workspace, even when some files are missing. Honor explicit extension requests to close groups while protecting unsaved tabs.
+
 ## 0.214.0
 
 Move individual editors within a tab strip or between groups from View, keyboard shortcuts or extension commands. Create empty groups on all four sides, retain groups when their last tab closes, and choose where new tabs appear. Preserve dirty buffers and undo history across moves.

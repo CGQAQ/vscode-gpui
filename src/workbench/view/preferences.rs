@@ -34,6 +34,12 @@ const SETTINGS: &[Setting] = &[
         values: &["auto", "\n", "\r\n"],
     },
     Setting {
+        key: "workbench.editor.focusRecentEditorAfterClose",
+        title: "Workbench · Focus Recent Editor After Close",
+        help: "Return to the most recently used editor in the group. Turn off to select the adjacent tab.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "workbench.editor.closeEmptyGroups",
         title: "Workbench · Close Empty Groups",
         help: "Close an editor group when its last editor is closed or moved.",

@@ -120,11 +120,11 @@ export function createTabs({ ext, request }) {
     }
   }
 
-  async function close(ids, preserveFocus, emptyGroups = []) {
-    if (!ids.length && !emptyGroups.length) return true;
+  async function close(ids, preserveFocus, closeGroups = []) {
+    if (!ids.length && !closeGroups.length) return true;
     if (ids.some(id => !groups.some(group => group.tabs.some(tab => tab.id === id)))) return false;
     const reply = await request({ type: 'closeTabs', ids: [...new Set(ids)], preserveFocus: !!preserveFocus,
-      emptyGroups: emptyGroups.length ? emptyGroups : undefined });
+      closeGroups: closeGroups.length ? closeGroups : undefined });
     return reply.ok;
   }
 
@@ -136,8 +136,10 @@ export function createTabs({ ext, request }) {
       $closeGroup(ids, preserveFocus) {
         if (ids.some(id => !groups.some(group => group.groupId === id))) return false;
         const target = groups.filter(group => ids.includes(group.groupId));
+        // Explicitly closing a group also removes its pane when automatic
+        // removal of the last tab's group is disabled.
         return close(target.flatMap(group => group.tabs.map(tab => tab.id)), preserveFocus,
-          target.filter(group => !group.tabs.length).map(group => group.viewColumn));
+          target.map(group => group.viewColumn));
       },
     },
   };

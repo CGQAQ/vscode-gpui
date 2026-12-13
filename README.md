@@ -396,6 +396,12 @@ Use **View → Move Editor** to reorder the active tab or send it to another gro
 
 **View → New Editor Group** creates an empty group on any side. Moving a tab toward a missing neighbor also creates a group. Set `workbench.editor.closeEmptyGroups` to `false` to retain the source group when you move or close its last tab. Set `workbench.editor.openSideBySideDirection` to `down` to add the next group below the last one. New tabs open to the right of the active tab by default. Set `workbench.editor.openPositioning` to `left`, `first`, or `last` to change this.
 
+## Choose which tab gets focus after closing
+
+Closing or moving the selected tab returns to the most recently used editor in its group. Set `workbench.editor.focusRecentEditorAfterClose` to `false` to select the tab to its right, or the one to its left at the end of a group.
+
+When the current group closes, focus returns to the most recently used surviving group. Workspace recovery remembers the visit order of groups and saved tabs and skips files that have gone missing.
+
 ## Resize the editor groups
 
 Open **View → Editor Group Sizes**. Press **⌘K** then **⌘M** on macOS or **Ctrl+K** then **Ctrl+M** on Windows to maximize the current group. Use the same shortcut or the restore button beside the tabs to return to the previous grid. Switching to a different group also restores the grid.

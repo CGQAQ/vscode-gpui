@@ -921,7 +921,7 @@ pub enum Event {
         request_id: u64,
         ids: Vec<String>,
         #[serde(default)]
-        empty_groups: Vec<usize>,
+        close_groups: Vec<usize>,
         preserve_focus: bool,
     },
     PasteSupport(PasteSupport),

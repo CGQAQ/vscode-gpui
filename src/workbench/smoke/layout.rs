@@ -307,7 +307,7 @@ pub(super) async fn tab_moves(
     };
     assert_eq!(
         run_test(view, cx, "test.layoutSettings", json!([])).await,
-        json!([true, "right", "right"])
+        json!([true, "right", "right", true])
     );
     command(cx, "new");
     key(cx, "q");
@@ -421,5 +421,120 @@ pub(super) async fn tab_moves(
     wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 3);
     println!(
         "Verified tab moves, insertion order, keyboard shortcuts, retained empty groups, directional creation, undo and extension state."
+    );
+}
+
+pub(super) async fn recent_close(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+) {
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let command = |cx: &mut AsyncApp, id| {
+        view.downgrade()
+            .update_in(cx, |a, w, cx| a.command(&Cmd(id), w, cx))
+            .unwrap()
+    };
+    let close_clean = |cx: &mut AsyncApp, title: &str| {
+        view.read_with(cx, |a, _| {
+            let tab = &a.tabs[a.active];
+            assert_eq!(tab.title(), title);
+            assert!(!tab.dirty());
+        });
+        key(cx, "cmd-w");
+    };
+
+    // Both middle tabs have notes to the left and the same unsaved draft
+    // to the right. Only the live setting should change the close target.
+    command(cx, "new");
+    command(cx, "new");
+    key(cx, "q");
+    let draft = view.read_with(cx, |a, _| a.tabs[a.active].editor().unwrap().clone());
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs[a.active].dirty());
+    command(cx, "next");
+    command(cx, "next");
+    close_clean(cx, "Untitled-1");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs.len() == 2);
+    view.read_with(cx, |a, _| assert_eq!(a.tabs[a.active].title(), "notes.txt"));
+    draw(cx, "close-recent");
+    view.update(cx, |a, cx| {
+        a.write_preference(
+            true,
+            "workbench.editor.focusRecentEditorAfterClose",
+            json!(false),
+            cx,
+        )
+        .unwrap();
+    });
+    command(cx, "new");
+    close_clean(cx, "Untitled-3");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs.len() == 2);
+    view.read_with(cx, |a, _| {
+        assert!(a.tabs[a.active].editor() == Some(&draft));
+        assert!(a.tabs[a.active].dirty());
+    });
+    draw(cx, "close-adjacent");
+
+    // Group focus still follows history when tab close uses adjacency.
+    // Closing the middle pane should return to the previously focused left pane.
+    command(cx, "workbench.action.editorLayoutThreeColumns");
+    command(cx, "workbench.action.moveEditorToLastGroup");
+    command(cx, "group.second");
+    command(cx, "new");
+    command(cx, "group.first");
+    command(cx, "group.second");
+    close_clean(cx, "Untitled-4");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 2);
+    let focus = run_test(view, cx, "test.layoutFocus", json!([])).await;
+    assert_eq!(focus["focused"], 1);
+    assert_eq!(focus["groups"], json!([["notes.txt"], ["Untitled-2"]]));
+    assert!(focus["editor"].as_str().unwrap().ends_with("notes.txt"));
+
+    // Keeping an empty pane after a tab close must not block an explicit
+    // window.tabGroups.close(group) on a populated group.
+    view.update(cx, |a, cx| {
+        a.write_preference(true, "workbench.editor.closeEmptyGroups", json!(false), cx)
+            .unwrap();
+    });
+    command(cx, "group.third");
+    command(cx, "new");
+    close_clean(cx, "Untitled-5");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.active == NO_EDITOR);
+    view.read_with(cx, |a, _| assert_eq!(a.groups.focused(), 2));
+    command(cx, "new");
+    view.read_with(cx, |a, _| {
+        assert_eq!(a.groups.indices(2), &[a.active]);
+        assert!(!a.tabs[a.active].dirty());
+    });
+    // A stale group membership or dirty sibling must veto the entire batch.
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            let id = a.tabs[a.active].tab_id();
+            assert!(!a.close_group_tabs(&[id], &[0], true, w, cx));
+        })
+        .unwrap();
+    let refused = run_test(view, cx, "test.layoutCloseGroup", json!([3, 2])).await;
+    assert_eq!(refused["closed"], false);
+    assert_eq!(
+        refused["groups"],
+        json!([["notes.txt"], ["Untitled-2"], ["Untitled-6"]])
+    );
+    let closed = run_test(view, cx, "test.layoutCloseGroup", json!([3])).await;
+    assert_eq!(closed["closed"], true, "{closed}");
+    assert_eq!(closed["focused"], focus["focused"]);
+    assert_eq!(closed["groups"], focus["groups"]);
+    assert_eq!(closed["editor"], focus["editor"]);
+    draw(cx, "close-group");
+    command(cx, "group.second");
+    view.read_with(cx, |a, _| {
+        assert!(a.tabs[a.active].editor() == Some(&draft));
+        assert_eq!(a.tabs[a.active].doc().unwrap().text.as_ref(), "q");
+    });
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |a: &Workbench, _: &App| !a.tabs[a.active].dirty());
+    println!(
+        "Verified recent and adjacent tab selection, group focus, explicit group close and draft undo."
     );
 }
