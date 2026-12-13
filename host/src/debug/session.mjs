@@ -24,7 +24,7 @@ function sourcePath(path) {
 export class Session {
   #seq = 0;
   #pending = new Map();
-  #childLaunches = 0;
+  #reverseLaunches = 0;
   #epoch = 0;
   #stopping = false;
   #stopped;
@@ -89,8 +89,9 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, visualizers, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, visualizers, terminals, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, configure, syncSource, breakpointEvent, revealSource, createLoadedSources, createExceptions, ended }) {
     this.api = api;
+    this.terminals = terminals;
     this.visualizers = visualizers;
     this.handle = handle;
     this.scope = scope;
@@ -205,10 +206,10 @@ export class Session {
         else resolve(value);
       };
       // A parent adapter can defer its launch response until the user has
-      // reviewed a child and its tasks. Leave disconnect and normal controls
+      // reviewed a child, terminal or task. Leave disconnect and normal controls
       // bounded so Stop remains responsive during that review.
       const deadline = () => {
-        if (this.#childLaunches && ['launch', 'attach', 'configurationDone'].includes(command)) {
+        if (this.#reverseLaunches && ['launch', 'attach', 'configurationDone'].includes(command)) {
           timer = setTimeout(deadline, timeout);
         } else finish(new Error('Debug adapter timed out on ' + command));
       };
@@ -229,7 +230,7 @@ export class Session {
     const capabilities = await this.request('initialize', {
       clientID: 'code-gpui', clientName: 'Code GPUI', adapterID: this.dto.type, locale: 'en',
       linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true,
-      supportsRunInTerminalRequest: false, supportsStartDebuggingRequest: true,
+      supportsRunInTerminalRequest: true, supportsArgsCanBeInterpretedByShell: false, supportsStartDebuggingRequest: true,
     });
     this.#capabilities = capabilities ?? {};
     this.exceptions.capabilities(this.#capabilities);
@@ -269,23 +270,31 @@ export class Session {
     }
     if (this.#stopping) return;
     if (message.type === 'request') {
-      // A child uses the same launch picker and task review as a manual
-      // session. Never spawn a terminal command requested by the adapter.
       let failure = 'Unsupported reverse request';
-      if (message.command === 'startDebugging') {
-        this.#childLaunches++;
+      let body;
+      if (message.command === 'runInTerminal' && this.#launchSent) {
+        this.#reverseLaunches++;
+        try {
+          ({ body, message: failure } = await this.terminals.run(this, message.arguments));
+        } catch {
+          failure = 'Could not launch the reviewed debug terminal.';
+        } finally {
+          this.#reverseLaunches--;
+        }
+      } else if (message.command === 'startDebugging') {
+        this.#reverseLaunches++;
         try {
           failure = await this.startChild(message.arguments) ? undefined : 'Failed to start debugging';
         } catch (error) {
           failure = error.message || 'Failed to start debugging';
         } finally {
-          this.#childLaunches--;
+          this.#reverseLaunches--;
         }
       }
       if (this.#stopping) return;
       return this.api.$sendDAMessage(this.handle, {
         type: 'response', seq: ++this.#seq, request_seq: message.seq,
-        command: message.command, success: !failure, message: failure,
+        command: message.command, success: !failure, message: failure, body,
       });
     }
     const body = message.body ?? {};
@@ -928,6 +937,7 @@ export class Session {
     const restore = disconnect && (this.cursor.key != null || this.cursor.restoring)
       ? this.cursor.clear().catch(() => {}) : undefined;
     this.#stopping = true;
+    this.terminals.dispose(this);
     this.#pauseId = undefined;
     this.#exception = undefined;
     this.#invalidateFrame();

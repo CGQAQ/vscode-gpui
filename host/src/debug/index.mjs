@@ -8,12 +8,14 @@ import { childConfiguration, launchPicker } from './configuration.mjs';
 import { chooseDataPoint, validDataPoint } from './data.mjs';
 import { exceptionFilters } from './exceptions.mjs';
 import { cursorLocation } from './cursor.mjs';
+import { debugTerminals } from './terminals.mjs';
 import { Session } from './session.mjs';
 import { debugSources } from './source.mjs';
 import { debugVisualizers } from './visualizers.mjs';
 
 export function createDebug({ ext, init, configuration, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask, menus }) {
   const api = ext.ExtHostDebugService;
+  const terminals = debugTerminals({ send, request, workspace });
   const providers = new Map();
   const breakpoints = new Map();
   const sessions = new Map();
@@ -363,7 +365,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     return reviews.start(event, async (group, launches) => {
       const members = launches.map(launch => {
         const session = new Session({
-          api, visualizers, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
+          api, visualizers, terminals, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
           focused: () => active === session,
           setInlineFrame: frame => {
             if (active === session) docs.inlayHints.setInlineFrame(frame);
@@ -596,7 +598,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   return {
     action, commands,
     hover: (...args) => active?.hover(...args),
-    cancelReviews: reviews.cancel,
+    cancelReviews() { reviews.cancel(); terminals.reset(); },
     shutdown() { reviews.shutdown(); return stop(); },
     service: {
       ...visualizers.service,

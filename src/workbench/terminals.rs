@@ -1,5 +1,5 @@
-//! Only extension sessions have IDs visible to the host. Private shells stay
-//! alive when the host restarts or a workspace switches to Restricted Mode.
+//! Private shells survive a host restart. Extension and debug terminals
+//! stop with the host. Only extension-owned terminals expose data or input.
 use super::*;
 use crate::{
     host::terminals::{Action, TerminalEvent},
@@ -7,6 +7,7 @@ use crate::{
 };
 use base64::prelude::*;
 use gpui::{Div, MouseButton, MouseDownEvent, div, px, relative, rgb};
+mod debug;
 mod layout;
 pub(super) mod profiles;
 pub(super) use layout::Id;
@@ -22,6 +23,7 @@ struct Pane {
 #[derive(Default)]
 pub(super) struct Terminals {
     panes: BTreeMap<Id, Pane>,
+    reviews: BTreeMap<u64, debug::Reservation>,
     layout: Layout,
     width: f32,
 }
@@ -319,7 +321,11 @@ impl Workbench {
             .gap(px(3.))
             .overflow_x_scroll();
         if self.workspace.project.multi()
-            || self.terminals.panes.keys().any(|id| id.host().is_some())
+            || self
+                .terminals
+                .panes
+                .keys()
+                .any(|id| !matches!(id, Id::Shell(_)))
             || self.terminals.panes.len() > 1
         {
             for group in &self.terminals.layout.groups {
@@ -398,6 +404,11 @@ impl Workbench {
         let Some(pane) = self.terminals.panes.remove(&id) else {
             return;
         };
+        if matches!(id, Id::Debug(_)) {
+            // A focused editor or an outstanding draw may retain the Entity.
+            // Stop the process now rather than waiting for the final reference.
+            pane.terminal.update(cx, |term, cx| term.stop_task(cx));
+        }
         let selected = self.terminals.layout.selected == Some(id);
         self.terminals.layout.remove(id);
         if selected && self.bottom_visible && self.bottom == Bottom::Terminal {
@@ -418,11 +429,12 @@ impl Workbench {
     }
 
     pub(super) fn drop_extension_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.terminals.reviews.clear();
         let ids: Vec<_> = self
             .terminals
             .panes
             .keys()
-            .filter(|id| id.host().is_some())
+            .filter(|id| !matches!(id, Id::Shell(_)))
             .copied()
             .collect();
         for id in ids {

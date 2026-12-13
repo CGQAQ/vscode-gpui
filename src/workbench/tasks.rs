@@ -407,6 +407,7 @@ impl Workbench {
             Action::Stop => {
                 match item.phase {
                     Phase::Review(id, _) => {
+                        self.terminals.answer_debug(id, false);
                         item.phase = Phase::Cancelled;
                         self.reply(id, false, Value::Null);
                         self.tasks.next_review();
@@ -512,7 +513,12 @@ impl Workbench {
             return;
         }
         let approved = approved && self.require_trust(cx);
-        if self.tasks.answer(id, approved) {
+        if self.terminals.answer_debug(id, approved) {
+            // Terminal reviews own no task. Drop all review text immediately.
+            self.tasks.input_done(id, true);
+            self.reply(id, approved, json!(approved));
+            cx.notify();
+        } else if self.tasks.answer(id, approved) {
             self.reply(id, approved, json!(approved));
             cx.notify();
         }

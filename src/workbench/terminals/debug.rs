@@ -1,0 +1,396 @@
+//! Private debug terminals share the native PTY and task review UI, but they
+//! have no extension terminal ID or data stream. Approval is single-use.
+use super::*;
+use crate::host::{tasks::Review, terminals::DebugRequest};
+use std::fs;
+
+#[derive(PartialEq, Eq)]
+struct Identity {
+    path: PathBuf,
+    #[cfg(unix)]
+    inode: (u64, u64),
+    #[cfg(unix)]
+    changed: Option<(i64, i64)>,
+    #[cfg(windows)]
+    created: u64,
+    executable: Option<(u64, std::time::SystemTime)>,
+}
+
+fn local(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        path.is_absolute()
+            && matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+    }
+    #[cfg(not(windows))]
+    path.is_absolute()
+}
+
+impl Identity {
+    fn read(path: &Path, executable: bool) -> Option<Self> {
+        if !local(path) {
+            return None;
+        }
+        let path = workspace::canonicalize(path).ok()?;
+        if !local(&path) || path.to_str().is_none() {
+            return None;
+        }
+        let meta = fs::metadata(&path).ok()?;
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        #[cfg(windows)]
+        use std::os::windows::fs::MetadataExt;
+        let executable = if executable {
+            if !meta.is_file() {
+                return None;
+            }
+            #[cfg(unix)]
+            if meta.mode() & 0o111 == 0 {
+                return None;
+            }
+            #[cfg(windows)]
+            if !path.extension()?.eq_ignore_ascii_case("exe")
+                || path.file_name()?.eq_ignore_ascii_case("cmd.exe")
+            {
+                return None;
+            }
+            Some((meta.len(), meta.modified().ok()?))
+        } else if meta.is_dir() {
+            None
+        } else {
+            return None;
+        };
+        Some(Self {
+            path,
+            executable,
+            #[cfg(unix)]
+            inode: (meta.dev(), meta.ino()),
+            #[cfg(unix)]
+            changed: executable.map(|_| (meta.ctime(), meta.ctime_nsec())),
+            #[cfg(windows)]
+            created: meta.creation_time(),
+        })
+    }
+}
+
+fn program(config: &DebugRequest, cwd: &Path) -> Option<(PathBuf, Identity)> {
+    let requested = Path::new(config.args.first()?);
+    fn candidate(path: PathBuf) -> Option<(PathBuf, Identity)> {
+        #[cfg(windows)]
+        let path = if path.extension().is_none() {
+            path.with_extension("exe")
+        } else {
+            path
+        };
+        #[cfg(windows)]
+        if !path.extension()?.eq_ignore_ascii_case("exe") {
+            return None;
+        }
+        path.to_str()?;
+        Some((path.clone(), Identity::read(&path, true)?))
+    }
+    if requested.is_absolute() {
+        return candidate(requested.to_owned());
+    }
+    if requested.parent()?.as_os_str() != "" {
+        return candidate(cwd.join(requested));
+    }
+    let search = match config.env.iter().find(|(key, _)| {
+        if cfg!(windows) {
+            key.eq_ignore_ascii_case("PATH")
+        } else {
+            *key == "PATH"
+        }
+    }) {
+        Some((_, path)) => std::ffi::OsString::from(path.as_ref()?),
+        None => std::env::var_os("PATH")?,
+    };
+    std::env::split_paths(&search).find_map(|dir| candidate(cwd.join(dir).join(requested)))
+}
+
+pub(super) struct Reservation {
+    config: DebugRequest,
+    project: workspace::Project,
+    directory: Identity,
+    program: PathBuf,
+    target: Identity,
+    approved: bool,
+}
+
+impl Reservation {
+    fn prepare(config: DebugRequest, project: &workspace::Project) -> Option<Self> {
+        if config.args.is_empty()
+            || config.args.len() > 512
+            || config.args[0].is_empty()
+            || config.args.iter().any(|a| a.contains('\0'))
+            || config.env.len() > 256
+            || config.env.iter().any(|(name, value)| {
+                name.is_empty()
+                    || name.contains(['\0', '='])
+                    || value.as_ref().is_some_and(|v| v.contains('\0'))
+            })
+        {
+            return None;
+        }
+        // portable-pty supplies SHELL on Unix even when the builder omits
+        // it. Refuse an unrepresentable removal instead of changing its meaning.
+        #[cfg(unix)]
+        if matches!(config.env.get("SHELL"), Some(None)) {
+            return None;
+        }
+        #[cfg(windows)]
+        {
+            let mut keys = std::collections::BTreeSet::new();
+            if config.env.keys().any(|k| !keys.insert(k.to_uppercase())) {
+                return None;
+            }
+        }
+        let directory = Identity::read(&config.cwd, false)?;
+        project.folder(&directory.path)?;
+        let (program, target) = program(&config, &directory.path)?;
+        Some(Self {
+            config,
+            directory,
+            program,
+            target,
+            project: project.clone(),
+            approved: false,
+        })
+    }
+
+    fn review(&self) -> Box<Review> {
+        let mut command = self.config.args.clone();
+        command[0] = self.program.to_string_lossy().into_owned();
+        let mut environment = Vec::new();
+        if self.program != self.target.path {
+            environment.push(format!("Resolved executable  {:?}", self.target.path));
+        }
+        environment.extend(self.config.env.iter().map(|(key, value)| match value {
+            Some(v) => format!("Set  {key:?} = {v:?}"),
+            None => format!("Remove  {key:?}"),
+        }));
+        Box::new(Review {
+            debug_terminal: true,
+            run: None,
+            input_command: false,
+            step: 1,
+            total: 1,
+            more: false,
+            name: "Integrated Terminal".into(),
+            source: format!("{} · {}", self.config.adapter, self.config.session),
+            command,
+            definition: None,
+            cwd: self.directory.path.to_string_lossy().into_owned(),
+            environment,
+        })
+    }
+
+    fn current(&self, project: &workspace::Project) -> bool {
+        self.approved
+            && &self.project == project
+            && Identity::read(&self.config.cwd, false).as_ref() == Some(&self.directory)
+            && program(&self.config, &self.directory.path)
+                .is_some_and(|(path, identity)| path == self.program && identity == self.target)
+    }
+}
+
+impl Terminals {
+    pub(in crate::workbench) fn answer_debug(&mut self, id: u64, approved: bool) -> bool {
+        let Some(review) = self.reviews.get_mut(&id) else {
+            return false;
+        };
+        if approved {
+            review.approved = true;
+        } else {
+            self.reviews.remove(&id);
+        }
+        true
+    }
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn review_debug_terminal(
+        &mut self,
+        id: u64,
+        config: DebugRequest,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.require_trust(cx)
+            || self.terminals.reviews.len() >= 32
+            || self.terminals.reviews.contains_key(&id)
+        {
+            self.reply(id, false, Value::Null);
+            return;
+        }
+        let Some(plan) = Reservation::prepare(config, &self.workspace.project) else {
+            self.reply(id, false, Value::Null);
+            self.message("warn", "Cannot review this debug terminal. Choose a local executable and a working directory inside a trusted workspace folder.", cx);
+            return;
+        };
+        let review = plan.review();
+        self.terminals.reviews.insert(id, plan);
+        self.review_task(id, review, w, cx);
+    }
+
+    pub(in crate::workbench) fn start_debug_terminal(
+        &mut self,
+        request: u64,
+        id: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(plan) = self.terminals.reviews.remove(&id) else {
+            self.reply(request, false, Value::Null);
+            return;
+        };
+        if !self.require_trust(cx) || !plan.current(&self.workspace.project) {
+            self.reply(request, false, Value::Null);
+            self.message(
+                "warn",
+                "The debug terminal no longer matches the review. Start debugging again.",
+                cx,
+            );
+            return;
+        }
+        let Ok(terminal) =
+            Terminal::open_debug(&plan.directory.path, &plan.program, &plan.config, w, cx)
+        else {
+            self.reply(request, false, Value::Null);
+            self.message("warn", "The debug terminal could not start.", cx);
+            return;
+        };
+        let Some(pid) = terminal
+            .read(cx)
+            .pid()
+            .filter(|pid| (1..=i32::MAX as u32).contains(pid))
+        else {
+            terminal.update(cx, |term, cx| term.stop_task(cx));
+            self.reply(request, false, Value::Null);
+            return;
+        };
+        self.configure_terminal(&terminal, cx);
+        let key = Id::Debug(id);
+        let title = plan.config.title;
+        let name = if title.trim().is_empty() {
+            "Debug".into()
+        } else {
+            format!("Debug · {title:?}")
+        };
+        let folder = plan
+            .project
+            .folder(&plan.directory.path)
+            .unwrap()
+            .path
+            .clone();
+        self.terminals.panes.insert(
+            key,
+            Pane {
+                name,
+                folder,
+                terminal,
+                fixes: None,
+            },
+        );
+        self.terminals.layout.open(key, None);
+        self.terminals.layout.selected = Some(key);
+        self.show_bottom(Bottom::Terminal, w, cx);
+        self.reply(request, true, json!(pid));
+    }
+
+    pub(in crate::workbench) fn close_debug_terminal(
+        &mut self,
+        id: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.terminals.reviews.remove(&id).is_some() {
+            self.task_event(host::tasks::TaskEvent::InputDone { id, ok: true }, w, cx);
+        }
+        self.remove_terminal(Id::Debug(id), false, w, cx);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    fn setup() -> (tempfile::TempDir, workspace::Project, DebugRequest) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = workspace::canonicalize(temp.path()).unwrap();
+        let dir = root.join("workspace");
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        let path = dir.join("bin").join("run me");
+        fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let request = serde_json::from_value(json!({
+            "args":["run me", "two words", "", "$HOME", "x\ny"],
+            "cwd":dir, "adapter":"synthetic", "session":"test", "title":"Debug",
+            "env":{"PATH":"bin", "REMOVE":null,"SECRET":"fake-value"}
+        }))
+        .unwrap();
+        (temp, workspace::Project::single(dir), request)
+    }
+
+    #[test]
+    fn only_one_approved_review_can_match_the_checked_file_identities() {
+        let (_temp, project, request) = setup();
+        assert!(!format!("{request:?}").contains("fake-value"));
+        let plan = Reservation::prepare(request, &project).unwrap();
+        assert!(!plan.current(&project));
+        let executable = plan.directory.path.join("bin/run me");
+        let review = plan.review();
+        assert_eq!(review.command[0], executable.to_str().unwrap());
+        assert_eq!(review.command[2], "");
+        assert!(
+            review
+                .environment
+                .iter()
+                .any(|s| s.contains("Remove") && s.contains("REMOVE"))
+        );
+        assert!(review.environment.iter().any(|s| s.contains("fake-value")));
+        let mut panes = Terminals::default();
+        panes.reviews.insert(7, plan);
+        assert!(!panes.answer_debug(6, true));
+        assert!(panes.answer_debug(7, true));
+        let plan = panes.reviews.remove(&7).unwrap();
+        assert!(!panes.answer_debug(7, true));
+        assert!(plan.current(&project));
+        fs::rename(&executable, executable.with_extension("old")).unwrap();
+        fs::copy(executable.with_extension("old"), &executable).unwrap();
+        assert!(!plan.current(&project));
+    }
+
+    #[test]
+    fn cwd_escape_symlink_retarget_and_folder_replacement_invalidate_approval() {
+        let (_temp, project, mut request) = setup();
+        let original = request.cwd.clone();
+        let link = original.join("link");
+        symlink(original.parent().unwrap(), &link).unwrap();
+        request.cwd = link.clone();
+        assert!(Reservation::prepare(request, &project).is_none());
+        let (_temp, project, request) = setup();
+        let mut plan = Reservation::prepare(request, &project).unwrap();
+        plan.approved = true;
+        let folder = plan.directory.path.clone();
+        fs::rename(&folder, folder.with_extension("old")).unwrap();
+        fs::create_dir(&folder).unwrap();
+        symlink(folder.with_extension("old").join("bin"), folder.join("bin")).unwrap();
+        assert!(!plan.current(&project));
+    }
+
+    #[test]
+    fn missing_or_removed_path_and_unsupported_environment_never_fall_back() {
+        for (key, value) in [
+            ("PATH", None),
+            ("PATH", Some("missing".into())),
+            ("SHELL", None),
+        ] {
+            let (_temp, project, mut request) = setup();
+            request.env.insert(key.into(), value);
+            assert!(Reservation::prepare(request, &project).is_none());
+        }
+    }
+}

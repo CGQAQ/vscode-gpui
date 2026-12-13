@@ -2,6 +2,8 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 pub struct Review {
+    #[serde(skip)]
+    pub debug_terminal: bool,
     pub run: Option<String>,
     pub name: String,
     #[serde(default, rename = "inputCommand")]

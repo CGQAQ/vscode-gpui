@@ -289,6 +289,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = search_editor_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DEBUG_TERMINAL_PROBE").is_some() {
+        let launch = debug_terminal_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_CLI_PROBE").is_some() {
         let launch = cli_probe::navigation(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1081,6 +1085,8 @@ mod cli_probe;
 mod coverage_probe;
 #[path = "smoke/custom_navigation.rs"]
 mod custom_navigation_probe;
+#[path = "smoke/debug_terminal.rs"]
+mod debug_terminal_probe;
 #[path = "smoke/edit_sequence.rs"]
 mod edit_sequence_probe;
 #[path = "smoke/excludes.rs"]
@@ -1517,6 +1523,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {
         search_editor_probe::exercise(&view, cx, &root, draw, key, click_count).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DEBUG_TERMINAL_PROBE").is_some() {
+        debug_terminal_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_BROWSER_PROBE").is_some() {

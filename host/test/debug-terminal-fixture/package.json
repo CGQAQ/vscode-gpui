@@ -1,0 +1,9 @@
+{
+  "name": "debug-terminal-fixture",
+  "version": "1.0.0",
+  "publisher": "gpui",
+  "engines": { "vscode": "^1.90.0" },
+  "activationEvents": ["onDebugInitialConfigurations"],
+  "contributes": { "debuggers": [{ "type": "terminalFixture", "label": "Terminal Fixture" }] },
+  "main": "./index.cjs"
+}

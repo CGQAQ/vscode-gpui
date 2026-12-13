@@ -141,6 +141,12 @@ In a trusted workspace, run **Test: Run All Tests with Coverage** using an exten
 
 **Test: Close Test Coverage** removes the overlay. Detailed coverage follows the latest retained, non-continuous run. Editing a covered file, rerunning or removing the provider invalidates old results. Rerun after saving. Filtering coverage to a single test remains open.
 
+## Review a debug terminal
+
+A debugger can ask to run a program in the integrated terminal. In a trusted workspace, review the executable, individual arguments, working directory and environment changes. Approve the launch once or decline. Each request requires its own approval. The working directory must be inside the workspace. The debugger receives the process ID, and extensions cannot read this terminal through terminal data events.
+
+Stop the debugging session to close its debug terminals. Cleanup covers the terminal process group on Unix and the process tree on Windows. Programs that detach themselves can outlive the terminal. External terminal windows, shell-interpreted argument lists and removal of `SHELL` on Unix are unsupported. On Windows use an executable directly.
+
 ## Choose a terminal profile
 
 Run **Terminal: Create New Terminal (With Profile)** or click the arrow beside the terminal’s **+** button. To change the default for future shells and splits, run **Terminal: Select Default Profile**. Existing sessions keep their original settings. Select **System Default** to return to the system shell. Extension profiles have their own picker and cannot be selected as the default.

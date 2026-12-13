@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.303.0
+
+Support reviewed DAP runInTerminal requests in a private integrated terminal. Pass literal arguments and environment changes, return the process ID and cancel pending approvals or running sessions on stop.
+
 ## 0.302.0
 
 Add a local terminal profile picker, persisted user defaults and environment overrides for private shells and splits. Recheck trusted workspace context and changed profiles on restart. Preserve the extension profile picker.

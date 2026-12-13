@@ -1,6 +1,7 @@
 //! A PTY running the user's shell, drawn as styled rows in the GPUI workbench.
 //! Local and extension-owned terminals share the VT renderer. Hiding a
 //! terminal preserves its session. A virtual terminal never spawns a shell.
+mod debug;
 mod extension;
 mod find;
 mod links;
@@ -144,18 +145,40 @@ impl Session {
         mut command: CommandBuilder,
         stream: OutputStream,
     ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
+        Self::terminal_env(&mut command);
+        Self::spawn_pty(root, size, command, stream)
+    }
+
+    fn terminal_env(command: &mut CommandBuilder) {
+        command.env("TERM", "xterm-256color");
+        command.env("COLORTERM", "truecolor");
+        command.env("TERM_PROGRAM", "code-gpui");
+    }
+
+    fn spawn_pty(
+        root: &Path,
+        size: PtySize,
+        mut command: CommandBuilder,
+        stream: OutputStream,
+    ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
         anyhow::ensure!(root.is_dir(), "Terminal working directory is unavailable");
         let pair = native_pty_system().openpty(size)?;
         let reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
         command.cwd(root);
-        command.env("TERM", "xterm-256color");
-        command.env("COLORTERM", "truecolor");
-        command.env("TERM_PROGRAM", "code-gpui");
         let child = pair.slave.spawn_command(command)?;
         let master = pair.master;
         #[cfg(windows)]
-        let master = Master::watch(master, child.as_ref())?;
+        let master = match Master::watch(master, child.as_ref()) {
+            Ok(master) => master,
+            Err(error) => {
+                let mut child = child;
+                stop_task_tree(child.as_ref());
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        };
 
         let (input, keys) = mpsc::channel::<String>();
         let parser = Arc::new(Mutex::new(Parser::new_with_callbacks(
@@ -240,7 +263,14 @@ impl Session {
 
     fn close(&mut self) -> Option<async_channel::Receiver<()>> {
         let mut child = self.child.take()?;
-        let task = self.task;
+        let task = self.task && !(cfg!(unix) && self.is_debug());
+        // A private debug terminal owns the whole PTY session. Its leader
+        // can already be a zombie while a descendant still holds the PTY.
+        // Signal the group while we still own its unreaped leader PID.
+        #[cfg(unix)]
+        if self.is_debug() {
+            debug::terminate_group(child.as_ref());
+        }
         let (done, stopped) = async_channel::bounded(1);
         // Some platforms give the shell a grace period after SIGHUP.
         thread::spawn(move || {
@@ -376,6 +406,10 @@ impl Terminal {
         cx.new(|cx| {
             if let Some(changed) = changed {
                 Self::watch(changed, cx);
+                #[cfg(unix)]
+                if session.is_debug() {
+                    Self::monitor_debug_group(cx);
+                }
             }
             let focus = cx.focus_handle();
             cx.on_blur(&focus, window, |this, _, cx| this.dismiss_suggestions(cx))
@@ -424,6 +458,13 @@ impl Terminal {
                     if this.session.task && this.session.child.is_none() {
                         return false;
                     }
+                    #[cfg(unix)]
+                    if this.session.is_debug()
+                        && let Some(child) = this.session.child.as_ref()
+                        && debug::group_running(child.as_ref())
+                    {
+                        return true;
+                    }
                     let status = this.session.child.as_mut().map(|child| child.try_wait());
                     if this.session.task && matches!(status, Some(Ok(None))) {
                         return true;
@@ -432,7 +473,12 @@ impl Terminal {
                         .and_then(Result::ok)
                         .flatten()
                         .map(|status| status.exit_code());
-                    this.session.close();
+                    if this.session.is_debug() && code.is_some() {
+                        // try_wait already reaped the process. Never signal a reused ID.
+                        this.session.child.take();
+                    } else {
+                        this.session.close();
+                    }
                     cx.emit(TerminalEvent::Exit(code));
                     cx.notify();
                     false

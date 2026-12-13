@@ -8,6 +8,24 @@ pub struct TerminalEvent {
     pub action: Action,
 }
 
+// Debug terminal payloads may contain credentials. Do not log arguments
+// or environment while formatting events or diagnosing a failed launch.
+#[derive(Deserialize)]
+pub struct DebugRequest {
+    pub adapter: String,
+    pub session: String,
+    pub title: String,
+    pub cwd: PathBuf,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, Option<String>>,
+}
+
+impl std::fmt::Debug for DebugRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DebugRequest { .. }")
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Launch {
     pub name: String,

@@ -1505,6 +1505,17 @@ pub enum Event {
         request_id: Option<u64>,
         event: notebook::NotebookEvent,
     },
+    DebugTerminalReview {
+        request_id: u64,
+        config: Box<terminals::DebugRequest>,
+    },
+    StartDebugTerminal {
+        request_id: u64,
+        review_id: u64,
+    },
+    CloseDebugTerminal {
+        review_id: u64,
+    },
     TaskConfirm {
         request_id: u64,
         #[serde(flatten)]
