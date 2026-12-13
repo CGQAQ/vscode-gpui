@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
+import { transferFiles } from './drop-files.mjs';
 
 const treeMime = id => 'application/vnd.code.tree.' + id.toLowerCase();
 const uriList = 'text/uri-list';
@@ -18,16 +19,18 @@ export function treeDragOptions(id, options) {
 
 // GPUI carries only the gesture id and declared types. The upstream extension
 // host keeps the original DataTransferItems until the gesture is consumed.
-export function treeDrags(api, trees, dispatch) {
+export function treeDrags(api, trees, dispatch, folders) {
   let active, request = 0;
   const pending = new Set();
+  const fileDrops = new Map();
 
   function finish(job, cancel) {
     if (!pending.delete(job)) return;
     if (active === job) active = undefined;
     if (cancel) job.cancel.cancel();
     job.cancel.dispose();
-    if (job.source.hasHandleDrag) dispatch(api.$releaseDragOperation(job.uuid));
+    if (job.request != null) fileDrops.delete(job.request);
+    if (job.source?.hasHandleDrag) dispatch(api.$releaseDragOperation(job.uuid));
   }
 
   async function start({ id, version, handle, operation }) {
@@ -95,8 +98,40 @@ export function treeDrags(api, trees, dispatch) {
     } finally { finish(job, false); }
   }
 
+  async function dropFiles({ id, version, handle, paths }) {
+    const target = trees.get(id);
+    if (!target?.dropTypes.length || target.version !== version || target.renderedRevision !== target.revision
+        || (handle != null && !target.items.has(handle))) return;
+    const job = { target, request: ++request, cancel: new CancellationTokenSource() };
+    pending.add(job);
+    try {
+      const transfer = await transferFiles(paths, folders);
+      if (!transfer || !pending.has(job) || trees.get(id) !== target || target.version !== version) return;
+      const items = transfer.data.items.filter(([mime, item]) => target.dropTypes.includes(mime)
+        || (item.fileData && target.dropTypes.includes('files')));
+      if (!items.length) return;
+      job.transfer = transfer;
+      job.files = new Set(items.flatMap(([, item]) => item.fileData ? [item.fileData.id] : []));
+      job.delivering = true;
+      fileDrops.set(job.request, job);
+      await api.$handleDrop(id, job.request, { items }, handle ?? undefined, job.cancel.token);
+    } catch (error) {
+      if (pending.has(job)) throw error;
+    } finally { finish(job, false); }
+  }
+
+  async function resolveDropFileData(id, requestId, item) {
+    const job = fileDrops.get(requestId);
+    if (!job || job.target.id !== id || trees.get(id) !== job.target || !job.files.has(item)) {
+      throw new Error('Unknown or expired tree drop file');
+    }
+    const data = await job.transfer.resolve(item);
+    if (!pending.has(job)) throw new Error('Tree drop cancelled');
+    return data;
+  }
+
   return {
-    start, drop,
+    start, drop, dropFiles, resolveDropFileData,
     end(operation) {
       if (active?.operation === operation) finish(active, true);
     },

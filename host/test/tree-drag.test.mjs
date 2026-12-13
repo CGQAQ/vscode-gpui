@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileUri, project, launch } from './helpers.mjs';
 
@@ -26,7 +27,7 @@ async function fixture(t) {
 test('Tree drags preserve provider and DataTransferItem identity, support row/root and leave click commands intact', async t => {
   const { h, next, act, source } = await fixture(t);
   assert.deepEqual(source.dragTypes, ['application/vnd.code.tree.demo.drag', 'text/plain']);
-  assert.deepEqual(source.dropTypes, source.dragTypes);
+  assert.deepEqual(source.dropTypes, [...source.dragTypes, 'files']);
   let tree = source;
   for (const [index, place] of ['target', 'root'].entries()) {
     const operation = 'drag' + index;
@@ -134,5 +135,75 @@ test('dragging a selected row snapshots all selected elements and resource URIs'
   act(selected, 'drag', 'other', 1);
   act(receive, 'drop', 'other', 1);
   assert.equal(Object.fromEntries((await h.message()).data)['text/uri-list'], fileUri(join(root, 'target.txt')));
+  await h.stop();
+});
+
+function dropFiles(h, tree, paths, row) {
+  h.send({ type: 'treeAction', action: 'dropFiles', id: tree.id, version: tree.version,
+    handle: tree.rows[row]?.handle, paths });
+}
+
+test('OS drops deliver only declared items, preserve file order and support row and root targets', async t => {
+  const { root, h, next, open, source } = await fixture(t);
+  const a = join(root, 'tree file.txt');
+  const b = join(root, 'other.txt');
+  const c = join(root, 'opaque.bin');
+  writeFileSync(a, 'tree file α');
+  writeFileSync(b, 'B');
+  writeFileSync(c, 'C');
+  const reject = await open('demo.Reject');
+  dropFiles(h, reject, [a]);
+  dropFiles(h, { ...source, version: source.version + 1 }, [a]);
+  dropFiles(h, source, ['relative.txt']);
+  dropFiles(h, source, [a, b, a, c], 1);
+  assert.deepEqual(await h.message(), { place: 'target', files: [
+    { name: 'tree file.txt', type: 'text/plain', text: 'tree file α' },
+    { name: 'other.txt', type: 'text/plain', text: 'B' },
+    { name: 'opaque.bin', type: 'application/octet-stream', text: 'C' },
+  ] });
+  const refreshed = await next(source.id, tree => tree.rows[1].label === 'File on target');
+  dropFiles(h, refreshed, [b]);
+  assert.deepEqual(await h.message(), { place: 'root', files: [{ name: 'other.txt', type: 'text/plain', text: 'B' }] });
+  const receive = await open('demo.Receive');
+  dropFiles(h, receive, [c]);
+  assert.deepEqual((await h.message()).data, [['text/uri-list', fileUri(c)]]);
+  await h.stop();
+});
+
+test('tree file contents expire at drop completion and changed files cannot be resolved', async t => {
+  const { root, h, source } = await fixture(t);
+  const delayed = join(root, 'delayed.txt');
+  const slow = join(root, 'slow.txt');
+  writeFileSync(delayed, 'original');
+  writeFileSync(slow, 'original');
+  dropFiles(h, source, [delayed]);
+  assert.equal(await h.message(), 'stored');
+  dropFiles(h, source, [slow]);
+  assert.equal(await h.message(), 'received');
+  h.command('demo.delayed');
+  assert.match(await h.message(), /expired tree drop file/);
+  writeFileSync(slow, 'changed since drag');
+  h.command('demo.release');
+  assert.match((await h.message()).files[0].error, /Transferred file changed/);
+  await h.stop(/Error: (Unknown or expired tree drop file|Transferred file changed)/g);
+});
+
+test('failed tree reveals produce a local extension diagnostic', async t => {
+  const { h } = await fixture(t);
+  h.command('demo.missing');
+  assert.match(await h.message(), /Cannot resolve tree item/);
+  assert.match(await h.stop(), /Cannot resolve a tree node for extension local.tree-drag-fixture/);
+});
+
+test('title, message and badge changes preserve row handles and the current drag generation', async t => {
+  const { h, next, source } = await fixture(t);
+  for (const enabled of [true, false]) {
+    h.send({ type: 'command', id: 'demo.status', args: [enabled] });
+    const expected = enabled ? 'Incoming · Local · 3' : 'Drag';
+    const tree = await next(source.id, item => item.title === expected &&
+      item.message === (enabled ? 'Drop a file' : undefined));
+    assert.equal(tree.version, source.version);
+    assert.deepEqual(tree.rows, source.rows);
+  }
   await h.stop();
 });

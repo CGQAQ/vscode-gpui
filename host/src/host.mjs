@@ -142,7 +142,7 @@ const menus = createMenus({
 });
 const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
-const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate });
+const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders: init.workspace.folders });
 const terminals = createTerminals({
   taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,

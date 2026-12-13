@@ -26,6 +26,14 @@ impl Render for FileDrag {
     }
 }
 
+// Only native, JSON-representable paths may cross the extension host pipe.
+pub(super) fn valid_paths(paths: &[PathBuf]) -> bool {
+    (1..=64).contains(&paths.len())
+        && paths.iter().all(|path| {
+            path.is_absolute() && path.to_str().is_some_and(|name| !name.contains('\0'))
+        })
+}
+
 // GPUI converts platform drags to mouse events after updating its input
 // modality. After typing, hitboxes otherwise stay in keyboard mode and
 // suppress the drop. Re-dispatch the pointer move once after that event.
@@ -58,8 +66,8 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if paths.is_empty() || paths.len() > 64 {
-            self.message("warn", "Drop up to 64 files at a time.", cx);
+        if !valid_paths(paths) {
+            self.message("warn", "Drop up to 64 files with valid local paths.", cx);
             return;
         }
         let Some(ix) = self

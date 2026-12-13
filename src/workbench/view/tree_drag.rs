@@ -14,6 +14,49 @@ impl TreeDrag {
     }
 }
 
+// Match Code - OSS getMediaOrTextMime and its binary fallback. The host
+// checks actual file types on drop. Hover must never stat paths on the UI thread.
+fn file_mime(path: &Path) -> &'static str {
+    const BINARY: &str = "application/octet-stream";
+    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+        return BINARY;
+    };
+    // mime_guess recognizes many more extensions than the transfer provider.
+    const STANDARD: &[&str] = &[
+        "avi", "avif", "bmp", "css", "csv", "flv", "gif", "htm", "html", "ico", "ics", "js",
+        "json", "m1v", "m2a", "m2v", "m3a", "mk3d", "mks", "mkv", "mov", "movie", "mp2", "mp2a",
+        "mp3", "mp4", "mp4a", "mp4v", "mpe", "mpeg", "mpg", "mpg4", "mpga", "oga", "ogg", "ogv",
+        "pdf", "png", "qt", "spx", "svg", "tga", "tif", "tiff", "ttf", "txt", "wasm", "webm",
+        "webp", "wma", "wmv", "woff", "woff2", "xml",
+    ];
+    match ext.to_ascii_lowercase().as_str() {
+        "aac" => "audio/x-aac",
+        "jpe" | "jpeg" | "jpg" => "image/jpg",
+        "map" => "application/json",
+        "mid" | "midi" => "audio/midi",
+        "mjs" => "text/javascript",
+        "opus" => "audio/opus",
+        "otf" => "font/otf",
+        "psd" => "image/vnd.adobe.photoshop",
+        "wav" => "audio/x-wav",
+        ext if STANDARD.contains(&ext) => mime_guess::from_ext(ext).first_raw().unwrap_or(BINARY),
+        _ => BINARY,
+    }
+}
+
+fn accepts_files(types: &[String], paths: &[PathBuf]) -> bool {
+    // Tree controller declarations are lowercased by treeDragOptions.
+    !types.is_empty()
+        && file_drop::valid_paths(paths)
+        && (types
+            .iter()
+            .any(|mime| matches!(mime.as_str(), "files" | "text/uri-list"))
+            || paths.iter().any(|path| {
+                let offered = file_mime(path);
+                types.iter().any(|mime| mime == offered)
+            }))
+}
+
 struct Preview(String);
 
 impl Render for Preview {
@@ -103,18 +146,51 @@ pub(super) fn target<T: InteractiveElement>(
     let id = tree.id.clone();
     let version = tree.version;
     let handle = item.map(|row| row.handle.clone());
+    let file_id = id.clone();
+    let file_handle = handle.clone();
     let colors = theme::palette(cx);
     let background = if item.is_some() {
         colors.selected
     } else {
         colors.hover
     };
+    let element = if item.is_none() {
+        element.on_drag_move(file_drop::external_move)
+    } else {
+        element
+    };
     element
         .can_drop(move |drag, _, _| {
             drag.downcast_ref::<TreeDrag>()
                 .is_some_and(|drag| drag.accepted(owner, &types))
+                || drag
+                    .downcast_ref::<gpui::ExternalPaths>()
+                    .is_some_and(|drag| accepts_files(&types, drag.paths()))
         })
         .drag_over::<TreeDrag>(move |s, _, _, _| s.bg(rgb(background)))
+        .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| s.bg(rgb(background)))
+        .on_drop(cx.listener(move |app, drag: &gpui::ExternalPaths, _, cx| {
+            let Sidebar::Tree(ix) = app.sidebar else {
+                return;
+            };
+            if !app.sidebar_visible
+                || app
+                    .trees
+                    .get(ix)
+                    .is_none_or(|(tree, _)| tree.id != file_id || tree.version != version)
+                || !app.require_trust(cx)
+            {
+                return;
+            }
+            let mut event = json!({
+                "type":"treeAction", "action":"dropFiles", "id":file_id,
+                "version":version, "paths":drag.paths(),
+            });
+            if let Some(handle) = &file_handle {
+                event["handle"] = json!(handle);
+            }
+            app.send(event);
+        }))
         .on_drop(cx.listener(move |app, drag: &TreeDrag, _, _| {
             app.send(json!({
                 "type":"treeAction", "action":"drop", "operation":drag.operation.get().to_string(),
@@ -129,7 +205,19 @@ pub(super) fn rail(icon: Stateful<Div>, side: Sidebar, cx: &Context<Workbench>) 
     let Sidebar::Tree(ix) = side else {
         return icon;
     };
-    icon.on_drag_move::<TreeDrag>(cx.listener(
+    icon.on_drag_move::<gpui::ExternalPaths>(cx.listener(
+        move |app, event: &gpui::DragMoveEvent<gpui::ExternalPaths>, window, cx| {
+            if (app.sidebar != side || !app.sidebar_visible)
+                && event.bounds.contains(&event.event.position)
+                && let Some((tree, _)) = app.trees.get(ix)
+                && accepts_files(&tree.drop_types, event.drag(cx).paths())
+            {
+                file_drop::external_move(event, window, cx);
+                app.show_side(side, window, cx);
+            }
+        },
+    ))
+    .on_drag_move::<TreeDrag>(cx.listener(
         move |app, event: &gpui::DragMoveEvent<TreeDrag>, window, cx| {
             if app.sidebar != side
                 && event.bounds.contains(&event.event.position)
@@ -145,6 +233,45 @@ pub(super) fn rail(icon: Stateful<Div>, side: Sidebar, cx: &Context<Workbench>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_targets_use_the_extension_host_transfer_types() {
+        let dir = std::env::temp_dir();
+        let paths = [dir.join("δ.TXT"), dir.join("graph.PNG")];
+        for mime in ["files", "text/uri-list", "text/plain", "image/png"] {
+            assert!(accepts_files(&[mime.into()], &paths), "{mime}");
+        }
+        assert!(!accepts_files(&[], &paths));
+        for mime in [
+            "application/vnd.code.tree.test",
+            "image/gif",
+            "application/octet-stream",
+        ] {
+            assert!(!accepts_files(&[mime.into()], &paths), "{mime}");
+        }
+        assert_eq!(file_mime(Path::new("script.MJS")), "text/javascript");
+        assert_eq!(file_mime(Path::new("photo.jpeg")), "image/jpg");
+        assert_eq!(file_mime(Path::new("source.map")), "application/json");
+        assert_eq!(file_mime(Path::new("main.rs")), "application/octet-stream");
+        assert_eq!(file_mime(Path::new("LICENSE")), "application/octet-stream");
+    }
+
+    #[test]
+    fn invalid_external_paths_reject_the_entire_gesture() {
+        let types = ["files".into()];
+        let path = std::env::temp_dir().join("file.txt");
+        assert!(!accepts_files(&types, &[]));
+        assert!(accepts_files(&types, &vec![path.clone(); 64]));
+        assert!(!accepts_files(&types, &vec![path.clone(); 65]));
+        assert!(!accepts_files(&types, &[path.clone(), "relative".into()]));
+        assert!(!accepts_files(&types, &[path.join("a\0b")]));
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let invalid = std::ffi::OsString::from_vec(vec![0xff]);
+            assert!(!accepts_files(&types, &[path.join(invalid)]));
+        }
+    }
 
     #[test]
     fn only_compatible_tree_targets_in_the_source_window_accept_drags() {

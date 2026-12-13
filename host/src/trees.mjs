@@ -6,10 +6,10 @@ import { CancellationToken } from 'vs/base/common/cancellation.js';
 
 // Items and converted command arguments live in the extension host. GPUI
 // receives only the current visible rows and returns opaque item handles.
-export function createTrees({ ext, views, send, execute, dispatch, menus, activate }) {
+export function createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders }) {
   const api = ext.ExtHostTreeViews;
   const trees = new Map();
-  const drags = treeDrags(api, trees, dispatch);
+  const drags = treeDrags(api, trees, dispatch, folders);
   let visible, generation = 0;
 
   function get(id) {
@@ -101,6 +101,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     if (action === 'menu') return runMenu(event);
     if (action === 'drag') return drags.start(event);
     if (action === 'drop') return drags.drop(event);
+    if (action === 'dropFiles') return drags.dropFiles(event);
     if (action === 'dragEnd') return drags.end(event.operation);
     const tree = get(id);
     if (action === 'refresh') return rebuild(tree);
@@ -155,7 +156,8 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
       $reveal: show,
       $setMessage(id, message) {
         const tree = get(id);
-        tree.message = typeof message === 'string' ? message : message?.value;
+        // An empty string clears the banner, including its layout space.
+        tree.message = (typeof message === 'string' ? message : message?.value) || undefined;
         publish(tree);
       },
       $setTitle(id, title, description) {
@@ -168,7 +170,9 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
         tree.badge = badge?.value;
         publish(tree);
       },
-      $logResolveTreeNodeFailure() {},
+      $resolveDropFileData: drags.resolveDropFileData,
+      // Keep a local diagnostic without submitting product telemetry.
+      $logResolveTreeNodeFailure(id) { log('Cannot resolve a tree node for extension ' + id); },
     },
   };
 }

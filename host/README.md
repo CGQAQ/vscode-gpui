@@ -133,7 +133,7 @@ The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.1
 | [Tasks](../docs/tasks.md) | Interactive process, shell and custom terminals in the desktop workbench, rerun and restart with fresh review, task commands and identifier filters, JSONC tasks from all folders and saved workspaces, parallel and sequential dependencies, compound tasks, `promptString`, `pickString`, reviewed command inputs and command variables, background readiness, single-line and multiline problem matchers, extension providers, shell, process and custom executions, lifecycle events and cancellation |
 | Testing | Test controllers, lazy discovery, profile selection by kind, run, debug, coverage counts, cancellation, output and failure messages. Continuous profiles, per-test cancellation, 32 in-session results, reruns and test observer events. Detailed historical coverage requires a non-continuous run. |
 | Terminals | Per-pane scrollback search, seven `workbench.action.terminal` Find commands for the active extension terminal, Split groups with `location.parentTerminal`, independent pane input, focus and dimensions, Bash and Zsh shell integration with [extension quick fixes](../docs/terminal-fixes.md), working directory picker, scoped environment updates, contributed profile picker, link providers in extension-owned terminals, processes and pseudoterminals, session-scoped environment variable collections for new processes, input, output, resize and lifecycle events |
-| Trees | Provider activation, native sidebar rows, lazy expansion, single and multiple selection, command arguments, checkboxes, refresh, reveal, title and item menus, drag and drop between compatible extension trees and disposal |
+| Trees | Provider activation, native sidebar rows, lazy expansion, single and multiple selection, command arguments, checkboxes, refresh, reveal, title and item menus, tree-to-tree drag and drop, OS files and disposal |
 | [Data channels](src/data-channels.mjs) | Proposed `linkPresentation` rules, lazy providers, shared watchers and cache. The `dataChannels` proposal supports opt-in change metadata for visible text documents. |
 | [Language models](src/language-models.mjs) | Provider activation, selection, token counts, streaming text, tool calls, binary parts, typed errors, cancellation and model changes |
 | [Language model tools](src/language-model-tools.mjs) | Tool discovery, activation, argument validation, one-time confirmations, token counting, progress and cancellation |
@@ -210,6 +210,10 @@ The host implements `vscode.prepareCallHierarchy`, `vscode.provideIncomingCalls`
 ### Saving text files
 
 A `prepareSave` request carries the path, version, session and reason. Code actions and formatting can edit the file before `onWillSaveTextDocument` listeners run. Each edit needs a native acknowledgement and carries the session. The final `preparedSave` reply must match the current version. Typing, closure or timeout cancels the request. Participant edits are restricted to that document. The native app checks disk contents again before writing.
+
+### Tree view file drops
+
+Extensions can declare `files`, specific file MIME types or `text/uri-list` for drops onto a row or the background of a tree view. Resolve `DataTransferFile.data()` inside `handleDrop`. The host accepts up to 64 absolute paths per drop and reads up to 16 MiB total from regular files. Changed files, late requests and requests for another tree fail. Tree node resolution failures are recorded locally.
 
 ### Document drops
 

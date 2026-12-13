@@ -6798,9 +6798,45 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[1].label == "Dropped on target");
         drag(cx, 108., 81., 108., 265.);
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[1].label == "Dropped on root");
+        // File-manager drops use another GPUI drag type. The extension
+        // changes its label only after reading the transferred file bytes.
+        let source = root.join("tree file.txt");
+        fs::write(&source, "tree file α").unwrap();
+        for (y, expected) in [(103., "File on target"), (265., "File on root")] {
+            use gpui::{ExternalPaths, FileDropEvent, PlatformInput, point};
+            let position = point(px(108.), px(y));
+            handle
+                .update(cx, |_, w, cx| {
+                    w.draw(cx).clear(cx);
+                    w.dispatch_event(
+                        PlatformInput::FileDrop(FileDropEvent::Entered {
+                            position,
+                            paths: ExternalPaths([source.clone()].into_iter().collect()),
+                        }),
+                        cx,
+                    );
+                })
+                .unwrap();
+            handle
+                .update(cx, |_, w, cx| {
+                    w.draw(cx).clear(cx);
+                    w.dispatch_event(
+                        PlatformInput::FileDrop(FileDropEvent::Pending { position }),
+                        cx,
+                    );
+                    w.dispatch_event(
+                        PlatformInput::FileDrop(FileDropEvent::Submit { position }),
+                        cx,
+                    );
+                })
+                .unwrap();
+            wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[1].label == expected);
+        }
         click(cx, 108., 81.);
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[0].label == "Opened once");
-        println!("Verified extension tree row and root drops and ordinary click commands.");
+        println!(
+            "Verified tree row and root drops for provider items and OS files, plus click commands."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {

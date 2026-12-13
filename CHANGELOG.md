@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.245.0
+
+Accept OS file drops on extension tree rows and backgrounds. Match declared MIME types, resolve files lazily for the receiving tree only, and expire unread data when the drop finishes.
+
 ## 0.244.0
 
 Register extension loggers by full resource URI, flush queued output in order and preserve hidden log history. Remove hidden channels from the output picker and guard stale selection and log-level actions.
