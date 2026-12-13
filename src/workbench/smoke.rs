@@ -555,6 +555,10 @@ pub(crate) fn run(cx: &mut App) {
         fs::write(&file, "ab 😀\r\ncd").unwrap();
         fs::write(root.join("sample.demo-comments"), "    hello").unwrap();
     }
+    if std::env::var_os("CODE_GPUI_LOCALIZATION_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/localization-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_REVIEW_COMMENTS_PROBE").is_some() {
         launch.extensions = vec![
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/review-comments-fixture"),
@@ -1065,6 +1069,33 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_LOCALIZATION_PROBE").is_some() {
+        wait_until!(view, cx, |a: &Workbench, cx: &App| a
+            .palette_entries(cx)
+            .any(|(cmd, _)| cmd.id == "gpui.localization.inspect"
+                && cmd.title == "Exemple: Inspecter"));
+        key(cx, "cmd-shift-p");
+        for ch in ["e", "x", "e", "m", "p", "l", "e"] {
+            key(cx, ch);
+        }
+        wait_until!(view, cx, |a: &Workbench, _: &App| a
+            .choices
+            .first()
+            .is_some_and(|item| item
+                .detail
+                .starts_with("gpui.localization.inspect")));
+        draw(cx, "localized-command");
+        key(cx, "enter");
+        wait_until!(view, cx, |a: &Workbench, _: &App| a.output.iter().any(
+            |s| s.contains("Bienvenue, Ada !")
+                && s.contains("Enregistrer")
+                && s.contains("Ouvrir café.txt")
+        ));
+        println!(
+            "Verified localized command discovery, activation and translated runtime messages."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_MULTI_HIGHLIGHT_PROBE").is_some() {
         multi_highlight_probe::run(&view, cx, &root, draw, key).await;
         return;

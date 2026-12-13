@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 343/564 | 341/473 | 21 |
+| MainContext | 345/564 | 343/473 | 21 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -36,7 +36,6 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadGitExtension | 0/1 | $onDidChangeRepository |  |
 | MainThreadLabelService | 0/2 | $registerResourceLabelFormatter, $unregisterResourceLabelFormatter |  |
 | MainThreadLanguages | 4/5 | $computeFullSyntaxHighlighting | $tokensAtPosition (empty) |
-| MainThreadLocalization | 0/2 | $fetchBuiltInBundleUri, $fetchBundleContents |  |
 | MainThreadLogger | 6/6 |  | $flush (empty), $registerLogger (empty), $setVisibility (empty) |
 | MainThreadManagedSockets | 0/5 | $onDidManagedSocketClose, $onDidManagedSocketEnd, $onDidManagedSocketHaveData, $registerSocketFactory, $unregisterSocketFactory |  |
 | MainThreadMcp | 0/9 | $checkMcpServerAllowed, $deleteMcpCollection, $getTokenForProviderId, $getTokenFromServerMetadata, $logMcpAuthSetup, $onDidChangeState, $onDidPublishLog, $onDidReceiveMessage, $upsertMcpCollection |  |

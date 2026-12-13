@@ -9,6 +9,7 @@ import { ThemeIcon } from 'vs/base/common/themables.js';
 import { USUAL_WORD_SEPARATORS } from 'vs/editor/common/core/wordHelper.js';
 import { ExtensionIdentifier, UNDEFINED_PUBLISHER } from 'vs/platform/extensions/common/extensions.js';
 import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.js';
+import { bundleDirectory, hostLanguage, packageMessages } from './localization.mjs';
 import { registerModes } from './modes.mjs';
 import { createSettings } from './settings.mjs';
 import { workspaceLayout } from './workspace.mjs';
@@ -88,7 +89,7 @@ export function codicon(value) {
 
 // Only explicit roots enter this registry. Neither workspace files nor the
 // user's VS Code installation can silently opt additional extensions in.
-function loadExtension(root) {
+async function loadExtension(root, language) {
   root = realpathSync(root);
   const manifest = read(join(root, 'package.json'));
   manifest.publisher ??= UNDEFINED_PUBLISHER;
@@ -100,12 +101,11 @@ function loadExtension(root) {
   if (!engines?.vscode || !isEngineValid(engines.vscode, CODE_OSS_VERSION)) {
     throw new Error(`${id} requires VS Code ${engines?.vscode} (host ${CODE_OSS_VERSION})`);
   }
-  const nlsPath = join(root, 'package.nls.json');
-  const nls = existsSync(nlsPath) ? read(nlsPath) : {};
+  const nls = await packageMessages(root, language);
   const label = value => {
     const text = typeof value === 'string' ? value : value?.value;
     const key = text?.match(/^%(.+)%$/)?.[1];
-    return key ? nls[key]?.message ?? nls[key] ?? text : text;
+    return key ? nls[key] ?? text : text;
   };
   const viewActions = new Map();
   const commands = many(contributes.commands).map(({ command, title, shortTitle, category, icon }) => {
@@ -171,6 +171,7 @@ function loadExtension(root) {
   }
   const description = {
     ...manifest,
+    l10n: bundleDirectory(manifest.l10n),
     identifier: new ExtensionIdentifier(id),
     extensionLocation: URI.file(root),
     isBuiltin: false, isUserBuiltin: false, isUnderDevelopment: false, targetPlatform: 'undefined',
@@ -178,7 +179,8 @@ function loadExtension(root) {
   return { description, views, viewActions, customEditors, events: [...events], info: { id, name: label(manifest.displayName) || name, version, commands } };
 }
 
-export function setup(workspace, roots, report) {
+export async function setup(workspace, roots, report) {
+  const appLanguage = hostLanguage();
   const builtins = [];
   if (process.env.CODE_GPUI_BUILTIN_TYPESCRIPT === '1') builtins.push(resolve(import.meta.dirname, '../builtin/typescript'));
   if (process.env.CODE_GPUI_BUILTIN_JSON === '1') builtins.push(resolve(import.meta.dirname, '../builtin/json'));
@@ -191,7 +193,7 @@ export function setup(workspace, roots, report) {
   const activationEvents = Object.create(null);
   for (const [index, root] of roots.entries()) {
     try {
-      const item = loadExtension(root);
+      const item = await loadExtension(root, appLanguage);
       item.rootIndex = index - builtins.length;
       item.description.isBuiltin = index < builtins.length;
       const key = item.info.id.toLowerCase();
@@ -358,7 +360,7 @@ export function setup(workspace, roots, report) {
     init: {
       version: CODE_OSS_VERSION, quality: 'stable', parentPid: process.ppid,
       environment: {
-        appName: 'Code GPUI', appHost: 'desktop', appLanguage: 'en', appUriScheme: 'code-gpui',
+        appName: 'Code GPUI', appHost: 'desktop', appLanguage, appUriScheme: 'code-gpui',
         appRoot: URI.file(import.meta.dirname), isExtensionDevelopmentDebug: false,
         isExtensionTelemetryLoggingOnly: true,
         globalStorageHome: URI.file(join(dataDir, 'globalStorage')),

@@ -52,6 +52,10 @@ Installed extensions live in the Code GPUI profile and load automatically when t
 
 Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save binary editors or wait for their backups, and stop tasks or debugging before changing extensions. With no user extensions, a task or a saved JavaScript or TypeScript file starts the host on demand.
 
+### Extension language
+
+Extensions can display translated commands, views and messages. Code GPUI uses `CODE_GPUI_LOCALE` when set, then `LANG`, then the system locale. For example, use `CODE_GPUI_LOCALE=fr_CA cargo run --locked -- .` to try Canadian French. If a regional translation is missing, the host looks for the base language. An extension with no matching bundle uses its original strings. The native workbench menus remain in English.
+
 ### Workspace recommendations
 
 In a trusted workspace, clear the Extensions search to see **Recommended**. Code GPUI reads `recommendations` and `unwantedRecommendations` from each folder’s `.vscode/extensions.json` and the `extensions` section of a saved `.code-workspace` file. An exclusion from any folder applies to the whole workspace. Installed packages and session extensions are hidden from this list.
@@ -653,6 +657,9 @@ cargo run --locked --example webview_smoke
 
 # Full macOS workbench suite
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
+
+# French command in the palette and translated extension messages
+CODE_GPUI_DATA_DIR="$PWD/target/smoke/locale-data" CODE_GPUI_LOCALE=fr_CA CODE_GPUI_LOCALIZATION_PROBE=1 cargo run --locked --features smoke -- --smoke-test
 
 # Multi-file highlights in split editors and cancellation on layout changes
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/highlight-data" CODE_GPUI_MULTI_HIGHLIGHT_PROBE=1 cargo run --locked --features smoke -- --smoke-test

@@ -1,0 +1,14 @@
+{
+  "publisher": "gpui",
+  "name": "localization",
+  "displayName": "%name%",
+  "main": "./extension.cjs",
+  "l10n": "./i18n",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "contributes": {
+    "commands": [
+      { "command": "gpui.localization.inspect", "category": "%category%", "title": "%inspect%" }
+    ]
+  }
+}

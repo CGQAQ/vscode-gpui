@@ -29,6 +29,7 @@ import { createDataChannels } from './data-channels.mjs';
 import { createDiff } from './diff.mjs';
 import { createDocumentDiff } from './structural-diff.mjs';
 import { setup } from './extensions.mjs';
+import { createLocalization } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { createDocuments, filePath } from './documents.mjs';
@@ -91,7 +92,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtinCommands, views, viewActions, icons, customEditors, init, configuration, languages, storage, settings } = setup(workspace, roots, report);
+const { info, inactive, builtinCommands, views, viewActions, icons, customEditors, init, configuration, languages, storage, settings } = await setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -442,6 +443,7 @@ const services = {
   ...createAccounts({ ext, activate, request }),
   MainThreadTreeViews: trees.service,
   MainThreadConfiguration: settings.service,
+  MainThreadLocalization: createLocalization(init.extensions.allExtensions, init.environment.appLanguage),
   MainThreadFileSystemEventService: createWatchers({ folders: init.workspace.folders, ext, log }),
   MainThreadCustomEditors: custom.service,
   ...notebooks.services,

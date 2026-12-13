@@ -321,6 +321,12 @@ The [menu adapter](src/review-menus.mjs) passes a thread to `comments/commentThr
 
 Comment bodies and submissions are limited to 65,536 UTF-16 code units. Longer bodies are shortened for display and cannot be edited through the form. The [extension tests](test/review-comments.test.mjs) cover the API and command arguments. The [native probe](../README.md#verification) uses `CODE_GPUI_REVIEW_COMMENTS_PROBE=1` to exercise gutter clicks, keyboard submissions, editing, reactions, resolution and disposal.
 
+### Extension translations
+
+The host supplies `vscode.env.language` at startup and loads declared `vscode.l10n` bundles before extension code runs. The [localization service](src/localization.mjs) resolves `bundle.l10n.<locale>.json` beneath the extension’s `l10n` directory. If the regional file is missing, the base language can supply the messages. Code OSS retains the requested regional URI in `vscode.l10n.uri`. Manifest labels use `package.nls.json` with an optional locale-specific overlay.
+
+An enabled extension can contribute a local language pack for a built-in extension. Only its runtime `contents.bundle` translations apply. The workbench reads regular files within the contributing extension’s directory and rejects symbolic links. Individual files are limited to 2 MiB and runtime bundles share a 32 MiB input budget per host.
+
 ### Extension messages
 
 `window.showInformationMessage`, `showWarningMessage` and `showErrorMessage` with `modal: true` use GPUI window prompts and share a queue with extension file dialogs and clipboard consent. The prompt shows the message, optional `detail` and action labels. The last item marked `isCloseAffordance` handles dismissal. Without one, Cancel or the default OK returns `undefined`. Selecting an action returns the original string or `MessageItem`, including when labels repeat. Nonmodal messages still use notifications or a Quick Pick for choices.

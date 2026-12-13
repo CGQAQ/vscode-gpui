@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.235.0
+
+Load extension translations through both MainThreadLocalization methods. Apply language-specific command and view labels, support local language packs for built-in extension messages, and fall back to source strings if no valid bundle is available.
+
 ## 0.234.0
 
 Complete the MainThreadLanguageFeatures method table. Request multi-document highlights for visible split editors, clear stale peer decorations when files or layouts change, and keep occurrence navigation local to the active file. Make the Timeline test wait for the first refreshed page after pagination ends.
