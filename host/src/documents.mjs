@@ -233,7 +233,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   return { text, tabstops, crlf };
 }
 
-export function createDocuments({ comments, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt }) {
+export function createDocuments({ comments, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink }) {
   const { folders } = workspace;
   const docs = new Map();
   const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
@@ -273,7 +273,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   const folding = createFolding(context);
   const codeLenses = createCodeLenses({ ...context, configuration, execute });
   const inlayHints = createInlayHints({ ...context, configuration });
-  const documentLinks = createDocumentLinks({ ...context, execute, virtual });
+  const documentLinks = createDocumentLinks({ ...context, execute, virtual, openLink });
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);
   const inline = createInlineCompletions({ ...context, snippetContext, configuration, request, execute });

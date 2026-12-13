@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.252.0
+
+Add extension-provided Share actions and HTTP(S) link handlers. Match the editor selection to providers, cancel stale choices and preserve explicit clipboard and browser prompts.
+
 ## 0.251.0
 
 Show extension validation messages below the source control draft. Revalidate edits and cursor moves using UTF-16 offsets, and discard delayed results after newer input or provider disposal.

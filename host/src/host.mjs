@@ -12,6 +12,8 @@ import { existsSync, promises as fs } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createShare, shareCommand } from './share.mjs';
+import { createUriOpeners } from './uri-openers.mjs';
 import { createSearch } from './search/index.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
@@ -114,6 +116,7 @@ const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEd
   cellDocument: uri => notebooks.cellDocument(uri), extensions: init.extensions.allExtensions,
   closeTab: id => tabs.service.$closeTab([id], false),
   saveAsPrompt: target => ui.saveAsPrompt(target),
+  openLink: (uri, beside, token) => openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, workspace, execute, dispatch, extensions: init.extensions.allExtensions });
 const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report, ui });
@@ -132,6 +135,9 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions,
 });
 
+if (init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('shareProvider'))) {
+  builtinCommands.push({ id: shareCommand, title: 'Share...' });
+}
 const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
 const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel: ui.panels.activeEditor,
@@ -140,6 +146,8 @@ const menus = createMenus({
   timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh,
   commentsChanged: () => reviews.refresh(),
 });
+const share = createShare({ ext, menus, request, send, ui, docs, notebooks, diff, custom, workspace: init.workspace, configuration });
+const openers = createUriOpeners({ ext, activate, request, configuration, ui, docs, execute, log });
 const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders: init.workspace.folders });
@@ -317,6 +325,7 @@ async function execute(id, args = [], current) {
   if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id), args });
   if (acceptSuggestion.has(id)) return send({ type: 'acceptSuggestion', alternative: acceptSuggestion.get(id) });
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
+  if (id === shareCommand) return share.share(false);
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
   if (id === 'editor.action.pasteAs' || id === 'editor.action.pasteAsText') {
     const plain = id === 'editor.action.pasteAsText';
@@ -423,7 +432,10 @@ async function execute(id, args = [], current) {
   if (id === 'editor.action.formatDocument') return docs.format();
   if (id === 'editor.action.formatSelection') return docs.format(undefined, true);
   if (id === 'vscode.open' || id === '_workbench.open') {
-    if (args[0]?.scheme === 'https') return ui.openExternal(args[0]);
+    if (['https', 'http'].includes(args[0]?.scheme)) {
+      const column = Array.isArray(args[1]) ? args[1][0] : args[1]?.position;
+      return openers.open(args[0], undefined, { allowContributedOpeners: true, openToSide: column === -2 });
+    }
     if (args[0]?.scheme && args[0].scheme !== 'file') return docs.virtual.show(args[0], args[1], args[2]);
     return custom.open({ path: filePath(args[0]), options: args[1] });
   }
@@ -444,6 +456,9 @@ async function execute(id, args = [], current) {
 const search = createSearch({ workspace: init.workspace, configuration, docs, ext });
 const services = {
   ...docs.services, ...ui.services,
+  MainThreadShare: share.service,
+  MainThreadUriOpeners: openers.service,
+  MainThreadWindow: { ...ui.services.MainThreadWindow, $openUri: openers.open },
   MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
   MainThreadEditorTabs: tabs.service,
   MainThreadDocumentDiff: createDocumentDiff(docs, notebooks),
@@ -612,6 +627,7 @@ const events = {
   customNavigation(event) { dispatch(custom.navigation(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
   command({ id, args, resource, resourceUri }) {
+    if (id === shareCommand) return dispatch(share.share(true));
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
   },
   explorerMenu: menus.explorer,
@@ -679,6 +695,7 @@ for await (const line of input) {
     await events[event.type](event);
     if (['document', 'tabs', 'close', 'blur', 'save', 'panelFocus'].includes(event.type)) custom.invalidate();
     if (['document', 'tabs', 'close', 'blur', 'save'].includes(event.type)) scm.quick.info.schedule();
+    share.observe();
     reviews.observe();
     menus.changed();
   } catch (error) { report(error); }
@@ -687,6 +704,8 @@ for await (const line of input) {
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
 custom.shutdown();
+share.shutdown();
+openers.shutdown();
 reviews.shutdown();
 dataChannels.shutdown();
 docs.cancelQueries();

@@ -48,14 +48,14 @@ export function createNativeUI({ ext, request, send }) {
   // Serialize modal prompts, including consent for every clipboard operation.
   // MainThreadClipboard does not carry the calling extension's identity.
   let pending = Promise.resolve();
-  function prompt(event) {
-    const result = pending.then(() => request(event));
+  function prompt(event, token) {
+    const result = pending.then(() => request(event, token));
     // Retain only settlement, never keep the last clipboard value in this queue.
     pending = result.then(() => {}, () => {});
     return result;
   }
 
-  async function modalMessage(level, text, detail, commands = []) {
+  async function modalMessage(level, text, detail, commands = [], token) {
     // Only handles cross the pipe. The upstream ExtHostMessageService maps
     // the answer back to the original string or MessageItem, even for duplicates.
     const buttons = commands.filter(item => typeof item.title === 'string').map(item => {
@@ -66,7 +66,7 @@ export function createNativeUI({ ext, request, send }) {
       };
     });
     const reply = await prompt({ type: 'modalMessage', level, text,
-      detail: typeof detail === 'string' ? detail : undefined, buttons });
+      detail: typeof detail === 'string' ? detail : undefined, buttons }, token);
     if (!reply.ok) return buttons.findLast(button => button.isCloseAffordance)?.handle;
     return buttons.find(button => button.handle === reply.value)?.handle;
   }
@@ -102,6 +102,13 @@ export function createNativeUI({ ext, request, send }) {
   const publish = state => send({ type: 'progress', ...state });
   return {
     modalMessage,
+    async copyShare(text, link, token) {
+      const { ok } = await prompt({ type: 'clipboard', operation: 'write', text }, token);
+      if (!ok || token.isCancellationRequested) return false;
+      const buttons = link ? [{ handle: 0, title: 'Open Link' }] : [];
+      return await modalMessage('info', link ? 'Copied link to clipboard!' : 'Copied text to clipboard!',
+        text, buttons, token) === 0;
+    },
     async readForPaste(plain) {
       const { ok, value, copyId } = await prompt({ type: 'clipboard', operation: plain ? 'read' : 'paste' });
       if (!ok) return;

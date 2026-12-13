@@ -1,0 +1,9 @@
+{
+  "publisher": "test",
+  "name": "sharing",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "enabledApiProposals": ["shareProvider", "externalUriOpener"],
+  "activationEvents": ["onCommand:fixture.register", "onCommand:fixture.external", "onOpenExternalUri:https", "onOpenExternalUri:http"]
+}

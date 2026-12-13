@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 378/564 | 376/473 | 5 |
+| MainContext | 382/564 | 380/473 | 5 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -36,10 +36,8 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadProfileContentHandlers | 0/2 | $registerProfileContentHandler, $unregisterProfileContentHandler |  |
 | MainThreadRemoteAgentHosts | 0/2 | $registerRemoteAgentHost, $unregisterRemoteAgentHost |  |
 | MainThreadSearch | 5/8 | $handleKeywordResult, $handleTelemetry, $registerAITextSearchProvider |  |
-| MainThreadShare | 0/2 | $registerShareProvider, $unregisterShareProvider |  |
 | MainThreadSpeech | 0/6 | $emitKeywordRecognitionEvent, $emitSpeechToTextEvent, $emitTextToSpeechEvent, $registerProvider, $registerVoiceLiveSessionProvider, $unregisterProvider |  |
 | MainThreadStorage | 2/3 | $registerExtensionStorageKeysToSync |  |
 | MainThreadTunnelService | 0/11 | $closeTunnel, $getTunnels, $hasTunnelProvider, $onFoundNewCandidates, $openTunnel, $registerPortsAttributesProvider, $setCandidateFilter, $setCandidatePortSource, $setRemoteTunnelService, $setTunnelProvider, $unregisterPortsAttributesProvider |  |
-| MainThreadUriOpeners | 0/2 | $registerUriOpener, $unregisterUriOpener |  |
 | MainThreadWindow | 3/3 |  | $asExternalUri (identity) |
 | MainThreadWorkspace | 12/21 | $getWorkspaceFolderLocations, $lookupAuthorization, $lookupKerberosAuthorization, $registerCanonicalUriProvider, $registerEditSessionIdentityProvider, $requestResourceTrust, $unregisterCanonicalUriProvider, $unregisterEditSessionIdentityProvider, $updateWorkspaceFolders | $isResourceTrusted (constant), $loadCertificates (constant), $requestWorkspaceTrust (constant), $resolveProxy (constant) |

@@ -108,6 +108,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when });
     }
   }
+  let shareProviderCount = 0;
+  enablement.set('workbench.action.share', 'shareProviderCount > 0');
   function expression(raw) {
     if (typeof raw !== 'string' || !raw) return;
     if (!expressions.has(raw)) expressions.set(raw, ContextKeyExpr.deserialize(raw));
@@ -186,6 +188,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
           if (scope?.review && key === 'commentIsEmpty') return index === 0;
           if (scope && Object.hasOwn(scope.values, key)) return scope.values[key];
           if (Object.hasOwn(values, key)) return values[key];
+          if (key === 'shareProviderCount') return shareProviderCount;
           if (key.startsWith('config.')) return setting(configuration, key.slice(7), language, folderSettings);
           return custom.get(key);
         },
@@ -209,7 +212,8 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       if (!viewId) masks.set(raw, result);
       return result;
     }
-    const enabled = id => mask(enablement.get(id));
+    const enabled = id => id === 'workbench.action.share' && setting(configuration, 'workbench.experimental.share.enabled') === false
+      ? 0 : mask(enablement.get(id));
     function build(name, parents = [], evaluate = mask) {
       const title = ['editor/title', 'notebook/toolbar', cellTitle].includes(parents[0] ?? name);
       if (parents.includes(name) || parents.length >= 8) return [];
@@ -390,6 +394,10 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     setDebugContext(debugState, stepBackSupported) {
       if (debugState === debug.debugState && stepBackSupported === debug.stepBackSupported) return;
       debug = { inDebugMode: debugState !== 'inactive', debugState, stepBackSupported };
+      refresh();
+    },
+    setShareProviderCount(count) {
+      shareProviderCount = count;
       refresh();
     },
     setContext(key, value) {

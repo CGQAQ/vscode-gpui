@@ -149,6 +149,8 @@ Extensions with the `debugVisualization` proposal can contribute [debug visualiz
 
 [Notebook kernels](src/notebook-kernels.mjs) track controller affinity per document. The toolbar shows discovery and execution state, offers kernel sources and interrupt actions, and opens a variable picker for controllers with a variable provider. Changing a provider or closing the notebook cancels stale picker requests.
 
+Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.
+
 The `scmValidation` proposal supports [source control input validation](src/scm-validation.mjs) on edits and selection changes. Validation shows error, warning or information text without blocking submission. Explicit messages expire by severity. Markdown messages are displayed as text.
 
 Source Control offers History and Artifacts when the selected repository supplies the corresponding provider. [History](src/scm-history.mjs) uses native pickers for refs, changes and parent comparisons. Selecting a file opens its diff or the available side. Selecting an artifact invokes the command supplied for that item.

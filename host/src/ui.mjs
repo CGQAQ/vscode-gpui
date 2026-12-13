@@ -140,7 +140,7 @@ export function createUI({ ext, request, send, flushOutput, log, workspace, exte
     return (await request({ type: 'openExternal', url })).ok;
   }
   return {
-    panels, openExternal, saveAsPrompt: native.saveAsPrompt, readForPaste: native.readForPaste,
+    panels, openExternal, copyShare: native.copyShare, saveAsPrompt: native.saveAsPrompt, readForPaste: native.readForPaste,
     events: { ...quick.events, ...panels.events, ...native.events, ...output.events, statusClick: status.click, windowState },
     showView: panels.showView,
     isViewFocused: panels.isViewFocused,
