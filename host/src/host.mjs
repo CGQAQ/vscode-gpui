@@ -152,6 +152,8 @@ const acceptSuggestion = new Map([
   ['acceptSelectedSuggestion', false], ['acceptSelectedSuggestionOnEnter', false],
   ['acceptAlternativeSelectedSuggestion', true],
 ]);
+const indentationCommands = new Set(['indentUsingTabs', 'indentUsingSpaces', 'changeTabDisplaySize',
+  'detectIndentation', 'indentationToTabs', 'indentationToSpaces', 'indentLines', 'outdentLines'].map(id => 'editor.action.' + id));
 const cursorCommands = new Set([
   'editor.action.addSelectionToNextFindMatch', 'editor.action.addSelectionToPreviousFindMatch',
   'editor.action.selectHighlights', 'editor.action.insertCursorAtEndOfEachLineSelected',
@@ -196,6 +198,11 @@ async function execute(id, args = [], current) {
     return send({ type: 'smartSelect', shrink: false });
   }
   if (id === 'editor.action.smartSelect.shrink') return send({ type: 'smartSelect', shrink: true });
+  if (indentationCommands.has(id)) {
+    const doc = docs.activeDocument();
+    if (doc?.path) await request({ type: 'indentation', command: id, path: doc.path, version: doc.version });
+    return;
+  }
   if (cursorCommands.has(id)) {
     const doc = docs.activeDocument();
     if (doc?.path || doc?.uri) await request({
@@ -278,7 +285,7 @@ const services = {
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection',
-      ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
+      ...indentationCommands, ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
       ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', 'editor.action.triggerSuggest',

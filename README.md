@@ -264,6 +264,12 @@ Numbered fields can also transform individual copies when you leave the field. F
 
 With a matching language extension loaded, type a trigger such as `(` in a saved file, or press **⇧⌘Space** to run **Trigger Parameter Hints**. The popup highlights the current argument and shows its documentation. Use **↑** and **↓** or the arrow buttons to cycle overloads. The popup updates as you edit arguments and move the caret. If a suggestion list is also open, **Escape** closes it first. Press **Escape** again to close the hint.
 
+## Change indentation
+
+Click **Spaces** or **Tab Size** in the status bar to change how the current file is indented. Choose **Indent Using Spaces** or **Indent Using Tabs** and select a width. These options apply to the open document. **Convert Indentation to Spaces** and **Convert Indentation to Tabs** rewrite only leading whitespace as an undoable edit.
+
+The editor detects indentation when opening a file. Set `editor.detectIndentation` to false to use your configured defaults. **Detect Indentation from Content** runs detection again on the current buffer.
+
 ## Work in editor groups
 
 Hold **Ctrl** and press **Tab** to move through recently used editors in the active group. **Ctrl+Shift+Tab** moves the other way. Release **Ctrl** to switch or press **Escape** to cancel. To move by tab position, use **⌘⌥←** and **⌘⌥→** on macOS or **Ctrl+Page Up** and **Ctrl+Page Down** on Windows.

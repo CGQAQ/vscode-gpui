@@ -634,6 +634,12 @@ impl Workbench {
                     super::multi_cursor::set(&doc.editor, (anchor,active_position), &secondary, cx);
                 }
             }
+            Event::EditorOptions {path,version,options} => self.editor_options(&path,version,&options,cx),
+            Event::Indentation {path,version,command,request_id} => {
+                let current = self.tabs.get(self.active).and_then(Tab::doc).is_some_and(|d|d.path.as_ref()==Some(&path) && d.version==version);
+                let ok = current && self.indent_command(&command,window,cx);
+                self.reply(request_id,ok,Value::Null);
+            }
             Event::MultiCursor { path, uri, model, version, command, request_id } => {
                 let current = match self.tabs.get(self.active) {
                     Some(Tab::Doc(doc)) => doc.path.is_some() && doc.path == path

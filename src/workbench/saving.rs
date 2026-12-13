@@ -138,9 +138,8 @@ impl Workbench {
         self.sync_tabs();
         self.saves.auto_override = None;
         self.saves.delays.clear();
-        for doc in self.tabs.iter().filter_map(Tab::doc) {
-            let tab = self.settings.tab_size(doc.path.as_deref(), doc.language());
-            doc.editor.update(cx, |e, cx| e.set_tab_size(tab, cx));
+        for doc in self.tabs.iter_mut().filter_map(Tab::doc_mut) {
+            doc.configure_indent(&self.settings, self.host.as_ref(), cx);
         }
         cx.notify();
     }

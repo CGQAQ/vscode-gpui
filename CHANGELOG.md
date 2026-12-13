@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.181.0
+
+Make indentation selectable in the status bar. Detect indentation per file, convert tabs and spaces with undo, and share editor options with extensions and formatters.
+
 ## 0.180.0
 
 Add built-in HTML completion, automatic tag closing and quotes, linked tag editing, rename, local navigation, symbols, hover, folding and formatting.

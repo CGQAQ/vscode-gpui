@@ -72,7 +72,7 @@ export function createFolding({ ext, providers, configuration, docs, activate, s
       }
     }
     if (!regions) {
-      const size = settings.getValue('editor.tabSize');
+      const size = doc.indentation?.tabSize ?? settings.getValue('editor.tabSize');
       const tabSize = Number.isInteger(size) && size > 0 ? size : 4;
       regions = computeRanges({
         getLineCount: () => lines.length,

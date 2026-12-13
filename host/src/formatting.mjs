@@ -77,7 +77,8 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
 
   function provide(handle, doc, range, settings, selectionOnly = false, token = none) {
     const uri = URI.file(doc.path);
-    const opts = typeof settings?.tabSize === 'number' && typeof settings.insertSpaces === 'boolean'
+    const opts = doc.indentation ? { tabSize: doc.indentation.tabSize, insertSpaces: doc.indentation.insertSpaces }
+      : typeof settings?.tabSize === 'number' && typeof settings.insertSpaces === 'boolean'
       ? settings : { tabSize: options.tabSize, insertSpaces: options.insertSpaces };
     if (documents.has(handle)) return features.$provideDocumentFormattingEdits(handle, uri, opts, token);
     if (selectionOnly && multiple.has(handle)) {

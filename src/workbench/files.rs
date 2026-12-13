@@ -263,11 +263,13 @@ impl Workbench {
             .map(name)
             .unwrap_or_else(|| format!("Untitled-{}", self.untitled));
         let text = saved.text.clone();
+        let indent_defaults = self.settings.indentation(path.as_deref(), lang);
+        let indent = indent_defaults.resolve(&text);
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(document::grammar(lang))
                 .soft_wrap(self.wrap)
-                .tab_size(self.settings.tab_size(path.as_deref(), lang))
+                .tab_size(indent.editor())
                 .default_value(text.clone())
         });
         self.attach_language(&editor, cx);
@@ -380,6 +382,8 @@ impl Workbench {
             link_layer: None,
             occurrences: None,
             version: self.version,
+            indent,
+            indent_defaults,
             saved,
             disk_warning: false,
             mode: None,
@@ -511,6 +515,7 @@ impl Workbench {
                 .set_provider(self.debug.markers(Some(&path)), cx);
             doc.title = name(&path);
             doc.mode = None;
+            doc.configure_indent(&self.settings, None, cx);
             let lang = document::grammar(doc.language()).to_owned();
             doc.editor.update(cx, |s, cx| s.set_highlighter(lang, cx));
             self.workspace.refresh();

@@ -34,6 +34,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.detectIndentation",
+        title: "Editor · Detect Indentation",
+        help: "Infer tabs or spaces and their width from a file when opening it.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.tabSize",
         title: "Editor · Tab Size",
         help: "Number of spaces in one indentation level.",

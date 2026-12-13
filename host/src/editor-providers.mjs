@@ -125,10 +125,10 @@ export function createEditorProviders(context) {
     if (!triggers.get(handle)?.includes(ch)) return;
     if (typeof options?.tabSize !== 'number' || typeof options.insertSpaces !== 'boolean') {
       const config = settings(doc);
-      const size = config.getValue('editor.tabSize');
+      const size = doc.indentation?.tabSize ?? config.getValue('editor.tabSize');
       options = {
         tabSize: Number.isInteger(size) && size > 0 ? size : 4,
-        insertSpaces: config.getValue('editor.insertSpaces') !== false,
+        insertSpaces: doc.indentation?.insertSpaces ?? (config.getValue('editor.insertSpaces') !== false),
       };
     }
     try {

@@ -234,6 +234,7 @@ export function setup(workspace, roots, report) {
   }
   const defaults = Object.create(null);
   defaults['workbench.productIconTheme'] = 'Default';
+  defaults['editor.detectIndentation'] = true;
   defaults['editor.tabSize'] = 4;
   defaults['editor.insertSpaces'] = true;
   defaults['debug.inlineValues'] = 'auto';

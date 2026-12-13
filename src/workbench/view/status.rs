@@ -119,12 +119,12 @@ impl Workbench {
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
             let pos = doc.selection.1;
             let lang = picker::mode_name(doc.language());
-            let tab = self.settings.tab_size(doc.path.as_deref(), doc.language());
-            let indent = format!(
-                "{}: {}",
-                if tab.hard_tabs { "Tab Size" } else { "Spaces" },
-                tab.tab_size
-            );
+            let tab = doc.indent;
+            let indent = if tab.insert_spaces {
+                format!("Spaces: {}", tab.step())
+            } else {
+                format!("Tab Size: {}", tab.tab_size)
+            };
             // Editor indicators occupy the same priority range as in Code - OSS.
             right.push((
                 100.5,
@@ -135,7 +135,16 @@ impl Workbench {
                     .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("line"), w, cx)))
                     .into_any_element(),
             ));
-            right.push((100.4, indent.into_any_element()));
+            right.push((
+                100.4,
+                div()
+                    .id("editor-indentation")
+                    .child(indent)
+                    .cursor_pointer()
+                    .tooltip(|w, cx| Tooltip::new("Select Indentation").build(w, cx))
+                    .on_click(cx.listener(|app, _, w, cx| app.command(&Cmd("indentation"), w, cx)))
+                    .into_any_element(),
+            ));
             right.push((
                 100.3,
                 doc.saved.encoding.label(doc.saved.bom).into_any_element(),

@@ -1,4 +1,5 @@
 mod encoding;
+pub mod indentation;
 pub use encoding::{Encoding, decode};
 pub(crate) mod snippets;
 
@@ -23,6 +24,8 @@ pub struct Document {
     pub debug_lines: gpui_kit::component::input::LineDecorationCollection,
     pub version: u64,
     pub saved: FileContents,
+    pub indent: indentation::Indent,
+    pub indent_defaults: indentation::Defaults,
     pub disk_warning: bool,
     pub mode: Option<String>,
     pub text: SharedString,
@@ -46,7 +49,7 @@ impl Document {
         serde_json::json!({
             "type":"document","path":self.path,"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
             "dirty":self.dirty(),"text":self.wire_text(),"active":active,
-            "encoding":self.saved.encoding.id(self.saved.bom),
+            "encoding":self.saved.encoding.id(self.saved.bom), "indentation":self.indent,
             "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
         })
     }

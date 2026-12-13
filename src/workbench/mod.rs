@@ -23,6 +23,7 @@ mod groups;
 mod hierarchy;
 mod highlights;
 mod icons;
+mod indentation;
 mod inline;
 mod installs;
 mod language;
@@ -120,6 +121,31 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("workbench.trust.manage", "Manage Workspace Trust", ""),
     ("line", "Go to Line/Column…", "ctrl-g"),
+    ("indentation", "Change Indentation", ""),
+    ("editor.action.indentUsingTabs", "Indent Using Tabs", ""),
+    ("editor.action.indentUsingSpaces", "Indent Using Spaces", ""),
+    (
+        "editor.action.changeTabDisplaySize",
+        "Change Tab Display Size",
+        "",
+    ),
+    (
+        "editor.action.detectIndentation",
+        "Detect Indentation from Content",
+        "",
+    ),
+    (
+        "editor.action.indentationToTabs",
+        "Convert Indentation to Tabs",
+        "",
+    ),
+    (
+        "editor.action.indentationToSpaces",
+        "Convert Indentation to Spaces",
+        "",
+    ),
+    ("editor.action.indentLines", "Indent Line", ""),
+    ("editor.action.outdentLines", "Outdent Line", ""),
     (
         "expandSelection",
         "Expand Selection",
@@ -1120,6 +1146,9 @@ impl Workbench {
         match cmd.0 {
             id if multi_cursor::is_command(id) => {
                 self.multi_cursor(id, window, cx);
+            }
+            id if indentation::handles(id) => {
+                self.indent_command(id, window, cx);
             }
             id if folding::is_command(id) => self.fold_command(id, window, cx),
             id if hierarchy::command(id).is_some() => self.hierarchy_command(id, window, cx),

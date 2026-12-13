@@ -14,6 +14,7 @@ pub(super) enum Picker {
     Breakpoint(debug::BreakpointEdit),
     Debug(debug::DebugInput),
     Modes(Vec<String>),
+    Indent(indentation::Menu),
     TerminalFolder,
     OutputChannels(Vec<Option<String>>),
     LogLevel(String),
@@ -84,6 +85,7 @@ impl Picker {
         match self {
             Self::Breakpoint(edit) => edit.prompt(),
             Self::Debug(input) => input.prompt(),
+            Self::Indent(menu) => menu.prompt(),
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalFolder => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
@@ -280,6 +282,7 @@ impl Workbench {
             }
         };
         match picker {
+            Picker::Indent(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
             Picker::Recent => {
                 for (index, entry) in cx.global::<recent::List>().0.iter().enumerate() {
@@ -526,7 +529,10 @@ impl Workbench {
             }
         }
         self.choices = list;
-        let active = picker.input().and_then(|input| input.options.active);
+        let active = match picker {
+            Picker::Indent(menu) if query.is_empty() => menu.current(),
+            _ => picker.input().and_then(|input| input.options.active),
+        };
         self.selected = active
             .and_then(|id| self.choices.iter().position(|row| row.index == id))
             .unwrap_or(0);
@@ -641,6 +647,11 @@ impl Workbench {
             Picker::TerminalFolder => {
                 if let Some(index) = item {
                     self.open_shell(index, window, cx);
+                }
+            }
+            Picker::Indent(menu) => {
+                if let Some(item) = item {
+                    menu.submit(item, self, window, cx);
                 }
             }
             Picker::Breakpoint(edit) => self.submit_point(edit, &query, cx),
@@ -869,6 +880,7 @@ impl Workbench {
                 state.refresh(cx);
             });
             doc.mode = Some(id);
+            doc.configure_indent(&self.settings, self.host.as_ref(), cx);
             if publish
                 && doc.path.is_some()
                 && let Some(host) = &self.host

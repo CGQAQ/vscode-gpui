@@ -845,6 +845,74 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_INDENT_PROBE").is_some() {
+        let path = root.join("spaces.txt");
+        let original = "sample\n  😀example\n    nested\n  end\n";
+        fs::write(&path, original).unwrap();
+        let command = |cx: &mut gpui::AsyncApp, id| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+                .unwrap()
+        };
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.open_file(
+                    &path,
+                    Some(Pos {
+                        line: 1,
+                        character: 4,
+                    }),
+                    w,
+                    cx,
+                );
+                let doc = app.tabs[app.active].doc().unwrap();
+                assert_eq!(doc.indent.tab_size, 2);
+                assert!(doc.indent.insert_spaces);
+            })
+            .unwrap();
+        command(cx, "indentation");
+        draw(cx, "indentation-picker");
+        key(cx, "down");
+        key(cx, "enter");
+        draw(cx, "tab-width");
+        key(cx, "enter");
+        view.read_with(cx, |app, _| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert!(!doc.indent.insert_spaces && doc.indent.tab_size == 2 && !doc.dirty());
+        });
+        command(cx, "editor.action.indentationToTabs");
+        view.read_with(cx, |app, cx| {
+            let doc = app.tabs[app.active].doc().unwrap();
+            assert_eq!(
+                doc.text.as_ref(),
+                "sample\n\t😀example\n\t\tnested\n\tend\n"
+            );
+            assert_eq!(
+                doc.current_selection(cx).1,
+                Pos {
+                    line: 1,
+                    character: 3
+                }
+            );
+        });
+        key(cx, "cmd-z");
+        wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
+        command(cx, "editor.action.detectIndentation");
+        view.read_with(cx, |app, _| {
+            assert!(app.tabs[app.active].doc().unwrap().indent.insert_spaces)
+        });
+        key(cx, "tab");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active].dirty());
+        view.read_with(cx, |app, _| {
+            let text = &app.tabs[app.active].doc().unwrap().text;
+            assert!(text.len() == original.len() + 2 && !text.contains('\t'));
+        });
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        println!(
+            "Verified file indentation, picker changes, Unicode caret, conversion, undo and Tab insertion."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_BLAME_PROBE").is_some() {
         let editor = view.read_with(cx, |app, _| {
             app.tabs[app.active].doc().unwrap().editor.entity_id()

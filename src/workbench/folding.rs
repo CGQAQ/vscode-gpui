@@ -25,7 +25,7 @@ impl Options {
         Self {
             enabled: get("editor.folding") != false,
             indent: get("editor.foldingStrategy") == "indentation",
-            size: get("editor.tabSize").as_u64().unwrap_or(4).clamp(1, 32) as usize,
+            size: doc.indent.tab_size,
             limit: get("editor.foldingMaximumRegions")
                 .as_u64()
                 .unwrap_or(5000)

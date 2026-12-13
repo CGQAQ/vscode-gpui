@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import test from 'node:test';
+import { launch, project } from './helpers.mjs';
+
+test('per-file indentation stays in sync with VS Code, formatter options and native commands', async t => {
+  const p = project(t);
+  const h = await launch(t, p, resolve('test/editor-options-fixture'));
+  const initial = { tabSize: 2, insertSpaces: true, indentSize: null };
+  const path = p.path;
+  const doc = { type: 'document', path, version: 3, active: true, text: '  a', languageId: 'plaintext', dirty: true, indentation: initial };
+  const ask = (...args) => h.send({ type: 'command', id: 'test.options', args });
+  h.send(doc);
+  ask();
+  assert.deepEqual(await h.message(), { current: [2,2,true], events: [] });
+  const update = { tabSize: 6, indentSize: 3, insertSpaces: false };
+  ask(update);
+  const request = await h.next('editorOptions');
+  assert.deepEqual(request, { type: 'editorOptions', path, version: 3, options: update });
+  await h.message();
+  h.send({ type: 'editorOptions', path, version: 3, indentation: update });
+  h.send({ type: 'editorOptions', path, version: 2, indentation: initial });
+  h.send({ ...doc, indentation: update });
+  ask();
+  assert.deepEqual(await h.message(), { current: [6,3,false], events: [[path,6,3,false]] });
+  h.send({ type: 'format', path, selectionOnly: false });
+  assert.deepEqual(await h.message(), [6,false]);
+  ask(null, 'editor.action.indentationToSpaces');
+  const convert = await h.next('indentation');
+  assert.equal(convert.path, path);
+  assert.equal(convert.command, 'editor.action.indentationToSpaces');
+  h.send({ type: 'editorOptions', path, version: 3, indentation: initial });
+  h.result(convert);
+  assert.deepEqual(await h.message(), { current: [2,2,true], events: [[path,2,2,true]] });
+  await h.stop();
+});

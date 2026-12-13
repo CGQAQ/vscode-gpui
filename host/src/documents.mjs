@@ -34,6 +34,13 @@ const start = { line: 0, character: 0 };
 const options = {
   tabSize: 4, indentSize: 4, originalIndentSize: 'tabSize', insertSpaces: true, cursorStyle: 1, lineNumbers: 1,
 };
+function editorOptions(doc) {
+  const style = doc.indentation;
+  if (!style) return options;
+  return { ...options, tabSize: style.tabSize, insertSpaces: style.insertSpaces,
+    indentSize: style.indentSize ?? style.tabSize, originalIndentSize: style.indentSize ?? 'tabSize' };
+}
+
 const eol = text => text.includes('\r\n') ? '\r\n' : '\n';
 
 export function filePath(resource) {
@@ -210,7 +217,7 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
       next.set(id, editorPosition);
       if (!visible.has(id)) {
         (delta.addedEditors ??= []).push({
-          id, documentUri: doc.uri ?? URI.file(id), options, editorPosition,
+          id, documentUri: doc.uri ?? URI.file(id), options: editorOptions(doc), editorPosition,
           selections: selections(doc), visibleRanges: [new PositionOffsetTransformer(doc.text).textLength.toRange()],
         });
       } else if (visible.get(id) !== editorPosition) moved[id] = editorPosition;
@@ -262,6 +269,18 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
     }
   }
 
+  async function updateIndentation(doc, prev) {
+    const next = editorOptions(doc);
+    const old = editorOptions(prev);
+    if (next.tabSize === old.tabSize && next.insertSpaces === old.insertSpaces
+      && next.originalIndentSize === old.originalIndentSize) return;
+    for (const id of visible.keys()) {
+      if (editorDocument(id)?.path === doc.path) {
+        await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, { options: next, selections: null, visibleRanges: null });
+      }
+    }
+  }
+
   async function document(event) {
     const { path, text, version, dirty } = event;
     const uri = URI.file(path);
@@ -297,6 +316,7 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
       } else if (prev.dirty !== dirty) {
         await ext.ExtHostDocuments.$acceptDirtyStateChanged(uri, dirty);
       }
+      await updateIndentation(event, prev);
       await acceptSelection(event, prev);
       if (event.active) await focus(path);
     }
@@ -531,6 +551,13 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
     activeFile: () => docs.get(active)?.path,
     events: {
       document, selection: acceptSelection,
+      async editorOptions({path, version, indentation}) {
+        const doc = docs.get(path);
+        if (!doc || doc.version !== version) return;
+        const previous = { ...doc };
+        doc.indentation = indentation;
+        await updateIndentation(doc, previous);
+      },
       virtualChanged: virtual.changed,
       virtualSelection: event => acceptSelection({ ...event, path: 'virtual:' + event.uri }),
       blur: () => focus(null),
@@ -571,6 +598,10 @@ export function createDocuments({ languageStatus, applyNotebookEdits, workspace,
       },
       MainThreadTextEditors: {
         ...decorations.services,
+        $trySetOptions(path, options) {
+          const doc = docs.get(path);
+          if (doc && visible.has(path)) send({ type: 'editorOptions', path, version: doc.version, options });
+        },
         $tryApplyEdits: edit,
         $tryInsertSnippet(path, version, template, ranges, options) {
           return edit(path, version, ranges.map(range => ({ range, template, keepWhitespace: options?.keepWhitespace })));

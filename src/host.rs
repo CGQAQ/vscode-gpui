@@ -1073,6 +1073,17 @@ pub enum Event {
     SmartSelect {
         shrink: bool,
     },
+    EditorOptions {
+        path: PathBuf,
+        version: u64,
+        options: Value,
+    },
+    Indentation {
+        path: PathBuf,
+        version: u64,
+        command: String,
+        request_id: u64,
+    },
     MultiCursor {
         path: Option<PathBuf>,
         uri: Option<String>,

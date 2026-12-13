@@ -1,0 +1,6 @@
+{
+  "name": "editor-options", "publisher": "gpui-test", "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs", "activationEvents": ["onLanguage:plaintext"],
+  "contributes": { "commands": [{ "command": "test.options", "title": "Read editor options" }] }
+}

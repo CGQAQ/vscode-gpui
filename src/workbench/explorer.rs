@@ -710,6 +710,7 @@ impl Workbench {
                     doc.editor
                         .update(cx, |state, cx| state.set_highlighter(grammar, cx));
                 }
+                doc.configure_indent(&self.settings, None, cx);
                 if let Some(host) = &self.host {
                     host.send(doc.snapshot(ix == self.active));
                 }
