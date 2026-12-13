@@ -28,6 +28,7 @@ pub(super) struct MenuCommand {
 pub(super) enum ExplorerAction {
     Open(PathBuf),
     OpenToSide(PathBuf),
+    Timeline(PathBuf),
     Create(PathBuf, bool),
     Rename(PathBuf, bool),
     Trash(PathBuf),
@@ -624,6 +625,10 @@ impl Workbench {
                 .menu(
                     "Open to the Side",
                     Box::new(ExplorerAction::OpenToSide(path.clone())),
+                )
+                .menu(
+                    "Open Timeline",
+                    Box::new(ExplorerAction::Timeline(path.clone())),
                 );
         }
         menu = menu.menu("Copy Path", Box::new(ExplorerAction::Copy(path.clone())));
@@ -672,6 +677,9 @@ impl Workbench {
             ExplorerAction::Trash(path) => self.ask_trash(path.clone(), window, cx),
             ExplorerAction::Open(path) => {
                 self.open_file(path, None, window, cx);
+            }
+            ExplorerAction::Timeline(path) => {
+                self.timeline_command("files.openTimeline", Some(path.clone()), window, cx)
             }
             ExplorerAction::OpenToSide(path) => self.open_to_side(path, window, cx),
             ExplorerAction::RemoveFolder(path) => self.change_folders(Some(path), vec![], cx),

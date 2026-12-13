@@ -162,6 +162,14 @@ Use **F2** to rename the selected file or folder. Open text buffers, including u
 
 An extension can suggest changes such as updating imports when you rename a file. Choose **Inspect Proposed Edits…** to see the locations and replacement text. Return to the review to apply the edits, continue without them or cancel the file operation. Accepted edits open in text tabs.
 
+### Review the Timeline
+
+In a trusted workspace, **Timeline** appears below the Explorer tree when there is history for the active local file. Click a Git commit to compare that file with its first parent in a read-only diff. The initial version compares against an empty file. History covers the current path under local HEAD and stops at renames. Click an extension entry to run its command, or hover for its source and date.
+
+Right-click a file and choose **Open Timeline** to pin its history without switching editors. The pin button toggles whether Timeline follows the active editor. **Timeline: Show Workspace** pins the history supplied by workspace providers. Use **Timeline: Show Active File** to return. **View: Focus on Timeline** lets you select rows with the arrow keys and press Enter to open a change.
+
+Use **Refresh Timeline** to fetch recent changes. Scroll to the end or click **Load More** for older entries. The default page size is 50 per source. Set `timeline.pageSize` to a positive number or `timeline.pageOnScroll` to `false` to load older entries manually. History is limited to 2,000 entries per source.
+
 ## Search and replace across files
 
 Use **⇧⌘F** to find or **⇧⌘H** to replace. Toggle case sensitivity, whole words or regular expressions. The **…** menu shows include and exclude fields for comma-separated globs such as `**/*.{ts,tsx}, *.js`. Searches use open buffers, including unsaved changes. In regex mode, use `\n` for a line break and `$1` or `${name}` for captures.

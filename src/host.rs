@@ -576,6 +576,18 @@ pub struct PasteSupport {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineItem {
+    pub label: String,
+    pub timestamp: i64,
+    pub description: String,
+    pub tooltip: String,
+    pub action: Option<u64>,
+    pub icon: Option<char>,
+    pub icon_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct LanguageStatusItem {
     pub id: String,
     pub name: String,
@@ -641,6 +653,16 @@ pub enum SaveTarget {
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    TimelineCommand {
+        id: String,
+        path: Option<PathBuf>,
+    },
+    Timeline {
+        id: u64,
+        loading: bool,
+        more: bool,
+        items: Vec<TimelineItem>,
+    },
     FileDecorationProviders {
         enabled: bool,
     },

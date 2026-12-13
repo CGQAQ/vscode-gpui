@@ -1,6 +1,7 @@
 //! Read snapshots from Git porcelain v2. Index operations always name one literal path.
 mod branches;
 mod commit;
+mod timeline;
 use anyhow::{Context, Result, bail, ensure};
 pub(in crate::workbench) use branches::Branches;
 use std::{
@@ -12,6 +13,7 @@ use std::{
     process::{Command, Stdio},
     sync::Arc,
 };
+pub(in crate::workbench) use timeline::Revision;
 
 const LIMIT: usize = 16 * 1024 * 1024;
 
@@ -407,6 +409,19 @@ fn text(raw: Vec<u8>) -> Result<String> {
         .unwrap_or(raw))
 }
 
+fn read_blob(repo: &Path, blob: Option<&Blob>) -> Result<String> {
+    let Some(blob) = blob else {
+        return Ok(String::new());
+    };
+    ensure!(
+        matches!(blob.mode.as_str(), "100644" | "100755"),
+        "Unsupported Git object type"
+    );
+    let bytes = output(git(repo).args(["cat-file", "blob", &blob.oid]), LIMIT)
+        .context("Cannot read local Git object (16 MiB limit)")?;
+    text(bytes)
+}
+
 impl Change {
     fn relative(&self) -> Result<&Path> {
         let relative = self.path.strip_prefix(self.repo.as_ref())?;
@@ -447,24 +462,11 @@ impl Change {
         Ok(&self.path)
     }
 
-    fn read_blob(&self, blob: Option<&Blob>) -> Result<String> {
-        let Some(blob) = blob else {
-            return Ok(String::new());
-        };
-        ensure!(
-            matches!(blob.mode.as_str(), "100644" | "100755"),
-            "Unsupported Git object type"
-        );
-        let bytes = output(git(&self.repo).args(["cat-file", "blob", &blob.oid]), LIMIT)
-            .context("Cannot read local Git object (16 MiB limit)")?;
-        text(bytes)
-    }
-
     pub fn compare(&self, dirty: Option<String>) -> Result<(String, String)> {
         self.relative()?;
-        let indexed = self.read_blob(self.index.as_ref())?;
+        let indexed = read_blob(&self.repo, self.index.as_ref())?;
         if self.staged {
-            return Ok((self.read_blob(self.head.as_ref())?, indexed));
+            return Ok((read_blob(&self.repo, self.head.as_ref())?, indexed));
         }
         let after = if let Some(dirty) = dirty {
             text(dirty.into_bytes())?
@@ -587,6 +589,33 @@ mod tests {
             self.run(&["add", "-A"]);
             self.run(&["commit", "-qm", message]);
         }
+    }
+
+    #[test]
+    fn timeline_follows_one_literal_file_and_compares_immutable_commits() -> Result<()> {
+        let f = Fixture::new();
+        let root = f.root.join("src");
+        fs::create_dir(&root)?;
+        let path = root.join("item[ab].rs");
+        f.write("src/item[ab].rs", "before");
+        f.commit("First entry");
+        f.write("src/itema.rs", "other");
+        f.commit("Unrelated entry");
+        f.write("src/item[ab].rs", "after");
+        f.commit("Second entry");
+        let recent = Repository::timeline(&root, &path, 1)?;
+        assert_eq!(recent.len(), 1);
+        let history = Repository::timeline(&root, &path, 40)?;
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].subject, "Second entry");
+        assert_eq!(history[1].author, "Fixture");
+        assert!(history[0].timestamp > 0);
+        f.write("src/item[ab].rs", "later");
+        f.commit("Later");
+        assert_eq!(history[0].compare()?, ("before".into(), "after".into()));
+        assert_eq!(history[1].compare()?, (String::new(), "before".into()));
+        assert!(Repository::timeline(&root, &f.root.join("outside"), 1).is_err());
+        Ok(())
     }
 
     #[test]

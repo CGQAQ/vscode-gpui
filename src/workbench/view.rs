@@ -15,6 +15,7 @@ pub(super) mod status;
 mod suggestions;
 mod tab_drag;
 mod testing;
+mod timeline_view;
 mod tree_actions;
 mod tree_drag;
 use super::*;
@@ -1075,6 +1076,8 @@ impl Workbench {
                     .min_h_0(),
                 )
             })
+            .when(!self.expanded, |s| s.child(spacer()))
+            .children(self.timeline_view(cx))
     }
 }
 
@@ -2714,6 +2717,7 @@ impl Render for Workbench {
         self.sync_folding(window, cx);
         self.sync_lenses(cx);
         self.sync_document_links(cx);
+        self.sync_timeline(cx);
         let size = window.viewport_size();
         self.sync_file_decorations(f32::from(size.height));
         let minimum = (57. + self.groups.layout.minimum()[1]).max(215.);

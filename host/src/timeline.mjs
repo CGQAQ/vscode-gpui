@@ -1,0 +1,169 @@
+import { isAbsolute } from 'node:path';
+import { URI } from 'vs/base/common/uri.js';
+import { basename } from 'vs/base/common/resources.js';
+import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { TimelineTriggerKind } from 'vs/workbench/contrib/timeline/common/timeline.js';
+import { codicon } from './extensions.mjs';
+
+export const timelineCommands = new Set(['timeline.focus', 'files.openTimeline', 'timeline.refresh',
+  'timeline.toggleFollowActiveEditor', 'timeline.showWorkspaceTimeline']);
+const MAX = 2000;
+const clean = (text, size) => typeof text === 'string' ? text.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, size) : '';
+
+// File and workspace providers can share an id. Keep their cursors, caches,
+// cancellation and actions independent. Commands never cross the native pipe.
+export function createTimeline({ ext, send, activate, execute, dispatch, log }) {
+  const files = new Map(), workspace = new Map();
+  let current, sequence = 0, timer;
+  function publish() {
+    if (!current || timer) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (!current) return;
+      const items = [];
+      let loading = false, more = false;
+      for (const state of current.sources.values()) {
+        loading ||= !!state.request;
+        more ||= !state.request && state.cursor !== undefined;
+        // Keep labels in place while refreshing. The old commands have
+        // already been released by the extension host.
+        for (const { data } of state.entries.values()) {
+          items.push(state.refreshing ? { ...data, action: undefined } : data);
+        }
+      }
+      items.sort((a, b) => b.timestamp - a.timestamp);
+      send({ type: 'timeline', id: current.id, loading, more, items });
+    }, 0);
+  }
+
+  function cancel(state) {
+    state.request?.dispose(true);
+    state.request = undefined;
+  }
+
+  async function load(state, more = false, triggerKind = TimelineTriggerKind.Automatic) {
+    const { id, label } = state.provider;
+    const cursor = more ? state.cursor : undefined;
+    const limit = more ? current.pageSize : Math.max(current.pageSize, state.entries.size);
+    cancel(state);
+    const request = state.request = new CancellationTokenSource();
+    state.refreshing = !more;
+    if (!more) {
+      state.cursors.clear();
+      state.cursor = undefined;
+    }
+    publish();
+    try {
+      const result = await ext.ExtHostTimeline.$getTimeline(id, current.uri,
+        { cursor, limit, triggerKind, resetCache: !more, cacheResults: true }, request.token);
+      if (state.request !== request) return;
+      if (!more) state.entries.clear();
+      for (const item of result?.items ?? []) {
+        if (state.entries.size >= MAX) break;
+        if (!Number.isSafeInteger(item.timestamp) || Math.abs(item.timestamp) > 8640000000000000) continue;
+        const title = clean(item.label, 512) || (item.resourceUri && clean(basename(URI.revive(item.resourceUri)), 512));
+        if (!title) continue;
+        const description = clean(item.description, 256);
+        const detail = clean(item.tooltip?.value ?? item.tooltip ?? item.accessibilityInformation?.label, 1024);
+        const date = new Date(item.timestamp).toLocaleString();
+        const tooltip = [detail || title, description, label, date].filter(Boolean).join(' • ');
+        const command = item.command;
+        const action = command?.id ? ++sequence : undefined;
+        const icon = item.themeIcon && codicon('$(' + item.themeIcon.id + ')');
+        const data = { label: title, description, tooltip, timestamp: item.timestamp, action, ...icon };
+        state.entries.set(item.handle, { command, data });
+      }
+      const next = result?.cursor;
+      if (typeof next === 'string' && next && !state.cursors.has(next) && state.cursors.size < MAX && state.entries.size < MAX) {
+        state.cursors.add(next);
+        state.cursor = next;
+      } else state.cursor = undefined;
+    } catch (error) {
+      if (state.request === request) {
+        if (!more) state.entries.clear();
+        log('Timeline provider ' + id + ' failed: ' + (error?.message ?? error));
+      }
+    } finally {
+      if (state.request === request) {
+        request.dispose();
+        state.request = undefined;
+        state.refreshing = false;
+        publish();
+      }
+    }
+  }
+
+  function add(provider) {
+    const { id, scheme } = provider;
+    if (current.uri && ![scheme].flat().some(s => s === '*' || s === current.uri.scheme)) return;
+    const state = { provider, entries: new Map(), cursors: new Set() };
+    current.sources.set(id, state);
+    dispatch(load(state));
+  }
+
+  function register(registry, provider) {
+    registry.set(provider.id, provider);
+    if (current?.registry === registry) add(provider);
+  }
+  function unregister(registry, id) {
+    registry.delete(id);
+    if (current?.registry !== registry) return;
+    const state = current.sources.get(id);
+    if (!state) return;
+    current.sources.delete(id);
+    cancel(state);
+    publish();
+  }
+  function change(registry, id, uris) {
+    if (current?.registry !== registry) return;
+    if (uris && !uris.some(uri => URI.revive(uri).toString() === current.uri.toString())) return;
+    const state = current.sources.get(id);
+    if (state) dispatch(load(state));
+  }
+  function clear() {
+    clearTimeout(timer);
+    timer = undefined;
+    if (current) for (const state of current.sources.values()) cancel(state);
+    current = undefined;
+  }
+
+  return {
+    service: {
+      $registerTimelineProvider: provider => register(files, provider),
+      $unregisterTimelineProvider: id => unregister(files, id),
+      $emitTimelineChangeEvent: (id, uris) => change(files, id, uris),
+      $registerWorkspaceTimelineProvider: provider => register(workspace, provider),
+      $unregisterWorkspaceTimelineProvider: id => unregister(workspace, id),
+      $emitWorkspaceTimelineChangeEvent: id => change(workspace, id),
+    },
+    handle({ op, id, path, forWorkspace, action, pageSize }) {
+      if (op === 'observe') {
+        clear();
+        if (!forWorkspace && !(path && isAbsolute(path))) return;
+        const registry = forWorkspace ? workspace : files;
+        pageSize = Number.isSafeInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, MAX) : 50;
+        current = { id, pageSize, uri: forWorkspace ? undefined : URI.file(path), registry, sources: new Map() };
+        dispatch(activate('onView:timeline'));
+        for (const provider of registry.values()) add(provider);
+        publish();
+        return;
+      }
+      if (!current || current.id !== id) return;
+      if (op === 'refresh' || op === 'more') publish();
+      for (const state of current.sources.values()) {
+        if (op === 'refresh') dispatch(load(state, false, TimelineTriggerKind.Invoke));
+        if (op === 'more' && !state.request && state.cursor !== undefined) dispatch(load(state, true));
+        if (op === 'open' && !state.refreshing && Number.isSafeInteger(action)) {
+          for (const [key, entry] of state.entries) {
+            if (entry.data.action !== action) continue;
+            const valid = () => !state.refreshing && current?.sources.get(state.provider.id) === state
+              && state.entries.get(key) === entry;
+            dispatch(execute(entry.command.id, entry.command.arguments, valid));
+            return;
+          }
+        }
+      }
+    },
+    shutdown: clear,
+  };
+}

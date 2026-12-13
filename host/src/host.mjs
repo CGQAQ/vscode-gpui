@@ -29,6 +29,7 @@ import { workspaceSaves } from './workspace-save.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { transformPlaceholders } from './snippet-transforms.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
+import { createTimeline, timelineCommands } from './timeline.mjs';
 import { createTrees } from './trees.mjs';
 import { createCustomEditors } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
@@ -96,6 +97,7 @@ const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const docs = createDocuments({ languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
+const timeline = createTimeline({ ext, send, activate, execute, dispatch, log });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });
@@ -203,6 +205,10 @@ async function execute(id, args = [], current) {
   if (editorPickers.has(id)) return send({ type: 'editorPicker', id });
   if (id === 'workbench.action.reopenClosedEditor') return send({ type: 'reopenClosedEditor' });
   if (debug.commands.has(id)) return debug.commands.get(id)();
+  if (timelineCommands.has(id)) {
+    const path = id === 'files.openTimeline' && args[0]?.scheme === 'file' ? filePath(args[0]) : undefined;
+    return send({ type: 'timelineCommand', id, path });
+  }
   if (id === 'workbench.action.showAllSymbols') return send({ type: 'showAllSymbols' });
   if (id === 'workbench.action.gotoSymbol') return send({ type: 'gotoSymbol' });
   if (id === 'workbench.action.selectProductIconTheme') return send({ type: 'selectProductIconTheme' });
@@ -211,7 +217,7 @@ async function execute(id, args = [], current) {
   if (id === 'workbench.action.toggleAuxiliaryBar') return send({ type: 'secondaryBar' });
   // ExtHostQuickOpen sends a single [options] tuple as the command argument.
   if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(init.workspace, request, args[0]?.[0]);
-  if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args);
+  if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args, current);
   if (id === '_resolveNotebookContentProvider') return notebooks.contentProviders();
   if (docs.api.has(id)) return docs.runApi(id, args);
   const view = menus.findView(id);
@@ -250,6 +256,7 @@ const services = {
   ...docs.services, ...ui.services,
   MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
   MainThreadEditorTabs: tabs.service,
+  MainThreadTimeline: timeline.service,
   MainThreadDecorations: fileDecorations.service,
   ...createAccounts({ ext, activate, request }),
   MainThreadTreeViews: trees.service,
@@ -262,7 +269,7 @@ const services = {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
     $getCommands: () => [...new Set([...commands, ...declared, ...outputCommands.keys(), ...inlineActions.keys(), ...acceptSuggestion.keys(),
-      ...providerCommands, 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
+      ...timelineCommands, ...providerCommands, 'workbench.action.selectProductIconTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
@@ -365,6 +372,7 @@ function menuCommand(resolve) {
 const events = {
   ...docs.events, ...ui.events,
   languageStatusAction: languageStatus.click,
+  timeline: timeline.handle,
   fileDecorations: fileDecorations.observe,
   async tabs(event) {
     await tabs.sync(event);
@@ -475,6 +483,7 @@ docs.cancelQueries();
 tasks.shutdown();
 scm.quick.shutdown();
 testing.shutdown();
+timeline.shutdown();
 trees.shutdown();
 notebooks.shutdown();
 for (const finish of requests.values()) finish();

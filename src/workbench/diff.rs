@@ -32,6 +32,7 @@ pub(super) struct DiffEditor {
     pub original: String,
     pub modified: String,
     pub git: Option<(std::path::PathBuf, bool)>,
+    pub timeline_path: Option<std::path::PathBuf>,
     state: Rc<State>,
 }
 
@@ -83,6 +84,7 @@ impl DiffEditor {
             original,
             modified,
             git: None,
+            timeline_path: None,
             state: Rc::new(State {
                 model,
                 scroll,

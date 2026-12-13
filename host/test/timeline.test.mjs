@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { launch, project } from './helpers.mjs';
+
+async function open(t, lazy) {
+  const p = project(t);
+  const h = await launch(t, p, 'test/timeline-fixture', ...(lazy ? [lazy(p)] : []));
+  const send = (op, fields = {}) => h.send({ type: 'timeline', id: 1, op, ...fields });
+  const cmd = name => h.command('historyTest.' + name);
+  async function next(predicate = () => true) {
+    for (;;) {
+      const snapshot = await h.next('timeline');
+      if (!snapshot.loading && predicate(snapshot)) return snapshot;
+    }
+  }
+  send('observe', { path: p.path, pageSize: 40 });
+  const first = await next(s => s.items.length);
+  return { p, h, send, cmd, next, first };
+}
+
+test('onView activation, schemes, sorted sources, resource labels, opaque commands and single-use cursors', async t => {
+  const { h, send, cmd, next, first } = await open(t);
+  assert.equal(first.items.length, 1);
+  const [row] = first.items;
+  assert.equal(row.label, 'Saved test.js #1');
+  assert.equal(row.iconId, 'history');
+  assert.equal(row.description, 'Workspace');
+  assert.match(row.tooltip, /Recent version.*Snapshots/);
+  assert.doesNotMatch(JSON.stringify(first), /historyTest|private|offset/);
+  assert.equal(first.more, true);
+  send('open', { action: row.action });
+  assert.deepEqual(await h.message(), [true, true, true, row.label]);
+  cmd('another');
+  assert.deepEqual((await next()).items.map(i => i.label), ['Latest', row.label]);
+  cmd('many');
+  assert.equal(await h.message(), 'ready');
+  send('more');
+  const page = await next();
+  assert.equal(page.more, false);
+  assert.equal(page.items.length, 43);
+  assert.equal(page.items[2].label, 'snapshot.txt');
+  assert.equal(page.items[2].action, undefined);
+  send('more');
+  send('refresh');
+  const fresh = await next();
+  assert.equal(fresh.items[1].label, 'Saved test.js #3');
+  cmd('calls');
+  assert.deepEqual(await h.message(), [
+    ['test.js', null, 40, false], ['test.js', 'offset', 40, false], ['test.js', null, 42, true],
+  ]);
+  send('open', { action: row.action });
+  send('open', { action: fresh.items[1].action });
+  assert.deepEqual(await h.message(), [true, true, true, 'Saved test.js #3']);
+  await h.stop();
+});
+
+test('URI filters, scoped changes and provider disposal preserve a workspace registration with the same id', async t => {
+  const { h, cmd, send, next } = await open(t);
+  cmd('workspace');
+  cmd('unrelated');
+  cmd('change');
+  assert.equal((await next()).items[0].label, 'Saved test.js #2');
+  cmd('dispose');
+  assert.deepEqual((await next()).items, []);
+  send('observe', { id: 2, forWorkspace: true });
+  assert.equal((await next()).items[0].label, 'Whole workspace #3');
+  cmd('workspace');
+  assert.equal((await next()).items[0].label, 'Whole workspace #4');
+  await h.stop();
+});
+
+test('file changes and hiding cancel providers, reject stale actions and discard late pages', async t => {
+  const { h, cmd, send, next, p, first } = await open(t);
+  cmd('delay');
+  assert.deepEqual(await h.message(), ['waiting', 'test.js']);
+  send('observe', { id: 2, path: join(p.root, 'next.ts') });
+  assert.deepEqual(await h.message(), ['cancelled', 'test.js']);
+  assert.deepEqual(await h.message(), ['waiting', 'next.ts']);
+  send('observe', { id: 3 });
+  assert.deepEqual(await h.message(), ['cancelled', 'next.ts']);
+  cmd('release');
+  assert.equal(await h.message(), 'released');
+  send('observe', { id: 4, path: p.path });
+  const latest = await next();
+  assert.equal(latest.id, 4);
+  assert.equal(latest.items[0].label, 'Saved test.js #4');
+  send('open', { action: first.items[0].action });
+  send('open', { id: 4, action: first.items[0].action });
+  send('open', { id: 4, action: latest.items[0].action });
+  assert.deepEqual(await h.message(), [true, true, true, latest.items[0].label]);
+  await h.stop();
+});
+
+test('a failed provider cannot suppress another provider or its commands', async t => {
+  const { h, cmd, send, next, first } = await open(t);
+  cmd('fail');
+  assert.deepEqual((await next()).items, first.items);
+  send('open', { action: first.items[0].action });
+  assert.deepEqual(await h.message(), [true, true, true, first.items[0].label]);
+  assert.match(await h.stop(), /Timeline provider fail failed: provider stopped/);
+});
+
+test('activation rechecks a disposed timeline command before invocation', async t => {
+  const { h, cmd, send, next } = await open(t, p => {
+    writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+      publisher: 'gpui', name: 'lazy-timeline', version: '1.0.0', engines: { vscode: '^1.90.0' },
+      main: './lazy.cjs', contributes: { commands: [{ command: 'lazyTimeline', title: 'Lazy' }] },
+    }));
+    writeFileSync(join(p.dir, 'lazy.cjs'), `
+      const v = require('vscode');
+      exports.activate = async () => {
+        v.commands.registerCommand('lazyTimeline', () => v.window.showInformationMessage('"unexpected"'));
+        v.commands.registerCommand('lazyDone', () => v.window.showInformationMessage('"done"'));
+        await v.commands.executeCommand('historyTest.dispose');
+      };
+    `);
+    return p.dir;
+  });
+  cmd('lazy');
+  const fresh = await next();
+  send('open', { action: fresh.items[0].action });
+  assert.deepEqual((await next()).items, []);
+  h.command('lazyDone');
+  assert.equal(await h.message(), 'done');
+  await h.stop();
+});
+
+test('timeline commands forward file URIs and built-in diff actions open actual comparison contents', async t => {
+  const { h, cmd, send, next, p } = await open(t);
+  cmd('pin');
+  assert.deepEqual(await h.next('timelineCommand'), { type: 'timelineCommand', id: 'files.openTimeline', path: p.path });
+  for (const id of ['timeline.focus', 'timeline.refresh', 'timeline.toggleFollowActiveEditor', 'timeline.showWorkspaceTimeline']) {
+    h.command(id);
+    assert.deepEqual(await h.next('timelineCommand'), { type: 'timelineCommand', id });
+  }
+  writeFileSync(join(p.root, 'snapshot.txt'), 'saved');
+  cmd('diff');
+  const row = (await next()).items[0];
+  send('open', { action: row.action });
+  const diff = await h.next('diff');
+  assert.deepEqual([diff.before, diff.after, diff.title], ['saved', 'source', 'Saved comparison']);
+  h.result(diff);
+  await h.stop();
+});
+
+test('a pending source does not prevent paging another provider', async t => {
+  const { h, cmd, send } = await open(t);
+  cmd('block');
+  assert.equal(await h.message(), 'blocked');
+  const pending = await h.next('timeline');
+  assert.equal(pending.loading, true);
+  assert.equal(pending.more, true);
+  send('more');
+  let older;
+  do { older = await h.next('timeline'); } while (older.items.length < 2);
+  assert.equal(older.loading, true);
+  assert.equal(older.more, false);
+  assert.equal(older.items[1].label, 'snapshot.txt');
+  send('observe', { id: 2 });
+  await h.stop();
+});
+
+test('refresh invalidates old actions immediately and a provider-free refresh ends the loading state', async t => {
+  const { h, cmd, send, first, next } = await open(t);
+  cmd('delay');
+  assert.deepEqual(await h.message(), ['waiting', 'test.js']);
+  const stale = await h.next('timeline');
+  assert.equal(stale.loading, true);
+  assert.equal(stale.items[0].label, first.items[0].label);
+  assert.equal(stale.items[0].action, undefined);
+  send('open', { action: first.items[0].action });
+  cmd('release');
+  assert.equal(await h.message(), 'released');
+  await next();
+  cmd('dispose');
+  assert.deepEqual((await next()).items, []);
+  send('refresh');
+  assert.deepEqual(await h.next('timeline'), { type: 'timeline', id: 1, loading: false, more: false, items: [] });
+  await h.stop();
+});

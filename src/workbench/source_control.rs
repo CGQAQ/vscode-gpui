@@ -10,7 +10,7 @@ pub(super) use folders::GitFolders;
 #[cfg(feature = "smoke")]
 pub(super) use folders::exercise_selection;
 pub(super) use providers::Providers;
-pub(super) use repository::{Branches, Change, Repository};
+pub(super) use repository::{Branches, Change, Repository, Revision};
 
 impl Workbench {
     pub(super) fn watch_git(&self, cx: &mut Context<Self>) {

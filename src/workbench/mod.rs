@@ -56,6 +56,7 @@ mod symbols;
 mod tabs;
 mod tasks;
 mod terminals;
+mod timeline;
 mod trust;
 mod view;
 mod virtual_editor;
@@ -233,6 +234,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("explorer.collapse", "Explorer: Collapse Folders", ""),
     ("refresh", "File: Refresh Explorer", ""),
+    ("files.openTimeline", "Timeline: Show Active File", ""),
+    (
+        "timeline.showWorkspaceTimeline",
+        "Timeline: Show Workspace",
+        "",
+    ),
+    ("timeline.refresh", "Timeline: Refresh", ""),
+    ("timeline.focus", "View: Focus on Timeline", ""),
+    (
+        "timeline.toggleFollowActiveEditor",
+        "Timeline: Toggle Pin",
+        "",
+    ),
     ("problems", "View: Show Problems", "cmd-shift-m"),
     ("output", "View: Toggle Output", "cmd-shift-u"),
     (
@@ -793,6 +807,7 @@ pub struct Workbench {
     gutters: scm_gutter::Gutters,
     decorations: decorations::Decorations,
     file_decorations: file_decorations::Files,
+    timeline: timeline::Timeline,
     contributions: menus::Contributions,
     contributed_themes: Vec<theme::ColorTheme>,
     themes: Vec<theme::ColorTheme>,
@@ -919,6 +934,7 @@ impl Workbench {
             gutters: Default::default(),
             decorations: Default::default(),
             file_decorations: Default::default(),
+            timeline: timeline::Timeline::new(cx),
             contributions: menus::Contributions::new(window, cx),
             contributed_themes: Vec::new(),
             themes: theme::builtins(),
@@ -1213,6 +1229,11 @@ impl Workbench {
                     self.execute(cmd.0);
                 }
             }
+            id @ ("files.openTimeline"
+            | "timeline.showWorkspaceTimeline"
+            | "timeline.refresh"
+            | "timeline.focus"
+            | "timeline.toggleFollowActiveEditor") => self.timeline_command(id, None, window, cx),
             "refresh" => {
                 if let Sidebar::Tree(ix) = self.sidebar {
                     self.send(
@@ -1221,6 +1242,9 @@ impl Workbench {
                     return;
                 }
                 self.workspace.refresh();
+                if self.sidebar == Sidebar::Explorer {
+                    self.refresh_timeline(false, cx);
+                }
                 self.refresh_git(cx);
                 if self.sidebar == Sidebar::Search {
                     self.run_search(cx);

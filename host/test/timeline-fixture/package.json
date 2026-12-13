@@ -1,0 +1,8 @@
+{
+  "name": "timeline-test",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "activationEvents": ["onView:timeline"],
+  "main": "./extension.cjs"
+}

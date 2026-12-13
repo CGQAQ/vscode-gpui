@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.172.0
+
+Add Explorer Timeline with extension events, workspace history, paging and pinning. Inspect local Git revisions as read-only diffs against their first parent.
+
 ## 0.171.0
 
 Support Paste As for clipboard images and copied files with separate one-time approval, request-scoped bytes, URI lists and relative path insertion.

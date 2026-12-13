@@ -211,6 +211,7 @@ impl Workbench {
         }
         self.disconnect_saves(cx);
         self.explorer.cancel_pending();
+        self.timeline = timeline::Timeline::new(cx);
         self.host = None;
         self.extension_paste = Default::default();
         self.testing = Default::default();
@@ -337,6 +338,8 @@ impl Workbench {
                 self.file_decorations.enable(enabled);
                 self.sync_file_decorations(f32::from(window.viewport_size().height));
             }
+            Event::TimelineCommand { id, path } => self.timeline_command(&id, path, window, cx),
+            Event::Timeline { id, loading, more, items } => self.timeline.receive(id, loading, more, items),
             Event::FileDecorations { version, entries } => self.file_decorations.receive(version, entries),
             Event::RevealRange {
                 path,

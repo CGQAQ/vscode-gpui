@@ -262,6 +262,11 @@ pub(crate) fn run(cx: &mut App) {
     if typescript {
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_TIMELINE_PROBE").is_some() {
+        source_control::Repository::timeline_fixture(&root);
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/timeline-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_RECOMMENDATIONS_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme")];
@@ -819,6 +824,65 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_TIMELINE_PROBE").is_some() {
+        let first = |app: &Workbench, label: &str| {
+            !app.timeline.loading()
+                && matches!(app.timeline.rows.first(),
+                Some(timeline::Row::Provider(item)) if item.label.starts_with(label))
+        };
+        wait_for!(|app: &Workbench, _: &App| first(app, "Saved notes.txt") && app.timeline.more());
+        draw(cx, "explorer-timeline");
+        let bounds = view.read_with(cx, |app, _| app.timeline.bounds.clone());
+        assert_eq!(bounds.len(), 3);
+        let row = bounds[1];
+        click(cx, row.center().x.into(), f32::from(row.top()) + 11.);
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#"[true,true,true,"Saved notes.txt"#)));
+        let more = bounds[2].center();
+        click(cx, more.x.into(), more.y.into());
+        wait_for!(|app: &Workbench, _: &App| !app.timeline.more() && app.timeline.rows.len() == 3);
+        draw(cx, "explorer-timeline-older");
+        let list = view.read_with(cx, |app, _| app.timeline.bounds[1]);
+        click(cx, list.center().x.into(), f32::from(list.bottom()) - 11.);
+        wait_for!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(editor,_))
+            if editor.timeline_path.as_ref() == Some(&file))
+        );
+        draw(cx, "explorer-timeline-git");
+        let title = view.read_with(cx, |app, _| app.timeline.bounds[0]);
+        click(cx, f32::from(title.left()) + 12., title.center().y.into());
+        view.read_with(cx, |app, _| assert!(app.timeline.collapsed));
+        let command = |cx: &mut gpui::AsyncApp, id| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+                .unwrap();
+        };
+        command(cx, "timeline.refresh");
+        wait_for!(|app: &Workbench, _: &App| first(app, "Saved notes.txt")
+            && app.timeline.more()
+            && !app.timeline.collapsed);
+        command(cx, "timeline.toggleFollowActiveEditor");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.open_file(&root.join("Cargo.toml"), None, w, cx);
+            })
+            .unwrap();
+        draw(cx, "");
+        view.read_with(cx, |app, _| {
+            assert!(app.timeline.pinned() && first(app, "Saved notes.txt"))
+        });
+        command(cx, "timeline.toggleFollowActiveEditor");
+        wait_for!(|app: &Workbench, _: &App| first(app, "Saved Cargo.toml"));
+        command(cx, "timeline.showWorkspaceTimeline");
+        wait_for!(|app: &Workbench, _: &App| first(app, "Whole workspace"));
+        draw(cx, "explorer-timeline-workspace");
+        println!(
+            "Verified Explorer Timeline, item commands, Git commit diffs, paging, collapse, refresh, pinning, editor changes and workspace providers."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_LANGUAGE_STATUS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.language-status-test"));
         view.read_with(cx, |app, _| app.execute("languageState.start"));
