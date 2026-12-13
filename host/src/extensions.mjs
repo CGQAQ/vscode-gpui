@@ -6,6 +6,7 @@ import { URI } from 'vs/base/common/uri.js';
 import 'vs/base/common/codicons.js';
 import { getCodiconFontCharacters } from 'vs/base/common/codiconsUtil.js';
 import { ThemeIcon } from 'vs/base/common/themables.js';
+import { USUAL_WORD_SEPARATORS } from 'vs/editor/common/core/wordHelper.js';
 import { ExtensionIdentifier, UNDEFINED_PUBLISHER } from 'vs/platform/extensions/common/extensions.js';
 import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.js';
 import { registerModes } from './modes.mjs';
@@ -270,6 +271,7 @@ export function setup(workspace, roots, report) {
   defaults['editor.lineNumbers'] = 'on';
   defaults['editor.renderWhitespace'] = 'selection';
   defaults['editor.rulers'] = [];
+  defaults['editor.wordSeparators'] = USUAL_WORD_SEPARATORS;
   defaults['editor.tabSize'] = 4;
   defaults['editor.insertSpaces'] = true;
   defaults['debug.inlineValues'] = 'auto';
@@ -281,7 +283,7 @@ export function setup(workspace, roots, report) {
   defaults['debug.console.closeOnEnd'] = false;
   const resourceKeys = new Set([
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',
-    'editor.guides.indentation', 'editor.guides.highlightActiveIndentation',
+    'editor.guides.indentation', 'editor.guides.highlightActiveIndentation', 'editor.wordSeparators',
     'editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines',
   ]);
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',

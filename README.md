@@ -132,6 +132,8 @@ Press **⌘,** or click the gear to search common settings. Choose **User** or *
 ]
 ```
 
+Move by word with **⌥← / ⌥→** on macOS or **Ctrl+← / Ctrl+→** on Windows. Hold **Shift** to select. On macOS, **⌃⌥← / ⌃⌥→** move between parts of identifiers such as `HTTPServer` and `snake_case`. Set `editor.wordSeparators` in Settings JSON to customize word boundaries for a folder or language.
+
 Use `cursorMove` to navigate by logical lines, wrapped rows, visible lines across folds, blank lines or viewport positions. For example, this entry extends the selection down three wrapped rows in the focused editor.
 
 ```json

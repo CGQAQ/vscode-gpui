@@ -215,6 +215,116 @@ async fn check_motion(
     }
 }
 
+async fn word_motion(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    key: &impl Fn(&mut AsyncApp, &'static str),
+) {
+    if cfg!(target_os = "macos") {
+        split_state(view, cx, json!(["select", 1, 22, 19, 22, 19])).await;
+        run_test(view, cx, SELECTIONS, json!([])).await;
+        for (shortcut, anchor, head) in [
+            ("alt-left", 14, 14),
+            ("alt-shift-right", 14, 24),
+            ("ctrl-alt-left", 20, 20),
+            ("ctrl-alt-right", 24, 24),
+        ] {
+            key(cx, shortcut);
+            expect_selection(view, cx, 1, "Keyboard", &[[22, anchor, 22, head]]).await;
+        }
+    }
+
+    // In "foo.bar ++ baz" a single dot is a stop for WordStart but
+    // WordLeft can skip it. Accessibility skips both punctuation runs.
+    split_state(view, cx, json!(["select", 1, 20, 0, 20, 0])).await;
+    let word = |anchor, head| [20, anchor, 20, head];
+    check_motion(
+        view,
+        cx,
+        &[
+            (json!("cursorWordRight"), word(3, 3)),
+            (json!("cursorWordRightSelect"), word(3, 7)),
+            (json!("cursorWordLeft"), word(4, 4)),
+            (json!("cursorWordLeftSelect"), word(4, 0)),
+            (json!("cursorWordStartRight"), word(3, 3)),
+            (json!("cursorWordStartRightSelect"), word(3, 4)),
+            (json!("cursorWordStartLeft"), word(3, 3)),
+            (json!("cursorWordStartLeftSelect"), word(3, 0)),
+            (json!("cursorWordEndRight"), word(3, 3)),
+            (json!("cursorWordEndRightSelect"), word(3, 7)),
+            (json!("cursorWordEndLeft"), word(4, 4)),
+            (json!("cursorWordEndLeftSelect"), word(4, 3)),
+            (json!("cursorWordAccessibilityRight"), word(4, 4)),
+            (json!("cursorWordAccessibilityRightSelect"), word(4, 11)),
+            (json!("cursorWordAccessibilityLeft"), word(4, 4)),
+            (json!("cursorWordAccessibilityLeftSelect"), word(4, 0)),
+        ],
+    )
+    .await;
+
+    // An explicitly empty language override keeps foo.bar together.
+    let previous = view.update(cx, |app, _| {
+        let language = app.tabs[app.active].doc().unwrap().language();
+        let settings = json!({format!("[{language}]"): {"editor.wordSeparators": ""}});
+        std::mem::replace(&mut app.settings.workspace, settings)
+    });
+    check_motion(
+        view,
+        cx,
+        &[
+            (json!("cursorLineStart"), word(0, 0)),
+            (json!("cursorWordRight"), word(7, 7)),
+            (json!("cursorWordAccessibilityLeft"), word(4, 4)),
+        ],
+    )
+    .await;
+    run_test(view, cx, SELECTIONS, json!([])).await;
+    key(
+        cx,
+        if cfg!(target_os = "macos") {
+            "alt-left"
+        } else {
+            "ctrl-left"
+        },
+    );
+    expect_selection(view, cx, 1, "Keyboard", &[word(0, 0)]).await;
+    view.update(cx, |app, _| app.settings.workspace = previous);
+
+    // Multiple carets stop at the dot on the same leftward movement.
+    split_state(view, cx, json!(["select", 1, 20, 4, 20, 4])).await;
+    let multi = motion(
+        view,
+        cx,
+        json!([
+            "editor.action.insertCursorBelow",
+            "cursorWordLeftSelect",
+            "cursorWordRight",
+            "removeSecondaryCursors"
+        ]),
+    )
+    .await;
+    assert_eq!(multi[1], [[21, 4, 21, 3], word(4, 3)]);
+    assert_eq!(multi[2], [[21, 7, 21, 7], word(7, 7)]);
+
+    split_state(view, cx, json!(["select", 1, 22, 0, 22, 0])).await;
+    let part = |anchor, head| [22, anchor, 22, head];
+    check_motion(
+        view,
+        cx,
+        &[
+            (json!("cursorWordPartRight"), part(4, 4)),
+            (json!("cursorWordPartRightSelect"), part(4, 11)),
+            (json!("cursorWordPartLeft"), part(4, 4)),
+            (json!("cursorWordPartLeftSelect"), part(4, 0)),
+            (json!("cursorLineEnd"), part(24, 24)),
+            (json!("cursorWordPartStartLeft"), part(20, 20)),
+            (json!("cursorWordPartStartLeftSelect"), part(20, 14)),
+            (json!("cursorWordPartRight"), part(19, 19)),
+        ],
+    )
+    .await;
+}
+
 pub(super) async fn cursor_motion(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
@@ -237,6 +347,7 @@ pub(super) async fn cursor_motion(
     draw(cx, "");
     key(cx, "ctrl-shift-9");
     expect_selection(view, cx, 1, "Keyboard", &[[0, 0, 3, 0]]).await;
+    word_motion(view, cx, &key).await;
     check_motion(view, cx, &[(json!("cursorTop"), at(0, 0))]).await;
 
     // The first line has both a combining sequence and a surrogate pair.
@@ -459,8 +570,19 @@ pub(super) async fn cursor_motion(
     assert_eq!(wrapped[6], [at(0, 0)]);
     assert_eq!(wrapped[7], wrapped[0]);
     assert_eq!(wrapped[8], [at(1, 10)]);
+    check_motion(
+        view,
+        cx,
+        &[
+            (json!("cursorWordLeftSelect"), [1, 10, 1, 8]),
+            (json!("cursorWordLeft"), at(1, 4)),
+            (json!("cursorWordRight"), at(1, 7)),
+            (json!("cursorWordRightSelect"), [1, 7, 1, 10]),
+        ],
+    )
+    .await;
     println!(
-        "Verified immediate extension cursor motion, selections, graphemes, sticky columns, pages, folds, viewport, split and wrapped provider editors."
+        "Verified immediate extension cursor motion, word and subword selection, graphemes, sticky columns, pages, folds, viewport, split and wrapped provider editors."
     );
 }
 

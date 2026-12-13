@@ -50,6 +50,23 @@ test('extensions discover core cursor commands and forward only their supported 
   await h.stop();
 });
 
+test('extensions discover and execute all word motions, accessibility commands and legacy aliases', async t => {
+  const { h, doc } = await setup(t);
+  const names = ['', 'Start', 'End', 'Part', 'Accessibility'].flatMap(kind => [kind + 'Left', kind + 'Right']);
+  const commands = [...names, 'PartStartLeft'].flatMap(name => ['cursorWord' + name, 'cursorWord' + name + 'Select']);
+  runCursor(h);
+  assert.deepEqual((await h.message()).filter(id => id.startsWith('cursorWord')).sort(), commands.sort());
+  h.send({ ...doc, tabId: 'words' });
+  for (const command of commands) {
+    runCursor(h, command, { to: 'down', select: true, sticky: true, wordSeparators: '!' });
+    const { requestId, ...event } = await h.next('editorCommand');
+    assert.deepEqual(event, { type: 'editorCommand', path: doc.path, version: doc.version, tabId: 'words', command });
+    h.result({ requestId });
+    assert.deepEqual(await h.message(), { ok: true });
+  }
+  await h.stop();
+});
+
 test('cursorMove honors defaults and rejects invalid arguments without dispatching editor actions', async t => {
   const { h, doc } = await setup(t);
   h.send({ ...doc, tabId: 'single' });
@@ -124,6 +141,12 @@ test('read-only virtual documents accept cursor commands with the current URI, m
   h.send({ type: 'virtualSelection', uri, model, version, anchor: pos(0, 10), activePosition: pos(1, 8), selectionSource: 'command' });
   h.result({ requestId });
   assert.deepEqual((await h.message()).selected, ['😀\nOriginal']);
+  h.send({ type: 'command', id: 'test.inspectCursors', args: ['cursorWordAccessibilityLeftSelect'] });
+  const { requestId: wordRequest, ...word } = await h.next('editorCommand');
+  assert.deepEqual(word, { type: 'editorCommand', uri, model, version, command: 'cursorWordAccessibilityLeftSelect' });
+  h.send({ type: 'virtualSelection', uri, model, version, anchor: pos(0, 10), activePosition: pos(1, 0), selectionSource: 'command' });
+  h.result({ requestId: wordRequest });
+  assert.deepEqual((await h.message()).selected, ['😀\n']);
   await h.stop();
 });
 

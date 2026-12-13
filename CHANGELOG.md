@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.225.0
+
+Add 22 word and word-part cursor commands for extensions and shortcuts. Navigate camelCase, acronyms and joined identifiers, extend reversed selections, and honor editor.wordSeparators in the active document.
+
 ## 0.224.0
 
 Add cursorMove and 24 directional movement and selection commands for extensions and keybindings. Respect graphemes, preferred columns, wrapped rows, collapsed regions and viewport boundaries. Apply all cursors in the active pane and publish the resulting selections before completing the command.

@@ -55,12 +55,39 @@ pub(super) fn native_keys(key: &str, os: OperatingSystem) -> String {
     }
 }
 
+// Native text fields keep the platform word keys. Source editors use the
+// workbench commands so key presses and extension calls agree on word stops.
+pub(super) fn word_key(key: &Keystroke, os: OperatingSystem) -> Option<&'static str> {
+    let m = key.modifiers;
+    if m.platform || m.function {
+        return None;
+    }
+    let part = match (os, m.alt, m.control) {
+        (OperatingSystem::Mac, true, ctrl) => ctrl,
+        (OperatingSystem::Mac, _, _) => return None,
+        (_, false, true) => false,
+        _ => return None,
+    };
+    Some(match (key.key.as_str(), part, m.shift) {
+        ("left", false, false) => "cursorWordLeft",
+        ("left", false, true) => "cursorWordLeftSelect",
+        ("right", false, false) => "cursorWordEndRight",
+        ("right", false, true) => "cursorWordEndRightSelect",
+        ("left", true, false) => "cursorWordPartLeft",
+        ("left", true, true) => "cursorWordPartLeftSelect",
+        ("right", true, false) => "cursorWordPartRight",
+        ("right", true, true) => "cursorWordPartRightSelect",
+        _ => return None,
+    })
+}
+
 fn default_matches(shortcut: &Shortcut, os: OperatingSystem) -> bool {
     let id = canonical(&shortcut.binding.id);
     let matches = |keys: &str| {
         parse_strokes(&native_keys(keys, os), os).is_some_and(|keys| keys == shortcut.strokes)
     };
-    (id == "commands" && matches("f1"))
+    matches!(shortcut.strokes.as_slice(), [key] if word_key(key.inner(), os) == Some(id))
+        || (id == "commands" && matches("f1"))
         || COMMANDS
             .iter()
             .any(|(command, _, keys)| *command == id && matches(keys))
@@ -653,6 +680,31 @@ mod tests {
             Some(args)
         );
         assert!(map.matched(&search, |k| k == chord).is_none());
+    }
+
+    #[test]
+    fn word_keys_follow_the_platform_and_respect_removals() {
+        let win = OperatingSystem::Windows;
+        for (os, keys, id) in [
+            (MAC, "alt-left", Some("cursorWordLeft")),
+            (MAC, "alt-shift-right", Some("cursorWordEndRightSelect")),
+            (MAC, "ctrl-alt-left", Some("cursorWordPartLeft")),
+            (MAC, "ctrl-alt-right", Some("cursorWordPartRight")),
+            (MAC, "cmd-alt-left", None),
+            (MAC, "ctrl-left", None),
+            (win, "ctrl-right", Some("cursorWordEndRight")),
+            (win, "ctrl-shift-left", Some("cursorWordLeftSelect")),
+            (win, "ctrl-alt-right", None),
+            (win, "alt-left", None),
+        ] {
+            let key = Keystroke::parse_with_os(keys, os).unwrap();
+            assert_eq!(word_key(&key, os), id, "{keys}");
+        }
+        let map = bindings(json!([
+            {"key":"alt+left", "command":"-cursorWordLeft", "when":"editorTextFocus"}
+        ]));
+        let left = parse_strokes("alt-left", MAC).unwrap();
+        assert_eq!(map.blocked(&Keys::default(), |k| k == left), Some(1));
     }
 
     #[test]

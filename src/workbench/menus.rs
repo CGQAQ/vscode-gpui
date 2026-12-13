@@ -875,7 +875,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if (self.contributions.shortcuts.is_empty() && self.contributions.user.is_empty())
+        let word = user::word_key(key, cx.platform_info().os);
+        if (word.is_none()
+            && self.contributions.shortcuts.is_empty()
+            && self.contributions.user.is_empty())
             || self.picker.is_some()
             || self.explorer.edit.is_some()
         {
@@ -999,6 +1002,11 @@ impl Workbench {
             }
             self.message("info", "No command is bound to this key combination.", cx);
             return true;
+        }
+        if kind == 0
+            && let Some(id) = word
+        {
+            return self.move_cursor(id, &Value::Null, false, window, cx);
         }
         false
     }

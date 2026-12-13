@@ -2,6 +2,7 @@
 //! before acknowledging executeCommand, even for read-only provider text.
 mod columns;
 mod rows;
+mod words;
 
 use super::*;
 use gpui_kit::component::input::RopeExt;
@@ -52,6 +53,7 @@ enum Unit {
 
 #[derive(Debug, PartialEq)]
 enum Destination {
+    Word(words::Word),
     Horizontal { right: bool, half: bool },
     Vertical { down: bool, unit: Unit },
     Blank { down: bool, wrapped: bool },
@@ -100,7 +102,7 @@ fn direction(id: &str) -> Option<&str> {
 }
 
 pub(super) fn handles(id: &str) -> bool {
-    id == "cursorMove" || direction(id).is_some()
+    id == "cursorMove" || direction(id).is_some() || words::Word::parse(id).is_some()
 }
 
 impl Motion {
@@ -150,6 +152,13 @@ impl Motion {
                 select: args["select"] == true,
             });
         }
+        if let Some(word) = words::Word::parse(id) {
+            return Some(Self {
+                to: Word(word),
+                count: 1,
+                select: id.ends_with("Select"),
+            });
+        }
         let name = direction(id)?;
         let to = match name {
             "Left" | "Right" => Horizontal {
@@ -182,7 +191,14 @@ impl Motion {
         })
     }
 
-    fn apply(&self, rows: &Rows, selection: &Selection, previous: Goal) -> (Selection, Goal) {
+    fn apply(
+        &self,
+        rows: &Rows,
+        selection: &Selection,
+        previous: Goal,
+        separators: &str,
+        multiple: bool,
+    ) -> (Selection, Goal) {
         use Destination::*;
         let (range, reversed) = selection;
         let (anchor, head) = if *reversed {
@@ -194,6 +210,7 @@ impl Motion {
         let line = rows.line(head);
         let wrap = rows.wrap(head, previous.trailing);
         let at = match self.to {
+            Word(word) => word.at(rows.text, head, separators, multiple),
             Horizontal { right, half } => {
                 if !self.select && !range.is_empty() {
                     if right { range.end } else { range.start }
@@ -278,18 +295,22 @@ impl Workbench {
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
         };
-        let (editor, text, version, tab_size) = match tab {
+        let (editor, text, version, tab_size, path, language) = match tab {
             Tab::Doc(doc) => (
                 &doc.editor,
                 doc.text.as_ref(),
                 doc.version,
                 doc.indent.tab_size,
+                doc.path.as_deref(),
+                doc.language(),
             ),
             Tab::Virtual(doc) => (
                 &doc.editor,
                 doc.text.as_ref(),
                 doc.version,
                 self.settings.tab_size(None, &doc.language).tab_size,
+                None,
+                doc.language.as_str(),
             ),
             _ => return false,
         };
@@ -308,6 +329,14 @@ impl Workbench {
         let Some(motion) = Motion::parse(id, args, page) else {
             return false;
         };
+        let separators = if matches!(motion.to, Destination::Word(_)) {
+            self.settings
+                .at(path, "editor.wordSeparators", language)
+                .as_str()
+        } else {
+            None
+        }
+        .unwrap_or(words::DEFAULT_SEPARATORS);
         let tab_id = tab.tab_id();
         let selections = state.selections();
         let memory = self
@@ -331,6 +360,8 @@ impl Workbench {
                         .and_then(|m| m.goals.get(i))
                         .copied()
                         .unwrap_or_default(),
+                    separators,
+                    selections.len() > 1,
                 )
             })
             .unzip();

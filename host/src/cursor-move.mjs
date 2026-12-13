@@ -1,8 +1,10 @@
 // The pinned editor's core cursor commands have no command-palette entries.
-// Keep their IDs and argument checks in sync with coreCommands.ts and
-// common/cursor/cursorMoveCommands.ts in Code - OSS.
+// Word and word-part movements take no arguments, including the two
+// legacy cursorWordPartStartLeft aliases registered by Code - OSS.
 const directions = [
   'Left', 'Right', 'Up', 'Down', 'PageUp', 'PageDown', 'Home', 'End', 'LineStart', 'LineEnd', 'Top', 'Bottom',
+  'WordLeft', 'WordRight', 'WordStartLeft', 'WordStartRight', 'WordEndLeft', 'WordEndRight',
+  'WordAccessibilityLeft', 'WordAccessibilityRight', 'WordPartLeft', 'WordPartRight', 'WordPartStartLeft',
 ];
 export const movementCommands = new Set([
   'cursorMove', ...directions.flatMap(name => ['cursor' + name, 'cursor' + name + 'Select']),

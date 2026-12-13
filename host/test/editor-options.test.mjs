@@ -131,7 +131,7 @@ test('whitespace commands await native settings writes and propagate failed upda
   await h.stop();
 });
 
-test('editor display settings honor resource and language scopes in a multi-root workspace', async t => {
+test('editor settings honor resource and language scopes in a multi-root workspace', async t => {
   const p = project(t);
   const second = join(p.dir, 'other');
   const file = join(p.dir, 'Team.code-workspace');
@@ -147,21 +147,27 @@ test('editor display settings honor resource and language scopes in a multi-root
     const config = scope => v.workspace.getConfiguration('editor', scope);
     await config(uri).update('fontSize', 16);
     await config(uri).update('rulers', [80, { column: 100, color: '#888888' }]);
+    await config(uri).update('wordSeparators', '._');
     await config(language).update('lineHeight', 1.5, undefined, true);
     await config(language).update('lineNumbers', 'relative', undefined, true);
     await config(language).update('renderWhitespace', 'trailing', undefined, true);
-    const read = scope => ['fontSize', 'lineHeight', 'lineNumbers', 'rulers', 'renderWhitespace']
+    await config(language).update('wordSeparators', '', undefined, true);
+    const read = scope => ['fontSize', 'lineHeight', 'lineNumbers', 'rulers', 'renderWhitespace', 'wordSeparators']
       .map(name => config(scope).get(name));
     await v.window.showInformationMessage(JSON.stringify([read(root.uri), read(uri), read(language)]));
   });
   const rulers = [80, { column: 100, color: '#888888' }];
   assert.deepEqual(await h.message(), [
-    [14, 20, 'off', [], 'selection'], [16, 20, 'off', rulers, 'selection'], [16, 1.5, 'relative', rulers, 'trailing'],
+    [14, 20, 'off', [], 'selection', '`~!@#$%^&*()-=+[{]}\\|;:\'",.<>/?'],
+    [16, 20, 'off', rulers, 'selection', '._'], [16, 1.5, 'relative', rulers, 'trailing', ''],
   ]);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), workspace);
   assert.deepEqual(JSON.parse(readFileSync(join(second, '.vscode', 'settings.json'), 'utf8')), {
-    'editor.fontSize': 16, 'editor.rulers': rulers,
-    '[javascript]': { 'editor.lineHeight': 1.5, 'editor.lineNumbers': 'relative', 'editor.renderWhitespace': 'trailing' },
+    'editor.fontSize': 16, 'editor.rulers': rulers, 'editor.wordSeparators': '._',
+    '[javascript]': {
+      'editor.lineHeight': 1.5, 'editor.lineNumbers': 'relative',
+      'editor.renderWhitespace': 'trailing', 'editor.wordSeparators': '',
+    },
   });
   await h.stop();
 });

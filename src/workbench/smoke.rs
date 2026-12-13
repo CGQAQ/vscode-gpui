@@ -640,6 +640,11 @@ pub(crate) fn run(cx: &mut App) {
             "after",
             "",
         ]);
+        lines[20..23].copy_from_slice(&[
+            "foo.bar ++ baz",
+            "foo.bar ++ baz",
+            "HTTPServer2Id snake_case",
+        ]);
         lines[100] = "end";
         fs::write(&file, lines.join("\n")).unwrap();
     }
