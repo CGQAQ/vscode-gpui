@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.273.0
+
+Open multiple files at one-based UTF-16 positions with --goto or compare two local files with --diff. Preserve restored drafts and existing trust and extension settings.
+
 ## 0.272.0
 
 Find settings and commands through approved third-party providers. Preview queries, discard stale search results and open native filters without executing suggested commands or changing settings.

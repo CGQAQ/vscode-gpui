@@ -1,3 +1,4 @@
+mod cli;
 mod document;
 mod host;
 mod installed;
@@ -11,80 +12,15 @@ mod webview;
 mod workbench;
 mod workspace;
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::Result;
+use cli::Launch;
 use gpui::{
     App, Bounds, KeyBinding, Menu, MenuItem, TaskExt as _, TitlebarOptions, WindowBounds,
     WindowOptions, point, prelude::*, px, size,
 };
 use gpui_kit::component::input;
-use std::{env, path::PathBuf};
+use std::env;
 use workbench::{COMMANDS, Cmd, Workbench};
-
-struct Launch {
-    project: workspace::Project,
-    files: Vec<PathBuf>,
-    extensions: Vec<PathBuf>,
-    disable_extensions: bool,
-}
-
-impl Launch {
-    fn parse() -> Result<Self> {
-        let mut args = env::args_os().skip(1);
-        let mut roots = vec![];
-        let mut disable_extensions = false;
-        let mut files = vec![];
-        let mut extensions = vec![];
-        while let Some(arg) = args.next() {
-            if arg == "--version" || arg == "-V" {
-                println!("Code GPUI {}", env!("CARGO_PKG_VERSION"));
-                std::process::exit(0);
-            }
-            if arg == "--help" || arg == "-h" {
-                println!(
-                    "code-gpui [folders... | project.code-workspace] [files...] [--disable-extensions] [--extension <trusted-extension-directory-or-vsix>]...\nExtensions run as your user. Only load trusted code in trusted workspaces."
-                );
-                std::process::exit(0);
-            }
-            if arg == "--disable-extensions" {
-                disable_extensions = true;
-                continue;
-            }
-            if arg == "--extension" {
-                extensions.push(workspace::canonicalize(
-                    args.next().context("Missing --extension path")?,
-                )?);
-                continue;
-            }
-            let path = PathBuf::from(arg);
-            let path = workspace::canonicalize(&path)
-                .with_context(|| format!("Cannot open {}", path.display()))?;
-            if path.is_dir() || path.extension().is_some_and(|ext| ext == "code-workspace") {
-                roots.push(path);
-            } else {
-                files.push(path);
-            }
-        }
-        ensure!(
-            !disable_extensions || extensions.is_empty(),
-            "Choose either --extension or --disable-extensions"
-        );
-        if roots.is_empty() {
-            roots.push(
-                files
-                    .first()
-                    .and_then(|file| file.parent())
-                    .map(PathBuf::from)
-                    .unwrap_or(env::current_dir()?),
-            );
-        }
-        Ok(Self {
-            project: workspace::Project::open(roots)?,
-            files,
-            extensions,
-            disable_extensions,
-        })
-    }
-}
 
 fn open(launch: Launch, cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(1260.), px(820.)), cx);

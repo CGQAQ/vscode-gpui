@@ -247,7 +247,7 @@ pub(super) fn exercise(w: &mut Window, cx: &mut gpui::App) {
         Workbench::new(
             Launch {
                 project: crate::workspace::Project::single(root.clone()),
-                files: vec![file],
+                files: vec![file.into()],
                 extensions: vec![
                     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme"),
                 ],

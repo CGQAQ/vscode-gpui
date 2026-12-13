@@ -1,9 +1,90 @@
 //! Open immutable comparison snapshots. Only the provider handles review
 //! actions, so displaying or closing a diff never writes either resource.
 use super::*;
+use anyhow::Context as _;
 use diff::{DiffEditor, Prepared};
 
+fn check_source(text: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        text.len() <= 16 * 1024 * 1024 && text.matches('\n').count() < 100_000,
+        "Diff sources are limited to 16 MiB and 100,000 lines per side"
+    );
+    Ok(())
+}
+
+struct LocalSource {
+    path: PathBuf,
+    buffer: Option<(SharedString, document::TextEncoding)>,
+    fallback: document::Encoding,
+}
+
+impl LocalSource {
+    fn read(self) -> anyhow::Result<(String, document::TextEncoding)> {
+        let (text, encoding) = if let Some(buffer) = self.buffer {
+            buffer
+        } else {
+            let file = document::read_as(&self.path, None, self.fallback)
+                .with_context(|| format!("Cannot compare {}", self.path.display()))?;
+            let format = file.format();
+            (file.text, format)
+        };
+        check_source(&text).with_context(|| format!("Cannot compare {}", self.path.display()))?;
+        Ok((text.to_string(), encoding))
+    }
+}
+
 impl Workbench {
+    // Capture restored edits before background decoding. A local comparison
+    // needs neither an extension host nor permission to run workspace code.
+    pub(super) fn compare_files(
+        &mut self,
+        left: PathBuf,
+        right: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let capture = |path: PathBuf| LocalSource {
+            buffer: self
+                .index(&path)
+                .and_then(|ix| self.tabs[ix].doc())
+                .map(|doc| (doc.text.clone(), doc.format())),
+            fallback: self.comparison_encoding(&path),
+            path,
+        };
+        let title = format!("{} ↔ {}", name(&left), name(&right));
+        let (Ok(original), Ok(modified)) = (
+            url::Url::from_file_path(&left),
+            url::Url::from_file_path(&right),
+        ) else {
+            return self.message("error", "Cannot compare these file paths.", cx);
+        };
+        let (left, right) = (capture(left), capture(right));
+        let active = self.tabs.get(self.active).map(Tab::tab_id);
+        let task = cx.background_spawn(async move {
+            let (before, _) = left.read()?;
+            let (after, encoding) = right.read()?;
+            anyhow::Ok((Prepared::new(before, after), encoding))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let (prepared, encoding) = match result {
+                    Ok(value) => value,
+                    Err(err) => return this.message("error", format!("{err:#}"), cx),
+                };
+                let mut editor = DiffEditor::new(title, original.into(), modified.into(), prepared);
+                editor.encoding = encoding;
+                let placement = host::Placement {
+                    preview: Some(false),
+                    background: this.tabs.get(this.active).map(Tab::tab_id) != active,
+                    ..Default::default()
+                };
+                this.show_diff(editor, placement, window, cx);
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn diff_uri(&self) -> Option<&str> {
         match self.tabs.get(self.active)? {
             Tab::Diff(editor, _) => Some(&editor.modified),
@@ -103,12 +184,8 @@ impl Workbench {
         let fallback = doc.saved.format().fallback();
         let model = cx.background_spawn(async move {
             let saved = document::read_as(&path, None, fallback)?.text;
-            for source in [&saved, &text] {
-                anyhow::ensure!(
-                    source.len() <= 16 * 1024 * 1024 && source.matches('\n').count() < 100_000,
-                    "Diff sources are limited to 16 MiB and 100,000 lines per side"
-                );
-            }
+            check_source(&saved)?;
+            check_source(&text)?;
             anyhow::Ok(Prepared::new(saved.to_string(), text.to_string()))
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -127,5 +204,36 @@ impl Workbench {
                 }
             });
         }).detach();
+    }
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+
+    #[test]
+    fn local_sources_use_restored_buffers_decode_disk_and_leave_original_bytes_untouched()
+    -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("first side.txt");
+        let bytes = b"\xff\xfeh\0i\0\r\0\n\0";
+        std::fs::write(&path, bytes)?;
+        let source = |buffer| LocalSource {
+            path: path.clone(),
+            buffer,
+            fallback: document::Encoding::Utf8,
+        };
+        let (text, encoding) = source(None).read()?;
+        assert_eq!(text, "hi\n");
+        assert!(encoding.bom);
+        let (text, encoding) = source(Some(("unsaved".into(), Default::default()))).read()?;
+        assert_eq!(text, "unsaved");
+        assert_eq!(encoding, document::TextEncoding::default());
+        assert_eq!(std::fs::read(&path)?, bytes);
+        std::fs::write(&path, "\n".repeat(100_000))?;
+        assert!(source(None).read().is_err());
+        std::fs::write(&path, b"\0binary")?;
+        assert!(source(None).read().is_err());
+        Ok(())
     }
 }

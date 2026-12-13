@@ -185,6 +185,8 @@ The `aiTextSearchProvider` and `textSearchProvider2` proposals enable an explici
 
 The `aiRelatedInformation` and `aiSettingsSearch` proposals support independent providers of command and setting suggestions. Requests confirm each recipient before dispatch. Streamed settings results are grouped by operation and merged into at most five matches. Cancelling or removing a provider invalidates late replies, even for repeated queries. Selecting a suggestion supplies a native search filter only.
 
+Local `--goto` and `--diff` launches use the native startup path. They work with extensions disabled and in Restricted Mode. The diff uses read-only snapshots and keeps the original files and restored drafts intact.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

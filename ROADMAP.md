@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.272.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.273.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Open files at a line and column from the command line and compare two files without modifying either source.
+**Next up** · Open standalone browser tabs with the OS webview and keep page navigation isolated from extension webview privileges.
 
 ## Where we stand
 
@@ -17,7 +17,7 @@
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.272.0**, integration tests called **414/473 workbench methods** and 324/428 extension-host methods. That leaves 53 missing handlers and 6 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+At **0.273.0**, integration tests called **414/473 workbench methods** and 324/428 extension-host methods. That leaves 53 missing handlers and 6 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
 Some methods are tested without a separate call across the host boundary. For example, the pinned extension host reads a power blocker’s `isStarted` flag locally. The [service tests](host/test/power.test.mjs) check the workbench query separately. The pinned testing API also batches four test updates into one call. [Run and observer tests](host/test/testing-runtime.test.mjs) exercise their effects. The [account tests](host/test/accounts.test.mjs) verify sign-out through the shared removal service and the reverse call into the provider. The pinned extension API never sends a separate forward removal request. These six individual methods still count as untraced above.
 
@@ -27,14 +27,14 @@ Some methods are tested without a separate call across the host boundary. For ex
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Command line** — Open files at a line and column and compare two files without modifying either source.
-2. **Browser tabs** — Open, select and close standalone OS webviews in the editor. Separate page navigation from extension webview permissions.
-3. **Port forwarding** — Review proposed local ports, apply extension port attributes and close temporary forwards when the workspace closes.
+1. **Browser tabs** — Open, select and close standalone OS webviews in the editor. Separate page navigation from extension webview permissions.
+2. **Port forwarding** — Review proposed local ports, apply extension port attributes and close temporary forwards when the workspace closes.
+3. **Speech providers** — Connect independent extension providers to explicit speech sessions and stop capture on cancellation or disposal.
 
 ## Recent milestones
 
+- [x] **0.273** · Use [--goto and --diff](README.md#open-files-from-the-command-line) to navigate to a source position or compare two local files in a read-only tab.
 - [x] **0.272** · [Find settings and commands](README.md#find-settings-and-commands-with-an-extension) with a selected extension. Review suggestions in the native workbench before acting on them.
-
 - [x] **0.271** · [Search a trusted folder with an extension](README.md#search-with-an-extension) and open a selected match at the reported source range.
 - [x] **0.270** · Add [account sign-out for extension providers](README.md#extension-accounts), show session and access details, and recheck approvals after provider changes.
 - [x] **0.269** · Suppress duplicate extension errors and stop stale token counters. Verify diagnostic clearing, failed pickers and inline completion updates.
@@ -65,7 +65,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 | Area | Available now | Remaining limits |
 | --- | --- | --- |
-| [Native editor](README.md#architecture-and-limits) | GPUI tabs and split groups, search and replace, multi-root folders, settings, shortcuts, Git and a terminal | Menu coverage, layout details and language features vary by extension. |
+| [Native editor](README.md#architecture-and-limits) | GPUI tabs and split groups, search and replace, multi-root folders, settings, shortcuts, Git, a terminal and [command-line navigation and comparison](README.md#open-files-from-the-command-line) | Menu coverage, layout details and language features vary by extension. |
 | [Extension installation](README.md#load-or-install-an-extension) | Search Open VSX, preview details, install dependencies and packs, or load a VSIX. Marketplace links resolve by ID. | Direct Microsoft Marketplace downloads are outside scope. An installed extension can still fail to activate. |
 | [Extension views](README.md#open-the-secondary-side-bar) | A Node extension host, native webviews, both side bars, tree views, custom editors and [inline webviews](README.md#inline-extension-webviews) | Claude Code startup reached sign-in. Authenticated conversations and full browser-worker compatibility remain unverified. |
 | [Profiles](README.md#transfer-profile-preferences) | Review selected settings and extension preferences before importing or exporting through a local file or provider. | Transfers cover a subset of preferences. Installing extensions for separate profiles remains open. |
@@ -99,9 +99,9 @@ These are open workflow checks. The protocol percentage above measures registrat
 | [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Task configuration, approved folder-open tasks, terminal profiles and editor terminals. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
-| [Launch and recovery](src/main.rs) | CLI navigation, wait, diff and merge, window routing and local file history. | Check exit timing and restore an untracked file after deletion. |
+| [Launch and recovery](src/main.rs) | CLI wait and merge, window routing and local file history. | Check exit timing and restore an untracked file after deletion. |
 
-For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. The last macOS run at 0.257.0 passed 55 desktop checks. Windows verification remains open.
+For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. The last macOS run at 0.273.0 passed 55 desktop checks and 11 additional focused workflow tests. Windows verification remains open.
 
 ## Scope
 

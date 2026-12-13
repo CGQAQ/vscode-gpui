@@ -23,6 +23,17 @@ When the trust prompt appears, choose **Trust Workspace** if you trust this chec
 3. Run **Show Open Documents** to try a native tree view. Click a row to switch to its document. In extension trees, hover over a row for inline actions or right-click it for more commands. The header can also show extension actions and a **…** menu. In trees that support multiple selections, **⌘+click** on macOS or **Ctrl+click** on Windows toggles a row. **Shift+click** selects a range. If the extension supports drag and drop, drag a selected row to move the selection to a target or to empty space for a root drop.
 4. Open a saved `.txt` file. Type `TO` and run **Trigger Suggest** to complete `TODO: `. **Format Document** trims trailing whitespace in plain text files.
 
+## Open files from the command line
+
+Use `--goto` (`-g`) to open one or more existing files at a specific line and optional column. Lines and columns start at 1. Columns count UTF-16 code units. Quote paths that contain spaces. Use `--diff` (`-d`) with exactly two existing files to open a read-only comparison.
+
+```sh
+code-gpui --goto src/main.rs:42:5 "src/other file.rs:9"
+code-gpui --diff before.txt after.txt
+```
+
+Without an explicit folder, the window opens in the first file’s parent directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for all supported flags.
+
 ## Load or install an extension
 
 1. Press **⇧⌘X** to open the [Extensions sidebar](docs/gallery.png). Search by name, type an exact ID such as `dracula-theme.theme-dracula`, or paste a Microsoft Marketplace extension link.

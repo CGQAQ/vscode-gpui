@@ -216,6 +216,10 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_CLI_PROBE").is_some() {
+        let launch = cli_probe::navigation(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     #[cfg(any(target_os = "macos", windows))]
     if let Some(path) = std::env::var_os("CODE_GPUI_CLAUDE_VSIX") {
         claude::run(project, root, path.into(), cx);
@@ -242,7 +246,7 @@ pub(crate) fn run(cx: &mut App) {
     let mut launch = Launch {
         disable_extensions: false,
         project: crate::workspace::Project::single(root.clone()),
-        files: vec![file.clone()],
+        files: vec![file.clone().into()],
         extensions: vec![
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme"),
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/theme-fixture"),
@@ -606,8 +610,8 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_EDIT_SEQUENCE_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/edit-sequence-fixture")];
-        launch.files = vec![root.join("sequence.txt")];
-        fs::write(&launch.files[0], "").unwrap();
+        launch.files = vec![root.join("sequence.txt").into()];
+        fs::write(launch.files[0].path(), "").unwrap();
         fs::create_dir_all(root.join(".vscode")).unwrap();
         fs::write(root.join(".vscode/settings.json"), r#"{"files.eol":"\n"}"#).unwrap();
     }
@@ -620,9 +624,9 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_SYNTAX_TOKENS_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/syntax-tokens-fixture")];
-        launch.files = vec![root.join("syntax.js")];
+        launch.files = vec![root.join("syntax.js").into()];
         fs::write(
-            &launch.files[0],
+            launch.files[0].path(),
             "const face = \"😀\";\n// note\nconst ok = /face+/gi;\n",
         )
         .unwrap();
@@ -641,14 +645,14 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions = vec![
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/multi-highlight-fixture"),
         ];
-        launch.files = vec![root.join("multi-main.js")];
+        launch.files = vec![root.join("multi-main.js").into()];
         fs::create_dir_all(root.join(".vscode")).unwrap();
         fs::write(
             root.join(".vscode/settings.json"),
             r#"{"editor.occurrencesHighlight":"multiFile"}"#,
         )
         .unwrap();
-        fs::write(&launch.files[0], "let count = 1;\ncount++;\n").unwrap();
+        fs::write(launch.files[0].path(), "let count = 1;\ncount++;\n").unwrap();
         fs::write(root.join("multi-peer.js"), "/*🐈*/ count += count;\n").unwrap();
         fs::write(root.join("unrelated.js"), "count();\n").unwrap();
     }
@@ -718,7 +722,7 @@ pub(crate) fn run(cx: &mut App) {
         let saved = root.with_file_name("Demo.code-workspace");
         fs::write(&saved, r#"{"folders":[{"path":"hello-world","name":"API"},{"path":"second","name":"Web"}],"settings":{"editor.tabSize":3}}"#).unwrap();
         launch.project = workspace::Project::open(vec![saved]).unwrap();
-        launch.files.push(other);
+        launch.files.push(other.into());
         launch.extensions.truncate(1);
         launch
             .extensions
@@ -863,6 +867,16 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/paper-theme")];
     }
+    open_probe(project, root, file, launch, cx);
+}
+
+fn open_probe(
+    project: tempfile::TempDir,
+    root: PathBuf,
+    file: PathBuf,
+    launch: Launch,
+    cx: &mut App,
+) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -879,9 +893,11 @@ pub(crate) fn run(cx: &mut App) {
     };
     let history = project.path().join("history");
     let opened = gpui_kit::open_window(options, cx, move |w, cx| {
-        super::session::exercise_restore(w, cx);
-        super::trust::exercise(w, cx);
-        super::source_control::exercise_selection(w, cx);
+        if std::env::var_os("CODE_GPUI_CLI_PROBE").is_none() {
+            super::session::exercise_restore(w, cx);
+            super::trust::exercise(w, cx);
+            super::source_control::exercise_selection(w, cx);
+        }
         cx.set_global(recent::SmokeProfile(history));
         cx.new(|cx| Workbench::new(launch, w, cx))
     });
@@ -935,6 +951,8 @@ macro_rules! wait_until {
     }};
 }
 
+#[path = "smoke/cli.rs"]
+mod cli_probe;
 #[path = "smoke/custom_navigation.rs"]
 mod custom_navigation_probe;
 #[path = "smoke/edit_sequence.rs"]
@@ -1105,6 +1123,9 @@ async fn exercise(
             "Verified native Git discovery, repository identity and an extension worktree change event."
         );
         return;
+    }
+    if std::env::var_os("CODE_GPUI_CLI_PROBE").is_some() {
+        return cli_probe::exercise(&view, &root, cx).await;
     }
     if std::env::var_os("CODE_GPUI_POWER_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("local.power-test"));

@@ -1625,8 +1625,15 @@ impl Workbench {
             this.start_host(window, cx);
         }
         this.title(window);
-        for path in launch.files {
-            this.open_file(&path, None, window, cx);
+        for editor in launch.files {
+            match editor {
+                crate::cli::StartupEditor::File(path, position) => {
+                    this.open_file(&path, position, window, cx);
+                }
+                crate::cli::StartupEditor::Diff(left, right) => {
+                    this.compare_files(left, right, window, cx);
+                }
+            }
         }
         this
     }
