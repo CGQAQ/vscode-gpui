@@ -961,15 +961,18 @@ impl Workbench {
             }
             Event::HierarchyCommand { id } => self.hierarchy_command(&id, window, cx),
             Event::ReopenClosedEditor => self.reopen_closed(window, cx),
-            Event::LayoutCommand { request_id, id } => {
-                if id == centered::TOGGLE {
+            Event::LayoutCommand { request_id, id, layout } => {
+                let result = if id == centered::TOGGLE {
                     self.command(&Cmd(centered::TOGGLE), window, cx);
-                    self.reply(request_id, true, Value::Null);
+                    Ok(Value::Null)
+                } else if editor_layout::handles(&id) {
+                    self.editor_layout_command(&id, &layout, window, cx)
                 } else {
-                    match self.zen_command(&id, window, cx) {
-                        Ok(()) => self.reply(request_id, true, Value::Null),
-                        Err(e) => self.reply(request_id, false, json!(format!("{e:#}"))),
-                    }
+                    self.zen_command(&id, window, cx).map(|_| Value::Null)
+                };
+                match result {
+                    Ok(value) => self.reply(request_id, true, value),
+                    Err(e) => self.reply(request_id, false, json!(format!("{e:#}"))),
                 }
             }
             Event::RenderWhitespace { request_id, id } => match self.set_whitespace(&id, cx) {

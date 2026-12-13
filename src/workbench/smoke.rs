@@ -611,6 +611,10 @@ pub(crate) fn run(cx: &mut App) {
         .unwrap();
         launch.extensions.clear();
     }
+    if std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-layout-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_CENTERED_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_ZEN_PROBE").is_some()
     {
@@ -726,6 +730,8 @@ macro_rules! wait_until {
 mod chat_probe;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
+#[path = "smoke/layout.rs"]
+mod layout_probe;
 #[path = "smoke/typography.rs"]
 mod typography_probe;
 #[path = "smoke/zen.rs"]
@@ -980,6 +986,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_ZEN_PROBE").is_some() {
         zen_probe::run(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some() {
+        layout_probe::run(&view, cx, draw, key, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CENTERED_PROBE").is_some() {

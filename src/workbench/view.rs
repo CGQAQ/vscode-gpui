@@ -1385,8 +1385,7 @@ impl Workbench {
                 ),
             )
     }
-    fn editor_view(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let focus = self.binding_focus(window, cx);
+    pub(super) fn editor_area(&self, window: &Window) -> (f32, [f32; 2]) {
         let panel = if self.bottom_visible {
             self.bottom_height
         } else {
@@ -1408,6 +1407,12 @@ impl Workbench {
             f32::from(size.width) - left - right,
             f32::from(size.height) - 35. - self.status_height() - panel,
         ];
+        (left, extent)
+    }
+
+    fn editor_view(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let focus = self.binding_focus(window, cx);
+        let (left, extent) = self.editor_area(window);
         let content = |x, width, cx: &mut Context<Self>| {
             if !self.groups.split() {
                 self.group_view(0, width, focus, cx)
@@ -1485,9 +1490,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let groups::Layout::Split {
-            stacked,
-            fraction,
-            children,
+            stacked, children, ..
         } = layout
         else {
             return col().flex_1().min_h_0().min_w_0().child(
@@ -1512,13 +1515,7 @@ impl Workbench {
         let length = extent[axis].max(1.);
         let offset = origin[axis];
         let gap = group + children[0].count();
-        let first = children[0].minimum()[axis];
-        let second = children[1].minimum()[axis];
-        let fraction = if length <= first + second {
-            first / (first + second)
-        } else {
-            fraction.clamp(first / length, 1. - second / length)
-        };
+        let fraction = layout.split_fraction(length);
         let mut a = extent;
         let mut b = extent;
         let mut start = origin;

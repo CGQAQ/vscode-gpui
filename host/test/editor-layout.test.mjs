@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import test from 'node:test';
+import { launch, project } from './helpers.mjs';
+
+const fixture = resolve('test/editor-layout-fixture');
+const get = 'vscode.getEditorLayout';
+const set = 'vscode.setEditorLayout';
+const alias = 'layoutEditorGroups';
+const presets = [
+  'Single', 'TwoColumns', 'ThreeColumns', 'TwoRows', 'ThreeRows', 'TwoByTwoGrid', 'TwoColumnsBottom', 'TwoRowsRight',
+].map(name => 'workbench.action.editorLayout' + name);
+
+function invoke(h, ...args) {
+  h.send({ type: 'command', id: 'test.layout', args });
+}
+
+async function request(h, id, layout) {
+  const { requestId, ...payload } = await h.next('layoutCommand');
+  assert.ok(Number.isSafeInteger(requestId));
+  assert.deepEqual(payload, layout ? { type: 'layoutCommand', id, layout } : { type: 'layoutCommand', id });
+  return { requestId };
+}
+
+async function inspect(h, layout, groups) {
+  h.result(await request(h, get), layout);
+  assert.deepEqual(await h.message(), { layout, groups });
+}
+
+test('extensions discover and run the standard layout presets without forwarding command arguments', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command('test.layoutCommands');
+  assert.deepEqual(await h.message(), [get, set, alias, ...presets].sort());
+  const initial = { orientation: 0, groups: [{ size: 1000 }] };
+  invoke(h);
+  await inspect(h, initial, [[]]);
+  for (const id of presets) {
+    invoke(h, id, { groups: [{}] });
+    h.result(await request(h, id), 'ignored');
+    await inspect(h, initial, [[]]);
+  }
+  await h.stop();
+});
+
+test('setEditorLayout awaits the native tab snapshot and getEditorLayout returns the complete split tree', async t => {
+  const h = await launch(t, project(t), fixture);
+  const layout = { orientation: 1, groups: [{ size: 0.3 }, { size: 0.7, groups: [{}, {}] }] };
+  invoke(h, set, layout, { ignored: true });
+  const change = await request(h, set, layout);
+  const tabs = ['A', 'B'].map(id => ({ id, title: id, kind: 'text' }));
+  h.send({ type: 'tabs', tabs, active: 1, groups: [
+    { id: 1, indices: [0], active: 0 }, { id: 2, indices: [], active: -1 }, { id: 3, indices: [1], active: 1 },
+  ] });
+  h.result(change, true);
+  const groups = [['A'], [], ['B']];
+  const actual = { orientation: 1, groups: [{ size: 300 }, { size: 700, groups: [{ size: 550 }, { size: 450 }] }] };
+  await inspect(h, actual, groups);
+  invoke(h, get, layout);
+  await inspect(h, actual, groups);
+  invoke(h, set, actual);
+  h.result(await request(h, set, actual), null);
+  await inspect(h, actual, groups);
+  await h.stop();
+});
+
+test('the layout alias accepts an implicit orientation and strips unrecognized group properties', async t => {
+  const h = await launch(t, project(t), fixture);
+  invoke(h, alias, { ignored: 3, groups: [{ size: 0, id: 'ignored' }, { groups: [{ data: 'ignored' }, {}] }] });
+  const expected = { groups: [{ size: 0 }, { groups: [{}, {}] }] };
+  h.result(await request(h, alias, expected), null);
+  await inspect(h, { orientation: 0, ...expected }, [[]]);
+  await h.stop();
+});
+
+test('malformed layouts are rejected before dispatch and group limits count all nested leaves', async t => {
+  const h = await launch(t, project(t), fixture);
+  const row = n => ({ groups: Array.from({ length: n }, () => ({})) });
+  const tree = depth => depth ? { groups: [{}, tree(depth - 1)] } : {};
+  invoke(h, set);
+  assert.match((await h.message()).error, /editor layout/i);
+  for (const layout of [
+    null, 'horizontal', [], {}, { groups: null }, { groups: {} }, row(0),
+    { orientation: 2, groups: [{}] }, { orientation: '0', groups: [{}] },
+    ...[null, [], 1, { size: null }, { size: -1 }, { size: '2' }, { orientation: 1 }, { groups: [] }]
+      .map(group => ({ groups: [{}, group] })),
+    row(65), { groups: [row(32), row(33)] }, tree(17),
+  ]) {
+    invoke(h, set, layout);
+    assert.match((await h.message()).error, /editor layout/i);
+  }
+  invoke(h, alias, { groups: [null] });
+  assert.match((await h.message()).error, /editor layout/i);
+  for (const layout of [row(64), tree(16)]) {
+    invoke(h, set, layout);
+    h.result(await request(h, set, layout), null);
+    await inspect(h, layout, [[]]);
+  }
+  await h.stop();
+});
+
+test('native layout failures reject the extension command for presets, reads and writes', async t => {
+  const h = await launch(t, project(t), fixture);
+  for (const id of [get, set, alias, presets[0]]) {
+    const layout = id === set || id === alias ? { groups: [{}] } : undefined;
+    invoke(h, id, layout);
+    h.result(await request(h, id, layout), 'Layout unavailable', false);
+    assert.deepEqual(await h.message(), { error: 'Layout unavailable' });
+  }
+  await h.stop();
+});

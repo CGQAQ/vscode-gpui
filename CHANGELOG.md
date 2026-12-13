@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.211.0
+
+Add eight editor layout presets and let extensions set and inspect nested row and column layouts. Report measured group sizes, restore empty slots with the workspace and merge surplus groups without closing editors or losing pinned tabs and undo history.
+
 ## 0.210.0
 
 Add Zen Mode with restorable sidebars, panels, centering and native fullscreen ownership. Change tabs, line numbers, bars and notification visibility while editing, exit with two Escapes and run the layout commands from extensions.

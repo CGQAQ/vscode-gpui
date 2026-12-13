@@ -83,6 +83,8 @@ struct Snapshot {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     webviews: Vec<WebviewDraft>,
     panes: Vec<Vec<Entry>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    empty_groups: Vec<usize>,
     #[serde(default)]
     layout: Option<groups::Layout>,
     focused: usize,
@@ -360,14 +362,14 @@ impl Workbench {
                     .collect()
             })
             .collect();
-        let (stacked, split) = self.groups.layout.root();
         Snapshot {
             webviews: self.webview_drafts(),
             panes,
+            empty_groups: self.groups.reserved_empty_groups(),
             layout: Some(self.groups.layout.clone()),
             focused: self.groups.focused(),
-            split,
-            stacked,
+            split: self.groups.layout.root().1,
+            stacked: self.groups.root_stacked(),
             closed_editors: self.closed_editors.snapshot(),
             function_breakpoints: self.debug.functions.clone(),
             data_breakpoints: self.debug.persisted_data(),
@@ -407,10 +409,10 @@ impl Workbench {
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
         self.bottom_height = state.panel_height.clamp(80., 1200.);
-        // Older snapshots stored one divider. Prune panes without restored
-        // documents, e.g. those containing only transient extension panels.
+        // Older snapshots stored one divider. Build the full grid first so
+        // files reopen in their original columns, including after empty ones.
         let count = state.panes.len();
-        let mut layout = state
+        let layout = state
             .layout
             .filter(|l| l.count() == count)
             .unwrap_or_else(|| {
@@ -421,11 +423,11 @@ impl Workbench {
                 layout.resize(1, state.split);
                 layout
             });
+        self.groups.apply_layout(layout, state.stacked);
         let mut selected = vec![None; count];
         let mut conflicts = 0;
         let mut recovered = 0;
         for (group, pane) in state.panes.into_iter().enumerate() {
-            let mut split = !self.tabs.is_empty();
             for entry in pane {
                 if let Some(path) = &entry.path
                     && (!path.is_absolute() || self.index(path).is_some())
@@ -482,11 +484,7 @@ impl Workbench {
                 super::multi_cursor::set(&doc.editor, entry.selection, &entry.secondary, cx);
                 let doc = self.tabs[ix].doc_mut().unwrap();
                 doc.capture_selections(cx);
-                self.groups.sync(self.tabs.len(), ix);
-                if split {
-                    self.groups.split_tab(ix, false);
-                    split = false;
-                }
+                self.groups.restore_tab(group, ix);
                 if entry.pinned {
                     self.groups.set_pinned(ix, true);
                 } else if entry.preview
@@ -503,13 +501,12 @@ impl Workbench {
                 }
             }
         }
+        // Prune panes which only held transient tabs or missing files.
+        // Explicitly empty layout slots survive even in a blank workspace.
         for (group, ix) in selected.iter().enumerate().rev() {
-            if ix.is_none() {
-                layout.remove(group);
+            if ix.is_none() && !state.empty_groups.contains(&group) {
+                self.groups.close_empty(group);
             }
-        }
-        if layout.count() == self.groups.len() {
-            self.groups.layout = layout;
         }
         for ix in selected.iter().copied().flatten() {
             self.groups.sync(self.tabs.len(), ix);
@@ -719,8 +716,22 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         extensions: vec![],
         disable_extensions: true,
     };
+    // No open documents, and an outer row containing a single column split.
+    let empty = cx.new(|cx| Workbench::new(launch(), w, cx));
+    empty.update(cx, |app, _| {
+        let mut columns = groups::Layout::Leaf;
+        columns.divide(0, false);
+        app.groups.apply_layout(columns, true);
+        app.finish_session(false).unwrap();
+        app.session.take();
+    });
+    drop(empty);
     let first = cx.new(|cx| Workbench::new(launch(), w, cx));
     first.update(cx, |app, cx| {
+        assert!(app.tabs.is_empty() && app.groups.root_stacked());
+        assert!(!app.groups.layout.root().0);
+        assert_eq!(app.groups.reserved_empty_groups(), [0, 1]);
+        app.groups.merge();
         assert!(app.open_file(&closed, Some(Pos::default()), w, cx));
         app.close(app.active, w, cx);
         assert!(app.open_file(&file, None, w, cx));
@@ -736,6 +747,9 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         }
         .remember();
         app.groups.layout.resize(1, 0.6);
+        let mut layout = app.groups.layout.clone();
+        layout.divide(2, true);
+        app.groups.apply_layout(layout, true);
         app.debug.restore_watches(vec!["count".into()]);
         app.debug
             .exception_settings
@@ -783,6 +797,8 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             app.set_zen(false, w, cx);
             assert!(app.sidebar_visible && app.centered.enabled);
         }
+        assert_eq!(app.groups.reserved_empty_groups(), [3]);
+        assert!(app.groups.close_empty(3));
         assert!(app.groups.len() == 3 && app.active == 2);
         assert_eq!(app.tabs[2].doc().unwrap().text.as_ref(), "third draft");
         let groups::Layout::Split { children, .. } = &app.groups.layout else {
@@ -991,6 +1007,7 @@ mod tests {
                 state: Some("null".into()),
             }],
             panes: vec![vec![draft(None)], vec![]],
+            empty_groups: vec![],
             layout: None,
             focused: 0,
             split: 0.6,

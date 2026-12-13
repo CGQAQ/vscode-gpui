@@ -15,6 +15,7 @@ mod details;
 mod diagnostics;
 mod diff;
 mod document_links;
+mod editor_layout;
 mod editor_switch;
 mod encoding;
 mod eol;
@@ -564,6 +565,46 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
     ("panel", "View: Toggle Panel", "cmd-j"),
+    (
+        "workbench.action.editorLayoutSingle",
+        "View: Single Column Editor Layout",
+        "",
+    ),
+    (
+        "workbench.action.editorLayoutTwoColumns",
+        "View: Two Columns Editor Layout",
+        "",
+    ),
+    (
+        "workbench.action.editorLayoutThreeColumns",
+        "View: Three Columns Editor Layout",
+        "",
+    ),
+    (
+        "workbench.action.editorLayoutTwoRows",
+        "View: Two Rows Editor Layout",
+        "",
+    ),
+    (
+        "workbench.action.editorLayoutThreeRows",
+        "View: Three Rows Editor Layout",
+        "",
+    ),
+    (
+        "workbench.action.editorLayoutTwoByTwoGrid",
+        "View: Grid Editor Layout (2x2)",
+        "",
+    ),
+    (
+        "workbench.action.editorLayoutTwoRowsRight",
+        "View: Two Rows Right Editor Layout",
+        "",
+    ),
+    (
+        "workbench.action.editorLayoutTwoColumnsBottom",
+        "View: Two Columns Bottom Editor Layout",
+        "",
+    ),
     (centered::TOGGLE, "View: Toggle Centered Layout", ""),
     (zen::TOGGLE, "View: Toggle Zen Mode", "cmd-k z"),
     (zen::EXIT, "View: Exit Zen Mode", ""),
@@ -1633,6 +1674,15 @@ impl Workbench {
                     self.message(
                         "error",
                         format!("Could not change whitespace rendering. {error:#}"),
+                        cx,
+                    );
+                }
+            }
+            id if editor_layout::handles(id) => {
+                if let Err(e) = self.editor_layout_command(id, &Value::Null, window, cx) {
+                    self.message(
+                        "error",
+                        format!("Could not change editor layout. {e:#}"),
                         cx,
                     );
                 }

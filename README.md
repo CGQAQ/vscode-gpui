@@ -366,6 +366,8 @@ Enable **Centered Layout Fixed Width** to keep a target width as the window chan
 
 ## Work in editor groups
 
+Choose **View → Editor Layout** to arrange your groups as a single column, two or three columns or rows, a 2×2 grid, two rows on the right, or two columns at the bottom. The layout reuses existing groups in order. Extra slots stay empty until you open or drop a tab there. Reducing the group count moves all remaining tabs into the last group, keeping pinned tabs at the front. The workspace remembers the grid, including intentionally empty slots.
+
 Hold **Ctrl** and press **Tab** to move through recently used editors in the active group. **Ctrl+Shift+Tab** moves the other way. Release **Ctrl** to switch or press **Escape** to cancel. To move by tab position, use **⌘⌥←** and **⌘⌥→** on macOS or **Ctrl+Page Up** and **Ctrl+Page Down** on Windows.
 
 In Quick Open, enter `edt ` to list open editors by group, `edt mru ` to sort them by recent use or `edt active ` to search only the active group. Type a file name or path after the space. These pickers are also in the **View** menu.

@@ -75,6 +75,18 @@ Read scoped `editor.rulers` and `editor.renderWhitespace` through workspace conf
 
 Read `indentation` and `highlightActiveIndentation` with `workspace.getConfiguration("editor.guides", document)`. Both default to true. Changes to editor tab and indent sizes update the native guides.
 
+Read the editor grid with `vscode.getEditorLayout` and replace it with `vscode.setEditorLayout` or `layoutEditorGroups`. Orientation 0 splits into columns and 1 splits into rows. Nested groups alternate axes. The getter returns sizes in logical pixels, including branch sizes. Setters accept relative weights and measured sizes. If you leave every size out, siblings share the space equally. When only some sizes are present, the remaining siblings divide a weight equal to the sum of the positive sizes. Layout requests are limited to 64 leaves and 16 nested levels. Use explicit orientation for predictable repeated calls.
+
+```js
+const previous = await vscode.commands.executeCommand('vscode.getEditorLayout')
+await vscode.commands.executeCommand('vscode.setEditorLayout', {
+  orientation: 0,
+  groups: [{ size: 3 }, { size: 2, groups: [{}, {}] }]
+})
+// Restore the group boundaries. Merged tabs stay together.
+await vscode.commands.executeCommand('vscode.setEditorLayout', previous)
+```
+
 Run `workbench.action.toggleCenteredLayout` to center the editor area and focus its active group. Read `workbench.editor.centeredLayoutAutoResize` and `workbench.editor.centeredLayoutFixedWidth` from configuration. User keybindings can test `isCenteredLayout` while the layout is enabled.
 
 Use `workbench.action.toggleZenMode` or `workbench.action.exitZenMode` to switch modes. The commands `workbench.action.zenHideEditorTabs`, `workbench.action.zenShowEditorTab` and `workbench.action.zenShowMultipleEditorTabs` write `zenMode.showTabs`. User keybindings can use `inZenMode`. Hiding line numbers leaves the editor’s reported options intact.

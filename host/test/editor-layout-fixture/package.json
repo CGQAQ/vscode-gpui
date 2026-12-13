@@ -1,0 +1,13 @@
+{
+  "publisher": "test",
+  "name": "editor-layout-fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "test.layoutCommands", "title": "List editor layouts" },
+      { "command": "test.layout", "title": "Run an editor layout command" }
+    ]
+  }
+}

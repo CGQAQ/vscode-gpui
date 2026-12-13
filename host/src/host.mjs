@@ -213,9 +213,14 @@ const editorPickers = new Set([
   'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup',
 ]);
 const editorZoom = new Set(['editor.action.fontZoomIn', 'editor.action.fontZoomOut', 'editor.action.fontZoomReset']);
+const setLayoutCommands = new Set(['vscode.setEditorLayout', 'layoutEditorGroups']);
+const getLayout = 'vscode.getEditorLayout';
 const layoutCommands = new Set([
   'workbench.action.toggleCenteredLayout', 'workbench.action.toggleZenMode', 'workbench.action.exitZenMode',
   'workbench.action.zenHideEditorTabs', 'workbench.action.zenShowEditorTab', 'workbench.action.zenShowMultipleEditorTabs',
+  getLayout, ...setLayoutCommands,
+  ...['Single', 'TwoColumns', 'ThreeColumns', 'TwoRows', 'ThreeRows', 'TwoByTwoGrid', 'TwoColumnsBottom', 'TwoRowsRight']
+    .map(name => 'workbench.action.editorLayout' + name),
 ]);
 const whitespaceCommands = new Set([
   'editor.action.toggleRenderWhitespace',
@@ -227,6 +232,33 @@ const terminalFind = new Set(['focusFind', 'findNext', 'findPrevious', 'hideFind
 
 const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine']
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
+
+// Only forward the fields in Code - OSS EditorGroupLayout. Child splits
+// alternate axes, and size can be a fraction or a measured grid dimension.
+function editorLayout(layout) {
+  let leaves = 0;
+  function visit(node, depth) {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) throw new Error('Invalid editor layout group.');
+    const group = {};
+    if (node.orientation !== undefined) {
+      if (depth || (node.orientation !== 0 && node.orientation !== 1)) throw new Error('Invalid editor layout orientation.');
+      group.orientation = node.orientation;
+    }
+    if (depth && node.size !== undefined) {
+      if (!Number.isFinite(node.size) || node.size < 0) throw new Error('Invalid editor layout group size.');
+      group.size = node.size;
+    }
+    if (!depth || node.groups !== undefined) {
+      if (!Array.isArray(node.groups) || !node.groups.length) throw new Error('Invalid editor layout group list.');
+      if (depth >= 16 || node.groups.length > 64) throw new Error('Editor layout exceeds the group or depth limit.');
+      group.groups = node.groups.map(child => visit(child, depth + 1));
+    } else if (++leaves > 64) {
+      throw new Error('Editor layout exceeds 64 groups.');
+    }
+    return group;
+  }
+  return visit(layout, 0);
+}
 
 async function execute(id, args = [], current) {
   if (outputCommands.has(id)) return send({ type: 'outputChannel', op: outputCommands.get(id) });
@@ -310,9 +342,13 @@ async function execute(id, args = [], current) {
   if (id === 'workbench.action.closeAuxiliaryBar') return send({ type: 'secondaryBar', visible: false });
   if (id === 'workbench.action.toggleAuxiliaryBar') return send({ type: 'secondaryBar' });
   if (layoutCommands.has(id)) {
-    const { ok, value } = await request({ type: 'layoutCommand', id });
-    if (!ok) throw new Error(typeof value === 'string' && value ? value : 'Could not change the workbench layout.');
-    return;
+    const layout = setLayoutCommands.has(id) ? editorLayout(args?.[0]) : undefined;
+    const { ok, value } = await request({ type: 'layoutCommand', id, layout });
+    if (!ok) {
+      const fallback = id === getLayout ? 'Could not read the editor layout.' : 'Could not change the workbench layout.';
+      throw new Error(typeof value === 'string' && value ? value : fallback);
+    }
+    return id === getLayout ? value : undefined;
   }
   // ExtHostQuickOpen sends a single [options] tuple as the command argument.
   if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(init.workspace, request, args[0]?.[0]);

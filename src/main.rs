@@ -338,6 +338,22 @@ fn main() -> Result<()> {
                     MenuItem::separator(),
                     item("Split Editor Right", "split"),
                     item("Split Editor Down", "split.down"),
+                    MenuItem::submenu(Menu::new("Editor Layout").items([
+                        item("Single", "workbench.action.editorLayoutSingle"),
+                        item("Two Columns", "workbench.action.editorLayoutTwoColumns"),
+                        item("Three Columns", "workbench.action.editorLayoutThreeColumns"),
+                        item("Two Rows", "workbench.action.editorLayoutTwoRows"),
+                        item("Three Rows", "workbench.action.editorLayoutThreeRows"),
+                        item("Grid (2×2)", "workbench.action.editorLayoutTwoByTwoGrid"),
+                        item(
+                            "Two Rows Right",
+                            "workbench.action.editorLayoutTwoRowsRight",
+                        ),
+                        item(
+                            "Two Columns Bottom",
+                            "workbench.action.editorLayoutTwoColumnsBottom",
+                        ),
+                    ])),
                     item("Toggle Editor Group Layout", "group.toggleLayout"),
                     item("Move Editor into Other Group", "group.move"),
                     item("Focus First Editor Group", "group.first"),

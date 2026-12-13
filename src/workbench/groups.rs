@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 #[derive(Default)]
 struct Pane {
     indices: Vec<usize>,
+    // A layout can deliberately leave an empty drop target. Sparse
+    // ViewColumn placeholders, in contrast, can disappear with their tail.
+    reserved: bool,
     // Pinned tabs occupy the first N slots of each strip.
     pinned: usize,
     // Global index. Explicit moves and pinning keep a preview open.
@@ -169,6 +172,10 @@ impl Layout {
 pub(super) struct Groups {
     panes: Vec<Pane>,
     pub layout: Layout,
+    // A single group has no divider to carry its orientation. A root with
+    // one branch also has no divider of its own in the binary split tree.
+    single_stacked: bool,
+    wrapped_root: bool,
     focused: usize,
     recent: Vec<usize>,
 }
@@ -178,6 +185,8 @@ impl Default for Groups {
         Self {
             panes: vec![Pane::default()],
             layout: Layout::Leaf,
+            single_stacked: true,
+            wrapped_root: false,
             focused: 0,
             recent: Vec::new(),
         }
@@ -185,6 +194,29 @@ impl Default for Groups {
 }
 
 impl Groups {
+    pub(super) fn root_stacked(&self) -> bool {
+        match &self.layout {
+            Layout::Leaf => self.single_stacked,
+            Layout::Split { stacked, .. } => *stacked ^ self.wrapped_root,
+        }
+    }
+
+    pub(super) fn reserved_empty_groups(&self) -> Vec<usize> {
+        self.panes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, pane)| (pane.reserved && pane.indices.is_empty()).then_some(i))
+            .collect()
+    }
+
+    // Session recovery builds the grid before opening any files. Append
+    // directly to the saved pane, even when all earlier panes are empty.
+    pub(super) fn restore_tab(&mut self, group: usize, ix: usize) {
+        let pane = &mut self.panes[group];
+        pane.indices.push(ix);
+        pane.reserved = false;
+    }
+
     fn locate(&self, ix: usize) -> Option<(usize, usize)> {
         self.panes.iter().enumerate().find_map(|(group, pane)| {
             pane.indices
@@ -320,8 +352,13 @@ impl Groups {
 
     fn collapse_empty(&mut self, group: usize) {
         if self.split() && self.indices(group).is_empty() {
+            self.single_stacked = self.root_stacked();
+            let old_axis = self.layout.root().0;
             self.layout.remove(group);
             self.panes.remove(group);
+            if !self.split() || old_axis != self.layout.root().0 {
+                self.wrapped_root = false;
+            }
             if group < self.focused || self.focused == self.len() {
                 self.focused -= 1;
             }
@@ -332,7 +369,12 @@ impl Groups {
     // longer serve a purpose once the last populated group to their right
     // is closed. Keep interior group numbers stable until a real removal.
     fn trim_empty_tail(&mut self) {
-        while self.split() && self.indices(self.len() - 1).is_empty() {
+        while self.split()
+            && self
+                .panes
+                .last()
+                .is_some_and(|p| p.indices.is_empty() && !p.reserved)
+        {
             self.collapse_empty(self.len() - 1);
         }
         if self.selected(self.focused).is_none() {
@@ -527,19 +569,44 @@ impl Groups {
         }
     }
 
-    pub(super) fn merge(&mut self) {
-        let active = self.selected(self.focused).unwrap_or(0);
-        let mut left = self.panes.remove(0);
-        for mut pane in self.panes.drain(..) {
-            left.indices
-                .splice(left.pinned..left.pinned, pane.indices.drain(..pane.pinned));
-            left.pinned += pane.pinned;
-            left.indices.append(&mut pane.indices);
+    // Reuse groups in grid order. Only surplus groups move their editors,
+    // and only into the last surviving pane. A move promotes its previews.
+    pub(super) fn apply_layout(&mut self, layout: Layout, root_stacked: bool) {
+        let count = layout.count();
+        if count < self.len() {
+            let last = count - 1;
+            let selected = if self.focused >= count {
+                self.selected(self.focused)
+            } else {
+                self.selected(last)
+            };
+            let surplus = self.panes.split_off(count);
+            let target = &mut self.panes[last];
+            for mut pane in surplus {
+                target.indices.splice(
+                    target.pinned..target.pinned,
+                    pane.indices.drain(..pane.pinned),
+                );
+                target.pinned += pane.pinned;
+                target.indices.append(&mut pane.indices);
+            }
+            target.selected = selected
+                .and_then(|ix| target.indices.iter().position(|&i| i == ix))
+                .unwrap_or(0);
+            self.focused = self.focused.min(last);
+        } else {
+            self.panes.resize_with(count, Pane::default);
         }
-        left.selected = left.indices.iter().position(|i| *i == active).unwrap_or(0);
-        self.panes.push(left);
-        self.layout = Layout::Leaf;
-        self.focused = 0;
+        for pane in &mut self.panes {
+            pane.reserved = count > 1 && pane.indices.is_empty();
+        }
+        self.single_stacked = root_stacked;
+        self.wrapped_root = count > 1 && root_stacked != layout.root().0;
+        self.layout = layout;
+    }
+
+    pub(super) fn merge(&mut self) {
+        self.apply_layout(Layout::Leaf, self.root_stacked());
     }
 
     pub(super) fn snapshot(&self) -> Value {
@@ -565,6 +632,87 @@ impl Groups {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn grid() -> Layout {
+        let mut grid = Layout::Leaf;
+        grid.divide(0, false);
+        grid.divide(0, true);
+        grid.divide(2, true);
+        grid.resize(2, 0.7);
+        grid
+    }
+
+    #[test]
+    fn reducing_layout_merges_only_the_tail_without_changing_mru() {
+        use crate::workbench::editor_switch::Order::Recent;
+        for active in [0, 6] {
+            let mut g = Groups::default();
+            g.sync(8, 0);
+            g.apply_layout(grid(), false);
+            for ix in 2..8 {
+                assert!(g.move_to(ix, ix / 2));
+            }
+            for ix in [3, 4, 7] {
+                g.set_pinned(ix, true);
+            }
+            for ix in [2, 5, 6] {
+                g.preview_tab(ix);
+            }
+            g.sync(8, 2);
+            g.sync(8, active);
+            for ix in (0..8).chain([active]) {
+                g.visited(ix);
+            }
+            let recent = g.editor_order(Recent);
+            let mut rows = Layout::Leaf;
+            rows.divide(0, true);
+            g.apply_layout(rows, true);
+            assert_eq!(g.indices(0), [0, 1]);
+            assert_eq!(g.indices(1), [3, 4, 7, 2, 5, 6]);
+            assert_eq!(g.pinned_count(1), 3);
+            assert_eq!(g.preview(1), Some(2));
+            assert!(!g.is_preview(5) && !g.is_preview(6));
+            assert_eq!(g.selected(1), Some(if active == 0 { 2 } else { 6 }));
+            assert_eq!(g.selected(g.focused()), Some(active));
+            assert_eq!(g.editor_order(Recent), recent);
+        }
+    }
+
+    #[test]
+    fn explicit_slots_survive_reorders_closes_and_sparse_column_cleanup() {
+        let mut g = Groups::default();
+        g.sync(3, 0);
+        g.apply_layout(grid(), false);
+        assert!(g.shift(0, true));
+        g.removed(2);
+        assert_eq!(g.layout, grid());
+        g.place_column(1, 6, false);
+        assert_eq!(g.len(), 7);
+        g.removed(1);
+        assert_eq!(g.layout, grid());
+        assert_eq!(g.reserved_empty_groups(), [1, 2, 3]);
+        assert!(g.close_empty(1));
+        assert_eq!(g.reserved_empty_groups(), [1, 2]);
+        assert_eq!(g.len(), 3);
+    }
+
+    #[test]
+    fn empty_and_single_branch_roots_keep_their_axis() {
+        let mut g = Groups::default();
+        assert!(g.root_stacked());
+        g.apply_layout(Layout::Leaf, false);
+        assert!(!g.root_stacked());
+        g.apply_layout(grid(), true);
+        assert!(g.root_stacked());
+        assert_eq!(g.reserved_empty_groups(), [0, 1, 2, 3]);
+        g.layout.transpose();
+        assert!(!g.root_stacked());
+        g.merge();
+        assert_eq!(g.len(), 1);
+        assert!(!g.root_stacked());
+        g.apply_layout(grid(), false);
+        assert!(!g.root_stacked());
+    }
 
     #[test]
     fn editor_order_tracks_activation_and_survives_reorder_split_and_close() {
