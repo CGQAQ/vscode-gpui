@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.179.0
+
+Show Git blame for the current line in the status bar and optionally in the editor. Open historical diffs through renames, distinguish staged and unsaved changes and support blame templates and whitespace settings.
+
 ## 0.178.0
 
 Bundle CSS, SCSS and Less language services with diagnostics, completions, colors, formatting, quick fixes, symbols and same-file navigation and rename.

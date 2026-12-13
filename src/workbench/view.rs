@@ -2727,6 +2727,7 @@ impl Render for Workbench {
         self.sync_folding(window, cx);
         self.sync_lenses(cx);
         self.sync_document_links(cx);
+        self.sync_blame(false, cx);
         self.sync_timeline(cx);
         self.sync_timeline_context(window);
         let size = window.viewport_size();

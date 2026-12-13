@@ -320,39 +320,58 @@ impl Workbench {
             return;
         }
         let id = self.timeline.id;
-        let (old_path, new_path) = revision.paths();
-        let label = if old_path != new_path {
-            format!("{} → {}", name(&old_path), name(&new_path))
-        } else {
-            name(&new_path)
-        };
-        let title = format!("{label} ({})", &revision.hash[..8]);
-        let resource = |file: &Path, hash: &str| {
-            let uri = url::Url::from_file_path(file).ok()?;
-            Some(format!(
-                "{}?{}",
-                uri.as_str().replacen("file:", "code-gpui-commit:", 1),
-                hash
-            ))
-        };
-        let (Some(before), Some(after)) = (
-            resource(&old_path, revision.parent.as_deref().unwrap_or("empty")),
-            resource(&new_path, &revision.hash),
-        ) else {
-            return;
-        };
+        self.open_revision(
+            path,
+            move || Ok(revision),
+            move |app| app.timeline.id == id && app.timeline_target() == app.timeline.target,
+            w,
+            cx,
+        );
+    }
+
+    pub(super) fn open_revision(
+        &mut self,
+        path: PathBuf,
+        load: impl FnOnce() -> anyhow::Result<Revision> + Send + 'static,
+        current: impl FnOnce(&Self) -> bool + 'static,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let model = cx.background_spawn(async move {
+            let revision = load()?;
             let (a, b) = revision.compare()?;
-            anyhow::Ok(diff::Prepared::new(a, b))
+            anyhow::Ok((revision, diff::Prepared::new(a, b)))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
             let _ = this.update_in(cx, |app, w, cx| {
-                if app.timeline.id != id || app.timeline_target() != app.timeline.target {
+                if !app.trust.trusted || !current(app) {
                     return;
                 }
                 match result {
-                    Ok(prepared) => {
+                    Ok((revision, prepared)) => {
+                        let (old_path, new_path) = revision.paths();
+                        let label = if old_path != new_path {
+                            format!("{} → {}", name(&old_path), name(&new_path))
+                        } else {
+                            name(&new_path)
+                        };
+                        let title = format!("{label} ({})", &revision.hash[..8]);
+                        let resource = |file: &Path, hash: &str| {
+                            let uri = url::Url::from_file_path(file).ok()?;
+                            Some(format!(
+                                "{}?{}",
+                                uri.as_str().replacen("file:", "code-gpui-commit:", 1),
+                                hash
+                            ))
+                        };
+                        let (Some(before), Some(after)) = (
+                            resource(&old_path, revision.parent.as_deref().unwrap_or("empty")),
+                            resource(&new_path, &revision.hash),
+                        ) else {
+                            return;
+                        };
+
                         let mut editor = diff::DiffEditor::new(title, before, after, prepared);
                         editor.timeline_path = Some(path);
                         app.show_diff(editor, Default::default(), w, cx);

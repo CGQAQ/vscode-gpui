@@ -164,6 +164,14 @@ Use **F2** to rename the selected file or folder. Open text buffers, including u
 
 An extension can suggest changes such as updating imports when you rename a file. Choose **Inspect Proposed Edits…** to see the locations and replacement text. Return to the review to apply the edits, continue without them or cancel the file operation. Accepted edits open in text tabs.
 
+### See who changed a line
+
+In a trusted workspace, place the caret on a tracked line. The status bar shows its author and age. Click the author or run **Git: View Commit for Current Line** to open the original file diff, even after a rename. Changes in your buffer show **Not Committed Yet**. Staged lines show **Not Committed Yet (Staged)**.
+
+Use **Git: Toggle Git Blame Editor Decoration** to show a summary beside the primary caret. **Git: Toggle Git Blame Status Bar Item** controls the status bar. The status item starts enabled and the inline label starts disabled. Both use local Git history. Unsaved text stays in the editor process.
+
+Set `git.blame.ignoreWhitespace` to ignore whitespace-only edits. Customize `git.blame.statusBarItem.template` and `git.blame.editorDecoration.template` with `${authorName}`, `${authorEmail}`, `${authorDate}`, `${authorDateAgo}`, `${subject}`, `${hash}` or `${hashShort}`. Set `git.commitShortHashLength` to adjust the short hash. Very large or ambiguous comparisons can leave the line unattributed.
+
 ### Review the Timeline
 
 In a trusted workspace, **Timeline** appears below the Explorer tree when there is history for the active local file. Click a Git commit to compare that file with its first parent in a read-only diff. The initial version compares against an empty file. History follows renames detected by Git under local HEAD. Hover over a move to see both paths. A rewrite that Git treats as a new file may start a fresh history. Click an extension entry to run its command, or hover for its source and date.

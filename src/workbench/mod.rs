@@ -6,6 +6,7 @@ mod debug;
 #[cfg(feature = "smoke")]
 mod debug_smoke;
 pub(crate) use debug::EditorAssets;
+mod blame;
 pub(crate) mod decorations;
 mod details;
 mod diagnostics;
@@ -208,6 +209,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("git.selectRepository", "Git: Select Repository…", ""),
     ("git.checkout", "Git: Checkout to…", ""),
     ("git.branch", "Git: Create Branch…", ""),
+    (
+        "git.blame.toggleStatusBarItem",
+        "Git: Toggle Git Blame Status Bar Item",
+        "",
+    ),
+    (
+        "git.blame.toggleEditorDecoration",
+        "Git: Toggle Git Blame Editor Decoration",
+        "",
+    ),
+    ("git.viewCommit", "Git: View Commit for Current Line", ""),
     ("git.open", "Git: Open Changes", ""),
     ("git.openStaged", "Git: Open Staged Changes", ""),
     ("git.commitStaged", "Git: Commit Staged…", ""),
@@ -812,6 +824,7 @@ pub struct Workbench {
     gutters: scm_gutter::Gutters,
     decorations: decorations::Decorations,
     file_decorations: file_decorations::Files,
+    blame: blame::LineBlame,
     timeline: timeline::Timeline,
     contributions: menus::Contributions,
     contributed_themes: Vec<theme::ColorTheme>,
@@ -939,6 +952,7 @@ impl Workbench {
             gutters: Default::default(),
             decorations: Default::default(),
             file_decorations: Default::default(),
+            blame: Default::default(),
             timeline: timeline::Timeline::new(cx),
             contributions: menus::Contributions::new(window, cx),
             contributed_themes: Vec::new(),

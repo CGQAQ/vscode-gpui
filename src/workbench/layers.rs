@@ -191,9 +191,8 @@ impl InlayHintProvider for Provider {
         let range = Some((Pos::at(text, range.start), Pos::at(text, range.end)));
         let response = self.query(|l| &mut l.inlays, range, cx);
         let text = text.clone();
-        #[cfg(feature = "smoke")]
         let (owner, editor) = (self.owner.clone(), self.editor);
-        cx.spawn(async move |_cx| {
+        cx.spawn(async move |cx| {
             let mut items = match response {
                 Some(rx) => rx.recv().await.unwrap_or_default(),
                 None => Vec::new(),
@@ -205,8 +204,26 @@ impl InlayHintProvider for Provider {
                 hint.position = pos;
                 true
             });
-            #[cfg(feature = "smoke")]
-            let _ = owner.update(_cx, |wb, _| {
+            let _ = owner.update(cx, |wb, _| {
+                if let Some((line, label, tooltip)) = wb.blame.decoration(editor)
+                    && line < text.lines_len()
+                {
+                    let row = text.slice_line(line);
+                    items.push(InlayHint {
+                        position: Position::new(
+                            line as u32,
+                            row.byte_to_char_idx(row.len()) as u32,
+                        ),
+                        label: lsp_types::InlayHintLabel::String(format!("  {label}")),
+                        tooltip: tooltip.map(lsp_types::InlayHintTooltip::String),
+                        padding_left: Some(true),
+                        padding_right: None,
+                        kind: None,
+                        text_edits: None,
+                        data: None,
+                    });
+                }
+                #[cfg(feature = "smoke")]
                 wb.layers.shown_inlays.insert(editor, items.clone());
             });
             Ok(items)

@@ -14,7 +14,7 @@ pub(in crate::workbench) struct Revision {
     pub subject: String,
 }
 
-fn oid(value: &str) -> Result<String> {
+pub(super) fn oid(value: &str) -> Result<String> {
     ensure!(
         matches!(value.len(), 40 | 64) && value.bytes().all(|b| b.is_ascii_hexdigit()),
         "Unexpected commit ID"
@@ -39,6 +39,35 @@ impl Repository {
             "Unsafe Git path"
         );
         let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
+        Self::file_history(repo, relative, "HEAD", limit)
+    }
+
+    // A blame entry can refer to a path that has since been renamed, removed
+    // or reused. Resolve its immutable commit and never open that path on disk.
+    pub(in crate::workbench) fn blame_revision(root: &Path, blame: &Blame) -> Result<Revision> {
+        let Blame::Commit { hash, path, .. } = blame else {
+            bail!("Uncommitted lines have no revision");
+        };
+        let repo = Self::worktree(root).context("No Git worktree")?;
+        ensure!(
+            crate::workspace::canonicalize(repo)? == repo
+                && !fs::symlink_metadata(repo.join(".git"))?.is_symlink(),
+            "Git worktree moved"
+        );
+        let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
+        let revision = Self::file_history(repo, relative, &oid(hash)?, 1)?
+            .pop()
+            .context("Missing Git revision")?;
+        ensure!(revision.hash == *hash, "Unexpected Git revision");
+        Ok(revision)
+    }
+
+    fn file_history(
+        repo: &Path,
+        relative: &Path,
+        start: &str,
+        limit: usize,
+    ) -> Result<Vec<Revision>> {
         let data = output(
             git(repo)
                 .args([
@@ -57,7 +86,7 @@ impl Repository {
                     "--format=commit:%H%x00%P%x00%ct%x00%cI%x00%an%x00%s",
                 ])
                 .arg(format!("--max-count={limit}"))
-                .args(["HEAD", "--"])
+                .args([start, "--"])
                 .arg(relative),
             LIMIT,
         )?;
@@ -147,14 +176,19 @@ impl Revision {
     }
 
     fn snapshot(&self, hash: &str, path: &Path) -> Result<String> {
+        let entry = Self::tree_entry(&self.repo, hash, path)?;
+        read_blob(&self.repo, entry.as_ref())
+    }
+
+    pub(super) fn tree_entry(repo: &Path, hash: &str, path: &Path) -> Result<Option<Blob>> {
         let data = output(
-            git(&self.repo)
+            git(repo)
                 .args(["ls-tree", "-z", "--full-tree", hash, "--"])
                 .arg(path),
             65536,
         )?;
         if data.is_empty() {
-            return Ok(String::new());
+            return Ok(None);
         }
         let record = data
             .strip_suffix(&[0])
@@ -173,8 +207,7 @@ impl Revision {
             metadata.next() == Some(b"blob".as_slice()),
             "Not a regular file"
         );
-        let entry = blob(mode, metadata.next().context("Missing Git object")?)?;
-        read_blob(&self.repo, entry.as_ref())
+        blob(mode, metadata.next().context("Missing Git object")?)
     }
 
     pub(in crate::workbench) fn compare(&self) -> Result<(String, String)> {

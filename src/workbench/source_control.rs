@@ -10,7 +10,7 @@ pub(super) use folders::GitFolders;
 #[cfg(feature = "smoke")]
 pub(super) use folders::exercise_selection;
 pub(super) use providers::Providers;
-pub(super) use repository::{Branches, Change, Repository, Revision};
+pub(super) use repository::{Blame, Branches, Change, Repository, Revision};
 
 impl Workbench {
     pub(super) fn watch_git(&self, cx: &mut Context<Self>) {
@@ -56,6 +56,7 @@ impl Workbench {
                 if this.git != git {
                     this.git = git;
                     this.refresh_git_gutters(cx);
+                    this.sync_blame(true, cx);
                     cx.notify();
                 }
             });
@@ -65,6 +66,9 @@ impl Workbench {
     pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
         if !self.require_trust(cx) {
             return;
+        }
+        if command.starts_with("git.blame.") || command == "git.viewCommit" {
+            return self.blame_command(command, w, cx);
         }
         if self.scm.active.is_some()
             && matches!(command, "git.selectRepository" | "git.commitStaged")
@@ -242,6 +246,7 @@ impl Workbench {
             let _ = this.update(cx, |app, cx| {
                 app.git_task = None;
                 app.git = git;
+                app.sync_blame(true, cx);
                 app.git_update = None;
                 if let Err(err) = result {
                     app.message("error", format!("{err:#}"), cx);

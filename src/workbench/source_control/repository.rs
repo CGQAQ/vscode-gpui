@@ -1,8 +1,10 @@
 //! Read snapshots from Git porcelain v2. Index operations always name one literal path.
+mod blame;
 mod branches;
 mod commit;
 mod timeline;
 use anyhow::{Context, Result, bail, ensure};
+pub(in crate::workbench) use blame::Blame;
 pub(in crate::workbench) use branches::Branches;
 use std::{
     collections::BTreeSet,
@@ -243,12 +245,20 @@ impl Repository {
             "Unsafe Git path"
         );
         let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
+        let base = Self::index_entry(repo, relative)?.context("Not tracked")?;
+        read_blob(repo, Some(&base))
+    }
+
+    fn index_entry(repo: &Path, relative: &Path) -> Result<Option<Blob>> {
         let raw = output(
             git(repo)
                 .args(["ls-files", "--stage", "-z", "--"])
                 .arg(relative),
             65536,
         )?;
+        if raw.is_empty() {
+            return Ok(None);
+        }
         let record = raw.strip_suffix(&[0]).context("Not tracked")?;
         let tab = record
             .iter()
@@ -260,15 +270,7 @@ impl Repository {
         );
         let fields: Vec<_> = record[..tab].split(|&b| b == b' ').collect();
         ensure!(fields.len() == 3 && fields[2] == b"0", "Conflicted index");
-        let base = blob(fields[0], fields[1])?.context("Missing blob")?;
-        ensure!(
-            matches!(base.mode.as_str(), "100644" | "100755"),
-            "Not a regular file"
-        );
-        text(output(
-            git(repo).args(["cat-file", "blob", &base.oid]),
-            LIMIT,
-        )?)
+        blob(fields[0], fields[1])
     }
 
     fn discover(root: &Path) -> Result<Self> {
@@ -536,6 +538,7 @@ impl Change {
 
 #[cfg(test)]
 mod tests {
+    mod blame_cases;
     use super::*;
 
     // All index writes and commits below happen in fresh, throwaway repositories.

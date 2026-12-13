@@ -114,6 +114,7 @@ impl Workbench {
                 app.git_task = None;
                 app.git_diff = None;
                 app.git = git;
+                app.sync_blame(true, cx);
                 app.workspace.refresh();
                 match result {
                     Ok(()) => app.message("info", format!("Switched to {}.", app.git.branch), cx),

@@ -100,6 +100,24 @@ const SETTINGS: &[Setting] = &[
         values: &["auto", "on", "off"],
     },
     Setting {
+        key: "git.blame.statusBarItem.enabled",
+        title: "Git · Blame in Status Bar",
+        help: "Show who last changed the current line. Click the author to open the commit diff.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "git.blame.editorDecoration.enabled",
+        title: "Git · Blame in Editor",
+        help: "Show the commit subject, author and age at the end of the current line.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "git.blame.ignoreWhitespace",
+        title: "Git · Ignore Whitespace in Blame",
+        help: "Look through whitespace-only changes when identifying a line’s author.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "scm.diffDecorations",
         title: "Source Control · Diff Decorations",
         help: "Show line changes in the editor gutter, the overview ruler, or both.",

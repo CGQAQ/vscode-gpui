@@ -269,6 +269,10 @@ pub(crate) fn run(cx: &mut App) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/timeline-menus-fixture"),
         ];
     }
+    if std::env::var_os("CODE_GPUI_BLAME_PROBE").is_some() {
+        source_control::Repository::timeline_fixture(&root);
+        launch.extensions.clear();
+    }
     if std::env::var_os("CODE_GPUI_TIMELINE_PROBE").is_some() {
         source_control::Repository::timeline_fixture(&root);
         launch.extensions =
@@ -840,6 +844,70 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_BLAME_PROBE").is_some() {
+        let editor = view.read_with(cx, |app, _| {
+            app.tabs[app.active].doc().unwrap().editor.entity_id()
+        });
+        let shown = |app: &Workbench, expected: &str| {
+            app.layers.shown_inlays.get(&editor).is_some_and(|hints|
+                hints.iter().any(|hint| hint.position == lsp_types::Position::new(0, 7)
+                    && matches!(&hint.label, lsp_types::InlayHintLabel::String(label) if label.contains(expected))))
+        };
+        macro_rules! wait_blame {
+            ($condition:expr) => {{
+                for _ in 0..120 {
+                    draw(cx, "");
+                    if view.read_with(cx, $condition) {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(40))
+                        .await;
+                }
+                assert!(view.read_with(cx, $condition), "{}", stringify!($condition));
+            }};
+        }
+        wait_blame!(|app: &Workbench, _: &App| app
+            .blame
+            .status
+            .as_deref()
+            .is_some_and(|s| s.starts_with("Fixture ("))
+            && app.blame.inline.is_none());
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.set_preference(true, "git.blame.editorDecoration.enabled", json!(false), cx);
+                app.command(&Cmd("git.blame.toggleEditorDecoration"), w, cx);
+            })
+            .unwrap();
+        wait_blame!(|app: &Workbench, _: &App| shown(app, "Create notes, Fixture"));
+        draw(cx, "git-blame");
+        // An index-only change must update attribution without a caret move.
+        source_control::Repository::blame_fixture_index(&root, false);
+        wait_blame!(|app: &Workbench, _: &App| app.blame.status.is_none());
+        source_control::Repository::blame_fixture_index(&root, true);
+        wait_blame!(|app: &Workbench, _: &App| app.blame.committed());
+        key(cx, "x");
+        wait_blame!(|app: &Workbench, _: &App| app.blame.status.as_deref()
+            == Some("Not Committed Yet")
+            && !app.blame.committed());
+        key(cx, "cmd-z");
+        wait_blame!(
+            |app: &Workbench, _: &App| app.blame.committed() && shown(app, "Create notes, Fixture")
+        );
+        draw(cx, "");
+        let bounds = view.read_with(cx, |app, _| app.blame.bounds.unwrap().center());
+        click(cx, bounds.x.into(), bounds.y.into());
+        wait_blame!(
+            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(editor, _))
+            if editor.timeline_path.as_ref() == Some(&file) && editor.modified.contains("/before.txt?") && editor.original.ends_with("?empty"))
+                && app.blame.status.is_none()
+        );
+        draw(cx, "git-blame-diff");
+        println!(
+            "Verified Git blame at a Unicode line end, edits, undo and clicking through a rename to the original commit."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TIMELINE_MENUS_PROBE").is_some() {
         let locate = |app: &Workbench, label: &str| {
             app.timeline

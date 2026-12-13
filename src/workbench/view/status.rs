@@ -160,6 +160,42 @@ impl Workbench {
                     .into_any_element(),
             ));
         }
+        if let Some(text) = &self.blame.status {
+            let tip = self.blame.tooltip.clone();
+            let generation = self.blame.generation;
+            let bar_item = row();
+            #[cfg(feature = "smoke")]
+            let bar_item = bar_item.on_children_prepainted(cx.processor(
+                |app, bounds: Vec<gpui::Bounds<gpui::Pixels>>, _, _| {
+                    app.blame.bounds = bounds.last().copied();
+                },
+            ));
+            let bar_item = bar_item
+                .id("git-blame")
+                .h_full()
+                .min_w_0()
+                .max_w(px(270.))
+                .px(px(4.))
+                .gap(px(4.))
+                .overflow_hidden()
+                .child(icon(
+                    self.product_icons.get("git-commit", icons::git_commit()),
+                    14.,
+                    theme::palette(cx).status_text,
+                ))
+                .child(div().min_w_0().truncate().child(text.clone()))
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .when(self.blame.committed(), |item| {
+                    item.cursor_pointer()
+                        .hover(|s| s.bg(gpui::rgba(0x80808030)))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            if app.blame.generation == generation {
+                                app.git_command("git.viewCommit", w, cx);
+                            }
+                        }))
+                });
+            right.push((200., bar_item.into_any_element()));
+        }
         self.language_status_items(&mut right, cx);
         right.sort_by(|a, b| b.0.total_cmp(&a.0));
         bar.child(spacer())

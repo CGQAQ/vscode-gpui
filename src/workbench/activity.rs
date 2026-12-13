@@ -81,7 +81,10 @@ impl Workbench {
     }
 
     pub(super) fn watch_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        cx.observe_window_activation(window, |app, w, _| {
+        cx.observe_window_activation(window, |app, w, cx| {
+            if w.is_window_active() {
+                app.sync_blame(true, cx);
+            }
             app.send(json!({"type":"windowState","focused":w.is_window_active()}));
         })
         .detach();

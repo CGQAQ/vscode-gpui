@@ -91,6 +91,7 @@ impl Workbench {
                 app.git_task = None;
                 app.git_commit.running = false;
                 app.git = git;
+                app.sync_blame(true, cx);
                 match result {
                     Ok(()) => {
                         if app.git_commit.input.read(cx).value().as_ref() == message {
