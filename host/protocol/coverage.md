@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 385/564 | 383/473 | 3 |
+| MainContext | 387/564 | 385/473 | 3 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -28,7 +28,6 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadEditorInsets | 0/5 | $createEditorInset, $disposeEditorInset, $postMessage, $setHtml, $setOptions |  |
 | MainThreadEmbeddings | 0/3 | $computeEmbeddings, $registerEmbeddingProvider, $unregisterEmbeddingProvider |  |
 | MainThreadGitExtension | 0/1 | $onDidChangeRepository |  |
-| MainThreadLabelService | 0/2 | $registerResourceLabelFormatter, $unregisterResourceLabelFormatter |  |
 | MainThreadManagedSockets | 0/5 | $onDidManagedSocketClose, $onDidManagedSocketEnd, $onDidManagedSocketHaveData, $registerSocketFactory, $unregisterSocketFactory |  |
 | MainThreadMcp | 0/9 | $checkMcpServerAllowed, $deleteMcpCollection, $getTokenForProviderId, $getTokenFromServerMetadata, $logMcpAuthSetup, $onDidChangeState, $onDidPublishLog, $onDidReceiveMessage, $upsertMcpCollection |  |
 | MainThreadPower | 0/7 | $getCurrentThermalState, $getSystemIdleState, $getSystemIdleTime, $isOnBatteryPower, $isPowerSaveBlockerStarted, $startPowerSaveBlocker, $stopPowerSaveBlocker |  |

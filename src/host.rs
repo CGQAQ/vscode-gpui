@@ -215,6 +215,17 @@ pub struct Untitled {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VirtualLabel {
+    #[serde(default)]
+    pub model: u64,
+    pub uri: String,
+    pub title: String,
+    pub resource_label: Option<String>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VirtualDocument {
     pub draft: Option<Untitled>,
     pub draft_history: Option<DraftHistory>,
@@ -223,11 +234,9 @@ pub struct VirtualDocument {
     pub debug_context: Option<String>,
     #[serde(default)]
     pub writable: bool,
-    #[serde(default)]
-    pub model: u64,
     pub request_id: Option<u64>,
-    pub uri: String,
-    pub title: String,
+    #[serde(flatten)]
+    pub label: VirtualLabel,
     pub language_id: String,
     pub text: String,
     pub version: u64,
@@ -783,6 +792,9 @@ pub enum Event {
         number: usize,
     },
     VirtualDocument(Box<VirtualDocument>),
+    VirtualLabels {
+        labels: Vec<VirtualLabel>,
+    },
     VirtualSaveRequest {
         request_id: u64,
         uri: String,

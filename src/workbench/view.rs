@@ -1194,7 +1194,7 @@ impl Workbench {
         if !single {
             for &ix in self.groups.indices(group) {
                 let tab = &self.tabs[ix];
-                if tab.path().is_some() {
+                if tab.path().is_some() || matches!(tab, Tab::Virtual(_)) {
                     *counts.entry(tab.title()).or_insert(0) += 1;
                 }
             }
@@ -1206,12 +1206,25 @@ impl Workbench {
             }
             let tab = &self.tabs[ix];
             let pinned = slot < self.groups.pinned_count(group);
-            let subtitle = tab
-                .path()
-                .filter(|_| counts.get(tab.title()).is_some_and(|n| *n > 1))
-                .and_then(Path::parent)
-                .map(|path| self.workspace.project.relative(path))
-                .filter(|p| !p.as_os_str().is_empty());
+            let subtitle = if counts.get(tab.title()).is_some_and(|n| *n > 1) {
+                match tab {
+                    Tab::Virtual(doc) => doc.description.clone().filter(|s| !s.is_empty()),
+                    _ => tab
+                        .path()
+                        .and_then(Path::parent)
+                        .map(|path| self.workspace.project.relative(path))
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .map(|path| path.to_string_lossy().into_owned()),
+                }
+            } else {
+                None
+            };
+            let tooltip = match tab {
+                Tab::Virtual(doc) if doc.debug_session.is_none() && doc.draft.is_none() => {
+                    Some(doc.path_label().to_owned())
+                }
+                _ => None,
+            };
             let glyph = self.tab_icon(tab, cx);
             let dirty = tab.dirty();
             tabs = tabs.child(
@@ -1257,6 +1270,9 @@ impl Workbench {
                         )
                     })
                     .when(!active, |s| s.hover(|s| s.bg(rgb(colors.hover))))
+                    .when_some(tooltip, |s, label| {
+                        s.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+                    })
                     .child(glyph)
                     .child(
                         div()
@@ -1287,7 +1303,7 @@ impl Workbench {
                                 .truncate()
                                 .text_size(px(11.))
                                 .text_color(rgb(colors.dim))
-                                .child(path.to_string_lossy().into_owned()),
+                                .child(path),
                         )
                     })
                     .when(single, |s| s.child(spacer()))
@@ -1767,11 +1783,7 @@ impl Workbench {
                                 {
                                     format!("{} · {} · {}", session.name, doc.title, doc.language)
                                 } else {
-                                    doc.uri
-                                        .split(['?', '#'])
-                                        .next()
-                                        .unwrap_or_default()
-                                        .to_owned()
+                                    doc.path_label().to_owned()
                                 },
                             ),
                         ),

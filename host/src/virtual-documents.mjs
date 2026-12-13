@@ -18,7 +18,7 @@ function validate(text) {
   return text;
 }
 
-export function createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits, invalidate,
+export function createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits, invalidate, labels,
   configuration, languages, activateLanguage, saveAsPrompt }) {
   const providers = new Map();
   const fileSystems = new Map();
@@ -181,11 +181,34 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     for (const listener of listeners) listener(uri);
   }
 
+  function displayLabel(doc) {
+    const { uri } = doc;
+    const formatted = !doc.draft && !doc.debug ? labels.format(uri) : undefined;
+    return doc.displayLabel = {
+      ...formatted,
+      title: doc.debug?.title || doc.customTitle || formatted?.title || posix.basename(uri.path) || uri.authority || uri.scheme,
+    };
+  }
+
+  // A label change must not resend text, reveal a background tab or reset
+  // unsaved edits. Native checks both URI and model before applying the batch.
+  labels.onDidChange(({ scheme }) => {
+    const changes = [];
+    for (const [uri, doc] of documents) {
+      if (doc.uri.scheme !== scheme || doc.debug || doc.draft || !(doc.displayed || doc.pending)) continue;
+      const previous = doc.displayLabel;
+      const next = displayLabel(doc);
+      if (previous?.title !== next.title || previous.resourceLabel !== next.resourceLabel ||
+          previous.description !== next.description) changes.push({ uri, model: doc.model, ...next });
+    }
+    if (changes.length) send({ type: 'virtualLabels', labels: changes });
+  });
+
   function snapshot(doc) {
     const { uri, text, version, languageId } = doc;
     return {
       type: 'virtualDocument', uri: uri.toString(), debugSession: doc.debug?.session, draft: doc.draft, draftHistory: doc.draftHistory,
-      title: doc.debug?.title || posix.basename(uri.path) || uri.authority || uri.scheme,
+      ...displayLabel(doc),
       languageId, version, text, crlf: doc.crlf, model: doc.model, writable: doc.writable,
     };
   }
@@ -389,8 +412,9 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
     while (doc.applying) await doc.applying;
     doc.pending++;
     try {
+      const previous = doc.customTitle;
+      if (typeof label === 'string' && label.trim()) doc.customTitle = label;
       const event = snapshot(doc);
-      if (typeof label === 'string' && label.trim()) event.title = label;
       const range = opts?.selection;
       if (range) {
         event.anchor = { line: range.startLineNumber - 1, character: range.startColumn - 1 };
@@ -401,6 +425,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
         preview: typeof opts?.pinned === 'boolean' ? !opts.pinned : undefined,
       });
       if (!reply.ok) {
+        doc.customTitle = previous;
         if (doc.debug) doc.managed = true;
         throw new Error('Could not open virtual editor');
       }
@@ -450,6 +475,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChange, sen
       }
     },
     services: {
+      MainThreadLabelService: labels.service,
       MainThreadDocumentContentProviders: {
         $registerTextContentProvider(handle, scheme) { providers.set(handle, scheme); },
         $unregisterTextContentProvider(handle) { providers.delete(handle); },

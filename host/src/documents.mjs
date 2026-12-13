@@ -233,7 +233,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   return { text, tabstops, crlf };
 }
 
-export function createDocuments({ comments, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink }) {
+export function createDocuments({ comments, languageStatus, applyNotebookEdits, cellDocument, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels }) {
   const { folders } = workspace;
   const docs = new Map();
   const diffDocuments = createDiffDocuments({ docs, add: addDocument, update: updateDocument });
@@ -244,7 +244,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   const editTransaction = (source, edits, eol, path, currentCrlf) =>
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf);
   const activating = new Set();
-  const virtual = createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits,
+  const virtual = createVirtualDocuments({ ext, activate, change, modelChange, send, request, applyEdits, labels,
     configuration, languages, activateLanguage, saveAsPrompt, invalidate: () => apiQueries.invalidate() });
   const virtualEditor = id => id?.startsWith('virtual:') && virtual.get(id.slice(8)) || undefined;
   // Providers and workspace edits address models by path. Editor RPCs address

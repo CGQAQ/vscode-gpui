@@ -147,6 +147,8 @@ User settings live under `CODE_GPUI_DATA_DIR/settings.json`. A `.code-workspace`
 
 Extensions with the `debugVisualization` proposal can contribute [debug visualizers](src/debug/visualizers.mjs) for matching variables. Select the visualization control on a paused variable to choose a contributed command or tree. Tree children load on expansion. Resuming, switching frames or removing a provider discards its pending choices and tree handles.
 
+[Resource labels](src/resource-labels.mjs) use Code OSS formatter matching and profile caching. Both manifest contributions and runtime registrations update virtual document titles and path descriptions. Explicit editor titles take precedence. A label change leaves the underlying buffer and tab identity intact.
+
 Use `workspace.openNotebookDocument(type, data?)` to create an untitled notebook. Supplied data starts dirty. An empty draft starts clean. `showNotebookDocument` opens its editor, and the first save prompts for a destination matching the serializer.
 
 [Notebook kernels](src/notebook-kernels.mjs) track controller affinity per document. The toolbar shows discovery and execution state, offers kernel sources and interrupt actions, and opens a variable picker for controllers with a variable provider. Changing a provider or closing the notebook cancels stale picker requests.

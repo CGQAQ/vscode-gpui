@@ -375,6 +375,7 @@ impl Workbench {
             Event::Diff(request) => self.open_diff(*request, window, cx),
             Event::ReserveUntitled {number} => self.untitled = self.untitled.max(number),
             Event::VirtualDocument(event) => self.virtual_document(*event, window, cx),
+            Event::VirtualLabels { labels } => self.virtual_labels(labels, window, cx),
             Event::VirtualSaveRequest {request_id, uri, model, version} => {
                 if let Some(i) = self.tabs.iter().position(|tab| matches!(tab, Tab::Virtual(doc)
                     if doc.uri == uri && doc.model == model && doc.version == version && doc.writable)) {

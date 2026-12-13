@@ -8,6 +8,8 @@ pub(super) struct ProviderTab {
     pub debug_session: Option<String>,
     pub debug_lines: Option<gpui_kit::component::input::LineDecorationCollection>,
     pub title: String,
+    resource_label: Option<String>,
+    pub description: Option<String>,
     pub language: String,
     pub editor: Entity<EditorState>,
     pub version: u64,
@@ -36,6 +38,12 @@ struct Write {
 }
 
 impl ProviderTab {
+    pub(super) fn path_label(&self) -> &str {
+        self.resource_label
+            .as_deref()
+            .unwrap_or_else(|| self.uri.split(['?', '#']).next().unwrap_or_default())
+    }
+
     pub(super) fn dirty(&self) -> bool {
         if let Some(draft) = &self.draft {
             return draft.associated || !self.text.is_empty();
@@ -98,6 +106,31 @@ impl Workbench {
         cx.notify();
     }
 
+    pub(super) fn virtual_labels(
+        &mut self,
+        labels: Vec<host::VirtualLabel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut labels: BTreeMap<_, _> = labels.into_iter().map(|l| (l.model, l)).collect();
+        let mut changed = false;
+        for tab in &mut self.tabs {
+            if let Tab::Virtual(doc) = tab
+                && let Some(label) = labels.remove(&doc.model)
+                && doc.uri == label.uri
+            {
+                doc.title = label.title;
+                doc.resource_label = label.resource_label;
+                doc.description = label.description;
+                changed = true;
+            }
+        }
+        if changed {
+            self.title(window);
+            cx.notify();
+        }
+    }
+
     pub(super) fn virtual_document(
         &mut self,
         event: host::VirtualDocument,
@@ -112,9 +145,14 @@ impl Workbench {
             debug_context,
             request_id,
             writable,
-            model,
-            uri,
-            title,
+            label:
+                host::VirtualLabel {
+                    model,
+                    uri,
+                    title,
+                    resource_label,
+                    description,
+                },
             language_id,
             text,
             version,
@@ -180,6 +218,8 @@ impl Workbench {
                 return;
             }
             doc.title = title;
+            doc.resource_label = resource_label;
+            doc.description = description;
             if placement.preview == Some(true) {
                 placement.preview = None;
             }
@@ -254,6 +294,8 @@ impl Workbench {
                 _changes: changes,
                 uri,
                 title,
+                resource_label,
+                description,
                 language: language_id,
                 editor,
                 version,

@@ -543,6 +543,11 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/virtual-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_RESOURCE_LABEL_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/resource-label-fixture"),
+        ];
+    }
     if let Some(seti) = std::env::var_os("CODE_GPUI_SETI_PROBE") {
         launch.extensions = vec![seti.into()];
         for file in [
@@ -5256,6 +5261,51 @@ async fn exercise(
         });
         println!(
             "Verified inactive editor tab submenu, clicked URI and group arguments without changing focus."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_RESOURCE_LABEL_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let left = "bundle://north/one/readme";
+        let right = "bundle://south/two/readme";
+        let labels = |app: &Workbench, prefix: &str, suffix: &str| {
+            app.menu_uri() == Some(right)
+                && [(left, "north/one"), (right, "south/two")]
+                    .into_iter()
+                    .all(|(uri, folder)| {
+                        app.virtual_editor(uri).is_some_and(|doc| {
+                            doc.title == format!("readme.{suffix}")
+                                && doc.path_label() == format!("{prefix}/{folder}/readme.{suffix}")
+                                && doc.description.as_ref()
+                                    == Some(&format!("{prefix}/{folder}.{suffix}"))
+                        })
+                    })
+        };
+        view.read_with(cx, |app, _| app.execute("test.labelsPair"));
+        wait_for!(|app: &Workbench, _: &App| labels(app, "Static", "base"));
+        let editors = view.read_with(cx, |app, _| {
+            app.execute("test.labelsInstall");
+            [left, right].map(|uri| app.virtual_editor(uri).unwrap().editor.clone())
+        });
+        wait_for!(|app: &Workbench, _: &App| labels(app, "Workspace", "live"));
+        draw(cx, "virtual-resource-labels");
+        view.read_with(cx, |app, _| app.execute("test.labelsInspect"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains(r#""readme.live","readme.live""#)
+                && line.contains(r#""selected":"Con""#)));
+        view.read_with(cx, |app, _| app.execute("test.labelsRemove"));
+        wait_for!(|app: &Workbench, _: &App| labels(app, "Static", "base"));
+        view.read_with(cx, |app, _| {
+            for (uri, editor) in [left, right].into_iter().zip(editors) {
+                let doc = app.virtual_editor(uri).unwrap();
+                assert_eq!(doc.editor, editor);
+                assert_eq!(doc.version, 1);
+            }
+        });
+        println!(
+            "Verified resource label updates and disposal in active and background virtual tabs."
         );
         return;
     }

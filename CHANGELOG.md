@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.257.0
+
+Apply extension-contributed resource labels to virtual editor tabs, descriptions and tooltips. Refresh open tabs on registration and disposal while preserving selections, explicit titles and unsaved text.
+
 ## 0.256.0
 
 Create untitled notebooks from the command palette or extension API. Keep drafts editable after cancelling Save As and preserve cell identities while controllers run.

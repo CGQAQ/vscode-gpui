@@ -39,6 +39,7 @@ import { workspaceTrust } from './workspace-trust.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { workspaceEncodings } from './workspace-encodings.mjs';
 import { createDocuments, filePath } from './documents.mjs';
+import { createResourceLabels } from './resource-labels.mjs';
 import { transformPlaceholders } from './snippet-transforms.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
 import { createTimeline, timelineCommands } from './timeline.mjs';
@@ -115,6 +116,7 @@ const snippetFiles = createSnippetFiles(init.extensions.allExtensions);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send);
 const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
+  labels: createResourceLabels({ extensions: init.extensions.allExtensions, storage, log }),
   cellDocument: uri => notebooks.cellDocument(uri), extensions: init.extensions.allExtensions,
   closeTab: id => tabs.service.$closeTab([id], false),
   saveAsPrompt: target => ui.saveAsPrompt(target),

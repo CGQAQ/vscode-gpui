@@ -1,0 +1,15 @@
+{
+  "name": "resource-label-fixture",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["resolvers"],
+  "main": "extension.cjs",
+  "activationEvents": ["onCommand:test.labelsPair", "onCommand:test.labelsOpen"],
+  "contributes": {
+    "resourceLabelFormatters": [
+      { "scheme": "bundle", "authority": "*", "formatting": { "label": "Static/${authoritySuffix}${path}.base", "separator": "/" } },
+      { "scheme": "bundle", "authority": "TEAM+*", "formatting": { "label": "Project/${authoritySuffix}${path}", "separator": "/" } }
+    ]
+  }
+}
