@@ -178,7 +178,8 @@ await build({
         const prepare = 'const options: vscode.LanguageModelToolInvocationPrepareOptions<any> = {';
         const lookup = 'const item = this._registeredTools.get(dto.toolId);';
         const request = 'const result = await this._proxy.$invokeTool({';
-        if (source.split(set).length !== 3 || ![register, define, lookup, prepare, request].every(text => source.split(text).length === 2)) {
+        const counter = 'this._tokenCountFuncs.get(dto.callId) ||';
+        if (source.split(set).length !== 3 || ![register, define, lookup, prepare, request, counter].every(text => source.split(text).length === 2)) {
           throw new Error('Review Code - OSS language model tool registration');
         }
         return { loader: 'ts', contents: source
@@ -186,6 +187,9 @@ await build({
           .replaceAll(set, "if (this._registeredTools.has(id)) throw new Error('Tool already registered: ' + id);\n" +
             'const registration = generateUuid(); this._registeredTools.set(id, { extension, tool, registration });')
           .replace(request, request + ' requester: extension.identifier.value,')
+          // The same-host fast path gives a tool the caller's raw callback
+          // indefinitely. Other extensions get the invocation-scoped proxy.
+          .replace(counter, '(dto.requester?.toLowerCase() === item.extension.identifier.value.toLowerCase() && this._tokenCountFuncs.get(dto.callId)) ||')
           .replace(register, 'this._proxy.$registerTool(id, extension.identifier, registration)')
           .replace(define, 'this._proxy.$registerToolWithDefinition(extension.identifier, dto, registration)')
           .replace(prepare, 'if (item.registration !== context.registration) throw new CancellationError();\n' + prepare)
@@ -309,8 +313,7 @@ await build({
               if (token.isCancellationRequested || this._quickFixProviders.get(id) !== provider) return;`)
             .replace(save, 'this._quickFixCommands.set(handle, store);')) };
       });
-      // countTokens invokes the current provider directly in the host.
-      // Guard its local table before a different extension can replace it.
+      // Guard the local model table before a different extension can replace it.
       context.onLoad({ filter: /[\\/]common[\\/]extHostLanguageModels\.ts$/ }, ({ path }) => {
         const source = readFileSync(path, 'utf8');
         const register = 'this._languageModelProviders.set(vendor, { extension: extension, provider });';
@@ -340,8 +343,14 @@ await build({
             .replace(authorize, 'const success = await modelAccess.request(from, languageModelId, options.justification, token);')
             .replace(granted, 'if (!success)')
             .replace(count, `return modelAccess.request(extension.identifier, modelId, undefined, token).then(allowed => {
-              if (!allowed) throw extHostTypes.LanguageModelError.NoPermissions();
-              ${count}
+              if (!allowed || !modelAccess.check(extension.identifier, modelId)) throw extHostTypes.LanguageModelError.NoPermissions();
+              // Bind another extension's count to the approved model's lifetime.
+              // The pinned $provideTokenLength handles strings only. Preserve
+              // rich messages and their binary parts in the native API objects.
+              if (typeof text === 'string' && !ExtensionIdentifier.equals(extension.identifier, model.metadata.extension)) {
+                return that._proxy.$countTokens(modelId, text, token ?? CancellationToken.None);
+              }
+              return modelAccess.countTokens(modelId, token, linked => that._computeTokenLength(modelId, text, linked));
             });`)
             .replace(register, 'if (!ownsModelVendor(vendor, extension.identifier.value) || this._languageModelProviders.has(vendor)) return toDisposable(() => {});\n' + register)
             // Invalidate the local handles used by countTokens on failed discovery too.

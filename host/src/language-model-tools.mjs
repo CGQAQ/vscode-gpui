@@ -2,6 +2,7 @@
 import { raceCancellationError, timeout } from 'vs/base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { CancellationError } from 'vs/base/common/errors.js';
+import { countForLifetime } from './token-count.mjs';
 import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
 import { isProposedApiEnabled } from 'vs/workbench/services/extensions/common/extensions.js';
 import { SerializableObjectWithBuffers } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
@@ -157,6 +158,7 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
       return binary ? new SerializableObjectWithBuffers(out) : out;
     } finally {
       calls.delete(callId);
+      call.counts?.dispose(true);
       source.dispose();
       if (call.handle !== undefined) progress.$progressEnd(call.handle);
     }
@@ -190,8 +192,9 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
     $invokeTool: invoke,
     $countTokensForInvocation(callId, input, token) {
       const call = calls.get(callId);
-      if (!call) throw new Error('Tool invocation call ' + callId + ' not found');
-      return api.$countTokensForInvocation(callId, input, token ?? call.source.token);
+      if (!call || call.source.token.isCancellationRequested) throw new CancellationError();
+      call.counts ??= new CancellationTokenSource(call.source.token);
+      return countForLifetime(call.counts.token, token, linked => api.$countTokensForInvocation(callId, input, linked));
     },
     $acceptToolProgress(callId, step) {
       const call = calls.get(callId);

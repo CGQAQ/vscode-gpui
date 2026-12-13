@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.269.0
+
+Cancel token counts when a model, account or tool invocation expires and suppress duplicate extension error notifications. Exercise clearing diagnostics, recover from failed pickers and refresh inline completions when the provider changes.
+
 ## 0.268.0
 
 Preserve focus when revealing extension webviews, track local and virtual watchers through provider changes and handle chunked provider files. Verify cleanup of document, timeline, quick diff, link and custom editor subscriptions.

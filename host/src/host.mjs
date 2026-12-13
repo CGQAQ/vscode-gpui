@@ -560,7 +560,7 @@ const services = {
   },
   MainThreadExtensionService: runtime.service,
   MainThreadConsole: { $logExtensionHostMessage: event => { log(event.arguments); } },
-  MainThreadErrors: { $onUnexpectedError: report },
+  MainThreadErrors: { $onUnexpectedError: runtime.unexpected },
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
   // Registration notifications sent by the host at startup.
   ...embeddings.services,

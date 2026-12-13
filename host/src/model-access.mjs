@@ -4,6 +4,7 @@ import { Emitter, Event } from 'vs/base/common/event.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { raceCancellationError } from 'vs/base/common/async.js';
 import { CancellationError } from 'vs/base/common/errors.js';
+import { countForLifetime } from './token-count.mjs';
 
 const changed = new Emitter();
 const models = new Map();
@@ -92,4 +93,8 @@ async function request(from, id, justification, token = CancellationToken.None) 
   }
 }
 
-export const modelAccess = { update, information, request, check };
+function countTokens(id, token, count) {
+  return countForLifetime(models.get(id)?.source.token, token, count);
+}
+
+export const modelAccess = { update, information, request, check, countTokens };

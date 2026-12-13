@@ -177,6 +177,8 @@ The `editorInsets` proposal renders webviews in visible native text editors, inc
 
 `WebviewView.show(true)` keeps keyboard focus in the current editor while revealing a contributed view. Provider watches attach on registration, respect recursion, URI and pattern filters, and detach on disposal or replacement. With the `fsChunks` proposal, provider editors can read bounded chunks and lazy filesystem providers can write large new files in chunks. Editor saves and updates to existing files retain whole-file writes. Short transfers are retried with a bound and descriptors close on failure.
 
+Cross-extension token counting uses the approved model or tool invocation as its lifetime. Cancelling the request, changing access, disposing a model or completing a tool invocation invalidates outstanding counts and retained callbacks. String counts use the pinned proxy. Typed messages keep their original content in the local adapter. Listener exceptions reported by both runtime and error services produce one attributed notification when the message and stack match.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

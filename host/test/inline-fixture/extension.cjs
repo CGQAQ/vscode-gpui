@@ -10,10 +10,20 @@ const item = (text, range, command) => new InlineCompletionItem(text, range, com
 
 exports.activate = context => {
   const changes = new EventEmitter();
+  const models = new EventEmitter(), options = new EventEmitter();
+  const modelInfo = {
+    models: [{ id: 'first', name: 'First' }, { id: 'second', name: 'Second' }], currentModelId: 'first',
+  };
+  const providerOptions = [{
+    id: 'length', label: 'Length', currentValueId: 'short',
+    values: [{ id: 'short', label: 'Short' }, { id: 'long', label: 'Long' }],
+  }];
   const stats = { shown: [], calls: [], ended: [], released: [], partial: [], accepted: 0, rejected: 0 };
   let pause = false;
   const provider = languages.registerInlineCompletionItemProvider(selector, {
     onDidChange: changes.event,
+    modelInfo, onDidChangeModelInfo: models.event,
+    providerOptions, onDidChangeProviderOptions: options.event,
     provideInlineCompletionItems(doc, position, info, token) {
       stats.calls.push(info.triggerKind === InlineCompletionTriggerKind.Automatic ? 'automatic' : 'explicit');
       if (pause) {
@@ -29,6 +39,7 @@ exports.activate = context => {
       const line = doc.lineAt(position.line).text;
       const before = line.slice(0, position.character);
       const point = new Range(position, position);
+      if (before === 'mode') return [item(' ' + modelInfo.currentModelId + ' ' + providerOptions[0].currentValueId, point)];
       if (before === 'many') return Array.from({ length: 50 }, (_, i) => item('many' + i));
       if (before.endsWith('snip')) return [item(new SnippetString('snippet(${1:value})$0'))];
       if (before.endsWith('multi')) return [item('multiple {\n  run();\n}')];
@@ -57,11 +68,19 @@ exports.activate = context => {
     handleListEndOfLifetime(_list, reason) { stats.released.push(InlineCompletionsDisposeReasonKind[reason.kind]); },
   });
   context.subscriptions.push(
-    changes, provider,
+    changes, models, options, provider,
     commands.registerCommand('test.triggerInline', () => commands.executeCommand('editor.action.inlineSuggest.trigger')),
     commands.registerCommand('test.inlineLine', () => commands.executeCommand('editor.action.inlineSuggest.acceptNextLine')),
     commands.registerCommand('test.removeInline', () => provider.dispose()),
     commands.registerCommand('test.changeInline', () => changes.fire()),
+    commands.registerCommand('test.changeInlineModel', () => {
+      modelInfo.currentModelId = 'second';
+      models.fire();
+    }),
+    commands.registerCommand('test.changeInlineOptions', () => {
+      providerOptions[0].currentValueId = 'long';
+      options.fire();
+    }),
     commands.registerCommand('test.inlineStats', () => report(stats)),
     commands.registerCommand('test.pauseInline', () => {
       pause = true;

@@ -137,7 +137,7 @@ export function createLanguageModels({ ext, activate, extensions, report, ui }) 
     $selectChatModels: select,
     $countTokens(model, value, token) {
       modelEntry(model);
-      return api.$provideTokenLength(model, value, token);
+      return modelAccess.countTokens(model, token, linked => api.$provideTokenLength(model, value, linked));
     },
     async $tryStartChatRequest(from, model, consumer, messages, options, token) {
       if (token.isCancellationRequested) throw new CancellationError();

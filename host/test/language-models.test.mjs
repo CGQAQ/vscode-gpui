@@ -205,6 +205,28 @@ test('disposing the provider cancels pending requests even when the provider nev
   await h.stop();
 });
 
+test('unregistering a model cancels its pending token count even when the provider never resolves', async t => {
+  const h = await run(t, async v => {
+    const [model] = await v.lm.selectChatModels();
+    try { return await model.countTokens('private input'); }
+    catch (error) { return error.name; }
+  }, { providers: p => [fixture(p, 'models', { languageModelChatProviders: [provider] }, context => {
+    const registration = v.lm.registerLanguageModelChatProvider('offline', {
+      provideLanguageModelChatInformation() { return [{ id: 'echo', capabilities: {} }]; },
+      provideTokenCount(_, input, token) {
+        v.window.showInformationMessage(JSON.stringify(input));
+        return new Promise(() => token.onCancellationRequested(() => v.window.showInformationMessage('"stopped"')));
+      },
+    });
+    context.subscriptions.push(registration,
+      v.commands.registerCommand('fixture.unregister', () => registration.dispose()));
+  })] });
+  assert.equal(await h.message(), 'private input');
+  h.command('fixture.unregister');
+  assert.deepEqual([await h.message(), await h.message()].sort(), ['Canceled', 'stopped']);
+  await h.stop();
+});
+
 test('file ignore providers honor proposal checks, URI identity and disposal', async t => {
   const h = await run(t, async v => {
     const path = v.Uri.parse('test://workspace/private.txt');
@@ -355,7 +377,13 @@ function guarded(context) {
         requiresAuthorization: id === 'open' ? undefined : { label: account },
       }));
     },
-    provideTokenCount() { counts++; return 5; },
+    provideTokenCount(_, value, token) {
+      counts++;
+      const plain = typeof value === 'string';
+      if ((plain ? value : value.content[0].value) !== 'pause') return 5;
+      v.window.showInformationMessage(JSON.stringify(plain ? 'string' : 'message'));
+      return new Promise(() => token.onCancellationRequested(() => v.window.showInformationMessage('"stopped"')));
+    },
     provideLanguageModelChatResponse(info, _messages, _options, progress) {
       requests++;
       progress.report(new v.LanguageModelTextPart(info.id));
@@ -417,6 +445,25 @@ test('model permission is silent on selection and scoped to the requester, model
   h.result(second, 0);
   const initial = [null, null, true];
   assert.deepEqual(await h.message(), [initial, true, ['one'], [true, null, true], true, 5, [true, null], initial, 'NoPermissions', [1, 1]]);
+  await h.stop();
+});
+
+test('switching accounts stops both string and rich counts and requires independent reapproval', async t => {
+  const h = await run(t, async v => {
+    const [one] = await v.lm.selectChatModels();
+    const counts = await Promise.all(['pause', v.LanguageModelChatMessage.User('pause')].map(input =>
+      one.countTokens(input).catch(error => error.name)));
+    return [...counts, await one.countTokens('next').catch(error => error.code), await v.commands.executeCommand('fixture.log')];
+  }, { providers: guardedProviders });
+  h.result(await h.next('modalMessage'), 2);
+  assert.deepEqual([await h.message(), await h.message()].sort(), ['message', 'string']);
+  h.command('fixture.switch');
+  const modal = await h.next('modalMessage');
+  assert.match(modal.detail, /Another account/);
+  h.result(modal, 1);
+  const replies = [await h.message(), await h.message(), await h.message()];
+  assert.equal(replies.filter(result => result === 'stopped').length, 2);
+  assert.deepEqual(replies.find(Array.isArray), ['Canceled', 'Canceled', 'NoPermissions', [2, 0]]);
   await h.stop();
 });
 

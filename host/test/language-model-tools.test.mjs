@@ -129,6 +129,55 @@ test('invalid input fails before activation, provider errors surface and disposa
   await h.stop();
 });
 
+test('a tool cannot keep another extension’s token counter after the invocation ends', async t => {
+  const h = await run(t, async v => {
+    const inputs = [];
+    const result = await v.lm.invokeTool('demo_echo', {
+      input: { word: 'hello' },
+      tokenizationOptions: { tokenBudget: 12, countTokens: async word => { inputs.push(word); return word.length; } },
+    });
+    return [result.content[0].value, await v.commands.executeCommand('fixture.reuse'), inputs];
+  }, { implementation: context => {
+    let count;
+    context.subscriptions.push(v.lm.registerTool('demo_echo', {
+      async invoke({ input, tokenizationOptions }) {
+        count = tokenizationOptions.countTokens;
+        return new v.LanguageModelToolResult([new v.LanguageModelTextPart(String(await count(input.word)))]);
+      },
+    }), v.commands.registerCommand('fixture.reuse', async () => {
+      try { return await count('late'); } catch (error) { return error.name; }
+    }));
+  } });
+  assert.deepEqual(await h.message(), ['5', 'Canceled', ['hello']]);
+  await h.stop();
+});
+
+test('ending a tool invocation cancels its outstanding count without dropping the result', async t => {
+  const h = await run(t, async v => {
+    const result = await v.lm.invokeTool('demo_echo', {
+      input: { word: 'hello' },
+      tokenizationOptions: { tokenBudget: 12, countTokens: (input, token) => {
+        v.commands.executeCommand('fixture.started');
+        return new Promise(() => token.onCancellationRequested(() => v.window.showInformationMessage('"stopped"')));
+      } },
+    });
+    return result.content[0].value;
+  }, { implementation: context => {
+    let start;
+    const started = new Promise(resolve => { start = resolve; });
+    context.subscriptions.push(v.commands.registerCommand('fixture.started', () => start()),
+      v.lm.registerTool('demo_echo', {
+        async invoke({ input, tokenizationOptions }) {
+          tokenizationOptions.countTokens(input.word).catch(error => v.window.showInformationMessage(JSON.stringify(error.name)));
+          await started;
+          return new v.LanguageModelToolResult([new v.LanguageModelTextPart('done')]);
+        },
+      }));
+  } });
+  assert.deepEqual([await h.message(), await h.message(), await h.message()].sort(), ['Canceled', 'done', 'stopped']);
+  await h.stop();
+});
+
 test('a modal confirmation is required for each invocation, including after dismissing one', async t => {
   const h = await run(t, async v => {
     const results = [];

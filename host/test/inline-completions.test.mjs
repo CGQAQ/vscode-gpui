@@ -324,3 +324,25 @@ test('per-language toolbar preferences are sent with the inline preview', async 
   assert.deepEqual(preview.items.map(i => i.text), suffixes);
   await h.stop();
 });
+
+test('model and provider option changes cancel obsolete requests and refresh the next inline suggestion', async t => {
+  const { h, items, wait, stats } = await setup(t, 'mode', pos(4));
+  assert.deepEqual(await items(1), [' first short']);
+  await wait(2);
+  h.command('test.changeInlineModel');
+  assert.equal((await h.next('refreshInlineCompletions')).enabled, true);
+  assert.equal(await h.message(), 'cancelled');
+  assert.deepEqual(await items(3), [' second short']);
+  await wait(4);
+  h.command('test.changeInlineOptions');
+  assert.equal((await h.next('refreshInlineCompletions')).enabled, true);
+  assert.equal(await h.message(), 'cancelled');
+  assert.deepEqual(await items(5), [' second long']);
+  h.command('test.removeInline');
+  assert.equal((await h.next('refreshInlineCompletions')).enabled, false);
+  h.command('test.changeInlineModel');
+  h.command('test.changeInlineOptions');
+  await stats();
+  assert.ok(!h.pendingTypes().includes('refreshInlineCompletions'));
+  await h.stop();
+});

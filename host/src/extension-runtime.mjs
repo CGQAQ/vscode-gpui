@@ -12,6 +12,7 @@ export function createExtensionRuntime({ extensions, ext, request, send, report 
   const registry = new Map(extensions.map(e => [e.identifier.value.toLowerCase(), e]));
   const running = new Map();
   let marks = [];
+  let attributed;
 
   function publish({ extension, status, event, total, errors }) {
     if (!extension.isBuiltin) send({ type: 'extensionRuntime', id: extension.identifier.value,
@@ -34,7 +35,16 @@ export function createExtensionRuntime({ extensions, ext, request, send, report 
     else item.errors++;
     item.lastError = label(error.message);
     publish(item);
-    report(new Error(id.value + ': ' + error.message));
+    const failure = new Error(id.value + ': ' + error.message);
+    // Code - OSS forwards a listener exception to both the extension
+    // runtime and MainThreadErrors in the same turn. Keep the attributed
+    // notification and suppress only its immediately matching duplicate.
+    if (!activation && error.stack) {
+      failure.stack = error.stack;
+      attributed = error;
+      setImmediate(() => { if (attributed === error) attributed = undefined; });
+    }
+    report(failure);
   }
 
   async function pick(placeholder, items) {
@@ -81,6 +91,12 @@ export function createExtensionRuntime({ extensions, ext, request, send, report 
   }
 
   return {
+    unexpected(error) {
+      const previous = attributed;
+      attributed = undefined;
+      if (previous && previous.stack === error?.stack && previous.message === error?.message) return;
+      report(error);
+    },
     commands: new Map([
       ['workbench.action.showRuntimeExtensions', showRuntime],
       ['perfview.show', showPerformance],
