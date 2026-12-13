@@ -111,6 +111,75 @@ pub(super) async fn run(
     command(cx, "secondary");
     assert!(view.read_with(cx, |a, _| a.secondary.chat
         && a.chat.current.turns.len() == 2));
+    command(cx, "workbench.action.chat.newChat");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .chat
+        .participants
+        .iter()
+        .any(|p| p.name == "stats"));
+    for character in ["@", "s", "t", "a"] {
+        key(cx, character);
+    }
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.chat.menu
+        == Some(chat::Menu::Suggestions));
+    draw(cx, "chat-mentions");
+    key(cx, "tab");
+    assert_eq!(
+        view.read_with(cx, |a, cx| a.chat.input.read(cx).value())
+            .as_ref(),
+        "@stats "
+    );
+    key(cx, "/");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.chat.suggestions.len()
+        == 2);
+    draw(cx, "chat-commands");
+    key(cx, "enter");
+    assert_eq!(
+        view.read_with(cx, |a, cx| a.chat.input.read(cx).value())
+            .as_ref(),
+        "@stats /count "
+    );
+    prompt(cx, "@stats /count red green red");
+    key(cx, "enter");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .chat
+        .current
+        .turns
+        .back()
+        .is_some_and(|t| !t.running
+            && t.buttons.len() == 1
+            && t.followups.len() == 1));
+    view.read_with(cx, |a, _| {
+        let t = a.chat.current.turns.back().unwrap();
+        assert_eq!(t.response, "3 words · 13 characters · 1 line");
+        assert_eq!(t.status.as_deref(), Some("Counting text locally"));
+        assert_eq!(t.buttons[0].title, "Show count");
+        assert_eq!(t.followups[0].title, "Most frequent words");
+    });
+    draw(cx, "");
+    draw(cx, "chat-participant");
+    click(cx, 850., 197.);
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .output
+        .iter()
+        .any(|line| line == "3 words · 13 characters · 1 line"));
+    click(cx, 1096., 140.);
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .output
+        .iter()
+        .any(|line| line == "You marked /count helpful."));
+    click(cx, 880., 226.);
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .chat
+        .current
+        .turns
+        .back()
+        .is_some_and(|t| !t.running && t.response == "red × 2 · green × 1"));
+    draw(cx, "");
+    draw(cx, "chat-followup");
+    println!(
+        "Verified @participant and slash completions, contributed buttons, feedback and follow-up history."
+    );
     println!(
         "Verified Chat discovery, keyboard selection, streaming, rendered Markdown, isolated history, multiline drafts and sidebar toggling."
     );

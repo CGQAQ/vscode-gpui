@@ -3,7 +3,9 @@
 use super::*;
 use gpui::{Keystroke, ScrollHandle, px};
 use gpui_kit::component::{input::TextareaState, text::TextViewState};
-use host::chat::{Done, Model, Progress};
+use host::chat::{Button, Done, Followup, Model, Participant, Progress};
+mod participants;
+use participants::{Message, Suggestion};
 
 const MAX_CHATS: usize = 12;
 const MAX_TURNS: usize = 40;
@@ -12,11 +14,14 @@ const MAX_TURNS: usize = 40;
 pub(super) enum Menu {
     Models,
     History,
+    Suggestions,
 }
 
 pub(super) struct Chat {
     pub input: Entity<TextareaState>,
     pub models: Vec<Model>,
+    pub participants: Vec<Participant>,
+    pub suggestions: Vec<Suggestion>,
     pub loading: bool,
     pub opened: bool,
     pub error: Option<String>,
@@ -45,6 +50,11 @@ pub(super) struct Turn {
     pub markdown: Entity<TextViewState>,
     pub running: bool,
     pub stopping: bool,
+    pub participant: Option<String>,
+    pub status: Option<String>,
+    pub buttons: Vec<Button>,
+    pub followups: Vec<Followup>,
+    pub vote: Option<bool>,
     pub error: Option<String>,
 }
 
@@ -67,9 +77,9 @@ impl Chat {
                 .auto_grow(2, 7)
                 .placeholder("Ask a question")
         });
-        cx.subscribe(&input, |app, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                app.chat.menu = None;
+        cx.subscribe(&input, |app, input, event: &InputEvent, cx| {
+            if input == app.chat.input && matches!(event, InputEvent::Change) {
+                app.chat.suggest(false, cx);
                 cx.notify();
             }
         })
@@ -77,6 +87,8 @@ impl Chat {
         Self {
             input,
             models: vec![],
+            participants: vec![],
+            suggestions: vec![],
             loading: false,
             opened: false,
             error: None,
@@ -124,9 +136,16 @@ impl Chat {
         let Some(turn) = self.active(part.session, part.id) else {
             return;
         };
-        if !turn.stopping
-            && let Some(text) = part.text
-        {
+        if turn.stopping {
+            return;
+        }
+        if let Some(status) = part.status {
+            turn.status = Some(status);
+        }
+        if let Some(button) = part.button {
+            turn.buttons.push(button);
+        }
+        if let Some(text) = part.text {
             turn.response.push_str(&text);
             turn.markdown.update(cx, |md, cx| md.push_str(&text, cx));
         }
@@ -137,6 +156,7 @@ impl Chat {
             return;
         };
         turn.running = false;
+        turn.followups = result.followups;
         turn.stopping = false;
         turn.error = if result.cancelled {
             Some("Stopped".into())
@@ -149,6 +169,7 @@ impl Chat {
         match menu {
             Menu::Models => self.models.len(),
             Menu::History => self.history.len(),
+            Menu::Suggestions => self.suggestions.len(),
         }
     }
 
@@ -253,7 +274,7 @@ impl Workbench {
                 .iter()
                 .position(|m| Some(&m.id) == self.chat.current.model.as_ref())
                 .unwrap_or(0),
-            Menu::History => 0,
+            Menu::History | Menu::Suggestions => 0,
         };
         self.chat.menu_scroll.scroll_to_item(self.chat.cursor);
         w.focus(&self.chat.input.focus_handle(cx), cx);
@@ -284,6 +305,11 @@ impl Workbench {
                     self.switch_chat(next, true, w, cx);
                 }
             }
+            Menu::Suggestions => {
+                if let Some(choice) = self.chat.suggestions.get(index) {
+                    self.replace_prompt(choice.value.clone().into(), w, cx);
+                }
+            }
             Menu::History => {
                 if let Some(next) = self.chat.history.remove(index) {
                     self.switch_chat(next, false, w, cx);
@@ -310,10 +336,32 @@ impl Workbench {
             self.chat_menu(Menu::Models, w, cx);
             return;
         };
-        let label = model.name.clone();
+        match participants::parse(&self.chat.participants, &prompt, &model.name) {
+            Ok(message) => self.send_chat_message(message, true, w, cx),
+            Err(error) => self.message("warn", error, cx),
+        }
+    }
+
+    fn send_chat_message(
+        &mut self,
+        message: Message,
+        clear_input: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Message {
+            participant,
+            command,
+            body,
+            display: prompt,
+            label,
+        } = message;
         let id = self.chat.next_id();
         let session = &self.chat.current;
-        self.send(json!({"type":"chat","op":"send","session":session.id,"id":id,"model":session.model,"prompt":prompt}));
+        self.send(
+            json!({"type":"chat","op":"send","session":session.id,"id":id,"model":session.model,
+            "prompt":body,"participant":participant,"command":command}),
+        );
         let session = &mut self.chat.current;
         session.turns.push_back(Turn {
             id,
@@ -323,6 +371,11 @@ impl Workbench {
             markdown: cx.new(|cx| TextViewState::markdown("", cx)),
             running: true,
             stopping: false,
+            participant,
+            status: None,
+            buttons: vec![],
+            followups: vec![],
+            vote: None,
             error: None,
         });
         if session.turns.len() > MAX_TURNS {
@@ -330,7 +383,11 @@ impl Workbench {
         }
         session.scroll.scroll_to_bottom();
         self.chat.menu = None;
-        self.replace_prompt(SharedString::default(), w, cx);
+        if clear_input {
+            self.replace_prompt(SharedString::default(), w, cx);
+        } else {
+            w.focus(&self.chat.input.focus_handle(cx), cx);
+        }
         cx.notify();
     }
 
@@ -377,6 +434,9 @@ impl Workbench {
             match key.key.as_str() {
                 "up" => self.chat.cursor = (self.chat.cursor + len - 1) % len,
                 "down" => self.chat.cursor = (self.chat.cursor + 1) % len,
+                "tab" if menu == Menu::Suggestions => {
+                    self.choose_chat(menu, self.chat.cursor, w, cx)
+                }
                 "enter" => self.choose_chat(menu, self.chat.cursor, w, cx),
                 _ => return false,
             }

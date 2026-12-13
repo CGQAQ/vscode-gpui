@@ -11,7 +11,8 @@ use std::sync::LazyLock;
 pub(super) fn glyph(code: char) -> &'static [u8] {
     static GLYPHS: LazyLock<BTreeMap<char, Vec<u8>>> = LazyLock::new(|| {
         [
-            '\u{eac7}', '\u{ea82}', '\u{ea81}', '\u{ebcc}', '\u{eaa1}', '\u{ead7}',
+            '\u{eac7}', '\u{ea82}', '\u{ea81}', '\u{ebcc}', '\u{eaa1}', '\u{ead7}', '\u{eb6b}',
+            '\u{eb6c}', '\u{ec13}', '\u{ec14}',
         ]
         .into_iter()
         .filter_map(|c| icons::codicon(c).map(|svg| (c, svg)))
@@ -60,6 +61,12 @@ impl Workbench {
     fn chat_choices(&self, menu: Menu, cx: &mut Context<Self>) -> Div {
         let c = theme::palette(cx);
         let items: Vec<_> = match menu {
+            Menu::Suggestions => self
+                .chat
+                .suggestions
+                .iter()
+                .map(|s| (s.label.clone(), s.detail.clone()))
+                .collect(),
             Menu::Models => self
                 .chat
                 .models
@@ -171,10 +178,10 @@ impl Workbench {
             .shadow_md()
             .min_h_0()
             .child(
-                label(if menu == Menu::Models {
-                    "Select Language Model"
-                } else {
-                    "Recent Chats"
+                label(match menu {
+                    Menu::Models => "Select Language Model",
+                    Menu::History => "Recent Chats",
+                    Menu::Suggestions => "Chat Participants and Commands",
                 })
                 .mx(px(7.))
                 .my(px(4.)),
@@ -222,6 +229,14 @@ impl Workbench {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(turn.label.clone()),
                     )
+                    .when(
+                        turn.participant.is_some() && !turn.running && turn.error.is_none(),
+                        |s| {
+                            s.children(
+                                [true, false].map(|helpful| self.chat_rating(turn, helpful, cx)),
+                            )
+                        },
+                    )
                     .when(!turn.response.is_empty(), |s| {
                         s.child(
                             tool_button(("copy-chat", id as usize), "Copy Response", cx)
@@ -240,15 +255,103 @@ impl Workbench {
             )
             .when(!turn.response.is_empty(), |s| s.child(response))
             .when(turn.running, |s| {
-                s.child(div().text_color(rgb(c.dim)).child(if turn.stopping {
-                    "Stopping…"
-                } else {
-                    "Responding…"
-                }))
+                s.child(
+                    div().text_color(rgb(c.dim)).child(
+                        if turn.stopping {
+                            "Stopping…"
+                        } else {
+                            turn.status.as_deref().unwrap_or("Responding…")
+                        }
+                        .to_owned(),
+                    ),
+                )
+            })
+            .when(!turn.running && turn.error.is_none(), |s| {
+                s.when(turn.response.is_empty() && turn.buttons.is_empty(), |s| {
+                    let status = turn.status.clone().unwrap_or_else(|| "No response.".into());
+                    s.child(div().text_color(rgb(c.dim)).child(status))
+                })
+                .when(!turn.buttons.is_empty(), |s| {
+                    s.child(self.chat_buttons(turn, cx))
+                })
+                .when(
+                    self.chat.current.turns.back().is_some_and(|t| t.id == id),
+                    |s| {
+                        s.children(
+                            turn.followups
+                                .iter()
+                                .enumerate()
+                                .map(|(ix, item)| self.chat_followup_link(id, ix, item, cx)),
+                        )
+                    },
+                )
             })
             .when_some(turn.error.as_ref(), |s, err| {
                 s.child(div().text_color(rgb(c.dim)).child(err.clone()))
             })
+    }
+
+    fn chat_rating(&self, turn: &Turn, helpful: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let c = theme::palette(cx);
+        let selected = turn.vote == Some(helpful);
+        let id = turn.id;
+        let code = match (helpful, selected) {
+            (true, true) => '\u{ec14}',
+            (true, false) => '\u{eb6c}',
+            (false, true) => '\u{ec13}',
+            (false, false) => '\u{eb6b}',
+        };
+        tool_button(
+            (if helpful { "chat-up" } else { "chat-down" }, id as usize),
+            if helpful { "Helpful" } else { "Not Helpful" },
+            cx,
+        )
+        .child(icon(
+            glyph(code),
+            14.,
+            if selected { c.link } else { c.dim },
+        ))
+        .on_click(cx.listener(move |app, _, _, cx| app.chat_vote(id, helpful, cx)))
+    }
+
+    fn chat_buttons(&self, turn: &Turn, cx: &mut Context<Self>) -> Div {
+        let c = theme::palette(cx);
+        let id = turn.id;
+        let session = self.chat.current.id;
+        row().gap(px(4.)).flex_wrap().children(turn.buttons.iter().map(|button| {
+            let handle=button.handle;
+            let title=button.title.clone();
+            row().id(("chat-command",handle as usize)).px(px(9.)).h(px(25.)).max_w(relative(1.))
+                .cursor_pointer().rounded(px(3.)).bg(rgb(c.button)).hover(|s|s.bg(rgb(c.button_hover)))
+                .text_size(px(12.)).text_color(rgb(c.button_text)).child(div().truncate().child(title.clone()))
+                .tooltip(move|w,cx|Tooltip::new(title.clone()).build(w,cx))
+                .on_click(cx.listener(move |app,_,_,_|{
+                    if app.chat.current.id==session {
+                        app.send(json!({"type":"chat","op":"button","session":session,"id":id,"handle":handle}));
+                    }
+                }))
+        }))
+    }
+
+    fn chat_followup_link(
+        &self,
+        id: u64,
+        index: usize,
+        item: &host::chat::Followup,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let c = theme::palette(cx);
+        let hint = item.prompt.clone();
+        row()
+            .id(SharedString::from(format!("chat-followup-{id}-{index}")))
+            .gap(px(5.))
+            .text_color(rgb(c.link))
+            .cursor_pointer()
+            .hover(|s| s.underline())
+            .child(icon(icons::ARROW_RIGHT, 13., c.link))
+            .child(div().min_w_0().truncate().child(item.title.clone()))
+            .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
+            .on_click(cx.listener(move |app, _, w, cx| app.chat_followup(id, index, w, cx)))
     }
 
     fn chat_composer(&self, cx: &mut Context<Self>) -> Div {
@@ -287,6 +390,14 @@ impl Workbench {
             .child(
                 row()
                     .gap(px(4.))
+                    .when(!chat.participants.is_empty(), |s| {
+                        s.child(
+                            tool_button("chat-mentions", "Mention a Chat Participant", cx)
+                                .text_size(px(15.))
+                                .child("@")
+                                .on_click(cx.listener(|app, _, w, cx| app.chat_mentions(w, cx))),
+                        )
+                    })
                     .child(
                         row()
                             .id("chat-model-picker")
@@ -372,6 +483,14 @@ impl Workbench {
                     "No language models available",
                     "Install an extension that provides a chat model, then refresh the model list."
                         .into(),
+                )
+            } else if let Some(recipient) = chat.recipient(cx) {
+                (
+                    "Chat with a participant",
+                    format!(
+                        "{} receives this message through {}.",
+                        recipient.full_name, recipient.extension_id
+                    ),
                 )
             } else if let Some(model) = chat.model() {
                 (

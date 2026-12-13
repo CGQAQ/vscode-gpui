@@ -98,6 +98,8 @@ Choose **View → Chat** or press **⌥⌘I** on macOS or **Ctrl+Alt+I** on Wind
 
 **Enter** sends a message. **Shift+Enter** inserts a line break. **Escape** stops a reply. The copy button copies the original Markdown. **+** starts a new chat. The history button recalls previous conversations and drafts. Changing models starts a separate conversation and keeps your draft. The last 12 chats stay in this window until extensions restart or the window closes.
 
+Type **@** or click it to choose a chat participant, then type **/** to see its commands. Use the arrow keys and **Tab** or **Enter** to complete a name. The selected participant receives that request and can invoke a model or extension tools. Try the [offline participant](examples/offline-chat/participant) with `@stats /count red green red`, then choose **Most frequent words**. Feedback buttons report your vote to that participant.
+
 ## Run tests
 
 Choose the flask in the Activity Bar or **View: Show Testing**. Expand a suite, use its play button or run **Test: Run All Tests**. Click a test with a source location to open it. The results area shows output and failures. Extensions can provide debug and coverage profiles. Coverage is shown as counts per file. Choose **Test: Show Run History** to revisit up to 32 completed runs in this session. Select **Rerun These Tests** or **Back to Live Results**. The palette also offers **Test: Rerun Failed Tests from Last Run**.

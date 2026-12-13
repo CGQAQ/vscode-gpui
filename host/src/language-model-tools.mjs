@@ -52,7 +52,7 @@ async function validate(schema, input) {
   if (problem) throw new Error('Invalid tool input: ' + problem.message);
 }
 
-export function createLanguageModelTools({ ext, activate, extensions, ui, report }) {
+export function createLanguageModelTools({ ext, activate, extensions, ui, report, toolContext }) {
   const api = ext.ExtHostLanguageModelTools;
   const progress = ui.services.MainThreadProgress;
   const owners = new Map();
@@ -124,11 +124,12 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
   async function invoke(dto, parent) {
     const { toolId, callId, parameters, chatRequestId, chatInteractionId, preToolUseResult } = dto;
     if (!enabled || stopped) throw new Error('Extension tools are disabled');
-    if (dto.context) throw new Error('Unknown chat session');
+    const chat = dto.context && toolContext(dto);
     if (preToolUseResult?.permissionDecision === 'deny') throw new CancellationError();
     const entry = tools.get(toolId);
     if (!entry) throw new Error('Tool ' + toolId + ' was not contributed');
     const source = new CancellationTokenSource(parent ?? CancellationToken.None);
+    const finished = chat?.token.onCancellationRequested(() => source.cancel());
     const call = { entry, source, percent: 0 };
     calls.set(callId, call);
     const token = source.token;
@@ -142,7 +143,8 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
       const { registration } = entry;
       if (!registration) throw new Error('Tool ' + toolId + ' does not have an implementation registered');
       const prepared = await raceCancellationError(api.$prepareToolInvocation(toolId, {
-        parameters, toolCallId: callId, chatRequestId, chatInteractionId, registration,
+        parameters, toolCallId: callId, chatRequestId: chat?.context.requestId ?? chatRequestId, chatInteractionId, registration,
+        chatSessionResource: chat?.context.sessionResource, modelId: chat?.modelId,
       }, token), token);
       if (token.isCancellationRequested) throw new CancellationError();
       const messages = prepared?.confirmationMessages;
@@ -150,13 +152,16 @@ export function createLanguageModelTools({ ext, activate, extensions, ui, report
         await confirm(entry, dto.requester, messages ?? { message: preToolUseResult.permissionDecisionReason }, token);
       }
       if (token.isCancellationRequested || entry.registration !== registration) throw new CancellationError();
-      const result = await raceCancellationError(api.$invokeTool({ ...dto, registration }, token), token);
+      const result = await raceCancellationError(api.$invokeTool({
+        ...dto, registration, context: chat?.context, modelId: chat?.modelId, chatRequestId: chat?.context.requestId ?? chatRequestId,
+      }, token), token);
       const binary = result instanceof SerializableObjectWithBuffers;
       const { content, toolMetadata, toolResultError } = binary ? result.value : result;
       const out = { content, toolMetadata, toolResultError };
       return binary ? new SerializableObjectWithBuffers(out) : out;
     } finally {
       calls.delete(callId);
+      finished?.dispose();
       source.dispose();
       if (call.handle !== undefined) progress.$progressEnd(call.handle);
     }

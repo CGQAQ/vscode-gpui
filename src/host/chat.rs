@@ -16,6 +16,8 @@ pub struct Progress {
     pub session: u64,
     pub id: u64,
     pub text: Option<String>,
+    pub status: Option<String>,
+    pub button: Option<Button>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -25,4 +27,37 @@ pub struct Done {
     pub error: Option<String>,
     #[serde(default)]
     pub cancelled: bool,
+    #[serde(default)]
+    pub followups: Vec<Followup>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Participant {
+    pub id: String,
+    pub name: String,
+    pub full_name: String,
+    pub description: String,
+    pub extension_id: String,
+    pub commands: Vec<Command>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Command {
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Button {
+    pub handle: u64,
+    pub title: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Followup {
+    pub participant: String,
+    pub command: Option<String>,
+    pub prompt: String,
+    pub title: String,
 }

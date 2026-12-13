@@ -1110,6 +1110,7 @@ impl Workbench {
                     }
                 }
             }
+            Event::ChatParticipants { participants } => self.chat.participants_changed(participants, cx),
             Event::ChatModels { models, error } => self.chat.discovered(models, error),
             Event::ChatProgress(progress) => self.chat.progress(progress, cx),
             Event::ChatDone(done) => self.chat.done(done),

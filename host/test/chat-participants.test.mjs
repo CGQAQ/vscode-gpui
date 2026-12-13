@@ -1,0 +1,398 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { launch, project } from './helpers.mjs';
+
+const agent = { name: 'words', id: 'local.words', fullName: 'Word count', description: '%about%',
+  commands: [{ name: 'count', description: 'Count' }, { name: 'hidden', when: 'chat.test' }] };
+const model = 'test/echo';
+const key = { session: 1, id: 1 };
+
+function fixture(p, name, contributes, activate, options) {
+  const dir = join(p.dir, name);
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({
+    name, publisher: 'local', version: '1.0.0', main: 'extension.cjs', engines: { vscode: '^1.110.0' },
+    contributes, ...options,
+  }));
+  writeFileSync(join(dir, 'package.nls.json'), JSON.stringify({ about: 'Count words' }));
+  writeFileSync(join(dir, 'extension.cjs'), "const v = require('vscode'); exports.activate = " + activate.toString());
+  return dir;
+}
+
+function echo(context) {
+  let version = '1';
+  const changes = new v.EventEmitter();
+  context.subscriptions.push(changes,
+    v.commands.registerCommand('fixture.change', () => { version = '2'; changes.fire(); }),
+    v.lm.registerLanguageModelChatProvider('test', {
+      onDidChangeLanguageModelChatInformation: changes.event,
+      provideLanguageModelChatInformation() {
+        return [{ id: 'echo', name: 'Offline', version, capabilities: {}, maxInputTokens: 50 }];
+      },
+      provideLanguageModelChatResponse(info, messages, options, progress) {
+        const input = messages.at(-1).content[0].value;
+        progress.report(new v.LanguageModelTextPart(options.requestInitiator + ':' + info.id + ':' + input));
+      },
+    }));
+}
+
+function chat(context) {
+  const opaque = {};
+  opaque.self = opaque;
+  const participant = v.chat.createChatParticipant('local.words', async (request, session, stream, token) => {
+    if (request.prompt === 'history') {
+      const turns = session.history.map(t => t instanceof v.ChatRequestTurn ? [t.prompt, t.command, t.participant] :
+        [t.result.metadata?.last, t.response[0]?.value.value]);
+      stream.markdown(JSON.stringify(turns));
+      return;
+    }
+    if (request.prompt === 'wait') {
+      stream.progress('Waiting');
+      await new Promise(resolve => token.onCancellationRequested(() => {
+        stream.markdown('stale');
+        v.window.showInformationMessage('"stopped"');
+        resolve();
+      }));
+      return;
+    }
+    if (request.prompt === 'fail') return { errorDetails: { message: 'Test failed' } };
+    if (request.prompt === 'large') return stream.markdown('a'.repeat(270000));
+    if (request.prompt === 'files') {
+      stream.filetree([{ name: 'notes.md' }], v.workspace.workspaceFolders[0].uri);
+      stream.reference(v.Uri.parse('https://example.org/'));
+      stream.anchor(v.Uri.parse('command:untrusted'), 'unsafe');
+      return;
+    }
+    if (request.command !== 'count') {
+      stream.markdown('ordinary');
+      return;
+    }
+    stream.progress('Counting');
+    const answer = await request.model.sendRequest([v.LanguageModelChatMessage.User(request.prompt)], {}, token);
+    for await (const message of answer.text) stream.markdown(message);
+    stream.button({ title: 'Inspect', command: 'fixture.inspect', arguments: [opaque, request.prompt] });
+    return { metadata: { last: request.prompt } };
+  });
+  participant.followupProvider = {
+    provideFollowups(result) {
+      return result.metadata ? [{ label: 'Try again', prompt: 'again' }] : [];
+    },
+  };
+  context.subscriptions.push(participant, participant.onDidReceiveFeedback(({ kind, result }) => {
+    v.window.showInformationMessage(JSON.stringify([kind === v.ChatResultFeedbackKind.Helpful, result.metadata.last]));
+  }), v.commands.registerCommand('fixture.inspect', (item, prompt) =>
+    v.window.showInformationMessage(JSON.stringify([item === opaque, prompt]))),
+  v.commands.registerCommand('fixture.drop', () => participant.dispose()));
+}
+
+async function open(t, { provider = chat, participants = [agent], extra, options, env } = {}) {
+  const p = project(t);
+  p.env = env;
+  const modelDir = fixture(p, 'models', {
+    languageModelChatProviders: [{ vendor: 'test', displayName: 'Local' }],
+    commands: [{ command: 'fixture.active', title: 'Check' }, { command: 'fixture.context', title: 'Context' }],
+  }, context => {
+    require('./model.cjs')(context);
+    context.subscriptions.push(v.commands.registerCommand('fixture.active', () =>
+      v.window.showInformationMessage(JSON.stringify(v.extensions.getExtension('local.participant').isActive))),
+    v.commands.registerCommand('fixture.context', () => v.commands.executeCommand('setContext', 'chat.test', true)));
+  });
+  writeFileSync(join(modelDir, 'model.cjs'), "const v = require('vscode'); module.exports = " + echo.toString());
+  const dir = fixture(p, 'participant', { chatParticipants: participants }, provider, options);
+  const h = await launch(t, p, modelDir, dir, ...extra?.(p) ?? []);
+  h.send({ type: 'chat', op: 'models' });
+  assert.equal((await h.next('chatModels')).models[0].id, model);
+  return {
+    ...h,
+    ask(prompt, fields) { h.send({ type: 'chat', op: 'send', model, participant: agent.id, ...key, prompt, ...fields }); },
+    chat(op, fields) { h.send({ type: 'chat', op, ...key, ...fields }); },
+    roster: async () => (await h.next('chatParticipants')).participants,
+    chunk: () => h.next('chatProgress'), done: () => h.next('chatDone'),
+  };
+}
+
+test('participant discovery, activation, typed model streams, buttons, followups and feedback', async t => {
+  const h = await open(t);
+  const expected = { id: agent.id, name: 'words', fullName: agent.fullName, extensionId: 'local.participant',
+    description: 'Count words', commands: [{ name: 'count', description: 'Count' }] };
+  assert.deepEqual(await h.roster(), [expected]);
+  h.command('fixture.active');
+  assert.equal(await h.message(), false);
+  h.ask('hello', { command: 'count' });
+  assert.deepEqual(await h.chunk(), { type: 'chatProgress', ...key, status: 'Counting' });
+  assert.equal((await h.chunk()).text, 'local.participant:echo:hello');
+  const button = (await h.chunk()).button;
+  assert.equal(button.title, 'Inspect');
+  assert.deepEqual(Object.keys(button).sort(), ['handle', 'title']);
+  assert.deepEqual(await h.done(), {
+    type: 'chatDone', ...key,
+    followups: [{ title: 'Try again', prompt: 'again', command: 'count', participant: agent.id }],
+  });
+  h.chat('button', { handle: button.handle });
+  assert.deepEqual(await h.message(), [true, 'hello']);
+  h.chat('vote', { helpful: true });
+  assert.deepEqual(await h.message(), [true, 'hello']);
+  h.chat('vote', { helpful: true });
+  h.chat('vote', { helpful: false });
+  assert.deepEqual(await h.message(), [false, 'hello']);
+  h.ask('history', { id: 2 });
+  assert.deepEqual(JSON.parse((await h.chunk()).text), [
+    ['hello', 'count', agent.id], ['hello', 'local.participant:echo:hello'],
+  ]);
+  assert.ok(!(await h.done()).error);
+  h.chat('clear');
+  h.chat('button', { handle: button.handle });
+  h.chat('vote', { helpful: true });
+  h.command('fixture.active');
+  assert.equal(await h.message(), true);
+  await h.stop();
+});
+
+test('manifest and command when clauses refresh the roster and gate invocation before activation', async t => {
+  const h = await open(t, { participants: [
+    { ...agent, when: '!chat.test' },
+    { id: 'new', name: 'new', when: 'chat.test', commands: agent.commands },
+    { id: 'bad', name: 'two words' },
+    { id: 'bad-location', name: 'editor', locations: ['editor'] },
+  ] });
+  assert.deepEqual((await h.roster()).map(p => p.id), [agent.id]);
+  h.ask('none', { command: 'hidden' });
+  assert.match((await h.done()).error, /disabled/);
+  h.command('fixture.context');
+  const [entry] = await h.roster();
+  assert.equal(entry.id, 'new');
+  assert.deepEqual(entry.commands.map(c => c.name), ['count', 'hidden']);
+  h.ask('none', { id: 2 });
+  assert.match((await h.done()).error, /disabled/);
+  h.command('fixture.active');
+  assert.equal(await h.message(), false);
+  await h.stop();
+});
+
+test('feedback, history and extension metadata stay with the same participant and session', async t => {
+  const h = await open(t, { extra: p => [fixture(p, 'other', {
+    chatParticipants: [{ id: 'local.other', name: 'other' }],
+  }, context => {
+    context.subscriptions.push(v.chat.createChatParticipant('local.other', (_, session, stream) => {
+      stream.markdown('turns:' + session.history.length);
+    }));
+  })] });
+  h.ask('ordinary');
+  assert.equal((await h.chunk()).text, 'ordinary');
+  assert.ok(!(await h.done()).error);
+  h.ask('private?', { id: 2, participant: 'local.other' });
+  assert.equal((await h.chunk()).text, 'turns:0');
+  assert.ok(!(await h.done()).error);
+  h.ask('history', { session: 2 });
+  assert.equal((await h.chunk()).text, '[]');
+  assert.ok(!(await h.done()).error);
+  h.chat('clear');
+  h.ask('history', { id: 3 });
+  assert.equal((await h.chunk()).text, '[]');
+  assert.ok(!(await h.done()).error);
+  await h.stop();
+});
+
+test('cancellation reaches the participant and drops late chunks, while other sessions stay independent', async t => {
+  const h = await open(t);
+  h.ask('wait');
+  assert.equal((await h.chunk()).status, 'Waiting');
+  h.chat('cancel', { id: 42 });
+  h.ask('blocked', { id: 2 });
+  assert.match((await h.done()).error, /in progress/);
+  h.ask('ordinary', { session: 2 });
+  assert.equal((await h.chunk()).text, 'ordinary');
+  assert.equal((await h.done()).session, 2);
+  h.chat('cancel');
+  assert.deepEqual(await h.done(), { type: 'chatDone', ...key, cancelled: true });
+  assert.equal(await h.message(), 'stopped');
+  h.ask('history', { id: 3 });
+  assert.equal((await h.chunk()).text, '[]');
+  assert.ok(!(await h.done()).error);
+  await h.stop();
+});
+
+test('participant disposal cancels a pending response and invalidates its earlier controls', async t => {
+  const h = await open(t);
+  h.ask('first', { command: 'count' });
+  await h.chunk();
+  await h.chunk();
+  const { handle } = (await h.chunk()).button;
+  await h.done();
+  h.ask('wait', { id: 2 });
+  assert.equal((await h.chunk()).status, 'Waiting');
+  h.command('fixture.drop');
+  assert.equal((await h.done()).cancelled, true);
+  assert.equal(await h.message(), 'stopped');
+  h.chat('button', { handle });
+  h.ask('another', { id: 3 });
+  assert.match((await h.done()).error, /no longer available/);
+  h.command('fixture.active');
+  assert.equal(await h.message(), true);
+  await h.stop();
+});
+
+test('missing models, provider errors and oversized output produce errors without history', async t => {
+  const h = await open(t);
+  h.ask('unavailable', { model: 'missing' });
+  assert.match((await h.done()).error, /language model/);
+  h.ask('fail', { id: 2 });
+  assert.equal((await h.done()).error, 'Test failed');
+  h.ask('large', { id: 3 });
+  assert.match((await h.done()).error, /size limit/);
+  h.ask('history', { id: 4 });
+  assert.equal((await h.chunk()).text, '[]');
+  assert.ok(!(await h.done()).error);
+  await h.stop();
+});
+
+test('unrelated registrations cannot handle another extension’s participant id', async t => {
+  const h = await open(t, { provider: () => {}, extra: p => [
+    fixture(p, 'other', {}, context => {
+      context.subscriptions.push(v.chat.createChatParticipant('local.words', (_, __, stream) => stream.markdown('wrong')));
+    }, { activationEvents: ['onChatParticipant:local.words'] }),
+  ] });
+  h.ask('check');
+  assert.match((await h.done()).error, /no longer available/);
+  await h.stop();
+});
+
+test('file tree, clickable HTTPS reference and non-clickable command anchor', async t => {
+  const h = await open(t);
+  h.ask('files');
+  assert.match((await h.chunk()).text, /notes\.md/);
+  assert.match((await h.chunk()).button.title, /example\.org/);
+  assert.deepEqual(await h.chunk(), { type: 'chatProgress', ...key, status: 'unsafe' });
+  assert.ok(!(await h.done()).error);
+  await h.stop();
+});
+
+function withTool(context) {
+  let previous;
+  const invoke = async (word, token) => {
+    try {
+      const result = await v.lm.invokeTool('demo_echo', { input: { word }, toolInvocationToken: token });
+      return result.content[0].value;
+    } catch (error) { return error.message; }
+  };
+  context.subscriptions.push(v.chat.createChatParticipant('local.words', async (request, _, stream) => {
+    const token = request.toolInvocationToken;
+    if (request.prompt === 'previous') {
+      stream.markdown(await invoke('stale', previous));
+    } else {
+      previous = token;
+      stream.markdown(await invoke(request.prompt, token));
+    }
+  }));
+}
+
+function toolExtension(p) {
+  return [fixture(p, 'tool', { languageModelTools: [{
+    name: 'demo_echo', displayName: 'Echo', modelDescription: 'Echo text',
+  }] }, context => {
+    context.subscriptions.push(v.lm.registerTool('demo_echo', {
+      prepareInvocation(options) {
+        if (options.input.word === 'confirm') return {
+          confirmationMessages: { title: 'Echo?', message: 'Approve just once' },
+        };
+      },
+      async invoke(options, token) {
+        if (options.input.word === 'wait') {
+          await v.window.showInformationMessage('"started"');
+          await new Promise(() => token.onCancellationRequested(() => v.window.showInformationMessage('"tool stopped"')));
+        }
+        const actual = options.toolInvocationToken;
+        const answer = [options.input.word, !!actual.requestId, actual.sessionResource instanceof v.Uri, options.model.id];
+        return new v.LanguageModelToolResult([new v.LanguageModelTextPart(JSON.stringify(answer))]);
+      },
+    }));
+  }, { enabledApiProposals: ['chatParticipantAdditions'] })];
+}
+
+test('chat tokens deliver tool context, preserve native permission prompts and expire on completion', async t => {
+  const h = await open(t, { provider: withTool, extra: toolExtension });
+  h.ask('confirm');
+  const modal = await h.next('modalMessage');
+  assert.match(modal.detail, /local.participant/);
+  h.result(modal, 1);
+  assert.deepEqual(JSON.parse((await h.chunk()).text), ['confirm', true, true, 'echo']);
+  assert.ok(!(await h.done()).error);
+  h.ask('previous', { id: 2 });
+  assert.match((await h.chunk()).text, /Unknown chat session/);
+  assert.ok(!(await h.done()).error);
+  await h.stop();
+});
+
+test('ending a chat cancels a tool even when its caller supplied no cancellation token', async t => {
+  const h = await open(t, { provider: withTool, extra: toolExtension });
+  h.ask('wait');
+  assert.equal(await h.message(), 'started');
+  h.chat('clear');
+  assert.equal((await h.done()).cancelled, true);
+  assert.equal(await h.message(), 'tool stopped');
+  await h.stop();
+});
+
+test('an updated model cancels pending work and starts fresh participant history', async t => {
+  const h = await open(t);
+  h.ask('first');
+  assert.equal((await h.chunk()).text, 'ordinary');
+  assert.ok(!(await h.done()).error);
+  h.ask('wait', { id: 2 });
+  await h.chunk();
+  h.command('fixture.change');
+  assert.match((await h.done()).error, /model or account changed/);
+  assert.equal(await h.message(), 'stopped');
+  assert.equal((await h.next('chatModels')).models[0].version, '2');
+  h.ask('must not be sent', { id: 3 });
+  assert.match((await h.done()).error, /model or account changed/);
+  h.ask('history', { id: 4, session: 2 });
+  assert.equal((await h.chunk()).text, '[]');
+  assert.ok(!(await h.done()).error);
+  await h.stop();
+});
+
+test('history retains the latest twenty completed turns and never replays duplicate requests', async t => {
+  const h = await open(t, { provider: context => {
+    context.subscriptions.push(v.chat.createChatParticipant('local.words', (request, history, stream) => {
+      stream.markdown(JSON.stringify([request.prompt, history.history.length, history.history[0]?.prompt]));
+    }));
+  } });
+  for (let id = 1; id <= 22; id++) {
+    h.ask(String(id), { id });
+    const turn = JSON.parse((await h.chunk()).text);
+    if (id === 22) assert.deepEqual(turn, ['22', 40, '2']);
+    assert.equal((await h.done()).id, id);
+    h.ask('duplicate', { id });
+  }
+  await h.stop();
+});
+
+test('the offline participant example computes a reply and a follow-up from its own history', async t => {
+  const base = resolve('../examples/offline-chat');
+  const h = await launch(t, project(t), join(base, 'provider'), join(base, 'participant'));
+  h.send({ type: 'chat', op: 'models' });
+  const [{ id: model }] = (await h.next('chatModels')).models;
+  const [{ id: participant, name }] = (await h.next('chatParticipants')).participants;
+  assert.equal(name, 'stats');
+  const event = { type: 'chat', op: 'send', model, participant, ...key };
+  h.send({ ...event, command: 'count', prompt: 'red green red' });
+  const chunk = () => h.next('chatProgress');
+  assert.equal((await chunk()).status, 'Counting text locally');
+  const reply = (await chunk()).text + (await chunk()).text;
+  assert.equal(reply, '3 words · 13 characters · 1 line');
+  const { handle, title } = (await chunk()).button;
+  assert.equal(title, 'Show count');
+  const [followup] = (await h.next('chatDone')).followups;
+  h.send({ type: 'chat', ...key, op: 'button', handle });
+  assert.equal((await h.next('message')).text, reply);
+  h.send({ type: 'chat', ...key, op: 'vote', helpful: true });
+  assert.equal((await h.next('message')).text, 'You marked /count helpful.');
+  assert.equal(followup.command, 'top');
+  h.send({ ...event, id: 2, ...followup });
+  assert.equal((await chunk()).text, 'red × 2 · green × 1');
+  assert.ok(!(await h.next('chatDone')).error);
+  await h.stop();
+});

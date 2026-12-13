@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.203.0
+
+Route native Chat messages to extension participants. Complete @mentions and slash commands, render streamed replies, invoke tools with the active request token, run command buttons, send feedback and follow up on prior turns.
+
 ## 0.202.0
 
 Open a native Chat view beside the editor. Select extension models, stream Markdown, stop a response and switch between conversations with independent drafts. Try the offline text counter without a subscription.

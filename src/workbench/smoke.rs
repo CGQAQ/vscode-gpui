@@ -604,6 +604,7 @@ pub(crate) fn run(cx: &mut App) {
         let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
         launch.extensions = vec![
             examples.join("offline-chat/provider"),
+            examples.join("offline-chat/participant"),
             examples.join("language-models/provider"),
         ];
     }
