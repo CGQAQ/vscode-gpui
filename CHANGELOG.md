@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.169.0
+
+Carry prepared extension data between editor copy, cut and paste gestures. Keep private items in the host, match the original clipboard entry and preserve secondary selections.
+
 ## 0.168.0
 
 Display extension-suggested names during F2 rename with automatic and manual requests, keyboard and mouse selection, cancellation and stale-result checks.

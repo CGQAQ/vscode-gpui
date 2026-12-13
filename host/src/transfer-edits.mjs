@@ -1,3 +1,4 @@
+import { createCopy } from './copy.mjs';
 import { dropFiles } from './drop-files.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { randomUUID } from 'node:crypto';
@@ -32,6 +33,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
   sameSelections, endpoints, versionsOfDocuments }) {
   const api = ext.ExtHostLanguageFeatures;
   const pasteSelectors = new Map(), dropSelectors = new Map(), registrations = new Map();
+  const copy = createCopy(api);
   let pending, sequence = 0;
 
   function cancel() {
@@ -44,15 +46,27 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
   let advertised;
   function advertise() {
     const doc = docs.get(active());
-    const supported = doc && providers(pasteSelectors, doc).some(handle => {
-      const meta = registrations.get(handle);
-      return meta.supportsPaste && meta.pasteMimeTypes?.some(type => matchesMimeType(type, ['text/plain']));
-    });
-    const path = supported ? doc.path : undefined;
-    const languageId = supported ? doc.languageId : undefined;
-    if (advertised?.path === path && advertised?.languageId === languageId) return;
-    advertised = { path, languageId };
-    send({ type: 'pasteSupport', ...advertised });
+    const matching = doc ? providers(pasteSelectors, doc).map(handle => registrations.get(handle)) : [];
+    const canCopy = matching.some(meta => meta.supportsCopy);
+    const types = matching.flatMap(meta => meta.supportsPaste ? meta.pasteMimeTypes ?? [] : []);
+    const plain = types.some(type => matchesMimeType(type, ['text/plain']));
+    const next = canCopy || types.length
+      ? { path: doc.path, languageId: doc.languageId, canCopy, plain, canPaste: !!types.length } : {};
+    const key = JSON.stringify(next);
+    if (advertised === key || (!advertised && !next.path)) return;
+    advertised = key;
+    send({ type: 'pasteSupport', ...next });
+  }
+
+  const asRange = s => new Range(s.selectionStartLineNumber, s.selectionStartColumn, s.positionLineNumber, s.positionColumn);
+
+  function prepareCopy(event) {
+    const doc = docs.get(active());
+    if (!doc || doc.path !== event.path || doc.version !== event.version || !sameSelections(selections(doc), selections(event))) return;
+    const ranges = selections(doc).map(asRange).filter(range => !range.isEmpty()).sort(Range.compareRangesUsingStarts);
+    const matching = providers(pasteSelectors, doc).map(handle => [handle, registrations.get(handle)])
+      .filter(([, meta]) => meta.supportsCopy);
+    copy.prepare(event, URI.file(doc.path), ranges, matching);
   }
 
   async function transfer({ readClipboard, textOnly, args, drop, automatic }) {
@@ -66,7 +80,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
       !sameSelections(before, selections(automatic)))) return;
     const position = drop && { lineNumber: drop.position.line + 1, column: drop.position.character + 1 };
     if (drop) new EditPositions(text).offset(position.lineNumber, position.column, 'drop');
-    const ranges = drop ? [Range.fromPositions(position)] : before.map(s => new Range(s.selectionStartLineNumber, s.selectionStartColumn, s.positionLineNumber, s.positionColumn));
+    const ranges = drop ? [Range.fromPositions(position)] : before.map(asRange);
     const uri = URI.file(path);
     const versions = versionsOfDocuments();
     const source = new CancellationTokenSource();
@@ -83,21 +97,28 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     try {
       // Use the same consent queue as vscode.env.clipboard. An extension can
       // invoke this command too, so it must never bypass the native prompt.
-      const value = drop ? await dropFiles(drop.paths, folders) : automatic ? automatic.text : await readClipboard();
+      const clipboard = drop ? undefined : automatic ?? await readClipboard();
+      const value = drop ? await dropFiles(drop.paths, folders) : clipboard?.text;
       if (!current() || !value) return;
       const only = typeof args?.kind === 'string' ? args.kind : undefined;
       const preferences = textOnly ? ['text.plain'] : only !== undefined ? [only] :
         Array.isArray(args?.preferences) ? args.preferences.filter(v => typeof v === 'string') : undefined;
       const accepts = kind => !preferences || preferences.some(prefix => contains(prefix, kind));
-      const types = drop ? value.types : ['text/plain'];
       const data = drop ? value.data : { items: [['text/plain', { id: randomUUID(), asString: value }]] };
       const context = { only, triggerKind: automatic ? DocumentPasteTriggerKind.Automatic : DocumentPasteTriggerKind.PasteAs };
       let items = [];
       if (!textOnly) {
         if (!automatic) await Promise.all([activate('onLanguage:' + languageId), activate('onLanguage')]);
         if (!current()) return;
-        const handles = providers(selectors, doc).filter(handle => {
+        const matching = providers(selectors, doc);
+        if (clipboard?.copyId) {
+          await copy.merge(clipboard, data, matching.flatMap(handle => registrations.get(handle).pasteMimeTypes ?? []));
+          if (!current()) return;
+        }
+        const types = drop ? value.types : data.items.map(([mime]) => mime);
+        const handles = matching.filter(handle => {
           const meta = registrations.get(handle);
+          if (!meta) return false;
           if (drop) return !meta.dropMimeTypes || meta.dropMimeTypes.some(type => matchesMimeType(type, types));
           return meta.supportsPaste && meta.pasteMimeTypes?.some(type => matchesMimeType(type, types)) &&
             (!preferences || meta.providedPasteEditKinds?.some(accepts));
@@ -200,6 +221,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     cancel,
     paste: (readClipboard, textOnly, args) => transfer({ readClipboard, textOnly, args }),
     drop: drop => transfer({ drop }),
+    prepareCopy, clearCopy: copy.clear,
     automaticPaste: automatic => transfer({ automatic }),
     services: {
       $registerPasteEditProvider(handle, selector, metadata) {
@@ -226,6 +248,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     },
     unregister(handle) {
       if (pending?.handles.has(handle)) cancel();
+      copy.unregister(handle);
       if (pasteSelectors.delete(handle)) advertise();
       dropSelectors.delete(handle);
       registrations.delete(handle);

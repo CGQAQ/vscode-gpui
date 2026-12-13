@@ -3,9 +3,28 @@ const v = require('vscode');
 exports.activate = context => {
   const kind = v.DocumentDropOrPasteEditKind.Text.append('pair');
   const selector = { language: 'javascript', scheme: 'file' };
+  const mime = 'application/x-gpui-source';
+  let prepared;
   const provider = v.languages.registerDocumentPasteEditProvider(selector, {
+    async prepareDocumentPaste(doc, ranges, data, token) {
+      const original = ranges.map(range => doc.getText(range)).join('/');
+      if (original === 'delay') {
+        v.window.showInformationMessage('"preparing"');
+        return new Promise(resolve => token.onCancellationRequested(() => {
+          v.window.showInformationMessage('"copy cancelled"');
+          resolve();
+        }));
+      }
+      prepared = { original };
+      data.set(mime, new v.DataTransferItem(prepared));
+    },
     async provideDocumentPasteEdits(doc, ranges, data, ctx, token) {
       const text = await data.get('text/plain').asString();
+      const item = data.get(mime);
+      if (item) {
+        if (item.value !== prepared) throw new Error('Prepared item lost identity');
+        return [new v.DocumentPasteEdit('source ' + item.value.original, 'Insert prepared source', kind)];
+      }
       if (ctx.triggerKind === v.DocumentPasteTriggerKind.Automatic) {
         if (ctx.only !== undefined) throw new Error('Unexpected kind filter');
         if (text === 'plain') return [];
@@ -37,7 +56,7 @@ exports.activate = context => {
       edit.insertText = new v.SnippetString().appendPlaceholder(edit.source).appendText(' = ').appendTabstop(1).appendText(';');
       return edit;
     },
-  }, { pasteMimeTypes: ['text/*'], providedPasteEditKinds: [kind, kind.append('ranges')] });
+  }, { copyMimeTypes: [mime], pasteMimeTypes: ['text/*', mime], providedPasteEditKinds: [kind, kind.append('ranges')] });
   context.subscriptions.push(provider,
     v.commands.registerCommand('test.disposePaste', () => provider.dispose()),
     v.languages.registerDocumentPasteEditProvider(selector, {

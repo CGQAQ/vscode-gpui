@@ -186,7 +186,7 @@ Shift-drop gives matching extensions access to the dropped files. Drop up to 64 
 
 Right-click a saved text document and choose **Paste As...** or use the Command Palette. Allow the clipboard read to share text with matching extension providers. Select a paste action or **Insert Plain Text**. Press Escape to cancel. **Paste as Text** in the Command Palette uses the native editor directly.
 
-Run **Toggle Automatic Extension Paste** and select **Enable for Session** to let matching extensions handle ordinary paste in trusted, saved documents. The permission resets when the extension host restarts. Run the command again to disable it. Plain text up to 1 MiB is eligible. Larger pastes stay native. Use `"editor.pasteAs.preferences": ["text.plain"]` to prefer literal text, or set `editor.pasteAs.enabled` to false for a workspace or language to skip automatic handling.
+Run **Toggle Automatic Extension Paste** and select **Enable for Session** to let matching extensions handle ordinary paste in trusted, saved documents. Matching providers can also prepare data for selected text you copy or cut. The system clipboard contains the text and a random reference. Prepared items stay in the current extension host and expire on the next prepared copy. If another app strips the reference, only the text remains. The permission resets when the extension host restarts. Run the command again to disable it. Plain text up to 1 MiB is eligible. Larger pastes stay native. Use `"editor.pasteAs.preferences": ["text.plain"]` to prefer literal text, or set `editor.pasteAs.enabled` to false for a workspace or language to skip automatic handling.
 
 ## Accept code suggestions
 

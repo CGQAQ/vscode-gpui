@@ -3950,11 +3950,16 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
             .doc()
             .is_some_and(|doc| doc.text == "// imported\nx = x;" && doc.snippet.is_none()));
-        wait_for!(|app: &Workbench, _: &App| app.extension_paste.target.is_some());
+        wait_for!(
+            |app: &Workbench, _: &App| app.extension_paste.support.can_copy
+                && app.extension_paste.support.plain
+        );
         view.downgrade()
             .update_in(cx, |app, w, cx| {
                 assert!(!app.extension_paste.enabled);
                 app.extension_paste.enabled = true;
+                app.extension_paste.clipboard =
+                    Some(gpui::ClipboardItem::new_string("auto".into()));
                 app.focus_editor(w, cx);
             })
             .unwrap();
@@ -3968,13 +3973,40 @@ async fn exercise(
             .is_some_and(|doc| doc.text == "// imported\nx = x;"));
         view.downgrade()
             .update_in(cx, |app, w, cx| {
+                app.focus_editor(w, cx);
+                app.set_selection(
+                    app.active,
+                    Pos {
+                        line: 1,
+                        character: 0,
+                    },
+                    Pos {
+                        line: 1,
+                        character: 1,
+                    },
+                    cx,
+                );
+            })
+            .unwrap();
+        key(cx, "cmd-c");
+        view.read_with(cx, |app, _| {
+            let item = app.extension_paste.clipboard.as_ref().unwrap();
+            assert_eq!(item.text().as_deref(), Some("x"));
+            assert!(paste::copy_id(item).is_some());
+        });
+        key(cx, "cmd-v");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text == "// imported\nsource x = x;"));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
                 app.command(&Cmd("toggleExtensionPaste"), w, cx);
                 assert!(!app.extension_paste.enabled);
             })
             .unwrap();
         assert_eq!(fs::read_to_string(file).unwrap(), "old");
         println!(
-            "Verified Paste As, provider choice, lazy resolution, linked fields and automatic paste with undo."
+            "Verified Paste As, provider choice, lazy resolution, linked fields, automatic paste with undo and prepared copy data."
         );
         return;
     }

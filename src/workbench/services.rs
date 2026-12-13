@@ -140,24 +140,28 @@ impl Workbench {
             let value = if matches!(prompt.await, Ok(1)) {
                 cx.update(|_, cx| {
                     if read {
-                        Value::String(
-                            cx.read_from_clipboard()
-                                .and_then(|item| item.text())
-                                .unwrap_or_default(),
+                        let item = cx.read_from_clipboard();
+                        let id = item.as_ref().and_then(paste::copy_id).map(str::to_owned);
+                        (
+                            Value::String(item.and_then(|item| item.text()).unwrap_or_default()),
+                            id,
                         )
                     } else {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                             text.unwrap_or_default(),
                         ));
-                        Value::Null
+                        (Value::Null, None)
                     }
                 })
                 .ok()
             } else {
                 None
             };
-            let _ = sender
-                .send(json!({"type":"result","requestId":id,"ok":value.is_some(),"value":value}));
+            let ok = value.is_some();
+            let (value, copy_id) = value.unwrap_or_default();
+            let _ = sender.send(
+                json!({"type":"result","requestId":id,"ok":ok,"value":value,"copyId":copy_id}),
+            );
         })
         .detach();
     }

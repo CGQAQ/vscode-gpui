@@ -95,7 +95,9 @@ test('automatic paste advertises only matching files, uses kind preferences and 
     h.result(edit);
   }
   h.command('test.disposePaste');
-  assert.equal((await h.next('pasteSupport')).path, undefined);
+  const remaining = await h.next('pasteSupport');
+  assert.equal(remaining.canCopy, false);
+  assert.equal(remaining.plain, false);
   await h.stop();
 });
 
@@ -112,6 +114,54 @@ test('automatic paste rejects stale gestures and cancels on caret movement', asy
   h.send({ ...gesture, anchor: pos(0), text: 'ok' });
   const edit = await h.next('edit');
   assert.equal(edit.text, 'automatic okold tail\r\n');
+  h.result(edit);
+  await h.stop();
+});
+
+test('prepared clipboard objects survive selection changes and only match the original clipboard entry', async t => {
+  const { h, event } = await setup(t, [[pos(7), pos(11)]]);
+  assert.equal((await h.next('pasteSupport')).canCopy, true);
+  const copy = { ...event, type: 'prepareCopy', text: 'old\ntail', copyId: 'one' };
+  h.send(copy);
+  const target = { ...event, secondary: [], anchor: pos(11), activePosition: pos(7) };
+  h.send(target);
+  const paste = { ...target, type: 'automaticPaste', text: copy.text, copyId: copy.copyId };
+  const check = async (overrides, expected) => {
+    h.send({ ...paste, ...overrides });
+    const edit = await h.next('edit');
+    assert.equal(edit.text, '😀 old ' + expected + '\r\n');
+    h.result(edit);
+  };
+  await check({}, 'source old/tail');
+  await check({ text: 'other' }, 'automatic other');
+  await check({ copyId: 'different' }, 'automatic old\r\ntail');
+  h.command('editor.action.pasteAs');
+  const read = await h.next('clipboard');
+  h.send({ type: 'result', requestId: read.requestId, ok: true, value: copy.text, copyId: copy.copyId });
+  const pick = await h.next('pick');
+  assert.equal(pick.items[0].label, 'Insert prepared source');
+  h.result(pick, undefined, false);
+  h.send({ type: 'clearCopy' });
+  await check({}, 'automatic old\r\ntail');
+  await h.stop();
+});
+
+test('a newer copy cancels outstanding preparation and is usable after a cut', async t => {
+  const { h, event } = await setup(t);
+  await h.next('pasteSupport');
+  const source = { ...event, text: 'delay here', anchor: pos(0), activePosition: pos(5), version: 2 };
+  h.send(source);
+  h.send({ ...source, type: 'prepareCopy', text: 'delay', copyId: 'first' });
+  assert.equal(await h.message(), 'preparing');
+  const next = { ...source, anchor: pos(6), activePosition: pos(10) };
+  h.send(next);
+  h.send({ ...next, type: 'prepareCopy', text: 'here', copyId: 'second' });
+  assert.equal(await h.message(), 'copy cancelled');
+  const cut = { ...next, text: 'delay ', activePosition: pos(6), version: 3 };
+  h.send(cut);
+  h.send({ ...cut, type: 'automaticPaste', text: 'here', copyId: 'second' });
+  const edit = await h.next('edit');
+  assert.equal(edit.text, 'delay source here');
   h.result(edit);
   await h.stop();
 });

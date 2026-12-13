@@ -102,6 +102,10 @@ export function createNativeUI({ ext, request, send }) {
   const publish = state => send({ type: 'progress', ...state });
   return {
     modalMessage,
+    async readForPaste() {
+      const { ok, value, copyId } = await prompt({ type: 'clipboard', operation: 'read' });
+      if (ok && typeof value === 'string') return { text: value, copyId };
+    },
     saveAsPrompt: target => prompt({ type: 'saveAsRequest', target }),
     services: {
       MainThreadClipboard: {

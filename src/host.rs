@@ -562,6 +562,16 @@ pub enum StatusPart {
     },
 }
 
+#[derive(Default, Debug, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PasteSupport {
+    pub path: Option<PathBuf>,
+    pub language_id: Option<String>,
+    pub can_copy: bool,
+    pub can_paste: bool,
+    pub plain: bool,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct LanguageStatusItem {
     pub id: String,
@@ -831,10 +841,7 @@ pub enum Event {
         empty_groups: Vec<usize>,
         preserve_focus: bool,
     },
-    PasteSupport {
-        path: Option<PathBuf>,
-        language_id: Option<String>,
-    },
+    PasteSupport(PasteSupport),
     Clipboard {
         request_id: u64,
         operation: String,

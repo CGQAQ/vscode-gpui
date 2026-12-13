@@ -1642,6 +1642,16 @@ impl Workbench {
                         .relative()
                         .key_context("CodeTextEditor")
                         .capture_action(cx.listener(
+                            move |app, _: &gpui_kit::component::input::Copy, window, cx| {
+                                app.prepare_copy(target, false, window, cx);
+                            },
+                        ))
+                        .capture_action(cx.listener(
+                            move |app, _: &gpui_kit::component::input::Cut, window, cx| {
+                                app.prepare_copy(target, true, window, cx);
+                            },
+                        ))
+                        .capture_action(cx.listener(
                             move |app, _: &gpui_kit::component::input::Paste, window, cx| {
                                 if app.automatic_paste(target, window, cx) {
                                     cx.stop_propagation();

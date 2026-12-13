@@ -38,6 +38,11 @@ impl Pending {
                 (Some("document"), Some("selection")) => {
                     last["anchor"] = event["anchor"].take();
                     last["activePosition"] = event["activePosition"].take();
+                    if event.get("secondary").is_some() {
+                        last["secondary"] = event["secondary"].take();
+                    } else if let Some(object) = last.as_object_mut() {
+                        object.remove("secondary");
+                    }
                     return true;
                 }
                 (Some("document"), Some("document"))
@@ -182,6 +187,17 @@ mod tests {
         last["anchor"] = json!(0);
         last["activePosition"] = json!(2000);
         assert_eq!(drain(events), vec![last]);
+    }
+
+    #[test]
+    fn pending_copy_observes_all_updated_selections() {
+        let mut snapshot = doc("/a", 1);
+        snapshot["secondary"] = json!([[2, 3]]);
+        let selection = json!({"type":"selection","path":"/a","anchor":0,"activePosition":1,"secondary":[[4,5]]});
+        let copy = json!({"type":"prepareCopy","path":"/a"});
+        let events = drain(vec![snapshot, selection, copy.clone()]);
+        assert_eq!(events[0]["secondary"], json!([[4, 5]]));
+        assert_eq!(events[1], copy);
     }
 
     #[test]

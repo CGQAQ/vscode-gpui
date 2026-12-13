@@ -352,7 +352,7 @@ impl Workbench {
                 let closed = self.close_group_tabs(&ids,&empty_groups, preserve_focus, window, cx);
                 self.reply(request_id, closed, json!(closed));
             }
-            Event::PasteSupport {path, language_id} => self.extension_paste.target = path.zip(language_id),
+            Event::PasteSupport(support) => self.extension_paste.support = support,
             Event::Clipboard {
                 request_id,
                 operation,
