@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.335.0
+
+Native webview messages carry the originating document URL. The bridge drops delayed messages after HTML replacement or panel disposal. The macOS webview test uses a dedicated Blob worker to check resource permissions, binary transfers, retained tabs and cleanup.
+
 ## 0.334.0
 
 Local History follows eligible files and folders through extension workspace edits, including chained renames and file swaps. Record the previous disk contents of deleted or replaced text files after the batch succeeds. A folder rename can include edits to its children. Conflicting or stale changes leave the history index untouched.

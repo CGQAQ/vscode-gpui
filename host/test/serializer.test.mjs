@@ -97,5 +97,8 @@ test('the page bridge hydrates only the first revision and separates state from 
   const third = load(3);
   assert.equal(third.getState(), undefined);
   third.postMessage({ state: 'normal message' });
-  assert.deepEqual(JSON.parse(sent.shift()), { message: { state: 'normal message' }, buffers: [] });
+  assert.deepEqual(JSON.parse(sent.shift()), { url: base + '3', message: { state: 'normal message' }, buffers: [] });
+  // A late callback from the old document keeps its original address.
+  second.postMessage('late');
+  assert.deepEqual(JSON.parse(sent.shift()), { url: base + '2', message: 'late', buffers: [] });
 });

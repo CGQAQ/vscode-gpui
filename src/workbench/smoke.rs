@@ -4047,6 +4047,15 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_WEBVIEW_RESTORE_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        let worker = |app: &Workbench, event: &str| {
+            let event = format!("Worker panel {event}");
+            app.output.iter().any(|line| line.contains(&event))
+        };
+        view.read_with(cx, |app, _| app.execute("test.workerPanel"));
+        wait_for!(|app: &Workbench, _: &App| worker(app, "page 1 job 1"));
+        let worker_id =
+            view.read_with(cx, |app, _| app.tabs[app.active].pane().unwrap().id.clone());
+        draw(cx, "");
         view.read_with(cx, |app, _| app.execute("test.openSerialized"));
         let expected = json!({"page":17,"label":"東京 😀"});
         let received = |app: &Workbench, restored: bool| {
@@ -4056,6 +4065,34 @@ async fn exercise(
                 .any(|value| value["restored"] == restored && value["state"] == expected)
         };
         wait_for!(|app: &Workbench, _: &App| received(app, false));
+        // Cover a retained worker across a real tab switch. Its second reply
+        // replaces the HTML and a fresh worker must start at job one again.
+        draw(cx, "");
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let ix = app.panel_index(&worker_id).unwrap();
+                assert_ne!(app.active, ix);
+                app.activate(ix, false, w, cx);
+                app.execute("test.workerPanel");
+            })
+            .unwrap();
+        draw(cx, "");
+        wait_for!(|app: &Workbench, _: &App| worker(app, "page 2 job 1"));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(worker(app, "page 1 job 2"));
+                assert_eq!(app.panel_index(&worker_id), Some(app.active));
+                app.close(app.active, w, cx);
+                assert!(app.panel_index(&worker_id).is_none());
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| worker(app, "disposed"));
+        view.read_with(cx, |app, _| {
+            assert!(!worker(app, "failed"), "{:?}", app.output)
+        });
+        println!(
+            "Verified a native webview Blob worker, resource denial, typed-array transfer, hidden tab retention, HTML replacement and disposal."
+        );
         let first = view
             .downgrade()
             .update_in(cx, |app, w, cx| {

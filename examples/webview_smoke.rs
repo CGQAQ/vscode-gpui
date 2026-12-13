@@ -135,7 +135,7 @@ fn main() {
                     let html = format!(r#"<!doctype html><html><head>
                         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-TESTabc123'; style-src {CSP} 'unsafe-inline'; font-src {CSP}; img-src {CSP} data:; worker-src {CSP};">
                         <script nonce="TESTabc123">
-                            const report = message => window.ipc.postMessage(JSON.stringify({{message}}));
+                            const report = message => window.ipc.postMessage(JSON.stringify({{url: location.href, message}}));
                             window.addEventListener('error', e => report(['error',e.message,e.target.id]), true);
                             document.addEventListener('securitypolicyviolation', e => report(['csp',e.violatedDirective]));
                         </script>

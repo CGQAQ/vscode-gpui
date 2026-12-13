@@ -165,6 +165,12 @@ Each tab uses a private OS webview with no extension scripts, file access bridge
 
 In a trusted workspace, extensions with the browser API can see tab titles and URLs, receive navigation events and close tabs. Avoid putting secrets in URLs. An extension needs approval to open a page and separate approval to start a tab-specific debugging session. An approved session can inspect tab metadata, reload it or bring it forward.
 
+## Webview workers
+
+Extensions can run a dedicated worker inside a scripted webview on macOS. Fetch a bundled script through `asWebviewUri` from an allowed resource root. Start the worker from a Blob URL and revoke the URL after startup. The page policy must allow the resource fetch in `connect-src` and the Blob in `worker-src`. Use `retainContextWhenHidden` to keep the same worker when switching tabs.
+
+The [test extension](host/test/serializer-fixture/worker-panel.cjs) transfers typed arrays, terminates the worker and replaces its page. Messages from an old page are discarded. Module workers, nested imports and Windows behavior still need verification.
+
 ## Inline extension webviews
 
 Extensions can place an interactive webview below a line in a text editor. The inset belongs to that pane of a split editor, scrolls with the source and closes when the editor is disposed. It uses the operating system’s webview and the extension’s script and local resource permissions. Comparison editors do not yet support insets.

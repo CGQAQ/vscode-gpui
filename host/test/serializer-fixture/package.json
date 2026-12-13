@@ -8,6 +8,7 @@
   "contributes": {
     "commands": [
       { "command": "test.openSerialized", "title": "Open Serialized Panel" },
+      { "command": "test.workerPanel", "title": "Run Webview Worker" },
       { "command": "test.toggleSerializer", "title": "Toggle Serializer" }
     ]
   }

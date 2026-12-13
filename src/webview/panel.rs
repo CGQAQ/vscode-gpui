@@ -32,6 +32,7 @@ const PAGE_ORIGIN: &str = if cfg!(windows) {
 
 #[derive(serde::Deserialize)]
 struct Envelope {
+    url: String,
     message: Value,
     #[serde(default)]
     buffers: Vec<String>,
@@ -100,6 +101,13 @@ struct Page {
 }
 
 impl Page {
+    // WKWebView can report the current navigation URL for an earlier page's
+    // queued IPC. Match the document that actually posted the worker reply.
+    fn message(&self, body: &str) -> Option<Envelope> {
+        let envelope = serde_json::from_str::<Envelope>(body).ok()?;
+        (envelope.url == self.url && valid_buffers(&envelope.buffers)).then_some(envelope)
+    }
+
     fn set_state(&mut self, payload: &str) {
         if let Some((url, json)) = payload.split_once('\n')
             && self.url == url
@@ -247,6 +255,11 @@ impl Panel {
                     let page = page.clone();
                     let browser = weak_browser.clone();
                     move |request| {
+                        // Native callbacks can outlive a disposed panel. A new
+                        // browser for the same extension handle starts at /1.
+                        let Some(browser) = browser.get().and_then(Weak::upgrade) else {
+                            return;
+                        };
                         if request.uri() != page.borrow().url.as_str()
                             || request.body().len() > MAX_MESSAGE_BYTES
                         {
@@ -269,9 +282,8 @@ impl Panel {
                         // earlier navigation just finished. Wait for the actual
                         // document to echo its revision-specific URL at load.
                         if request.body() != &page.borrow().url {
-                            if let Ok(envelope) = serde_json::from_str::<Envelope>(request.body())
-                                && valid_buffers(&envelope.buffers)
-                            {
+                            let message = page.borrow().message(request.body());
+                            if let Some(envelope) = message {
                                 on_message(envelope.message, envelope.buffers);
                             }
                             return;
@@ -286,11 +298,9 @@ impl Panel {
                             }
                             pending
                         };
-                        if let Some(browser) = browser.get().and_then(Weak::upgrade) {
-                            for script in pending {
-                                if let Err(error) = browser.evaluate_script(&script) {
-                                    eprintln!("Webview message failed: {error}");
-                                }
+                        for script in pending {
+                            if let Err(error) = browser.evaluate_script(&script) {
+                                eprintln!("Webview message failed: {error}");
                             }
                         }
                     }
@@ -521,6 +531,26 @@ fn missing() -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_accepts_only_its_own_document_messages() {
+        let page = Page {
+            url: "current".into(),
+            ..Default::default()
+        };
+        let reply = page
+            .message(r#"{"url":"current","message":42,"buffers":["AQID"]}"#)
+            .unwrap();
+        assert_eq!(reply.message, 42);
+        assert_eq!(reply.buffers, ["AQID"]);
+        for body in [
+            r#"{"url":"previous","message":42,"buffers":["AQID"]}"#,
+            r#"{"message":42}"#,
+            r#"{"url":"current","message":42,"buffers":["!!!"]}"#,
+        ] {
+            assert!(page.message(body).is_none());
+        }
+    }
 
     #[test]
     fn panel_state_distinguishes_null_clear_and_stale_document_revisions() {

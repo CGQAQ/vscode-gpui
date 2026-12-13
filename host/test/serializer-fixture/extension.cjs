@@ -23,6 +23,7 @@ exports.activate = context => {
     }
   });
   let registration = register();
+  let runWorker;
   context.subscriptions.push(
     { dispose: () => registration?.dispose() },
     commands.registerCommand('test.toggleSerializer', () => {
@@ -32,6 +33,10 @@ exports.activate = context => {
     }),
     commands.registerCommand('test.openSerialized', () => {
       attach(window.createWebviewPanel(type, 'Saved Panel', ViewColumn.One), false);
+    }),
+    commands.registerCommand('test.workerPanel', () => {
+      if (runWorker) return runWorker();
+      runWorker = require('./worker-panel.cjs')(context, () => { runWorker = undefined; });
     })
   );
 };

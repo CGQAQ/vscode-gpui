@@ -3,6 +3,7 @@
     // WebView2 injects initialization scripts into subframes too.
     if (window !== window.top) return;
     const documentURL = window.location.href;
+    const messagePrefix = '{"url":' + JSON.stringify(documentURL) + ',"message":';
     let lastActivity = -Infinity;
     const active = event => {
         if (!event.isTrusted || performance.now() - lastActivity < 1000) return;
@@ -138,7 +139,7 @@
             return ref;
         });
         if (json !== undefined) {
-            window.ipc.postMessage('{"message":' + json + ',"buffers":' + JSON.stringify(buffers) + '}');
+            window.ipc.postMessage(messagePrefix + json + ',"buffers":' + JSON.stringify(buffers) + '}');
         }
     }
 
