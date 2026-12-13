@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.266.0
+
+Expose trusted Git worktree status, HEAD and repository change events to extensions. Use the supplied Git extension when present or a read-only local provider with linked worktree support.
+
 ## 0.265.0
 
 Support independent extension embedding providers with per-request approval, optional text preview, shape validation and cancellation. Compare two typed samples using one selected provider without collecting editor or clipboard contents.

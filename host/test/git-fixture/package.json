@@ -1,0 +1,12 @@
+{
+  "publisher": "fixture",
+  "name": "git-consumer",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "contributes": { "commands": [
+    { "command": "fixture.git.inspect", "title": "Inspect Git API" },
+    { "command": "fixture.git.refresh", "title": "Refresh Git API" },
+    { "command": "fixture.git.dispose", "title": "Stop listening" }
+  ] }
+}

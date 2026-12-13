@@ -1,0 +1,10 @@
+{
+  "name": "git",
+  "publisher": "vscode",
+  "version": "0.1.0",
+  "displayName": "Code GPUI Git (read-only)",
+  "description": "Code GPUI compatibility provider for local repository state and change events. Does not implement Git mutations or remote operations.",
+  "author": "Code GPUI",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs"
+}

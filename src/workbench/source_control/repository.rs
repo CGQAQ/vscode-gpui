@@ -24,6 +24,7 @@ const LIMIT: usize = 16 * 1024 * 1024;
 pub struct Repository {
     pub branch: String,
     head: String,
+    detached: bool,
     pub changes: Vec<Change>,
     pub error: Option<String>,
 }
@@ -210,6 +211,42 @@ fn blob(mode: &[u8], oid: &[u8]) -> Result<Option<Blob>> {
 }
 
 impl Repository {
+    // Never reuse discover()'s parent checkout fallback here. The Git API
+    // must not reveal paths outside an explicitly trusted workspace root.
+    pub(super) fn extension_snapshot(root: &Path) -> Option<serde_json::Value> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let meta = fs::symlink_metadata(root.join(".git")).ok()?;
+        if (!meta.is_file() && !meta.is_dir()) || crate::workspace::canonicalize(root).ok()? != root
+        {
+            return None;
+        }
+        let repo = Self::status(root, Path::new(".")).ok()?;
+        let mut stamp = DefaultHasher::new();
+        let changes = repo
+            .changes
+            .iter()
+            .filter_map(|change| {
+                let path = change.relative().ok()?.to_str()?;
+                // Status letters can stay the same when a modified file is
+                // edited or staged again. Send an opaque revision, never bytes.
+                if change.staged {
+                    change.index.as_ref().map(|blob| &blob.oid).hash(&mut stamp);
+                } else if let Ok(meta) = fs::symlink_metadata(&change.path) {
+                    meta.len().hash(&mut stamp);
+                    meta.modified().ok().hash(&mut stamp);
+                }
+                Some(serde_json::json!({"path":path,"staged":change.staged,"status":change.status}))
+            })
+            .collect::<Vec<_>>();
+        Some(serde_json::json!({
+            "root":root.to_str()?,
+            "head": (repo.head != "(initial)").then_some(repo.head),
+            "branch": (!repo.detached).then_some(repo.branch),
+            "changes": changes,
+            "revision": stamp.finish().to_string(),
+        }))
+    }
+
     pub fn load(root: &Path) -> Self {
         Self::discover(root).unwrap_or_else(|err| Self {
             error: Some(format!("{err:#}")),
@@ -393,6 +430,7 @@ impl Repository {
             );
         }
         if result.branch == "(detached)" {
+            result.detached = true;
             result.branch = head_oid.chars().take(8).collect();
         }
         result.head = head_oid;
@@ -623,6 +661,65 @@ mod tests {
             self.run(&["add", "-A"]);
             self.run(&["commit", "-qm", message]);
         }
+    }
+
+    #[test]
+    fn extension_snapshot_tracks_index_worktree_and_detached_head() -> Result<()> {
+        let fixture = Fixture::new();
+        let snapshot = || Repository::extension_snapshot(&fixture.root).unwrap();
+        let unborn = snapshot();
+        assert_eq!(unborn["branch"], "trunk");
+        assert!(unborn["head"].is_null());
+        fixture.write("a", "original");
+        assert_eq!(snapshot()["changes"][0]["status"], "U");
+        fixture.commit("initial");
+        let clean = snapshot();
+        assert!(clean["head"].as_str().is_some());
+        assert!(clean["changes"].as_array().unwrap().is_empty());
+        fixture.write("a", "staged");
+        fixture.run(&["add", "a"]);
+        fixture.write("a", "on disk");
+        let modified = snapshot();
+        assert_eq!(
+            modified["changes"],
+            serde_json::json!([
+                {"path":"a","staged":true,"status":"M"},
+                {"path":"a","staged":false,"status":"M"}
+            ])
+        );
+        assert_eq!(modified, snapshot());
+        fixture.write("a", "another edit");
+        assert_ne!(modified["revision"], snapshot()["revision"]);
+        let linked = fixture.root.with_file_name("linked");
+        fixture.run(&["worktree", "add", "--detach", linked.to_str().unwrap()]);
+        fs::write(linked.join("linked.txt"), "private contents")?;
+        let other = Repository::extension_snapshot(&linked).unwrap();
+        assert!(other["branch"].is_null());
+        assert_eq!(other["head"], clean["head"]);
+        assert_eq!(other["changes"][0]["path"], "linked.txt");
+        assert!(!other.to_string().contains("private contents"));
+        assert_eq!(snapshot()["changes"], modified["changes"]);
+        Ok(())
+    }
+
+    #[test]
+    fn extension_snapshot_never_exposes_parent_checkout_or_symlinks() -> Result<()> {
+        let fixture = Fixture::new();
+        let nested = fixture.root.join("nested");
+        fs::create_dir(&nested)?;
+        fixture.write("outside", "private");
+        assert!(Repository::extension_snapshot(&nested).is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(fixture.root.join("outside"), nested.join("link"))?;
+            let status = Repository::extension_snapshot(&fixture.root).unwrap();
+            assert_eq!(status["changes"].as_array().unwrap().len(), 1);
+            assert_eq!(status["changes"][0]["path"], "outside");
+            symlink(fixture.root.join(".git"), nested.join(".git"))?;
+            assert!(Repository::extension_snapshot(&nested).is_none());
+        }
+        Ok(())
     }
 
     #[test]

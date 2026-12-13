@@ -455,6 +455,8 @@ Use **Increase Current View Size** or **Decrease Current View Size** to resize t
 
 ## Review changes in Git
 
+When an extension needs Git information, Code GPUI can supply a read-only subset of the Git API for repositories opened at their worktree root. Extensions can inspect the current branch and commit, staged and unstaged changes, untracked files and conflicts. A supplied `vscode.git` extension takes precedence. To disable the built-in provider, set `git.enabled` to `false` and reload the window.
+
 In a trusted workspace, the editor marks added, modified and deleted lines in the gutter and overview ruler. Press **Alt+F5** or **Shift+Alt+F5** to move to the next or previous change. On macOS use **Option** for **Alt**. In Settings, search for **Diff Decorations** to select both locations, gutter only, overview only or neither.
 
 The editor compares the current buffer, including unsaved edits, with the original supplied by a matching source control extension. Without a provider baseline it uses the Git index for tracked regular files. Staged edits are already part of that baseline.

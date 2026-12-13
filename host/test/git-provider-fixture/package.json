@@ -1,0 +1,8 @@
+{
+  "publisher": "vscode",
+  "name": "git",
+  "displayName": "Installed test Git provider",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs"
+}

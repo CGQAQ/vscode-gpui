@@ -55,6 +55,7 @@ import { createNotebooks } from './notebooks.mjs';
 import { createTerminals } from './terminals.mjs';
 import { createLanguageSyntax } from './comments.mjs';
 import { createReviewComments } from './review-comments.mjs';
+import { createGitExtension } from './git-extension.mjs';
 import { createInputResolver } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
 import { createScm } from './scm.mjs';
@@ -494,9 +495,12 @@ const folderChanges = createWorkspaceFolders({
     debug.cancelReviews();
     tasks.workspaceChanged();
     watchers.rebind();
+    gitExtension.rebind();
     return settings.rebind();
   },
 });
+const gitExtension = createGitExtension({ workspace: init.workspace, extensions: init.extensions.allExtensions,
+  ext, trust, request, send, log });
 const services = {
   ...docs.services, ...ui.services,
   MainThreadShare: share.service,
@@ -519,6 +523,7 @@ const services = {
   ...notebooks.services,
   MainThreadStorage: storage,
   MainThreadProfileContentHandlers: profiles.service,
+  MainThreadGitExtension: gitExtension.service,
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); },
     $unregisterCommand(id) { commands.delete(id); },
@@ -623,6 +628,7 @@ function dispatch(task) {
   pending.add(task);
   task.catch(report).finally(() => pending.delete(task));
 }
+dispatch(gitExtension.start());
 
 // Activation can change context keys or even switch editors.
 function menuCommand(resolve) {
@@ -640,6 +646,7 @@ const events = {
   workspaceChanged: folderChanges.accept,
   ...docs.events, ...ui.events, ...dataChannels.events,
   languageStatusAction: languageStatus.click,
+  gitUpdated() { gitExtension.refresh(); },
   timeline: timeline.handle,
   reviewComment(event) { dispatch(reviews.handle(event)); },
   timelineMenuCommand: menuCommand(timeline.menuArguments),
@@ -763,6 +770,7 @@ power.shutdown();
 watchers.shutdown();
 settings.stop();
 custom.shutdown();
+gitExtension.shutdown();
 identity.cancel();
 share.shutdown();
 openers.shutdown();

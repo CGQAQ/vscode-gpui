@@ -171,6 +171,8 @@ The pinned `_workbench.downloadResource` command asks for approval before a sing
 
 The `embeddings` and `aiRelatedInformation` proposals accept independent embedding providers. Each request identifies one provider, its model and the requester. Text goes to that registration only after approval. Up to eight requests can be pending, each with up to 256 texts and 1 MiB of input. Native progress cancellation, provider disposal, API cancellation and timeouts discard stale results. Each finite vector must have the same dimension (up to 65,536) within a batch of at most 1,048,576 values. The comparison command uses only typed samples and shows cosine similarity.
 
+Code GPUI Git provides local read-only `getAPI(1)` repository discovery, status, HEAD, change lists and open, close and state events. It identifies the subset with `codeGPUIReadOnly`. The pinned Git bridge looks up `vscode.git`. Supplied copies take priority and disabled providers stay disabled. Only trusted roots with their own worktree are scanned. Rust independently refreshes the selected pane on notifications. Remote operations, index mutations and authentication are outside this provider.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

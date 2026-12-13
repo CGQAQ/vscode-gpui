@@ -87,6 +87,7 @@ impl Workbench {
                 && self.settings.get(setting, "") != false
         };
         host::BuiltinLanguages {
+            git: enabled("git.enabled", "CODE_GPUI_GIT_PROBE"),
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE"),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE")
@@ -489,6 +490,12 @@ impl Workbench {
                 }
             }
             Event::Scm { handle, provider } => self.update_provider(handle, provider, window, cx),
+            Event::GitRepositories { request_id } => self.git_repositories(request_id, cx),
+            Event::GitRepositoryChanged { root } => {
+                if self.git_root() == root.as_path() && self.git_task.is_none() {
+                    self.refresh_git(cx);
+                }
+            }
             Event::Testing { snapshot } => self.testing = snapshot,
             Event::Debug { update } => self.handle_debug(update, window, cx),
             Event::Tree { tree, show, reveal } => {

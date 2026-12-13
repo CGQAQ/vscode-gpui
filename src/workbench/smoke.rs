@@ -677,6 +677,11 @@ pub(crate) fn run(cx: &mut App) {
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-fixture"));
     }
+    if std::env::var_os("CODE_GPUI_GIT_PROBE").is_some() {
+        source_control::Repository::timeline_fixture(&root);
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/git-fixture")];
+    }
     let identity_probe = std::env::var_os("CODE_GPUI_IDENTITY_PROBE").is_some();
     if std::env::var_os("CODE_GPUI_POWER_PROBE").is_some() {
         launch.extensions =
@@ -1044,6 +1049,41 @@ async fn exercise(
         ($predicate:expr) => {
             wait_until!(view, cx, $predicate)
         };
+    }
+    if std::env::var_os("CODE_GPUI_GIT_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.git-consumer"));
+        view.read_with(cx, |app, _| app.execute("fixture.git.inspect"));
+        let snapshot = |app: &Workbench| {
+            app.output.iter().rev().find_map(|line| {
+                let start = line.find(r#"{"name":"Code GPUI Git"#)?;
+                serde_json::from_str::<Value>(&line[start..]).ok()
+            })
+        };
+        wait_for!(
+            |app: &Workbench, _: &App| snapshot(app).is_some_and(|v| v["readOnly"] == true
+                && v["lookup"] == true
+                && v["commit"].is_string()
+                && v["changes"] == 0)
+        );
+        let path = root.join("git-event.txt");
+        fs::write(&path, "new file").unwrap();
+        view.read_with(cx, |app, _| app.execute("fixture.git.refresh"));
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("\"refreshed\"")));
+        view.read_with(cx, |app, _| app.execute("fixture.git.inspect"));
+        wait_for!(
+            |app: &Workbench, _: &App| snapshot(app).is_some_and(|v| v["same"] == true
+                && v["changes"] == 1
+                && v["untracked"]
+                    .as_array()
+                    .is_some_and(|items| items.contains(&json!([path, 7]))))
+        );
+        println!(
+            "Verified native Git discovery, repository identity and an extension worktree change event."
+        );
+        return;
     }
     if std::env::var_os("CODE_GPUI_POWER_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("local.power-test"));

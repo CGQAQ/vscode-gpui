@@ -214,6 +214,15 @@ export async function setup(workspace, roots, report) {
   // through vscode.extensions.getExtension(id).activate() or a dependency.
   const disabled = JSON.parse(process.env.CODE_GPUI_DISABLED_EXTENSIONS ?? '[]');
   delete process.env.CODE_GPUI_DISABLED_EXTENSIONS;
+  // Code OSS's Git bridge only looks up vscode.git. Never shadow a supplied
+  // extension (including disabled copies) with our read-only compatibility API.
+  if (process.env.CODE_GPUI_BUILTIN_GIT === '1' && !activationEvents['vscode.git'] && !disabled.includes('vscode.git')) {
+    const local = await loadExtension(resolve(import.meta.dirname, '../builtin/git'), appLanguage);
+    local.description.isBuiltin = true;
+    local.rootIndex = -1;
+    activationEvents['vscode.git'] = local.events;
+    candidates.push(local);
+  }
   const blocked = new Map(disabled.map(id => [id, id]));
   const dependents = new Map();
   for (const item of candidates) {

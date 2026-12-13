@@ -884,6 +884,12 @@ pub enum Event {
         handle: usize,
         provider: Option<Box<scm::Provider>>,
     },
+    GitRepositories {
+        request_id: u64,
+    },
+    GitRepositoryChanged {
+        root: PathBuf,
+    },
     Testing {
         snapshot: testing::Snapshot,
     },
@@ -1430,6 +1436,7 @@ pub enum Event {
 }
 
 pub struct BuiltinLanguages {
+    pub git: bool,
     pub typescript: bool,
     pub json: bool,
     pub css: bool,
@@ -1491,6 +1498,10 @@ impl Host {
         command.env(
             "CODE_GPUI_DISABLED_EXTENSIONS",
             serde_json::to_string(disabled)?,
+        );
+        command.env(
+            "CODE_GPUI_BUILTIN_GIT",
+            if builtins.git { "1" } else { "0" },
         );
         command.env(
             "CODE_GPUI_BUILTIN_TYPESCRIPT",

@@ -67,6 +67,8 @@ cp host/builtin/markdown/{preview.mjs,panels.cjs} "$host/builtin/markdown/"
 cp host/builtin/css/{settings.cjs,worker.mjs} "$host/builtin/css/"
 cp host/builtin/html/{embedded,javascript,regions}.mjs "$host/builtin/html/"
 cp host/builtin/typescript/{extension.cjs,package.json} "$host/builtin/typescript/"
+mkdir -p "$host/builtin/git"
+cp host/builtin/git/{extension.cjs,provider.cjs,package.json} "$host/builtin/git/"
 cp host/package.json host/package-lock.json "$host/"
 (
     cd "$host"

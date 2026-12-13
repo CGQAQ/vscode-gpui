@@ -13,6 +13,42 @@ pub(super) use providers::Providers;
 pub(super) use repository::{Blame, Branches, Change, Repository, Revision};
 
 impl Workbench {
+    // Trusted folders come exclusively from the current native project.
+    // A late reply must never reach a replacement host or workspace.
+    pub(super) fn git_repositories(&mut self, request_id: u64, cx: &mut Context<Self>) {
+        if !self.builtin_languages().git || !self.require_trust(cx) {
+            self.reply(request_id, false, Value::Null);
+            return;
+        }
+        let Some(host) = &self.host else { return };
+        let sender = host.sender.clone();
+        let project = self.workspace.project.clone();
+        let load = cx.background_spawn(async move {
+            let snapshots = project
+                .folders
+                .iter()
+                .filter_map(|folder| Repository::extension_snapshot(&folder.path))
+                .collect::<Vec<_>>();
+            (project, snapshots)
+        });
+        cx.spawn(async move |this, cx| {
+            let (project, snapshots) = load.await;
+            let _ = this.update(cx, |app, cx| {
+                let ok = app.workspace.project == project
+                    && app.builtin_languages().git
+                    && app.require_trust(cx);
+                let value = if ok {
+                    Value::Array(snapshots)
+                } else {
+                    Value::Null
+                };
+                let _ = sender
+                    .send(json!({"type":"result","requestId":request_id,"ok":ok,"value":value}));
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn watch_git(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
@@ -55,6 +91,7 @@ impl Workbench {
                 this.git_task = None;
                 if this.git != git {
                     this.git = git;
+                    this.send(json!({"type":"gitUpdated"}));
                     this.refresh_git_gutters(cx);
                     this.sync_blame(true, cx);
                     cx.notify();

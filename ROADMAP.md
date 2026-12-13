@@ -1,29 +1,31 @@
 # Code GPUI roadmap
 
-**Current release** [0.265.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.266.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Deliver Git repository updates to extensions for trusted workspace roots, including linked worktrees.
+**Next up** · Place extension webviews between editor lines and check message delivery, scrolling and disposal.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered in scope | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 406/473 (85.8%) | 67 | 0 |
+| Workbench | 407/473 (86.0%) | 66 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.265.0**, integration tests called **383/473 workbench methods** and 306/428 extension-host methods. That leaves 67 missing handlers and 23 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+At **0.266.0**, integration tests called **384/473 workbench methods** and 309/428 extension-host methods. That leaves 66 missing handlers and 23 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
 Some methods are tested without a separate call across the host boundary. For example, the pinned extension host reads a power blocker’s `isStarted` flag locally. The [service tests](host/test/power.test.mjs) check the workbench query separately. The pinned testing API also batches four test updates into one call. [Run and observer tests](host/test/testing-runtime.test.mjs) exercise their effects. The individual methods still count as untraced above.
 
 **Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS and Windows. Keep untested behavior open even when registration reaches 100%.
 
 ## Recent milestones
+
+- [x] **0.266** · Publish [read-only Git state](README.md#review-changes-in-git) and change events for trusted workspace repositories and linked worktrees.
 
 - [x] **0.265** · Support two [embedding provider APIs](README.md#compare-text-embeddings) with text preview, explicit approval, progress cancellation and result validation.
 
@@ -66,16 +68,16 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Git extension events** — Refresh repository consumers on real changes and stop notifications after disposal.
-2. **Editor insets** — Mount extension webviews between lines of code. Verify scrolling, focus, message routing and cleanup.
-3. **Provider lifecycle** — Check that closing or replacing an extension view, document or watcher prevents stale updates.
+1. **Editor insets** — Mount extension webviews between lines of code. Verify scrolling, focus, message routing and cleanup.
+2. **Provider lifecycle** — Check that closing or replacing an extension view, document or watcher prevents stale updates.
+3. **Editor feedback** — Verify diagnostic clearing, errors, inline completion updates and cancellation of extension token counters.
 
 ## Remaining protocol work
 
 The next milestones above are part of this backlog. The [method list](host/protocol/coverage.md#main-thread) tracks each remaining call.
 
 - [ ] **Documents and UI** — Editor insets and embedded browser tabs.
-- [ ] **Workspace and profiles** — Git repository change events. Broaden profile transfers beyond the current subset of preferences.
+- [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, tunnels, port attributes, managed sockets, browser connections, remote hosts and generic network authentication.
 - [ ] **Third-party providers** — Generic authentication prompts, speech, search and MCP integrations that can run independently of built-in Chat.
 - [ ] **Behavior checks** — Test currently unreached methods, including file watchers, webview visibility and provider cleanup.
