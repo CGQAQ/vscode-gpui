@@ -5,6 +5,8 @@ Run `npm run protocol` in `host` to update this file. Run `npm run test:protocol
 
 Registration means that the running receiver exposes a callable method. The review column flags simple empty, constant or identity handlers. Complex handlers can still be partial. A test reaching a receiver does not establish correct behavior for every argument.
 
+The [roadmap](../../ROADMAP.md#where-we-stand) separates calls from ordinary integration tests and extra calls from a [direct RPC client](../test/protocol-client.test.mjs). The report records both sources per method and counts their union once.
+
 Project scope excludes built-in Chat, agent comments, code mapping, the GitHub service, telemetry and the OAuth callback. Extension-provided models and generic authentication remain in scope.
 
 | Receiver | Registered / declared | In scope | In scope for review |

@@ -35,11 +35,23 @@ function tests() {
   node(['--test', '--test-concurrency=6', ...files], {
     env: { ...process.env, CODE_GPUI_PROTOCOL_TRACE: trace }, stdio: 'inherit',
   });
-  const calls = new Set(readdirSync(trace).flatMap(name => json(join(trace, name))));
-  for (const name of ['MainThreadCommands.$registerCommand', 'ExtHostConfiguration.$initializeConfiguration']) {
-    assert.ok(calls.has(name), 'No trace for ' + name);
+  const integration = new Set(), contract = new Set();
+  for (const file of readdirSync(trace)) {
+    const group = file.startsWith('contract-') ? contract : integration;
+    for (const method of json(join(trace, file))) group.add(method);
   }
-  return calls;
+  for (const name of ['MainThreadCommands.$registerCommand', 'ExtHostConfiguration.$initializeConfiguration']) {
+    assert.ok(integration.has(name), 'No integration trace for ' + name);
+  }
+  for (const name of ['MainThreadAuthentication.$removeSession', 'MainThreadPower.$isPowerSaveBlockerStarted',
+    'MainThreadTesting.$addTestsToRun', 'MainThreadTesting.$appendOutputToRun',
+    'MainThreadTesting.$appendTestMessagesInRun', 'MainThreadTesting.$updateTestStateInRun',
+    'MainThreadTunnelService.$hasTunnelProvider', 'MainThreadTunnelService.$onFoundNewCandidates',
+    'MainThreadTunnelService.$setCandidateFilter', 'MainThreadTunnelService.$setCandidatePortSource',
+    'MainThreadTunnelService.$setRemoteTunnelService', 'ExtHostTunnelService.$applyCandidateFilter']) {
+    assert.ok(contract.has(name), 'No RPC client trace for ' + name);
+  }
+  return { integration, contract };
 }
 
 function compare(services, calls) {
@@ -48,10 +60,13 @@ function compare(services, calls) {
     const service = services[actor];
     for (const method of methods) {
       const source = service?.[method];
+      const name = actor + '.' + method;
+      const integration = calls?.integration.has(name);
+      const contract = calls?.contract.has(name);
       entries.push({
         side, actor, method, excluded: excluded(actor, method),
         registered: !!source, review: source && side === 'MainContext' ? review(source) : undefined,
-        reached: calls?.has(actor + '.' + method),
+        reached: integration || contract, integration, contract,
       });
     }
   }
@@ -95,7 +110,7 @@ function recordTrace(entries) {
   const marker = /<!-- trace:start -->[\s\S]*?<!-- trace:end -->/g;
   assert.equal(original.match(marker)?.length, 1, 'Expected one trace summary in ROADMAP.md');
   const trace = traceSummary(entries, json('package.json').version);
-  writeFileSync(file, original.replace(marker, ['<!-- trace:start -->', trace, '<!-- trace:end -->']
+  writeFileSync(file, original.replace(marker, ['<!-- trace:start -->', ...trace.split('\n'), '<!-- trace:end -->']
     .join(original.includes('\r\n') ? '\r\n' : '\n')));
 }
 
@@ -105,6 +120,7 @@ function markdown(entries) {
     'Generated from [Code OSS ' + version + '](https://github.com/microsoft/vscode/blob/' + version + '/' + path + ').',
     'Run `npm run protocol` in `host` to update this file. Run `npm run test:protocol` to check it and record actual dispatches in `.cache/protocol-report.json`.', '',
     'Registration means that the running receiver exposes a callable method. The review column flags simple empty, constant or identity handlers. Complex handlers can still be partial. A test reaching a receiver does not establish correct behavior for every argument.', '',
+    'The [roadmap](../../ROADMAP.md#where-we-stand) separates calls from ordinary integration tests and extra calls from a [direct RPC client](../test/protocol-client.test.mjs). The report records both sources per method and counts their union once.', '',
     'Project scope excludes built-in Chat, agent comments, code mapping, the GitHub service, telemetry and the OAuth callback. Extension-provided models and generic authentication remain in scope.', '',
     '| Receiver | Registered / declared | In scope | In scope for review |',
     '| --- | ---: | ---: | ---: |',
@@ -154,6 +170,10 @@ try {
     'Protocol coverage changed. Run npm run protocol and review the diff.');
   syncRoadmap(entries, write);
   const results = runTests ? compare(receivers, tests()) : entries;
+  if (runTests) {
+    const gaps = results.filter(m => m.side === 'MainContext' && !m.excluded && !m.reached);
+    assert.deepEqual(gaps.map(m => m.actor + '.' + m.method), [], 'Missing workbench RPC coverage');
+  }
   if (runTests && write) recordTrace(results);
   writeFileSync('.cache/protocol-report.json', JSON.stringify({ version, methods: results }, null, 2) + '\n');
   for (const side of ['MainContext', 'ExtHostContext']) {

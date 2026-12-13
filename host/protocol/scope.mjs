@@ -27,8 +27,20 @@ export function traceSummary(entries, release) {
   const calls = rows => rows.filter(e => e.reached).length + '/' + rows.length;
   const missing = main.filter(e => !e.registered).length;
   const untraced = main.filter(e => e.registered && !e.reached).length;
-  return 'At **' + release + '**, integration tests called **' + calls(main) +
+  const split = (rows, side) => {
+    const ordinary = rows.filter(e => e.integration).length;
+    const extra = rows.filter(e => e.contract && !e.integration).length;
+    const percent = rows.length ? ' (' + (100 * (ordinary + extra) / rows.length).toFixed(1) + '%)' : '';
+    return '| ' + side + ' | ' + ordinary + ' | ' + extra + ' | ' + calls(rows) + percent + ' |';
+  };
+  const counts = [
+    '| RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |',
+    '| --- | ---: | ---: | ---: |',
+    split(main, 'Workbench'), split(host, 'Extension host'),
+  ];
+  return 'At **' + release + '**, both suites together called **' + calls(main) +
     ' workbench methods** and ' + calls(host) + ' extension-host methods. That leaves ' +
     missing + ' missing handler' + (missing === 1 ? '' : 's') + ' and ' +
-    untraced + ' registered workbench method' + (untraced === 1 ? '' : 's') + ' without a recorded test call.';
+    untraced + ' registered workbench method' + (untraced === 1 ? '' : 's') + ' without a recorded test call.\n\n' +
+    counts.join('\n');
 }

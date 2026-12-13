@@ -65,6 +65,8 @@ The [shared provider adapter](builtin/language.cjs) runs a separate worker for e
 
 [Protocol coverage](protocol/coverage.md) lists missing receivers and methods for the pinned release. Run `npm run test:protocol` here to check the list against the built host and capture which receivers the extension tests actually call. The detailed JSON report stays in `.cache/protocol-report.json`. Only the test host loads the observation code.
 
+The report records `integration` for ordinary test hosts and `contract` for hosts running the [direct RPC client](test/protocol-client.test.mjs). A method with either flag has `reached` set. The [preload](test/protocol-client/preload.mjs) exposes four extension-side proxies to a disposable test fixture. It sends requests through the bundled Code OSS protocol. The observer records method names at dispatch. The fixture checks the returned values, test tree, port picker and provider callbacks. Candidate port data is synthetic. No remote workspace is launched.
+
 [Local file encodings](../docs/file-encoding.md) support explicit `workspace.openTextDocument` decoding, `TextDocument.encoding` changes and the `workbench.action.editor.changeEncoding` picker. Save dirty documents before requesting a different decoder.
 
 [Extension runtime diagnostics](src/extension-runtime.mjs) track activation in the current host process. Open **Developer: Show Running Extensions** and select an extension to inspect the activating event, initiating extension, code loading and activation timings, and errors. **Developer: Startup Performance** lists extension host startup marks relative to the first mark. Extension Info shows activation details for loaded packages. Diagnostics stay local and reset with the host.

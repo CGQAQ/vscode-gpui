@@ -1,0 +1,16 @@
+{
+  "name": "protocol-client",
+  "publisher": "local",
+  "version": "1.0.0",
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "enabledApiProposals": [
+    "tunnelFactory",
+    "environmentPower"
+  ],
+  "activationEvents": [
+    "onCommand:fixture.protocol"
+  ],
+  "main": "extension.cjs"
+}

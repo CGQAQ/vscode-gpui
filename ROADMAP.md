@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.321.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.322.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Exercise the remaining workbench methods over RPC. Separate direct contract checks from extension-driven calls.
+**Next up** · Open files in an existing workspace or a new window and verify wait ownership.
 
 ## Where we stand
 
@@ -19,17 +19,22 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.321.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.322.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+
+| RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
+| --- | ---: | ---: | ---: |
+| Workbench | 458 | 11 | 469/469 (100.0%) |
+| Extension host | 360 | 1 | 361/428 (84.3%) |
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
-The 11 untraced methods have separate service tests. Six use local state, shared services or batched messages. The other five belong to remote workspace paths.
+The [direct client](host/test/protocol-client.test.mjs) uses the bundled extension host’s RPC endpoint to exercise 11 workbench methods that normal local extension tests bypass. The observer counts each method once, even when both suites call it. This verifies protocol dispatch and the tested effects. The [native checklist](#native-workbench-checklist) tracks desktop behavior separately.
 
 - **Power · 1** — The pinned host reads the blocker’s `isStarted` flag locally. [Power tests](host/test/power.test.mjs) check the workbench query.
 - **Test runs · 4** — The host batches four updates into one call. [Run and observer tests](host/test/testing-runtime.test.mjs) verify their effects.
 - **Accounts · 1** — The host signs out through a shared service and a reverse call to the provider. [Account tests](host/test/accounts.test.mjs) check both.
-- **Ports · 5** — [Port tests](host/test/ports.test.mjs) check provider availability, remote service setup and candidate handling. The remote workflows that send these calls are unavailable in local windows.
+- **Ports · 5** — [Port tests](host/test/ports.test.mjs) check provider availability, remote service setup and candidate handling. The direct client sends synthetic candidates through RPC and checks the picker. A live remote workspace remains unverified.
 
 **Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS and Windows. Keep untested behavior open even when registration reaches 100%.
 
@@ -37,12 +42,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Protocol tests** — Exercise the remaining workbench methods over RPC. Separate direct contract checks from extension-driven calls.
-2. **Window routing** — Open files in an existing workspace or a new window and verify wait ownership.
-3. **Built-in views** — Move whole side bar containers and restore workbench focus and layout.
+1. **Window routing** — Open files in an existing workspace or a new window and verify wait ownership.
+2. **Built-in views** — Move whole side bar containers and restore workbench focus and layout.
+3. **Language injections** — Apply contributed injection rules in built-in languages with no contributed base grammar.
 
 ## Recent milestones
 
+- [x] **0.322** · [Exercise the remaining workbench methods over RPC](host/test/protocol-client.test.mjs). Check blocker state, account removal, individual test updates and the candidate port picker. Report the direct client and ordinary integration suite separately.
 - [x] **0.321** · [Stage a portable Windows build](scripts/README.md#windows) with its own Node runtime and verify its files before replacing an existing bundle. Native Windows testing remains open.
 - [x] **0.320** · [Move an editor into its own window](README.md#move-a-file-into-another-window) with unsaved changes. Keep one recovery draft and preserve both versions if edits conflict.
 - [x] **0.319** · [Follow file history](README.md#restore-local-file-history) across Explorer renames and moves, search by previous names and restore earlier versions at the new location.
@@ -139,7 +145,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Remaining protocol work
 
-**No missing handlers in project scope.** The [coverage report](host/protocol/coverage.md#main-thread) covers all 469 workbench methods. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) retains the four excluded methods. The 11 methods without a trace still need separate checks when their calling paths change.
+**All 469 in-scope workbench methods have handlers and recorded calls.** The [coverage report](host/protocol/coverage.md#main-thread) describes the pinned protocol. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) retains the four excluded methods. The protocol test fails if a workbench method loses coverage.
 
 ### Behavior still to verify
 
@@ -147,7 +153,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, full remote browser sessions, remote hosts and live Kerberos proxy interoperability. The current proxy broker is limited to macOS and a subset of HTTPS requests.
 - [ ] **Third-party providers** — Check enterprise sign-in with real providers and device session renewal beyond one inspection.
-- [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Exercise cancellation, disposal and user-visible effects across provider combinations and on both desktop platforms.
+- [ ] **Behavior checks** — Exercise cancellation, disposal and user-visible effects across provider combinations and on both desktop platforms. Direct service tests are separate from the recorded RPC calls.
 
 ## Native workbench checklist
 

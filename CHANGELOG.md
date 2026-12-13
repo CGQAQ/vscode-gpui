@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.322.0
+
+Trace the remaining workbench methods through the bundled RPC transport and verify results. Report normal integration coverage separately from additional protocol client coverage.
+
 ## 0.321.0
 
 Stage a portable Windows folder for x64 or ARM64 with the pinned host and Node runtime. Share the host file list with macOS, check runtime and inventory before replacing generated output, and preserve changed files.

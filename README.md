@@ -2,7 +2,7 @@
 
 A native editor for exploring VS Code compatibility on macOS and Windows. Rust and GPUI own the workbench, buffers, keyboard handling and terminal. Node.js runs the Code - OSS 1.150.0 extension host on demand. Extension panels, sidebar views and custom editors use WKWebView on macOS and Microsoft Edge WebView2 on Windows.
 
-**Status** This is a working prototype with partial API coverage. See the [roadmap](ROADMAP.md) for shipped features, current gaps and planned work. Check the [extension compatibility matrix](host/README.md#compatibility) for individual APIs.
+**Status** This is a working prototype. The [roadmap](ROADMAP.md) tracks workbench methods exercised by integration tests and a direct RPC client. [Desktop workflows](ROADMAP.md#native-workbench-checklist) and [individual extension APIs](host/README.md#compatibility) still have gaps.
 
 ![GPUI workbench showing a Rust file in the native editor](docs/editor.png)
 

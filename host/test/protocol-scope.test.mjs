@@ -4,7 +4,7 @@ import { baseline, excluded, traceSummary } from '../protocol/scope.mjs';
 
 function row(actor, method, registered = false, reached = false) {
   return {
-    actor, method, registered, reached, excluded: excluded(actor, method),
+    actor, method, registered, reached, integration: reached, excluded: excluded(actor, method),
     side: actor.startsWith('MainThread') ? 'MainContext' : 'ExtHostContext',
   };
 }
@@ -43,4 +43,15 @@ test('model, provider, proxy, MCP and remote transport gaps remain measurable', 
   assert.match(trace, /1\.2\.3.*1\/6 workbench methods.*1\/2 extension-host methods/);
   assert.match(trace, /4 missing handlers and 1 registered workbench method without/);
   assert.match(traceSummary(entries.slice(0, 1), '1.2.3'), /1 missing handler and 0 registered workbench methods without/);
+});
+
+test('RPC contract and integration calls form a union with no double counting', () => {
+  const common = row('MainThreadCommands', '$registerCommand', true, true);
+  const direct = row('MainThreadPower', '$isPowerSaveBlockerStarted', true, true);
+  const hidden = row('MainThreadSearch', '$handleTelemetry', true, true);
+  common.contract = direct.contract = true;
+  direct.integration = false;
+  const trace = traceSummary([common, direct, hidden], '1.2.3');
+  assert.ok(trace.includes('| Workbench | 1 | 1 | 2/2 (100.0%) |'));
+  assert.match(trace, /0 missing handlers and 0 registered workbench methods without/);
 });

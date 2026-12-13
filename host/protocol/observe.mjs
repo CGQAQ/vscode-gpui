@@ -7,6 +7,9 @@ import { join } from 'node:path';
 
 const bundle = new URL('../dist/host.mjs', import.meta.url);
 const trace = process.env.CODE_GPUI_PROTOCOL_TRACE;
+// Mark the entire dedicated client process, including startup, to avoid
+// attributing any of its calls to the ordinary integration suite.
+const prefix = process.env.CODE_GPUI_CONTRACT_TEST === '1' ? 'contract-' : '';
 const inventory = process.env.CODE_GPUI_PROTOCOL_INVENTORY;
 const calls = new Set();
 const registered = new Map();
@@ -42,7 +45,7 @@ globalThis.observeProtocol = (prototype, contexts) => {
       if (typeof this._locals[id]?.[method] === 'function') calls.add(names.get(id) + '.' + method);
       return _doInvokeHandler.call(this, id, method, args);
     };
-    process.once('exit', () => writeFileSync(join(trace, process.pid + '.json'), JSON.stringify([...calls])));
+    process.once('exit', () => writeFileSync(join(trace, prefix + process.pid + '.json'), JSON.stringify([...calls])));
   }
 };
 
