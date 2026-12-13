@@ -40,9 +40,11 @@ impl Workbench {
                 && self
                     .tabs
                     .iter()
-                    .filter(|tab| tab.path() == Some(p))
-                    .all(|tab| {
-                        matches!(tab, Tab::Doc(_) | Tab::Linked(_))
+                    .enumerate()
+                    .filter(|(_, tab)| tab.path() == Some(p))
+                    .all(|(ix, tab)| {
+                        !self.detached_unsynced(ix, cx)
+                            && matches!(tab, Tab::Doc(_) | Tab::Linked(_))
                             && !tab.dirty()
                             && tab.editor().is_some_and(|e| {
                                 let editor = e.read(cx);
@@ -77,7 +79,14 @@ impl Workbench {
                     })
         };
         let inputs = match review {
-            Review::Git(_) => true,
+            Review::Git(git) => git.rename.as_ref().is_none_or(|group| {
+                self.notebook_index(&group.source).is_none()
+                    && self.search_file_index(&group.source).is_none()
+                    && self
+                        .tabs
+                        .iter()
+                        .all(|t| t.path() != Some(group.source.as_path()))
+            }),
             Review::Local(local) => local.inputs().into_iter().all(clean),
         };
         if !allowed
@@ -202,6 +211,9 @@ impl Workbench {
         };
         let path = review.path().to_owned();
         let mut detail = format!("{}\n{body}", path.to_string_lossy().escape_debug());
+        if !abort && let Some(rename) = review.git().and_then(|git| git.rename.as_ref()) {
+            detail.push_str(&format!("\nRename/delete conflict\n{}", rename.detail()));
+        }
         if !abort && let Some(Resolution::Keep { executable }) = resolution {
             detail.push_str(if executable {
                 "\nGit mode 100755 (executable)."

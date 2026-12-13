@@ -109,7 +109,18 @@ impl Workbench {
         }
         // Both sections share a single virtualized scroll surface.
         let staged = self.git.changes.partition_point(|c| c.staged);
-        let working = self.git.changes.len() - staged;
+        let grouped = self.git.grouped_changes().then(|| {
+            self.git
+                .changes
+                .iter()
+                .enumerate()
+                .skip(staged)
+                .filter_map(|(i, c)| self.git.visible_change(c).then_some(i))
+                .collect::<Vec<_>>()
+        });
+        let working = grouped
+            .as_ref()
+            .map_or(self.git.changes.len() - staged, Vec::len);
         let first = usize::from(staged > 0) + if self.git_collapsed[0] { 0 } else { staged };
         let second = usize::from(working > 0) + if self.git_collapsed[1] { 0 } else { working };
         empty.child(
@@ -151,7 +162,9 @@ impl Workbench {
                             let index = if section == 0 {
                                 row_ix - 1
                             } else {
-                                staged + row_ix - 1
+                                grouped
+                                    .as_ref()
+                                    .map_or(staged + row_ix - 1, |indices| indices[row_ix - 1])
                             };
                             app.change_row(ix, &app.git.changes[index], cx)
                         })
@@ -226,7 +239,10 @@ impl Workbench {
         let dir = relative
             .parent()
             .map_or_else(String::new, |p| p.to_string_lossy().into_owned());
-        let action = if change.staged {
+        let group = self.git.rename_for(change);
+        let action = if group.is_some_and(|r| r.both()) {
+            "Resolve Rename Conflict"
+        } else if change.staged {
             "Unstage Changes"
         } else if change.conflict {
             "Open Merge Editor"
@@ -250,7 +266,12 @@ impl Workbench {
         let diff = change.clone();
         let open = change.clone();
         let stage = change.clone();
-        let tip = relative.to_string_lossy().into_owned();
+        let tip = group.map_or_else(|| relative.to_string_lossy().into_owned(), |g| g.detail());
+        let title = group.map_or_else(|| name(path), |g| g.label(self.git_root()));
+        let status = group.map_or_else(
+            || change.status.clone(),
+            |g| if g.both() { "RR".into() } else { "RD".into() },
+        );
         list_row(ix, current, colors)
             .group("change")
             .pl(px(21.))
@@ -263,7 +284,7 @@ impl Workbench {
                     .overflow_hidden()
                     .id(("git-path", ix))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .child(div().min_w_0().truncate().child(name(path)))
+                    .child(div().min_w_0().truncate().child(title))
                     .child(
                         div()
                             .flex_1()
@@ -271,7 +292,7 @@ impl Workbench {
                             .truncate()
                             .text_size(px(11.))
                             .text_color(rgb(colors.dim))
-                            .child(dir),
+                            .child(if group.is_none() { dir } else { String::new() }),
                     ),
             )
             .when(change.status != "D" || change.staged, |s| {
@@ -305,9 +326,9 @@ impl Workbench {
                     })),
             )
             .child(
-                label(change.status.clone())
+                label(status)
                     .flex_shrink_0()
-                    .w(px(15.))
+                    .w(px(if group.is_some() { 20. } else { 15. }))
                     .text_color(rgb(status_color)),
             )
             .on_click(cx.listener(move |app, _, w, cx| app.compare_change(diff.clone(), w, cx)))

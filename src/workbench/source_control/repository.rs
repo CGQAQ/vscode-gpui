@@ -4,6 +4,7 @@ mod blame;
 mod branches;
 mod commit;
 pub(super) mod partial;
+pub(super) mod renames;
 mod timeline;
 use crate::document::{self, Encoding, TextEncoding};
 use anyhow::{Context, Result, bail, ensure};
@@ -28,6 +29,7 @@ pub struct Repository {
     head: String,
     detached: bool,
     pub changes: Vec<Change>,
+    renames: std::collections::BTreeMap<PathBuf, Arc<renames::Rename>>,
     pub error: Option<String>,
 }
 
@@ -296,10 +298,12 @@ impl Repository {
     }
 
     fn index_entry(repo: &Path, relative: &Path) -> Result<Option<Blob>> {
+        Self::read_index_entry(&mut git(repo), relative)
+    }
+
+    fn read_index_entry(cmd: &mut Command, relative: &Path) -> Result<Option<Blob>> {
         let raw = output(
-            git(repo)
-                .args(["ls-files", "--stage", "-z", "--"])
-                .arg(relative),
+            cmd.args(["ls-files", "--stage", "-z", "--"]).arg(relative),
             65536,
         )?;
         if raw.is_empty() {
@@ -330,7 +334,17 @@ impl Repository {
         } else {
             relative
         };
-        Self::status(repo, scope)
+        let mut status = Self::status(repo, scope)?;
+        if repo == root
+            && status
+                .changes
+                .iter()
+                .any(|c| c.conflict && matches!(c.status.as_str(), "DD" | "UD" | "DU"))
+        {
+            // History may be incomplete. Never hide a conflict when attribution fails.
+            status.renames = renames::detect(repo, &status).unwrap_or_default();
+        }
+        Ok(status)
     }
 
     fn status(repo: &Path, scope: &Path) -> Result<Self> {

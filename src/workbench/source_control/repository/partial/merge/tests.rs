@@ -383,3 +383,168 @@ fn changed_prepared_result_or_rollback_never_overwrites_the_original() -> Result
     }
     Ok(())
 }
+
+mod renames {
+    use super::super::rename::{Keep, Pair};
+    use super::*;
+
+    fn sample() -> (tempfile::TempDir, PathBuf, Repository) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::workspace::canonicalize(dir.path()).unwrap();
+        fixture::seed_renames(&root);
+        let repo = Repository::load(&root);
+        (dir, root, repo)
+    }
+
+    fn at(repo: &Repository, file: &str) -> Change {
+        repo.changes
+            .iter()
+            .find(|c| c.conflict && c.path.ends_with(file))
+            .unwrap()
+            .clone()
+    }
+
+    fn review(root: &Path, repo: &Repository) -> Result<Pair> {
+        Pair::open(
+            root,
+            repo.rename_for(&at(repo, "notes.txt"))
+                .context("Missing rename group")?
+                .clone(),
+        )
+    }
+
+    #[test]
+    fn joins_only_proven_paths_and_preserves_ambiguous_conflicts() -> Result<()> {
+        let (_dir, root, repo) = sample();
+        let group = review(&root, &repo)?.group;
+        assert!(group.both());
+        assert_eq!(group.source, root.join("original [A].txt"));
+        for path in ["notes.txt", "incoming copy.txt", "original [A].txt"] {
+            let c = at(&repo, path);
+            assert_eq!(repo.visible_change(&c), path == "notes.txt");
+            assert_eq!(repo.rename_for(&c), Some(&group));
+        }
+        for path in ["one", "two", "other-one", "main-two"] {
+            let c = at(&repo, path);
+            assert!(repo.visible_change(&c) && repo.rename_for(&c).is_none());
+        }
+        let pair = review(&root, &repo)?;
+        let update = pair.prepare(Keep::Current)?;
+        let head = fs::read_to_string(root.join(".git/MERGE_HEAD"))?;
+        fs::write(root.join(".git/MERGE_HEAD"), head.repeat(2))?;
+        assert!(!Repository::load(&root).grouped_changes());
+        assert!(group.validate(&root).is_err());
+        assert!(pair.publish(update).is_err());
+        assert!(root.join("incoming copy.txt").exists());
+        unchanged(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_each_destination_choice_in_one_index_update() -> Result<()> {
+        for keep in [Keep::Both, Keep::Incoming, Keep::Current] {
+            let (_dir, root, repo) = sample();
+            let pair = review(&root, &repo)?;
+            let unrelated = run(
+                &root,
+                &["ls-files", "-u", "--", "one", "main-left", "other-right"],
+            );
+            pair.publish(pair.prepare(keep)?)?;
+            assert_eq!(
+                run(
+                    &root,
+                    &["ls-files", "-u", "--", "one", "main-left", "other-right"]
+                ),
+                unrelated
+            );
+            for (path, kept) in [
+                ("original [A].txt", false),
+                ("notes.txt", keep != Keep::Incoming),
+                ("incoming copy.txt", keep != Keep::Current),
+            ] {
+                let tracked = Repository::index_entry(&root, Path::new(path))?;
+                assert_eq!(tracked.is_some(), kept);
+                assert_eq!(root.join(path).exists(), kept);
+                if kept {
+                    assert_eq!(fs::read_to_string(root.join(path))?, "shared content\n");
+                    assert_eq!(run(&root, &["show", &format!(":{path}")]), "shared content");
+                }
+            }
+            unchanged(&root);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rename_delete_both_directions_show_the_source_and_resolve_only_the_destination() -> Result<()>
+    {
+        let (_dir, root, repo) = sample();
+        for (old, path, deleted, choice) in [
+            ("left", "main-left", Side::Incoming, Side::Current),
+            ("right", "other-right", Side::Current, Side::Current),
+        ] {
+            let c = at(&repo, path);
+            let group = repo.rename_for(&c).unwrap().clone();
+            assert_eq!(group.source, root.join(old));
+            assert!(!group.both());
+            let review = MergeReview::open_file(&c, &root, Some(group))?;
+            assert_eq!(review.deleted(), Some(deleted));
+            review
+                .prepare_choice(review.original(), Some(choice))?
+                .publish()?;
+            assert_eq!(root.join(path).exists(), choice != deleted);
+            assert!(!root.join(old).exists());
+            unchanged(&root);
+        }
+        assert!(Repository::load(&root).grouped_changes());
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_replaced_sources_destinations_and_index_while_under_review() -> Result<()> {
+        let (_dir, root, repo) = sample();
+        let pair = review(&root, &repo)?;
+        let old = run(&root, &["ls-files", "-u"]);
+        fs::write(&pair.group.source, "created independently")?;
+        assert!(pair.prepare(Keep::Both).is_err());
+        fs::remove_file(&pair.group.source)?;
+        let update = pair.prepare(Keep::Current)?;
+        fs::write(root.join("notes.txt"), "external edit")?;
+        assert!(pair.publish(update).is_err());
+        assert!(review(&root, &repo).is_err());
+        assert_eq!(
+            fs::read_to_string(root.join("incoming copy.txt"))?,
+            "shared content\n"
+        );
+        assert_eq!(run(&root, &["ls-files", "-u"]), old);
+        unchanged(&root);
+        fs::write(root.join("notes.txt"), "shared content\n")?;
+        let pair = review(&root, &repo)?;
+        fs::write(root.join("another"), "someone staged me")?;
+        run(&root, &["add", "another"]);
+        assert!(pair.prepare(Keep::Incoming).is_err());
+        assert_eq!(run(&root, &["show", ":another"]), "someone staged me");
+        unchanged(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn rolls_back_the_discarded_copy_if_publishing_fails() -> Result<()> {
+        let (_dir, root, repo) = sample();
+        let pair = review(&root, &repo)?;
+        let old = run(&root, &["ls-files", "-u"]);
+        let update = pair.prepare(Keep::Incoming)?;
+        assert!(
+            update
+                .publish_with(|_, _| bail!("test publication failure"))
+                .is_err()
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("notes.txt"))?,
+            "shared content\n"
+        );
+        assert_eq!(run(&root, &["ls-files", "-u"]), old);
+        unchanged(&root);
+        Ok(())
+    }
+}

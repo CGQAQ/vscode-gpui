@@ -2,7 +2,9 @@ use super::*;
 use source_control::{git_fixture::run, merge, merge_fixture};
 
 pub(super) fn launch(root: &Path, file: &Path) -> Launch {
-    if std::env::var_os("CODE_GPUI_GIT_MERGE_DELETE_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_GIT_RENAME_PROBE").is_some() {
+        merge_fixture::seed_renames(root);
+    } else if std::env::var_os("CODE_GPUI_GIT_MERGE_DELETE_PROBE").is_some() {
         merge_fixture::seed_file_choices(root, file);
     } else {
         merge_fixture::seed(root, file, "diff3");
@@ -196,5 +198,91 @@ pub(super) async fn file_choices(
     assert!(root.join(".git/MERGE_HEAD").exists());
     println!(
         "Verified explicit delete approval, keeping the surviving file, independent mode and text choices and unrelated changes."
+    );
+}
+
+pub(super) async fn renames(
+    view: &Entity<Workbench>,
+    root: &Path,
+    file: &Path,
+    cx: &mut gpui::AsyncApp,
+    key: impl Fn(&mut gpui::AsyncApp, &'static str),
+) {
+    cx.update(modal::install);
+    view.update(cx, |app, cx| app.refresh_git(cx));
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .git
+        .grouped_changes());
+    let before = run(root, &["ls-files", "-u"]);
+    let command = |cx: &mut gpui::AsyncApp, id: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.show_commands_filtered(id, w, cx);
+                assert_eq!(COMMANDS[app.choices[app.selected].index].0, id);
+            })
+            .unwrap();
+        key(cx, "enter");
+    };
+    view.read_with(cx, |app, _| {
+        let visible = app
+            .git
+            .changes
+            .iter()
+            .filter(|c| app.git.visible_change(c) && app.git.rename_for(c).is_some())
+            .count();
+        assert_eq!(visible, 3);
+        assert_eq!(app.active_path(), Some(file));
+    });
+    key(cx, "x");
+    view.read_with(cx, |app, _| assert!(app.tabs[app.active].dirty()));
+    command(cx, merge::OPEN);
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .git_update
+        .is_none());
+    view.read_with(cx, |_, cx| assert_eq!(modal::prompt_count(cx), 0));
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |app: &Workbench, _: &App| !app.tabs[app.active]
+        .dirty());
+    for count in [1, 3] {
+        command(cx, merge::OPEN);
+        wait_until!(view, cx, |app: &Workbench, cx: &App| modal::prompt_count(
+            cx
+        ) == count
+            && app.git_update.is_none());
+        assert_eq!(run(root, &["ls-files", "-u"]), before);
+        assert!(root.join("incoming copy.txt").exists());
+    }
+    command(cx, "git.open");
+    wait_until!(view, cx, |app: &Workbench, cx: &App| modal::prompt_count(
+        cx
+    ) == 5
+        && app.git_update.is_none()
+        && !app.git.changes.iter().any(|c| c.path == file && c.conflict));
+    assert!(!root.join("incoming copy.txt").exists());
+    assert_eq!(run(root, &["show", ":notes.txt"]), "shared content");
+    let renamed = root.join("main-left");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(app.open_file(&renamed, None, w, cx));
+        })
+        .unwrap();
+    command(cx, merge::OPEN);
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .active_merge()
+        .is_some());
+    command(cx, merge::KEEP);
+    command(cx, merge::ACCEPT);
+    wait_until!(view, cx, |app: &Workbench, cx: &App| modal::prompt_count(
+        cx
+    ) == 6
+        && app.git_update.is_none()
+        && app.active_merge().is_none());
+    assert_eq!(run(root, &["show", ":main-left"]), "left");
+    assert_eq!(run(root, &["show", ":keep"]), "staged");
+    assert_eq!(fs::read_to_string(root.join("keep")).unwrap(), "unstaged\n");
+    assert!(!run(root, &["ls-files", "-u", "--", "one", "other-right"]).is_empty());
+    assert!(root.join(".git/MERGE_HEAD").exists());
+    println!(
+        "Verified rename groups, dirty editor guards, both cancellation paths, confirmed resolution and preservation of unrelated work."
     );
 }

@@ -87,6 +87,44 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                 assert_eq!(buttons[1], PromptButton::new(action));
                 usize::from(n > 0)
             }
+            (None, n) if std::env::var_os("CODE_GPUI_GIT_RENAME_PROBE").is_some() => {
+                let detail = detail.unwrap();
+                assert!(buttons[0].is_cancel());
+                if n < 5 {
+                    assert!(
+                        detail.contains("original [A].txt")
+                            && detail.contains("notes.txt")
+                            && detail.contains("incoming copy.txt")
+                    );
+                }
+                match n {
+                    0 | 1 | 3 => {
+                        assert_eq!(text, "Resolve both renames?");
+                        assert_eq!(buttons[1], PromptButton::new("Keep Both"));
+                        assert_eq!(buttons[2], PromptButton::new("Keep Current Only…"));
+                        if n == 0 { 0 } else { 2 }
+                    }
+                    2 | 4 => {
+                        assert_eq!(text, "Delete the other destination?");
+                        assert!(
+                            detail.contains("Permanently remove")
+                                && detail.contains("incoming copy.txt from the working tree")
+                        );
+                        assert_eq!(buttons[1], PromptButton::new("Delete and Stage"));
+                        usize::from(n == 4)
+                    }
+                    5 => {
+                        assert_eq!(text, "Complete this file's merge?");
+                        assert!(
+                            detail.contains("Rename/delete conflict")
+                                && detail.contains("main-left")
+                                && detail.contains("Incoming    Deleted")
+                        );
+                        1
+                    }
+                    _ => panic!("Unexpected rename prompt"),
+                }
+            }
             (None, n) if std::env::var_os("CODE_GPUI_GIT_MERGE_DELETE_PROBE").is_some() => {
                 let detail = detail.unwrap();
                 let path = detail.lines().next().unwrap();
@@ -472,6 +510,10 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
         cx.defer(move |cx| view.update(cx, |_, cx| cx.emit(PromptResponse(answer))));
         prompt
     });
+}
+
+pub(super) fn prompt_count(cx: &App) -> usize {
+    cx.global::<MessageProbe>().0.len()
 }
 
 pub(super) fn compared(cx: &App) -> bool {

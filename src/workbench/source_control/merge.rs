@@ -3,6 +3,7 @@
 //! no effects on the conflicted file until completion is confirmed.
 mod complete;
 mod local;
+mod rename;
 mod view;
 use super::*;
 use repository::partial::merge::{MergeReview, Resolution, Side, markers};
@@ -194,6 +195,10 @@ impl Workbench {
         {
             return;
         }
+        let rename = self.git.rename_for(&change).cloned();
+        if let Some(group) = rename.as_ref().filter(|g| g.both()) {
+            return self.review_rename(group.clone(), w, cx);
+        }
         if let Some(ix) = self.tabs.iter().position(|t| {
             t.doc()
                 .and_then(|d| self.merge_for(d))
@@ -204,7 +209,7 @@ impl Workbench {
         }
         let root = self.git_root().to_owned();
         let load = cx.background_spawn(async move {
-            let review = MergeReview::open(&change, &root)?;
+            let review = MergeReview::open_file(&change, &root, rename)?;
             let [base, current, incoming] = review.inputs()?;
             let label = |side| match (side, review.side(side)) {
                 (Side::Current, Resolution::Delete) => "Current · Deleted",
@@ -342,7 +347,7 @@ impl Workbench {
             if self.active_merge().is_some_and(MergeEditor::is_local) {
                 return;
             }
-            let mut conflicts = self.git.changes.iter().filter(|c| c.conflict);
+            let conflicts = self.git.changes.iter().filter(|c| c.conflict);
             let active = self
                 .active_path()
                 .or_else(|| self.active_merge().map(|m| m.review.path()));
@@ -350,8 +355,9 @@ impl Workbench {
                 .clone()
                 .find(|c| Some(c.path.as_path()) == active)
                 .or_else(|| {
-                    let first = conflicts.next()?;
-                    conflicts.next().is_none().then_some(first)
+                    let mut groups = conflicts.filter(|c| self.git.visible_change(c));
+                    let first = groups.next()?;
+                    groups.next().is_none().then_some(first)
                 });
             if let Some(change) = selected.cloned() {
                 self.open_merge(change, w, cx);

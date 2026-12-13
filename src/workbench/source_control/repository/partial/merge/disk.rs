@@ -75,6 +75,7 @@ pub(in super::super) struct DiskPlan {
     original: Original,
     pub(in super::super) delete: bool,
     target: Option<Permissions>,
+    rename: Option<Arc<Rename>>,
 }
 
 fn check_temp(temp: &NamedTempFile, text: &str, permissions: &Permissions) -> Result<()> {
@@ -89,6 +90,15 @@ fn check_temp(temp: &NamedTempFile, text: &str, permissions: &Permissions) -> Re
 }
 
 impl DiskPlan {
+    pub(super) fn deletion(original: Original) -> Self {
+        Self {
+            original,
+            delete: true,
+            target: None,
+            rename: None,
+        }
+    }
+
     pub(in super::super) fn validate(&self, update: &Update) -> Result<()> {
         let review = &update.review;
         ensure!(
@@ -97,6 +107,9 @@ impl DiskPlan {
                 && crate::installed::for_workspace(&review.git_dir)? == review.identities[1],
             STALE
         );
+        if let Some(rename) = &self.rename {
+            rename.check_disk(&review.root, &review.git_dir)?;
+        }
         if let Some((temp, text)) = &update.replacement {
             check_temp(temp, text, self.target.as_ref().context(STALE)?)?;
         }
@@ -122,6 +135,7 @@ impl MergeReview {
             original: self.original.clone(),
             delete: choice == Resolution::Delete,
             target: None,
+            rename: self.rename.clone(),
         };
         if self.snapshot.disk.is_some() {
             update.disk_before = Some(self.disk.clone());

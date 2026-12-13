@@ -184,6 +184,18 @@ impl MergeEditor {
             .flex_1()
             .min_h_0()
             .overflow_hidden()
+            .when_some(
+                self.review
+                    .git()
+                    .and_then(|git| git.rename.as_ref().map(|r| r.label(git.root()))),
+                |s, paths| {
+                    s.child(
+                        bar()
+                            .child("Rename / Delete")
+                            .child(div().min_w_0().truncate().child(paths)),
+                    )
+                },
+            )
             .child(controls)
             .child(self.panes[self.pane].render(hide_numbers, cx))
             .children(options)

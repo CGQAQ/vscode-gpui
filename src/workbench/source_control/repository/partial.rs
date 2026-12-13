@@ -307,6 +307,18 @@ impl Update {
     }
 
     fn edit_index(&mut self, entry: Option<OsString>) -> Result<()> {
+        let mut cmd = local_git(&self.review.change.repo)?;
+        cmd.arg("update-index");
+        if let Some(entry) = entry {
+            cmd.arg("--cacheinfo").arg(entry);
+        } else {
+            cmd.args(["--force-remove", "--"])
+                .arg(self.review.change.relative()?);
+        }
+        self.edit_index_copy(cmd)
+    }
+
+    fn edit_index_copy(&mut self, mut cmd: Command) -> Result<()> {
         let index = &self.index;
         let lock = &self.lock;
         ensure!(
@@ -314,15 +326,7 @@ impl Update {
             "Git index too large for partial staging."
         );
         fs::copy(index, lock)?;
-        let mut cmd = local_git(&self.review.change.repo)?;
-        cmd.env("GIT_INDEX_FILE", lock.as_os_str())
-            .arg("update-index");
-        if let Some(entry) = entry {
-            cmd.arg("--cacheinfo").arg(entry);
-        } else {
-            cmd.args(["--force-remove", "--"])
-                .arg(self.review.change.relative()?);
-        }
+        cmd.env("GIT_INDEX_FILE", lock.as_os_str());
         output(&mut cmd, 4096).context("Unable to prepare the new Git index")?;
         fs::set_permissions(lock, fs::metadata(index)?.permissions())?;
         self.locked = stamp(lock)?;

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.326.0
+
+Group related rename conflicts using Git’s merge base and index. Confirm removal of a destination separately and stop if either file or the merge changes.
+
 ## 0.325.0
 
 Load targeted TextMate injections using grammar data from the pinned Code OSS archive. Keep native highlighting outside the injected spans, preserve semantic token priority and ship the grammar notices with both app layouts.

@@ -2,6 +2,8 @@
 //! three object ids, the branch, worktree, file and original working bytes.
 use super::*;
 mod disk;
+pub(in crate::workbench) mod rename;
+use super::super::renames::Rename;
 pub(super) use disk::{DiskPlan, publish_creation, publish_delete};
 #[cfg(any(test, feature = "smoke"))]
 pub(in crate::workbench) mod fixture;
@@ -27,9 +29,10 @@ pub(in crate::workbench) struct MergeReview {
     disk: String,
     original: disk::Original,
     pub marker_size: usize,
+    pub rename: Option<Arc<Rename>>,
 }
 
-fn unmerged(change: &Change) -> Result<([Option<Blob>; 3], usize)> {
+fn stages_for(change: &Change) -> Result<[Option<Blob>; 3]> {
     let path = change.relative()?;
     let repo = &change.repo;
     let raw = output(
@@ -53,6 +56,13 @@ fn unmerged(change: &Change) -> Result<([Option<Blob>; 3], usize)> {
         ensure!(stages[stage].is_none(), STALE);
         stages[stage] = blob(fields[0], fields[1])?;
     }
+    Ok(stages)
+}
+
+fn unmerged(change: &Change) -> Result<([Option<Blob>; 3], usize)> {
+    let stages = stages_for(change)?;
+    let path = change.relative()?;
+    let repo = &change.repo;
     let shape = stages.each_ref().map(Option::is_some);
     ensure!(
         matches!(
@@ -96,7 +106,20 @@ fn check_text(text: &str) -> Result<()> {
 }
 
 impl MergeReview {
+    #[cfg(test)]
     pub(in crate::workbench) fn open(change: &Change, root: &Path) -> Result<Self> {
+        Self::open_file(change, root, None)
+    }
+
+    pub(in crate::workbench) fn open_file(
+        change: &Change,
+        root: &Path,
+        rename: Option<Arc<Rename>>,
+    ) -> Result<Self> {
+        if let Some(group) = &rename {
+            ensure!(!group.both() && group.primary() == change.path, STALE);
+            group.validate(root)?;
+        }
         ensure!(change.conflict, "Open a conflicted file first.");
         ensure!(
             change.path.to_str().is_some(),
@@ -104,6 +127,13 @@ impl MergeReview {
         );
         let snapshot = change.checked_review(root)?;
         let (stages, marker_size) = unmerged(change)?;
+        if let Some(group) = &rename {
+            let [current, incoming] = group.sides.each_ref().map(|d| d.as_ref().map(|d| &d.blob));
+            ensure!(
+                stages.each_ref().map(Option::as_ref) == [Some(&group.base), current, incoming],
+                STALE
+            );
+        }
         let original = disk::Original::read(&snapshot)?;
         let disk = if snapshot.disk.is_some() {
             snapshot.read_disk()?
@@ -127,6 +157,7 @@ impl MergeReview {
             disk,
             original,
             marker_size,
+            rename,
         })
     }
 
@@ -192,6 +223,9 @@ impl MergeReview {
 
     fn validate(&self) -> Result<()> {
         let snap = &self.snapshot;
+        if let Some(group) = &self.rename {
+            group.validate(self.root())?;
+        }
         let (live, size) = unmerged(&snap.change)?;
         ensure!(
             self.stages == live

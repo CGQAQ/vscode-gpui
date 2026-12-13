@@ -839,7 +839,15 @@ Open a conflicted text file in Source Control or run **Git: Open Merge Editor**.
 
 **Complete Merge** or **⌘S** on macOS and **Ctrl+S** on Windows opens a confirmation to save and stage this file. Resolve any remaining markers first. **Abort** discards this file’s draft after confirmation. It leaves the repository merge in progress and preserves unrelated staged and unstaged changes.
 
-The editor handles regular UTF-8 text with consistent line endings. Each side can contain up to 4 MiB and 100,000 lines. Use Git directly for binary files, custom filters, symlinks, grouped rename conflicts or to abort the entire repository merge.
+The editor handles regular UTF-8 text with consistent line endings. Each side can contain up to 4 MiB and 100,000 lines. Use Git directly for binary files, custom filters, symlinks, ambiguous rename conflicts or to abort the entire repository merge.
+
+### Resolve a rename conflict
+
+If two branches renamed the same file, open the grouped entry in Source Control. Review the original and both destinations. **Keep Both** stages both files unchanged. **Keep Current Only…** and **Keep Incoming Only…** ask again before deleting the other destination. Cancel either prompt to keep the conflict. This stages the resolution without committing.
+
+Return detached editors first and save or close affected files. Resolving both renames requires two unmodified regular text files matching their branch versions. If one branch deleted the file instead, open the editable merge review to see its original path and decide whether to keep the renamed file.
+
+Grouping requires a trusted repository, one merge head, one merge base and unambiguous rename evidence from Git. Ambiguous cases stay separate. For edited destinations or complex history, resolve the paths manually.
 
 ### Resolve a deletion or file mode change
 

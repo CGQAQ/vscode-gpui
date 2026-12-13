@@ -103,3 +103,78 @@ pub(in crate::workbench) fn seed_file_choices(root: &Path, current_deleted: &Pat
     run(root, &["add", "keep"]);
     fs::write(root.join("keep"), "unstaged\n").unwrap();
 }
+
+// Three independent Git-attributed moves plus two duplicate sources where
+// path pairing would be ambiguous. No fetch or external repository.
+pub(in crate::workbench) fn seed_renames(root: &Path) {
+    run(root, &["init", "--template=", "-b", "main"]);
+    run(root, &["config", "core.autocrlf", "false"]);
+    for (file, content) in [
+        ("original [A].txt", "shared content\n"),
+        ("left", "left\n"),
+        ("right", "right\n"),
+        ("one", "duplicate\n"),
+        ("two", "duplicate\n"),
+        ("keep", "base\n"),
+    ] {
+        fs::write(root.join(file), content).unwrap();
+    }
+    run(
+        root,
+        &[
+            "add",
+            "--",
+            "original [A].txt",
+            "left",
+            "right",
+            "one",
+            "two",
+            "keep",
+        ],
+    );
+    run(root, &["commit", "-m", "base"]);
+    for (branch, name, keep, drop) in [
+        ("other", "incoming copy.txt", "right", "left"),
+        ("main", "notes.txt", "left", "right"),
+    ] {
+        if branch == "other" {
+            run(root, &["checkout", "-b", "other"]);
+        } else {
+            run(root, &["checkout", "main"]);
+        }
+        fs::rename(root.join("original [A].txt"), root.join(name)).unwrap();
+        for old in [keep, "one", "two"] {
+            fs::rename(root.join(old), root.join(format!("{branch}-{old}"))).unwrap();
+        }
+        fs::remove_file(root.join(drop)).unwrap();
+        run(root, &["add", "-u"]);
+        run(
+            root,
+            &[
+                "add",
+                "--",
+                name,
+                &format!("{branch}-{keep}"),
+                &format!("{branch}-one"),
+                &format!("{branch}-two"),
+            ],
+        );
+        run(root, &["commit", "-m", branch]);
+    }
+    let result = git(root)
+        .args([
+            "-c",
+            "user.name=Synthetic",
+            "-c",
+            "user.email=test@example.invalid",
+            "merge",
+            "--no-edit",
+            "other",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    fs::write(root.join("keep"), "staged\n").unwrap();
+    run(root, &["add", "keep"]);
+    fs::write(root.join("keep"), "unstaged\n").unwrap();
+}
