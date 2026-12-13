@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.261.0
+
+Request canonical URIs for trusted workspace resources and compare edit session identities through extension providers. Review clipboard writes, wait for identity participants and discard stale or cancelled requests.
+
 ## 0.260.0
 
 Resolve extension HTTP and WebSocket proxies from user settings or the environment. Respect bypass rules, load system certificate authorities and convert wildcard listener URLs to loopback addresses without launching a browser.

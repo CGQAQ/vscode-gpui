@@ -677,7 +677,8 @@ pub(crate) fn run(cx: &mut App) {
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-fixture"));
     }
-    if std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {
+    let identity_probe = std::env::var_os("CODE_GPUI_IDENTITY_PROBE").is_some();
+    if identity_probe || std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {
         let second = root.with_file_name("second");
         fs::create_dir(&second).unwrap();
         fs::create_dir(second.join(".vscode")).unwrap();
@@ -696,6 +697,11 @@ pub(crate) fn run(cx: &mut App) {
         launch
             .extensions
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/quick-input-fixture"));
+        if identity_probe {
+            launch.extensions =
+                vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/identity-fixture")];
+            modal::install(cx);
+        }
     }
     if std::env::var_os("CODE_GPUI_LIVE_ROOTS_PROBE").is_some() {
         let extra = root.join("extra");
@@ -7143,6 +7149,36 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| app.trees[0].0.rows[0].label == "Opened once");
         println!(
             "Verified tree row and root drops for provider items and OS files, plus click commands."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_IDENTITY_PROBE").is_some() {
+        const COMPARE: &str = "workbench.action.compareEditSessionIdentities";
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_entries(cx)
+            .any(|(cmd, _)| cmd.id == COMPARE));
+        view.read_with(cx, |app, _| app.execute(COMPARE));
+        let folders = |app: &Workbench| {
+            matches!(app.picker, Some(Picker::Extension { .. }))
+                && app.choices.len() == 2
+                && app.choices[0].title == "API"
+                && app.choices[1].title == "Web"
+        };
+        wait_for!(|app: &Workbench, _: &App| folders(app));
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, cx: &App| modal::compared(cx) && folders(app));
+        key(cx, "down");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("The edit session identities partially match.")));
+        view.read_with(cx, |app, _| {
+            assert!(app.picker.is_none());
+            assert!(!app.output.iter().any(|line| line.contains("private-id-")));
+        });
+        println!(
+            "Verified approved two-folder edit session comparison without exposing private identities."
         );
         return;
     }

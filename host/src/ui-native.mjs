@@ -98,12 +98,16 @@ export function createNativeUI({ ext, request, send }) {
     return value.map(path => URI.file(path));
   }
 
+  function writeClipboard(text, token) {
+    return prompt({ type: 'clipboard', operation: 'write', text }, token);
+  }
+
   const active = new Map();
   const publish = state => send({ type: 'progress', ...state });
   return {
-    modalMessage,
+    modalMessage, writeClipboard,
     async copyShare(text, link, token) {
-      const { ok } = await prompt({ type: 'clipboard', operation: 'write', text }, token);
+      const { ok } = await writeClipboard(text, token);
       if (!ok || token.isCancellationRequested) return false;
       const buttons = link ? [{ handle: 0, title: 'Open Link' }] : [];
       return await modalMessage('info', link ? 'Copied link to clipboard!' : 'Copied text to clipboard!',
@@ -127,7 +131,7 @@ export function createNativeUI({ ext, request, send }) {
         },
         async $writeText(text) {
           if (typeof text !== 'string') throw new Error('Clipboard text must be a string');
-          const { ok } = await prompt({ type: 'clipboard', operation: 'write', text });
+          const { ok } = await writeClipboard(text);
           if (!ok) throw new Error('Clipboard write was not approved');
         },
       },

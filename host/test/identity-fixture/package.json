@@ -1,0 +1,9 @@
+{
+  "publisher": "test",
+  "name": "identity",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "enabledApiProposals": ["canonicalUriProvider", "editSessionIdentityProvider"],
+  "activationEvents": ["onEditSession:file", "onCommand:workbench.action.copyCanonicalUri", "onCommand:test.identity"]
+}

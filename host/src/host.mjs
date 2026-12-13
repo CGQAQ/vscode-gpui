@@ -36,6 +36,7 @@ import { setup } from './extensions.mjs';
 import { createExtensionRuntime } from './extension-runtime.mjs';
 import { createLocalization } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
+import { createWorkspaceIdentity } from './workspace-identity.mjs';
 import { workspaceTrust } from './workspace-trust.mjs';
 import { workspaceNetwork } from './network.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
@@ -146,6 +147,11 @@ builtinCommands.push(...profiles.contributions);
 if (init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('shareProvider'))) {
   builtinCommands.push({ id: shareCommand, title: 'Share...' });
 }
+const identity = createWorkspaceIdentity({
+  ext, extensions: init.extensions.allExtensions, workspace: init.workspace, activeFile: docs.activeFile,
+  activate, trusted: uri => trust.service.$isResourceTrusted(uri), request, send, ui,
+});
+builtinCommands.push(...identity.commands);
 const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
 const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel: ui.panels.activeEditor,
@@ -334,6 +340,7 @@ async function execute(id, args = [], current) {
   if (testing.commands.has(id)) return testing.action({ op: testing.commands.get(id), args });
   if (acceptSuggestion.has(id)) return send({ type: 'acceptSuggestion', alternative: acceptSuggestion.get(id) });
   if (inlineActions.has(id)) return send({ type: 'inlineAction', action: inlineActions.get(id) });
+  if (identity.commands.some(command => command.id === id)) return identity.run(id);
   if (id === shareCommand) return share.share(false);
   if (id === 'editor.action.insertSnippet') return docs.insertSnippet(args[0]);
   if (id === 'editor.action.pasteAs' || id === 'editor.action.pasteAsText') {
@@ -469,6 +476,7 @@ const watchers = createWatchers({ folders: init.workspace.folders, ext, log });
 const folderChanges = createWorkspaceFolders({
   workspace: init.workspace, ready: workspaceReady.promise, request, ext, trust,
   refresh() {
+    identity.cancel();
     search.cancelLocal();
     debug.cancelReviews();
     tasks.workspaceChanged();
@@ -524,6 +532,7 @@ const services = {
     ...workspaceEncodings({ init, docs, configuration }),
     ...workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report }),
     ...trust.service,
+    ...identity.service,
     ...workspaceNetwork(configuration),
   },
   MainThreadExtensionService: runtime.service,
@@ -733,6 +742,7 @@ disconnected = true;
 watchers.shutdown();
 settings.stop();
 custom.shutdown();
+identity.cancel();
 share.shutdown();
 openers.shutdown();
 reviews.shutdown();

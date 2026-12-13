@@ -126,6 +126,12 @@ Extension input boxes can select part of an initial value and validate edits as 
 
 When an extension opens a multi-select Quick Pick, click a row or use **Space** to toggle the highlighted item. Type to filter the list. Checked items stay selected while hidden. **Enter** or **OK** submits the checked items, including an empty list. **Escape** cancels.
 
+## Workspace identity
+
+With a matching extension installed, use **Workspace: Copy Canonical URI...** to choose the active file or a workspace folder and enter a target scheme. Review the result before approving clipboard access. The workbench leaves the link closed.
+
+Use **Workspace: Compare Edit Session Identities...** to compare two folders or select the same folder again after changing branches. The provider reports a complete, partial, absent or unknown match. The workbench keeps the IDs in memory only for that comparison.
+
 ## Extension networking
 
 Use **Preferences: Open User Settings (JSON)** to set `http.proxy` or an `http.noProxy` list for Node extensions. By default the host checks proxy environment variables and uses system certificates. Folder and workspace proxy settings cannot redirect this traffic. Local extension web links using `0.0.0.0` or `[::]` resolve to loopback. Resolving a link leaves it closed. Opening an external site still requires approval.

@@ -56,6 +56,12 @@ pub(super) fn install(cx: &mut App) {
     });
 }
 
+pub(super) fn compared(cx: &App) -> bool {
+    let prompts = &cx.global::<MessageProbe>().0;
+    matches!(prompts.as_slice(), [prompt] if prompt.text == "Compare edit session identities?"
+        && prompt.buttons[0] == PromptButton::new("Compare"))
+}
+
 pub(super) fn verify_profile(cx: &App) {
     let prompts = &cx.global::<MessageProbe>().0;
     assert_eq!(prompts.len(), 1);

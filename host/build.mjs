@@ -115,7 +115,22 @@ await build({
         if (![clone, accept, find].every(text => source.split(text).length === 2) || body.split(reject).length !== 2) {
           throw new Error('Review Code - OSS workspace folder edit acknowledgement');
         }
+        // The pinned match handler drops None (0), and logs opaque values.
+        // Preserve that enum member and keep edit session IDs out of logs.
+        const identity = "this._logService.info('Provider returned edit session identifier: ', result);";
+        const match = "this._logService.info('Provider returned edit session identifier match result: ', result);";
+        const empty = 'if (!result) {';
+        const will = '$onWillCreateEditSessionIdentity(workspaceFolder: UriComponents, token: CancellationToken, timeout: number): Promise<void> {';
+        if (![identity, match, will].every(text => source.split(text).length === 2) ||
+            !source.slice(source.indexOf(match) + match.length).trimStart().startsWith(empty)) {
+          throw new Error('Review Code - OSS edit session identity callbacks');
+        }
+        const check = source.slice(source.indexOf(match), source.indexOf(empty, source.indexOf(match)) + empty.length);
         return { loader: 'ts', contents: source
+          .replace(identity, '').replace(check, 'if (result == null) {')
+          // The RPC transport only recognizes a trailing cancellation token.
+          .replace(will, will.replace('timeout: number)', 'timeout: number, remoteToken?: CancellationToken)') +
+            '\n token = remoteToken ?? token;')
           .replace(find, find + ' ?? ExtHostWorkspaceImpl.findFolder(previousConfirmedWorkspace, folderUri, extHostFileSystemInfo)')
           .replace(body, body
             .replace(clone, 'const original = currentWorkspaceFolders.map(folder => ({ folder, name: folder.name, index: folder.index }));\n' + clone)
