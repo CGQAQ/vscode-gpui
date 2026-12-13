@@ -115,14 +115,20 @@ function markdown(entries) {
     const check = side === 'MainContext' ? scoped.filter(e => e.review).length : 'Upstream';
     lines.push('| ' + side + ' | ' + summary(all) + ' | ' + summary(scoped) + ' | ' + check + ' |');
   }
-  lines.push('', '## Main thread', '',
-    'The following table lists gaps in project scope. Interfaces without dollar-prefixed RPC methods do not affect totals.', '',
-    '| Actor | Registered | Missing | Review |', '| --- | ---: | --- | --- |');
-  for (const actor of Object.keys(actors).sort()) {
-    const rows = entries.filter(e => e.actor === actor && !e.excluded);
+  lines.push('', '## Main thread', '');
+  const main = entries.filter(e => e.side === 'MainContext' && !e.excluded);
+  const gaps = main.filter(e => !e.registered || e.review);
+  if (gaps.length) {
+    lines.push('The following table lists gaps in project scope. Interfaces without dollar-prefixed RPC methods do not affect totals.', '',
+      '| Actor | Registered | Missing | Review |', '| --- | ---: | --- | --- |');
+  } else {
+    lines.push('All ' + main.length + ' in-scope workbench methods have handlers. There are no review flags. ' +
+      'See the [roadmap](../../ROADMAP.md#where-we-stand) for test calls and remaining workflow checks.');
+  }
+  for (const actor of [...new Set(gaps.map(e => e.actor))].sort()) {
+    const rows = main.filter(e => e.actor === actor);
     const missing = rows.filter(e => !e.registered).map(e => e.method);
     const pending = rows.filter(e => e.review).map(e => e.method + ' (' + e.review + ')');
-    if (!missing.length && !pending.length) continue;
     lines.push('| ' + [actor, summary(rows), missing.join(', '), pending.join(', ')].join(' | ') + ' |');
   }
   lines.push('', '## Original workbench baseline', '',

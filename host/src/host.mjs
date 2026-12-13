@@ -96,6 +96,9 @@ process.on('unhandledRejection', error => log(error?.stack || error));
 let sequence = 0;
 let disconnected = false;
 const requests = new Map();
+function cancelProxy(requestId) {
+  if (!disconnected) send({ type: 'cancelProxyNegotiate', requestId });
+}
 function request(message, token) {
   if (disconnected || token?.isCancellationRequested) return Promise.resolve({ ok: false });
   const requestId = ++sequence;
@@ -106,11 +109,12 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['saveAsRequest', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders'];
+    const interactive = ['saveAsRequest', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'openExternal', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate'];
     const browserPrompt = message.type === 'browserTab' && ['open', 'attach'].includes(message.op);
     const timer = interactive.includes(message.type) || browserPrompt ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });
+      if (message.type === 'proxyNegotiate') cancelProxy(requestId);
       if (message.type === 'taskConfirm') send({ type: 'task', event: { op: 'dismissReview', id: requestId } });
       finish();
     });
@@ -532,7 +536,7 @@ const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage });
 const network = workspaceNetwork(configuration);
 const proxyAuth = createProxyAuth({
-  configuration, network, ui, request, trusted: () => trust.service.$requestWorkspaceTrust(),
+  configuration, network, ui, request, cancelProxy, trusted: () => trust.service.$requestWorkspaceTrust(),
 });
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
 const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual });

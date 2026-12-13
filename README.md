@@ -243,6 +243,21 @@ When a Node extension connects through a configured proxy that requests Basic au
 
 This works for supported HTTPS requests and fetch through an HTTPS proxy or a numeric loopback HTTP proxy. Loopback HTTP sends the credentials unencrypted to the local proxy. Credentials pass through the shared extension host and are not saved by the prompt. A new connection can ask again. MCP inspections do not open proxy credential prompts.
 
+## Use a Kerberos proxy on macOS
+
+In a regular macOS build, you can opt in to a single Kerberos connection through a trusted HTTPS proxy. Edit **User Settings (JSON)** directly. Set `http.proxy` and add the identical proxy URL to `http.proxyKerberosAllowedProxies`. Use a lowercase fully qualified DNS name with an explicit port and no trailing slash or credentials. Replace the example with your administrator’s proxy.
+
+```json
+{
+  "http.proxy": "https://proxy.example.org:8443",
+  "http.proxyKerberosAllowedProxies": ["https://proxy.example.org:8443"]
+}
+```
+
+Review the proxy, service and destination in the macOS prompt. **Use Once** identifies you to the proxy with your current system identity for this connection. Cancel to decline. Removing the proxy from the list revokes active access. Only use this in a trusted workspace with trusted extensions.
+
+This supports anonymous HTTPS GET and HEAD requests through Node’s global fetch. The proxy must use a publicly trusted certificate and support a single Kerberos exchange. Custom request options, redirects, private certificate authorities, multi-round negotiation and NTLM are unsupported. A listed proxy cannot fall back to the Basic prompt. Verification used synthetic responses without a live Kerberos account.
+
 ## Transfer profile preferences
 
 In a trusted window, run **Profiles: Export Profile...** or **Profiles: Import Profile...**. Choose **Local File** for a `.code-profile` file, or choose an installed profile provider. For a provider import, enter the provider’s ID for the profile or a URI without credentials, query or fragment. Review which extension will receive the reference before approving the read.

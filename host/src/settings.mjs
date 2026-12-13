@@ -156,6 +156,11 @@ export function createSettings(workspace, dataDir, defaults, resourceKeys, repor
       target = ConfigurationTarget.WORKSPACE_FOLDER;
     }
     let scope = 'workspace';
+    // This allowlist is a separate user opt-in. A provider must not be
+    // able to enroll itself via workspace.getConfiguration().update().
+    if (target === ConfigurationTarget.USER && key === 'http.proxyKerberosAllowedProxies' && value !== undefined) {
+      throw new Error('Set allowed Kerberos proxies directly in user settings.');
+    }
     if (target === ConfigurationTarget.USER) scope = 'userLocal';
     else if (target === ConfigurationTarget.WORKSPACE_FOLDER && folders.length) {
       if (!folder) throw new Error('Folder settings require a resource in the workspace');

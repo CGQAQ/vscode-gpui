@@ -2,6 +2,7 @@
 // again on 407, sharing a state object only for the lifetime of that CONNECT.
 // A cached lookup can send Basic credentials without a new challenge. Keep
 // the pinned parser/encoder, but create it for one challenged retry only.
+import { retryRequest, retryThroughTunnel } from './proxy-tunnel.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
@@ -17,7 +18,7 @@ export function withoutProxyAuthorization(operation) {
 }
 const cancel = { handle: 0, title: 'Cancel', isCloseAffordance: true };
 const validText = (s, max) => typeof s === 'string' && s.length > 0 && s.length <= max && s.isWellFormed() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(s);
-let revision = 0, challenge;
+let revision = 0, challenge, selectedProxy = () => undefined;
 
 function endpoint(raw) {
   if (!validText(raw, 384) || /[\\@\s?#]/.test(raw)) return;
@@ -45,12 +46,27 @@ function scope(signal, url) {
 
 // Ignore custom dispatchers/agents and requests with custom TLS options.
 // We cannot attest the proxy endpoint or lifetime of those connections.
-export async function scopedFetch(fetch, url, input, init, signal) {
+export async function scopedFetch(fetch, url, input, init, signal, originalFetch) {
   if (disabled.getStore() || init?.dispatcher) return withoutProxyAuthorization(() => fetch(input, init));
   const context = scope(signal, url);
-  if (context) context.fetch = true;
-  try { return await requests.run(context, () => fetch(input, init)); }
-  finally { context?.finish?.(); }
+  if (context) {
+    context.fetch = true;
+    if (selectedProxy()) context.retry = retryRequest(input, init, context.origin);
+  }
+  try {
+    let result;
+    try { result = await requests.run(context, () => fetch(input, init)); }
+    catch (error) { if (!context?.tunnel) throw error; }
+    if (!context?.tunnel) return result;
+    result?.body?.cancel().catch(() => {});
+    if (!live(context) || context.retry.signal.aborted) throw new Error('Proxy approval expired.');
+    const lease = context.tunnel;
+    context.tunnel = undefined;
+    return await withoutProxyAuthorization(() => retryThroughTunnel(originalFetch, context.retry, lease));
+  } finally {
+    context?.tunnel?.abort();
+    context?.finish?.();
+  }
 }
 
 // The pinned resolver chooses its cached agent once, but native fetch can
@@ -101,7 +117,7 @@ function live(flow) {
   return !!flow && flow.revision === revision && !flow.signal.aborted && !flow.request?.destroyed;
 }
 
-export function oneShotBasic(createLookup, workspace, log) {
+export function oneShotProxy(createLookup, workspace, log) {
   const states = new WeakMap();
   return async (proxy, header, state) => {
     const flow = requests.getStore();
@@ -114,6 +130,34 @@ export function oneShotBasic(createLookup, workspace, log) {
     const ticket = states.get(state);
     states.delete(state);
     if (ticket?.flow !== flow || ticket.origin !== origin || challenge || flow.used) return;
+    const configured = selectedProxy();
+    if (configured && endpoint(configured) === origin) {
+      // A configured Negotiate proxy never silently falls back to Basic or
+      // NTLM, even if the server also advertises those schemes.
+      const headers = Array.isArray(header) ? header : [header];
+      if (!flow.retry || !headers.some(value => typeof value === 'string' && /^Negotiate$/i.test(value))) return;
+      flow.used = true;
+      const current = challenge = { flow, origin, configured, nonce: randomUUID() };
+      try {
+        const lookup = createLookup({ log, lookupKerberosAuthorization: proxyURL => {
+          if (challenge !== current || !live(flow) || endpoint(proxyURL) !== origin) return;
+          // The pinned URL-only RPC needs proof of this exact request. This
+          // private fragment never reaches a fetch or the native proxy.
+          return workspace.lookupKerberosAuthorization(origin + '/#' + current.nonce);
+        } });
+        const handle = await lookup(proxy, header, state);
+        if (challenge === current && live(flow) && handle && handle === current.handle) {
+          flow.tunnel = current.tunnel;
+          current.tunnel = undefined;
+        }
+      } finally {
+        current.tunnel?.abort();
+        if (challenge === current) challenge = undefined;
+      }
+      // Never put the opaque local handle in Proxy-Authorization. Let the
+      // challenged dispatcher stop, then retry through the approved tunnel.
+      return;
+    }
     const lookup = createLookup({
       log,
       async lookupAuthorization(info) {
@@ -133,24 +177,58 @@ export function oneShotBasic(createLookup, workspace, log) {
   };
 }
 
-export function createProxyAuth({ configuration, network, ui, request, trusted }) {
+export function createProxyAuth({ configuration, network, ui, request, cancelProxy, trusted }) {
   const progress = ui.services.MainThreadProgress;
   const env = process.env;
   const environmentProxy = env.https_proxy || env.HTTPS_PROXY || env.http_proxy || env.HTTP_PROXY;
   const setting = key => configuration.policy.getValue(key) ?? configuration.userLocal.getValue(key);
+  // A separate, exact user setting is required even if PAC, workspace
+  // settings, or the environment point to a working enterprise proxy.
+  selectedProxy = () => {
+    const user = key => configuration.userLocal.getValue(key);
+    const proxy = user('http.proxy');
+    const approved = user('http.proxyKerberosAllowedProxies');
+    if (typeof proxy === 'string' && /^https:\/\/[a-z0-9.-]+:[1-9][0-9]{0,4}$/.test(proxy) &&
+        endpoint(proxy) && Array.isArray(approved) && approved.includes(proxy) && setting('http.proxy') === proxy) return proxy;
+  };
   let pending;
+  // A successful native reply transfers cancellation from request() to a
+  // separate lease. It outlives the prompt, the 407 callback and the arrival
+  // of fetch headers. Undici drains or aborts the body before releasing it.
+  const leases = new Set();
+  function beginLease(requestId, signal) {
+    const controller = new AbortController();
+    function finish() {
+      if (!leases.delete(abort)) return false;
+      signal.removeEventListener('abort', abort);
+      clearTimeout(timer);
+      return true;
+    }
+    function abort() {
+      if (!finish()) return;
+      controller.abort();
+      cancelProxy(requestId);
+    }
+    const timer = setTimeout(abort, 75000).unref();
+    leases.add(abort);
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    return { abort, finish, signal: controller.signal };
+  }
   function revoke() {
     revision++;
     pending?.source.cancel();
+    for (const abort of leases) abort();
   }
-  async function lookup(info) {
+  async function lookup(info, kerberos = false) {
     const current = challenge;
-    if (!current || pending || current.claimed || info?.nonce !== current.nonce) return;
+    if (!current || pending || current.claimed || !!current.configured !== kerberos) return;
+    if (kerberos ? info !== current.origin + '/#' + current.nonce : info?.nonce !== current.nonce) return;
     current.claimed = true;
     const { origin, flow } = current;
     const url = new URL(origin);
-    if (info.scheme !== 'basic' || info.isProxy !== true || info.host !== url.hostname ||
-        info.port !== Number(url.port) || info.attempt !== 1 || !live(flow)) return;
+    if (!live(flow) || (!kerberos && (info.scheme !== 'basic' || info.isProxy !== true || info.host !== url.hostname ||
+        info.port !== Number(url.port) || info.attempt !== 1))) return;
     const port = url.port || (url.protocol === 'https:' ? '443' : '80');
     const expected = (url.protocol === 'https:' ? 'HTTPS ' : 'PROXY ') + url.hostname + ':' + port;
     const source = new CancellationTokenSource();
@@ -159,6 +237,8 @@ export function createProxyAuth({ configuration, network, ui, request, trusted }
     pending = { source };
     const alive = () => current === challenge && live(flow) && !token.isCancellationRequested;
     async function allowed() {
+      if (kerberos && (current.configured !== selectedProxy() || !flow.retry || flow.retry.signal.aborted ||
+          setting('http.proxyKerberosServicePrincipal'))) return false;
       if (!alive() || endpoint(setting('http.proxy') || environmentProxy) !== origin ||
           !['on', 'override', 'fallback'].includes(setting('http.proxySupport') ?? 'override') ||
           setting('http.proxyAuthorization') || setting('http.proxyStrictSSL') === false ||
@@ -178,6 +258,20 @@ export function createProxyAuth({ configuration, network, ui, request, trusted }
     flow.signal.addEventListener('abort', abort, { once: true });
     try {
       if (!await allowed()) return;
+      if (kerberos) {
+        pending.progress = localProgressId();
+        progress.$startProgress(pending.progress, { title: 'Reviewing Kerberos proxy', cancellable: true });
+        const result = await request({ type: 'proxyNegotiate', proxy: current.configured, target: flow.origin }, token);
+        if (!result.ok) return;
+        const lease = beginLease(result.requestId, flow.retry.signal);
+        current.tunnel = lease;
+        const { path, nonce } = result.value ?? {};
+        if (typeof path !== 'string' || !/^\/tmp\/code-gpui-[a-zA-Z0-9]{24}\/tunnel$/.test(path) ||
+            typeof nonce !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(nonce) || !await allowed()) return;
+        current.tunnel = { ...lease, path, nonce };
+        current.handle = randomUUID();
+        return current.handle;
+      }
       const detail = ['Proxy ' + origin, 'Connection to ' + flow.origin,
         'Basic authentication sends your username and password to this proxy.',
         url.protocol === 'https:' ? 'The proxy connection uses TLS.' : 'Local loopback HTTP is not encrypted.',
@@ -201,7 +295,10 @@ export function createProxyAuth({ configuration, network, ui, request, trusted }
     }
   }
   return {
-    service: { $lookupAuthorization: lookup },
+    service: {
+      $lookupAuthorization: info => lookup(info),
+      $lookupKerberosAuthorization: url => lookup(url, true),
+    },
     revoke,
     cancelProgress(id) {
       if (!Number.isSafeInteger(id) || pending?.progress !== id) return false;

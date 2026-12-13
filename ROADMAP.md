@@ -1,25 +1,25 @@
 # Code GPUI roadmap
 
-**Current release** [0.286.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.287.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Verify one-use Kerberos proxy authentication, including cancellation during a response and changes to the trusted proxy list.
+**Next up** · Compare and restore local versions of saved text files, including an untracked file deleted through Explorer.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 468/469 (99.8%) | 1 | 0 |
-| Workbench (original baseline) | 468/473 (98.9%) | 5 | 0 |
+| Workbench | 469/469 (100.0%) | 0 | 0 |
+| Workbench (original baseline) | 469/473 (99.2%) | 4 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.286.0**, integration tests called **457/469 workbench methods** and 360/428 extension-host methods. That leaves 1 missing handler and 11 registered workbench methods without a recorded test call.
+At **0.287.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Kerberos proxy authentication** — Verify the TLS proxy challenge independently and close the one-use tunnel on cancellation.
-2. **Local file history** — Compare a saved version with the current file and recover an untracked file after deletion.
-3. **Desktop verification** — Rerun workbench, extension, launch and packaged runtime checks and record any outstanding platform gaps.
+1. **Local file history** — Compare a saved version with the current file and recover an untracked file after deletion.
+2. **Desktop verification** — Rerun workbench, extension, launch and packaged runtime checks and record any outstanding platform gaps.
+3. **Problems groups** — Collapse diagnostics by file, keep keyboard focus through filtering, and apply a fix to the selected diagnostic only.
 
 ## Recent milestones
 
+- [x] **0.287** · [Approve Kerberos proxy access](README.md#use-a-kerberos-proxy-on-macos) for one eligible macOS request. All 469 in-scope workbench methods now have handlers. Native and cross-platform verification continues.
 - [x] **0.286** · [Review enterprise MCP access](README.md#use-enterprise-device-sign-in) with separate identity and resource clients, explicit scopes and one-time consent.
 - [x] **0.285** · [Verify a browser connection](README.md#verify-a-browser-connection) through a live local HTTP forward. Review the port, check the status code and release the temporary proxy.
 - [x] **0.284** · [Save and reopen Search Editors](README.md#open-a-search-editor) with context lines, match options and a snapshot of the results. Rerun to navigate live matches.
@@ -104,17 +105,13 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Remaining protocol work
 
-The [method list](host/protocol/coverage.md#main-thread) shows **1 open handler**. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) includes four additional methods outside project scope.
-
-| Remaining area | Methods | How to verify |
-| --- | ---: | --- |
-| Network authentication | 1 | Check one-use Kerberos authentication against the approved proxy, including cancellation and refusal of fallback. |
+**No missing handlers in project scope.** The [method list](host/protocol/coverage.md#main-thread) covers all 469 workbench methods. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) retains the four excluded methods. The 11 methods without a trace still need separate checks when their calling paths change.
 
 ### Behavior still to verify
 
 - [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Support insets in comparison editors.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
-- [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, full remote browser sessions, remote hosts and Kerberos proxy authentication.
+- [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, full remote browser sessions, remote hosts and live Kerberos proxy interoperability. The current proxy broker is limited to macOS and a subset of HTTPS requests.
 - [ ] **Third-party providers** — Check enterprise sign-in with real providers and device session renewal beyond one inspection.
 - [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Verify cancellation, disposal and user-visible effects as remaining methods land.
 

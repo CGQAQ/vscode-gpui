@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "code-gpui"
-version = "0.286.0"
+version = "0.287.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1127,6 +1127,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-apple",
  "html5ever 0.27.0",
+ "httparse",
  "ignore",
  "image",
  "jiff 0.2.46",
@@ -1142,6 +1143,7 @@ dependencies = [
  "regex",
  "resvg",
  "ring",
+ "rustls",
  "rustls-pki-types",
  "semver",
  "serde",
@@ -1155,10 +1157,12 @@ dependencies = [
  "ureq",
  "url",
  "vt100",
+ "webpki-roots",
  "webview2-com",
  "winapi-util",
  "windows 0.61.3",
  "wry",
+ "zeroize",
  "zip",
 ]
 

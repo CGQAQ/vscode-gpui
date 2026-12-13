@@ -272,6 +272,8 @@ impl Workbench {
         self.disconnect_saves(cx);
         self.explorer.cancel_pending();
         self.timeline = timeline::Timeline::new(cx);
+        #[cfg(target_os = "macos")]
+        self.proxy_tunnel.take();
         self.host = None;
         self.extension_paste = Default::default();
         self.testing = Default::default();
@@ -467,6 +469,23 @@ impl Workbench {
             } => self.clipboard_request(request_id, &operation, text, window, cx),
             Event::FileDialog(dialog) => self.file_dialog(dialog, window, cx),
             Event::ModalMessage(message) => self.modal_message(message, window, cx),
+            Event::ProxyNegotiate { request_id, proxy, target } => {
+                #[cfg(target_os = "macos")]
+                self.negotiate_proxy(request_id, proxy, target, window, cx);
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let _ = (proxy, target);
+                    self.reply(request_id, false, Value::Null);
+                }
+            }
+            Event::CancelProxyNegotiate { request_id } => {
+                #[cfg(target_os = "macos")]
+                if self.proxy_tunnel.as_ref().is_some_and(|p| p.id == request_id) {
+                    self.proxy_tunnel.take();
+                }
+                #[cfg(not(target_os = "macos"))]
+                let _ = request_id;
+            }
             Event::WorkspaceFolders(edit) => self.edit_folders(edit, window, cx),
             Event::Power(request) => {
                 if let Some(host) = self.host.as_mut() {

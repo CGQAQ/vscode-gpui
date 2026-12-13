@@ -134,6 +134,8 @@ impl Workbench {
     }
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        self.recheck_proxy_authorization();
         self.refresh_zen(cx);
         self.groups.set_focus_recent(
             self.settings

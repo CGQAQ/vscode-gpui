@@ -1116,6 +1116,14 @@ pub enum Event {
     },
     FileDialog(FileDialog),
     ModalMessage(ModalMessage),
+    ProxyNegotiate {
+        request_id: u64,
+        proxy: String,
+        target: String,
+    },
+    CancelProxyNegotiate {
+        request_id: u64,
+    },
     Progress(Progress),
     Pick {
         request_id: u64,
@@ -1494,6 +1502,11 @@ pub struct Host {
 }
 
 impl Host {
+    #[cfg(target_os = "macos")]
+    pub fn process_id(&self) -> Option<u32> {
+        self.child.lock().ok().map(|child| child.id())
+    }
+
     pub fn start(
         workspace: &crate::workspace::Workspace,
         extensions: &[PathBuf],

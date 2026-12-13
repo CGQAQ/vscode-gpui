@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.286.0"
+version = "0.287.0"
 edition = "2024"
 publish = false
 
@@ -40,6 +40,10 @@ rustls-pki-types = "1"
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+httparse = "1"
+rustls = { version = "0.23", default-features = false, features = ["std", "aws-lc-rs", "tls12"] }
+webpki-roots = "1"
+zeroize = "1"
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSString", "NSError", "NSNotification", "NSProcessInfo"] }
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }

@@ -47,6 +47,8 @@ pub(crate) mod line_commands;
 mod linked;
 mod menus;
 mod multi_cursor;
+#[cfg(target_os = "macos")]
+mod negotiate;
 mod notebook;
 mod output;
 mod paste;
@@ -1545,6 +1547,8 @@ pub struct Workbench {
     language: language::Language,
     extension_paste: paste::ExtensionPaste,
     host: Option<Host>,
+    #[cfg(target_os = "macos")]
+    proxy_tunnel: Option<negotiate::Pending>,
     host_task: Option<Task<()>>,
     extension_paths: Vec<PathBuf>,
     installed: Vec<PathBuf>,
@@ -1691,6 +1695,8 @@ impl Workbench {
             language: Default::default(),
             extension_paste: Default::default(),
             host: None,
+            #[cfg(target_os = "macos")]
+            proxy_tunnel: None,
             host_task: None,
             extension_paths: launch.extensions,
             installed: vec![],

@@ -212,3 +212,106 @@ test('withoutProxyAuthorization also suppresses nested calls, then releases the 
   assert.deepEqual(await h.message(), [first, second]);
   await stop();
 });
+
+const negotiate = { 'http.proxyKerberosAllowedProxies': [proxy] };
+const fakeTunnel = { path: '/tmp/code-gpui-abcdefghijklmnopqrstuvwx/tunnel', nonce: 'a'.repeat(43) };
+const through = { tunnel: 'https://service.invalid', redirect: 'error', method: 'GET', proxyHeader: false };
+test('a 407 Negotiate challenge uses one private CONNECT handle without exposing an authorization header', async t => {
+  const { h, run, stop } = await fixture(t, negotiate);
+  run('forge');
+  assert.equal(await h.message(), true);
+  for (const mode of ['kerberos', 'basic']) {
+    run('fetch', mode);
+    const request = await h.next('proxyNegotiate');
+    assert.deepEqual({ ...request, requestId: 0 }, { type: 'proxyNegotiate', proxy, target: through.tunnel, requestId: 0 });
+    h.result(request, fakeTunnel);
+    assert.deepEqual(await h.message(), [first, through]);
+  }
+  run('iterable', 'iterable');
+  assert.deepEqual(await h.message(), { calls: [first], kept: true });
+  run('fetch', 'bad-destination');
+  h.result(await h.next('proxyNegotiate'), fakeTunnel);
+  assert.deepEqual(await h.message(), [first]);
+  for (const [op, mode] of [['fetch', 'ok'], ['https', 'kerberos'], ['post', 'kerberos'], ['authenticated', 'kerberos'], ['fetch', 'ntlm']]) {
+    run(op, mode);
+    assert.deepEqual(await h.message(), [first]);
+  }
+  await stop();
+});
+
+test('Negotiate denial, invalid leases and cancellation do not retry or downgrade', async t => {
+  const { h, run, stop } = await fixture(t, negotiate);
+  for (const value of [undefined, 'Negotiate sample', { ...fakeTunnel, path: '/tmp/another' }, { path: fakeTunnel.path }]) {
+    run('fetch');
+    const request = await h.next('proxyNegotiate');
+    h.result(request, value, !!value);
+    if (value) assert.equal((await h.next('cancelProxyNegotiate')).requestId, request.requestId);
+    assert.deepEqual(await h.message(), [first]);
+  }
+  run('fetch');
+  const pending = await h.next('proxyNegotiate');
+  run('forge');
+  assert.equal(await h.message(), true);
+  run('cancel');
+  assert.equal((await h.next('cancelProxyNegotiate')).requestId, pending.requestId);
+  h.result(pending, fakeTunnel);
+  assert.deepEqual(await h.message(), [first]);
+  await stop();
+});
+
+test('Negotiate revocation closes native leases and aborts streaming responses after fetch returns', async t => {
+  const { h, run, stop } = await fixture(t, negotiate);
+  // A finished lease must not be canceled when the next stream is revoked.
+  run('fetch', 'kerberos');
+  h.result(await h.next('proxyNegotiate'), fakeTunnel);
+  assert.deepEqual(await h.message(), [first, through]);
+  for (const op of ['cancel', 'settings']) {
+    run('stream', 'stream');
+    const request = await h.next('proxyNegotiate');
+    h.result(request, fakeTunnel);
+    assert.equal(await h.message(), 'headers');
+    run(op, 'https://other.invalid:8443');
+    assert.equal((await h.next('cancelProxyNegotiate')).requestId, request.requestId);
+    const reports = [await h.message()];
+    if (op === 'settings') reports.push(await h.message());
+    assert.ok(reports.includes('aborted and destroyed'));
+  }
+  await stop();
+});
+
+test('the allowlist is user-only and a changed proxy cancels pending Negotiate approval', async t => {
+  const canonical = 'https://relay.invalid';
+  const configured = canonical + ':443';
+  const { h, run, stop } = await fixture(t, {
+    'http.proxy': configured, 'http.proxyKerberosAllowedProxies': [configured],
+  });
+  run('allow', 'https://other.invalid:8443');
+  assert.equal(await h.message(), true);
+  run('fetch', 'kerberos');
+  const request = await h.next('proxyNegotiate');
+  assert.equal(request.proxy, configured);
+  run('settings', proxy);
+  assert.equal((await h.next('cancelProxyNegotiate')).requestId, request.requestId);
+  h.result(request, fakeTunnel);
+  const reported = [await h.message(), await h.message()];
+  assert.ok(reported.includes('changed'));
+  assert.deepEqual(reported.find(Array.isArray), [{ proxy: canonical, approved: null }]);
+  await stop();
+});
+
+test('Kerberos needs an explicitly configured exact TLS proxy including the port', async t => {
+  for (const options of [
+    { 'http.proxyKerberosAllowedProxies': ['https://relay.invalid:8444'] },
+    { 'http.proxyKerberosAllowedProxies': ['https://relay.invalid'], 'http.proxy': 'https://relay.invalid' },
+    { ...negotiate, 'http.proxy': '' },
+    { ...negotiate, 'http.proxyStrictSSL': false },
+    { ...negotiate, 'http.proxyKerberosServicePrincipal': 'HTTP/other.invalid' },
+  ]) {
+    const { h, run, stop } = await fixture(t, options, { HTTPS_PROXY: proxy });
+    run('fetch', 'kerberos');
+    const calls = await h.message();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].approved, null);
+    await stop();
+  }
+});

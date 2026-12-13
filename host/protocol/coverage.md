@@ -9,20 +9,16 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 470/564 | 468/469 | 0 |
+| MainContext | 471/564 | 469/469 | 0 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
 
-The following table lists gaps in project scope. Interfaces without dollar-prefixed RPC methods do not affect totals.
-
-| Actor | Registered | Missing | Review |
-| --- | ---: | --- | --- |
-| MainThreadWorkspace | 20/21 | $lookupKerberosAuthorization |  |
+All 469 in-scope workbench methods have handlers. There are no review flags. See the [roadmap](../../ROADMAP.md#where-we-stand) for test calls and remaining workflow checks.
 
 ## Original workbench baseline
 
-The original baseline has **468/473** registered methods. The following methods remain in that comparison and the raw totals. They are excluded from the project target.
+The original baseline has **469/473** registered methods. The following methods remain in that comparison and the raw totals. They are excluded from the project target.
 
 | Method | Reason |
 | --- | --- |

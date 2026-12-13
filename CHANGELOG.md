@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.287.0
+
+Add one-use Kerberos approval for supported macOS extension fetch requests through a configured HTTPS proxy. Verify the challenge in the native workbench and revoke active connections on cancellation or settings changes. Reach 469 of 469 registered workbench handlers. Keep behavioral, platform and native workflow checks separate.
+
 ## 0.286.0
 
 Review enterprise device sign-in for an MCP resource with explicit scopes. Verify the signed identity and assertion, confirm the resource client separately and avoid retaining credentials after the inspection. Add an offline desktop probe and rejection tests.

@@ -187,16 +187,16 @@ await build({
             source.indexOf(auth) >= source.indexOf(next) || source.split(electronFetch).length !== 3) {
           throw new Error('Review Code - OSS network adapter');
         }
-        // Never enter the system Kerberos path or reuse the agent's global
+        // Never enter the Node Kerberos path or reuse the agent's global
         // Basic credential cache. Require a live request and one real 407.
         const adapter = JSON.stringify(resolve('src/proxy-auth.mjs'));
         // A synced setting cannot enable Electron's transport in Node.
         return { loader: 'ts', contents: "import { NullLogService } from 'vs/platform/log/common/log.js';\n" +
-          'import { oneShotBasic, scopedFetch, scopedHttps, bindProxyDispatch } from ' + adapter + ';\n' +
+          'import { oneShotProxy, scopedFetch, scopedHttps, bindProxyDispatch } from ' + adapter + ';\n' +
           source.replace(source.slice(source.indexOf(auth), source.indexOf(next)),
-            'lookupProxyAuthorization: oneShotBasic(createProxyAuthorizationLookup, extHostWorkspace, extHostLogService),\n')
+            'lookupProxyAuthorization: oneShotProxy(createProxyAuthorizationLookup, extHostWorkspace, extHostLogService),\n')
             .replace(patch, 'const patchedFetch = createPatchedFetch({ interceptors: [bindProxyDispatch] });')
-            .replace(fetch, "const response = await scopedFetch(patchedFetch, urlString, input, init, getRequestProperty('signal'));")
+            .replace(fetch, "const response = await scopedFetch(patchedFetch, urlString, input, init, getRequestProperty('signal'), originalFetch);")
             .replace(https, 'scopedHttps(' + https + ')')
             .replace(start, 'extHostLogService = new NullLogService();\n' + start).replaceAll(electronFetch, 'false') };
       });
