@@ -43,6 +43,147 @@ fn group_editor(app: &Workbench, group: usize) -> &Entity<EditorState> {
     }
 }
 
+const VIEWPORTS: &str = "test.layoutVisibleRanges";
+
+async fn read_viewports(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: &impl Fn(&mut AsyncApp, &str),
+    snapshot: &str,
+) -> Value {
+    // Apply queued scrolling, then read the newly shaped frame.
+    draw(cx, "");
+    draw(cx, snapshot);
+    let state = run_test(view, cx, VIEWPORTS, json!([])).await;
+    assert!(state.get("error").is_none(), "{state}");
+    for editor in state["views"].as_array().unwrap() {
+        let events = &editor["events"];
+        if events["count"] != 0 {
+            assert_eq!(events["last"], editor["ranges"], "{state}");
+            assert_eq!(events["stale"], false, "{state}");
+            assert_eq!(events["duplicate"], false, "{state}");
+        }
+    }
+    state
+}
+
+pub(super) async fn visible_ranges(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+) {
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let initial = read_viewports(view, cx, &draw, "visible-ranges").await;
+    let first = &initial["views"][0];
+    let end = first["ranges"][0][2].as_u64().unwrap();
+    let height = view.read_with(cx, |a, cx| {
+        let editor = group_editor(a, 0).read(cx);
+        f32::from(editor.input_bounds().size.height) / f32::from(editor.line_height().unwrap())
+    });
+    // "view 😀" ends at UTF-16 offset 7, byte offset 9, character count 6.
+    assert_eq!(first["ranges"], json!([[0, 0, end, 7]]), "{initial}");
+    assert!(
+        (end as f32 + 1. - height).abs() <= 1.,
+        "{height} rows, {initial}"
+    );
+
+    let command = |cx: &mut AsyncApp, id| {
+        view.downgrade()
+            .update_in(cx, |a, w, cx| a.command(&Cmd(id), w, cx))
+            .unwrap()
+    };
+    command(cx, "editor.fold");
+    wait_until!(view, cx, |a: &Workbench, cx: &App| group_editor(a, 0)
+        .read(cx)
+        .display_map()
+        .is_folded_at(0));
+    let folded = read_viewports(view, cx, &draw, "visible-ranges-folded").await;
+    let ranges = &folded["views"][0]["ranges"];
+    assert_eq!(
+        *ranges,
+        json!([[0, 0, 0, 7], [5, 0, end + 4, 7]]),
+        "{folded}"
+    );
+    assert_eq!(folded["views"][0]["events"]["last"], *ranges);
+    command(cx, "editor.unfold");
+    let restored = read_viewports(view, cx, &draw, "").await;
+    assert_eq!(restored["views"][0]["ranges"], first["ranges"]);
+
+    key(cx, "cmd-\\");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 2);
+    draw(cx, "");
+    split_state(view, cx, json!(["select", 2, 2, 1, 2, 3])).await;
+    let split = read_viewports(view, cx, &draw, "").await;
+    let left = &split["views"][0];
+    let right = &split["views"][1];
+    assert_eq!(left["editor"], first["editor"]);
+    assert_ne!(left["editor"], right["editor"]);
+    assert_eq!(left["document"], right["document"]);
+    assert_eq!(left["ranges"], first["ranges"]);
+    assert_eq!(right["ranges"], first["ranges"]);
+    assert_eq!(left["cursor"], json!([0, 0]));
+    assert_eq!(right["cursor"], json!([2, 3]));
+
+    // Reveal without assigning the selection or activating the other editor.
+    let reveal = run_test(view, cx, VIEWPORTS, json!([1, 95])).await;
+    assert!(reveal.get("error").is_none(), "{reveal}");
+    let scrolled = read_viewports(view, cx, &draw, "visible-ranges-split").await;
+    let moved = &scrolled["views"][0];
+    assert_eq!(scrolled["focused"], 2);
+    assert_eq!(scrolled["views"][1], *right);
+    assert_eq!(moved["editor"], left["editor"]);
+    assert_eq!(moved["cursor"], left["cursor"]);
+    let start = moved["ranges"][0][0].as_u64().unwrap();
+    let last = moved["ranges"][0][2].as_u64().unwrap();
+    assert!(
+        start > end && start < 95 && last > 95 && last < 149,
+        "{scrolled}"
+    );
+    assert_eq!(moved["ranges"], json!([[start, 0, last, 7]]));
+    assert_eq!(moved["events"]["last"], moved["ranges"]);
+    assert_eq!(read_viewports(view, cx, &draw, "").await, scrolled);
+
+    command(cx, "workbench.action.toggleMaximizeEditorGroup");
+    let maximized = read_viewports(view, cx, &draw, "").await;
+    assert_eq!(maximized["views"][0]["ranges"], json!([]));
+    command(cx, "workbench.action.toggleMaximizeEditorGroup");
+    let restored = read_viewports(view, cx, &draw, "").await;
+    assert_eq!(restored["views"][0]["ranges"], moved["ranges"]);
+
+    split_state(view, cx, json!(["close", 1])).await;
+    let remaining = read_viewports(view, cx, &draw, "").await;
+    assert_eq!(remaining["views"].as_array().unwrap().len(), 1);
+    assert_eq!(remaining["views"][0]["editor"], right["editor"]);
+    assert_eq!(remaining["views"][0]["ranges"], right["ranges"]);
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs.is_empty());
+    let closed = read_viewports(view, cx, &draw, "").await;
+    assert_eq!(closed["views"], json!([]));
+
+    // A single virtual line is much taller than the window when wrapped.
+    let provider = run_test(view, cx, VIEWPORTS, json!(["provider"])).await;
+    assert_eq!(provider["focused"], 1, "{provider}");
+    if !view.read_with(cx, |app, _| app.wrap) {
+        command(cx, "wrap");
+    }
+    let wrapped = read_viewports(view, cx, &draw, "visible-ranges-wrapped").await;
+    let last = wrapped["views"][0]["ranges"][0][3].as_u64().unwrap();
+    assert!(last > 0 && last < 30000 && last % 5 != 3, "{wrapped}");
+    assert_eq!(wrapped["views"][0]["ranges"], json!([[0, 0, 0, last]]));
+    command(cx, "wrap");
+    let unwrapped = read_viewports(view, cx, &draw, "").await;
+    assert_eq!(
+        unwrapped["views"][0]["ranges"],
+        json!([[0, 0, 0, 30000]]),
+        "{unwrapped}"
+    );
+    println!(
+        "Verified editor visible ranges, folded rows, UTF-16 endpoints, independent split scrolling and viewport change events."
+    );
+}
+
 pub(super) async fn split_editor(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,

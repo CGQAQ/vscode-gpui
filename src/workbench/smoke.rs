@@ -617,7 +617,13 @@ pub(crate) fn run(cx: &mut App) {
         )
         .unwrap();
     }
-    if std::env::var_os("CODE_GPUI_SPLIT_EDITOR_PROBE").is_some()
+    if std::env::var_os("CODE_GPUI_VISIBLE_RANGES_PROBE").is_some() {
+        let mut rows = vec!["view 😀"; 150];
+        rows[1..5].fill("  nested");
+        fs::write(&file, rows.join("\n")).unwrap();
+    }
+    if std::env::var_os("CODE_GPUI_VISIBLE_RANGES_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_SPLIT_EDITOR_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_RECENT_CLOSE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_TAB_MOVE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_GROUP_NAV_PROBE").is_some()
@@ -1052,6 +1058,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SPLIT_EDITOR_PROBE").is_some() {
         layout_probe::split_editor(&view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_VISIBLE_RANGES_PROBE").is_some() {
+        layout_probe::visible_ranges(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_RECENT_CLOSE_PROBE").is_some() {

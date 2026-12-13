@@ -413,6 +413,13 @@ impl Workbench {
         };
         let snapshot = json!({"type":"tabs","active":active,"focused":self.groups.focused(),"tabs":tabs,"groups":self.groups.snapshot()});
         if self.last_tabs.as_ref() != Some(&snapshot) {
+            // Reopening a hidden view creates a fresh TextEditor even if
+            // the viewport, document version and tab ID are unchanged.
+            let visible = (0..self.groups.len())
+                .filter_map(|group| self.groups.selected(group))
+                .filter_map(|ix| tabs[ix]["id"].as_str())
+                .collect::<std::collections::BTreeSet<_>>();
+            self.viewports.retain(|id, _| visible.contains(id.as_str()));
             host.send(snapshot.clone());
             self.last_tabs = Some(snapshot);
         }

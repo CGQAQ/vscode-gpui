@@ -293,6 +293,7 @@ impl Workbench {
         self.dismiss_symbols(window, cx);
         self.reset_hierarchy(window, cx);
         self.last_tabs = None;
+        self.viewports.clear();
         self.progress.clear();
         self.gutters.clear(cx);
         self.decorations.clear(cx);

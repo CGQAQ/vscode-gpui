@@ -19,10 +19,14 @@ pub(super) fn visible_rows(
             && map.is_buffer_line_hidden(rows.start)
             && let Some(span) = map.buffer_line_to_display_row_range(index)
         {
-            rows.start = if span.end >= map.display_row_count() {
+            let mut next = span.end;
+            while next < map.display_row_count() && map.is_spacer_row(next) {
+                next += 1;
+            }
+            rows.start = if next >= map.display_row_count() {
                 rows.end
             } else {
-                rows.start.max(map.display_row_to_buffer_line(span.end))
+                rows.start.max(map.display_row_to_buffer_line(next))
             };
         }
         Some(index)

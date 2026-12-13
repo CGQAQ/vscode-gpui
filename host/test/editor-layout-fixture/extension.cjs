@@ -1,4 +1,4 @@
-const { commands, window, workspace, Selection, Uri } = require('vscode');
+const { commands, window, workspace, Range, Selection, TextEditorRevealType, Uri } = require('vscode');
 
 exports.activate = context => {
   const respond = value => window.showInformationMessage(JSON.stringify(value));
@@ -10,6 +10,8 @@ exports.activate = context => {
     return identities.get(value);
   };
   const position = point => [point.line, point.character];
+  const viewport = ranges => ranges.map(range => [...position(range.start), ...position(range.end)]);
+  const events = new WeakMap();
   function splitState(ok) {
     const editors = window.visibleTextEditors.slice().sort((a, b) => a.viewColumn - b.viewColumn);
     const first = editors[0]?.document;
@@ -30,6 +32,41 @@ exports.activate = context => {
     return { focused: active.viewColumn, editor: window.activeTextEditor?.document.fileName ?? null, groups: groups() };
   };
   context.subscriptions.push(
+    window.onDidChangeTextEditorVisibleRanges(({ textEditor, visibleRanges }) => {
+      const previous = events.get(textEditor);
+      const last = viewport(visibleRanges);
+      const current = JSON.stringify(last);
+      events.set(textEditor, {
+        count: (previous?.count ?? 0) + 1, last,
+        duplicate: previous?.duplicate || current === JSON.stringify(previous?.last),
+        stale: previous?.stale || current !== JSON.stringify(viewport(textEditor.visibleRanges)),
+      });
+    }),
+    workspace.registerTextDocumentContentProvider('layout-viewport', {
+      provideTextDocumentContent: () => 'ab😀 '.repeat(6000),
+    }),
+    commands.registerCommand('test.layoutVisibleRanges', async (column, line) => {
+      try {
+        if (column === 'provider') {
+          const editor = await window.showTextDocument(Uri.parse('layout-viewport:/wrap.txt'));
+          return respond({ focused: editor.viewColumn });
+        }
+        const editors = window.visibleTextEditors.slice().sort((a, b) => a.viewColumn - b.viewColumn);
+        if (column !== undefined) {
+          const editor = editors.find(e => e.viewColumn === column);
+          editor.revealRange(new Range(line, 0, line, 0), TextEditorRevealType.InCenter);
+        }
+        return respond({
+          focused: window.tabGroups.activeTabGroup.viewColumn,
+          views: editors.map(editor => ({
+            editor: identity(editor), document: identity(editor.document), cursor: position(editor.selection.active),
+            ranges: viewport(editor.visibleRanges), events: events.get(editor) ?? { count: 0 },
+          })),
+        });
+      } catch (error) {
+        return respond({ error: error.message });
+      }
+    }),
     commands.registerCommand('test.layoutCommands', async requested => {
       const available = await commands.getCommands(true);
       if (Array.isArray(requested)) return respond(available.filter(id => requested.includes(id)).sort());

@@ -83,6 +83,43 @@ function sameSelections(a, b) {
   return a.length === b.length && a.every((item, i) => Object.keys(item).every(k => item[k] === b[i][k]));
 }
 
+function sameRanges(previous, ranges) {
+  return previous.length === ranges.length && previous.every((r, i) => {
+    const next = ranges[i];
+    return next?.start?.line === r.startLineNumber - 1 && next?.start?.character === r.startColumn - 1
+      && next?.end?.line === r.endLineNumber - 1 && next?.end?.character === r.endColumn - 1;
+  });
+}
+
+// Scroll events share one UTF-16 line index across all panes of a snapshot.
+// Unlike local snapshots, provider documents can change their version in place.
+const viewportPositions = new WeakMap();
+function measuredRanges(doc, snapshot) {
+  if (!snapshot || snapshot.version !== doc.version || snapshot.model !== doc.model) return;
+  if (!snapshot.ranges.length) return [];
+  let index = viewportPositions.get(doc);
+  if (index?.version !== doc.version) {
+    index = { version: doc.version, positions: new EditPositions(doc.text.replace(/\r(?!\n)/g, '\n')) };
+    viewportPositions.set(doc, index);
+  }
+  const ranges = [];
+  let last = -1;
+  try {
+    for (const { start, end } of snapshot.ranges) {
+      if (![start.line, start.character, end.line, end.character].every(Number.isSafeInteger)) return;
+      const first = index.positions.offset(start.line + 1, start.character + 1);
+      const next = index.positions.offset(end.line + 1, end.character + 1);
+      if (first < last || next < first) return;
+      ranges.push(new Range(start.line + 1, start.character + 1, end.line + 1, end.character + 1));
+      last = next;
+    }
+  } catch {
+    // A partial viewport would incorrectly expose hidden or folded text.
+    return;
+  }
+  return ranges;
+}
+
 function endpoints(s) {
   return [
     { line: s.selectionStartLineNumber - 1, character: s.selectionStartColumn - 1 },
@@ -187,6 +224,9 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   let active = null;
   let activeEditor = null;
   const fileViews = new Map();
+  const virtualTabs = new Map();
+  const viewports = new Map();
+  const pendingViewports = new WeakMap();
   let layout;
   let visible = new Map();
   const decorations = createDecorations({ docs, send, fileTarget });
@@ -221,10 +261,11 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     for (const query of queries) query.invalidate();
   }
 
+  const fileId = (path, tabId) => JSON.stringify([tabId, path]);
   function fileView(path, tabId, targeted = false) {
     // Save As can reuse a tab for a new model. Never rebind a live
     // TextEditor to a different TextDocument, even if its column is unchanged.
-    const id = JSON.stringify([tabId, path]);
+    const id = fileId(path, tabId);
     let view = fileViews.get(id);
     if (!view) {
       view = { path, tabId };
@@ -266,17 +307,37 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       const doc = editorDocument(id);
       if (!doc) continue;
       next.set(id, editorPosition);
-      if (!visible.has(id)) {
-        const view = fileViews.get(id);
-        if (view) view.cursor ??= cursor(doc);
+      const view = fileViews.get(id);
+      const tabId = view?.tabId ?? virtualTabs.get(id);
+      // A replacement provider tab can reuse the same URI in one layout delta.
+      const replaced = visible.has(id) && viewports.get(id)?.tabId !== tabId;
+      if (replaced) {
+        (delta.removedEditors ??= []).push(id);
+        if (selected === id) delta.newActiveEditor = id;
+      }
+      if (!visible.has(id) || replaced) {
+        if (view) {
+          view.cursor ??= cursor(doc);
+          view.modelClosed = false;
+        }
+        const target = view ?? virtualEditor(id);
+        const pending = pendingViewports.get(target);
+        pendingViewports.delete(target);
+        // Live panes start empty until layout has measured them. Legacy
+        // path-only and diff editors do not publish viewport snapshots.
+        const measured = pending && pending.tabId === tabId && measuredRanges(doc, pending);
+        const live = view ? view.targeted || layout?.paths.get(doc.path)?.shared : tabId;
+        const ranges = measured || (live ? [] : [new PositionOffsetTransformer(doc.text).textLength.toRange()]);
+        viewports.set(id, { tabId, ranges });
         (delta.addedEditors ??= []).push({
           id, documentUri: doc.uri ?? URI.file(doc.path), options: editorOptions(doc), editorPosition,
-          selections: selections(view?.cursor ?? doc), visibleRanges: [new PositionOffsetTransformer(doc.text).textLength.toRange()],
+          selections: selections(view?.cursor ?? doc), visibleRanges: ranges,
         });
       } else if (visible.get(id) !== editorPosition) moved[id] = editorPosition;
     }
     for (const id of visible.keys()) {
       if (next.has(id)) continue;
+      viewports.delete(id);
       decorations.clear(id);
       (delta.removedEditors ??= []).push(id);
     }
@@ -295,8 +356,13 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
   function syncEditors({ tabs, groups, active: index }) {
     const retained = new Set();
     const paths = new Map();
+    virtualTabs.clear();
     const editors = tabs.map(tab => {
-      if (tab.kind === 'virtual') return 'virtual:' + tab.uri;
+      if (tab.kind === 'virtual') {
+        const id = 'virtual:' + tab.uri;
+        virtualTabs.set(id, tab.id);
+        return id;
+      }
       if (tab.kind === 'diff') return 'diff:' + tab.modified;
       if (tab.kind !== 'text' || !tab.path) return null;
       if (!groups) return tab.path;
@@ -316,13 +382,45 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
         const id = editors[group.active];
         if (id) positions.set(id, column);
       }
-      layout = { selected, positions, paths, hasVisibleEditors: groups.some(group => group.active >= 0) };
+      for (const id of editors) {
+        if (!positions.has(id)) pendingViewports.delete(fileViews.get(id) ?? virtualEditor(id));
+      }
+      layout = { selected, positions, paths, retained, hasVisibleEditors: groups.some(group => group.active >= 0) };
     } else {
       // Older workbenches drive normal editor visibility via document/blur.
       if (!layout && tabs[index]?.kind !== 'diff' && !active?.startsWith('diff:') && !virtualEditor(selected) && !virtualEditor(active)) return;
       layout = undefined;
     }
     return focus(selected);
+  }
+
+  async function acceptVisibleRanges(event) {
+    const { path, tabId, uri, version, model, ranges } = event;
+    if (typeof tabId !== 'string' || !tabId || !Number.isSafeInteger(version) || !Array.isArray(ranges)) return;
+    const local = typeof path === 'string' && path && uri === undefined && model === undefined;
+    if (!local && !(path === undefined && typeof uri === 'string' && uri && Number.isSafeInteger(model))) return;
+    const id = local ? fileId(path, tabId) : 'virtual:' + uri;
+    const view = fileViews.get(id);
+    const doc = editorDocument(id);
+    if (doc && (doc.expired || doc.model !== model || doc.version !== version)) return;
+    const viewport = viewports.get(id);
+    if (!viewport) {
+      // Layout and document can straddle the first measurement. Stage only
+      // for a known opening view, never a hidden or already-closed tab.
+      if (view && (doc ? !layout?.retained.has(id) : !view.modelClosed && layout?.positions.has(id))) {
+        pendingViewports.set(view, event);
+      } else if (!local && doc?.pending && !virtualTabs.has(id)) {
+        pendingViewports.set(doc, event);
+      }
+      return;
+    }
+    if (!doc || viewport.tabId !== tabId || sameRanges(viewport.ranges, ranges)) return;
+    const next = measuredRanges(doc, event);
+    if (!next) return;
+    viewport.ranges = next;
+    await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, {
+      selections: null, options: null, visibleRanges: next,
+    });
   }
 
   function captureSelection(event, prior) {
@@ -709,7 +807,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => docs.get(active)?.path,
     events: {
-      document, selection: acceptSelection,
+      document, selection: acceptSelection, visibleRanges: acceptVisibleRanges,
       async editorOptions({ path, version, indentation, lineNumbers }) {
         const doc = docs.get(path);
         if (!doc || doc.version !== version) return;
@@ -724,7 +822,11 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       async close({ path }) {
         saves.cancel({ path });
         if (docs.delete(path)) {
-          for (const view of fileViews.values()) if (view.path === path) view.cursor = undefined;
+          for (const view of fileViews.values()) if (view.path === path) {
+            view.cursor = undefined;
+            view.modelClosed = true;
+            pendingViewports.delete(view);
+          }
           await focus(path === active ? null : activeEditor, { removedDocuments: [URI.file(path)] });
         }
       },

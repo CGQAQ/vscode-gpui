@@ -1,0 +1,10 @@
+{
+  "publisher": "test",
+  "name": "visible-ranges-fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "extension.cjs",
+  "contributes": {
+    "commands": [{ "command": "test.visibleRanges", "title": "Inspect editor visible ranges" }]
+  }
+}

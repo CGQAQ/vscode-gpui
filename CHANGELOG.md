@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.219.0
+
+Report measured text editor visible ranges to extensions for local files, split views and provider documents. Follow scrolling, layout, folded sections and soft wraps. Suppress unchanged notifications and reject stale viewport updates.
+
 ## 0.218.0
 
 Split local files and untitled drafts across editor groups with independent cursors, scrolling and extension decorations. Share one undo history, save operation and recovery draft. Support directional splits, Open to the Side and focused or background extension views. Protect the final dirty view when closing or merging groups.

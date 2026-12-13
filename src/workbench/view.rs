@@ -21,6 +21,7 @@ mod timeline_actions;
 mod timeline_view;
 mod tree_actions;
 mod tree_drag;
+pub(super) mod viewport;
 use super::*;
 use crate::workbench::debug::Toolbar;
 use gpui::{
@@ -3135,6 +3136,11 @@ impl Render for Workbench {
                             .min_w_0()
                             .min_h_0()
                             .child(self.editor_view(window, cx))
+                            .on_children_prepainted(cx.processor(
+                                |app, _: Vec<gpui::Bounds<gpui::Pixels>>, _, cx| {
+                                    app.sync_editor_viewports(cx);
+                                },
+                            ))
                             .when(self.bottom_visible, |s| s.child(self.bottom_view(cx))),
                     )
                     .when(self.secondary.visible, |s| {

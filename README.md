@@ -358,7 +358,7 @@ Hold **Ctrl** and press **Tab** to move through recently used editors in the act
 
 In Quick Open, enter `edt ` to list open editors by group, `edt mru ` to sort them by recent use or `edt active ` to search only the active group. Type a file name or path after the space. These pickers are also in the **View** menu.
 
-Press **⌘\\** on macOS or **Ctrl+\\** on Windows to split a local text editor. You can also split an untitled draft. Both panes share edits and undo history. Each keeps its own selections, scrolling and extension decorations. Closing one view leaves unsaved changes in the others. Joining groups keeps one tab per file in the merged group.
+Press **⌘\\** on macOS or **Ctrl+\\** on Windows to split a local text editor. You can also split an untitled draft. Both panes share edits and undo history. Each keeps its own selections, scrolling and extension decorations. Extensions can track which lines you see in each pane as you scroll, fold code or change word wrap. Closing one view leaves unsaved changes in the others. Joining groups keeps one tab per file in the merged group.
 
 To open a file in a neighboring group, right-click it in Explorer and choose **Open to the Side**. Set **Workbench › Editor › Open Side By Side Direction** to **down** to split below by default. Use **View → Split Editor Orthogonal** to split on the other axis, or choose a specific direction from the Command Palette.
 

@@ -27,6 +27,18 @@ fn text_bytes(value: &Value) -> usize {
 
 impl Pending {
     fn push(&mut self, mut event: Value) -> bool {
+        // Scrolling can outpace a busy extension. Replace only consecutive
+        // viewport updates from the same view of the same model.
+        if event["type"] == "visibleRanges"
+            && let Some(last) = self.messages.back_mut()
+            && last["type"] == "visibleRanges"
+            && ["tabId", "path", "uri", "model", "version"]
+                .iter()
+                .all(|&key| last.get(key) == event.get(key))
+        {
+            *last = event;
+            return true;
+        }
         // A document snapshot includes its selection. Merge only at the tail
         // so commands, results, saves, tab changes and all other events are
         // guaranteed to observe the state immediately preceding them.
@@ -215,6 +227,29 @@ mod tests {
                 second,
                 first,
                 doc("/a", 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn coalesce_scroll_bursts_without_crossing_panes_snapshots_or_commands() {
+        let view = |id, version, line| json!({"type":"visibleRanges", "uri":"mem:test", "model":2, "tabId":id, "version":version, "ranges":[line]});
+        let mut events = (0..2000).map(|line| view("a", 1, line)).collect::<Vec<_>>();
+        let barrier = json!({"type":"command","id":"inspect"});
+        events.extend([
+            view("b", 1, 0),
+            view("b", 2, 5),
+            barrier.clone(),
+            view("b", 2, 6),
+        ]);
+        assert_eq!(
+            drain(events),
+            [
+                view("a", 1, 1999),
+                view("b", 1, 0),
+                view("b", 2, 5),
+                barrier,
+                view("b", 2, 6)
             ]
         );
     }
