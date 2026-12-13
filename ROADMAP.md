@@ -1,23 +1,23 @@
 # Code GPUI roadmap
 
-**Current release** [0.275.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.276.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Connect independent speech extensions to explicit reading and dictation sessions, with cancellation and review before insertion.
+**Next up** · Let independent remote authority resolvers manage connections. Test data delivery, cancellation and clean shutdown with a local fixture.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered in scope | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 436/473 (92.2%) | 37 | 0 |
+| Workbench | 442/473 (93.4%) | 31 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.275.0**, integration tests called **425/473 workbench methods** and 334/428 extension-host methods. That leaves 37 missing handlers and 11 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+At **0.276.0**, integration tests called **431/473 workbench methods** and 342/428 extension-host methods. That leaves 31 missing handlers and 11 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
 The 11 untraced methods have separate service tests.
 
@@ -32,12 +32,13 @@ The 11 untraced methods have separate service tests.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Speech providers** — Connect independent extension providers to explicit speech sessions and stop capture on cancellation or disposal.
-2. **Managed connections** — Let independent remote providers register transports and handle connection cleanup on shutdown.
-3. **MCP servers** — Review servers contributed by independent extensions and verify their lifecycle outside built-in Chat.
+1. **Managed connections** — Let independent remote providers register transports and handle connection cleanup on shutdown.
+2. **MCP servers** — Review servers contributed by independent extensions and verify their lifecycle outside built-in Chat.
+3. **Extension authentication** — Handle generic registration, permission and renewal prompts for independently supplied accounts.
 
 ## Recent milestones
 
+- [x] **0.276** · Use [speech extensions](README.md#use-a-speech-extension) to read selected text, review dictation before inserting it or listen for a keyword once.
 - [x] **0.275** · [Forward a local development port](README.md#forward-a-local-port) with approval, apply extension suggestions and stop forwarding manually or when the workspace changes.
 - [x] **0.274** · Open [integrated browser tabs](README.md#open-an-integrated-browser) with an address bar, navigation history and extension events. Review extension requests to open and inspect tabs.
 - [x] **0.273** · Use [--goto and --diff](README.md#open-files-from-the-command-line) to navigate to a source position or compare two local files in a read-only tab.
@@ -74,6 +75,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | --- | --- | --- |
 | [Native editor](README.md#architecture-and-limits) | GPUI tabs and split groups, search and replace, multi-root folders, settings, shortcuts, Git, a terminal and [command-line navigation and comparison](README.md#open-files-from-the-command-line) | Menu coverage, layout details and language features vary by extension. |
 | [Extension installation](README.md#load-or-install-an-extension) | Search Open VSX, preview details, install dependencies and packs, or load a VSIX. Marketplace links resolve by ID. | Direct Microsoft Marketplace downloads are outside scope. An installed extension can still fail to activate. |
+| [Speech](README.md#use-a-speech-extension) | Ask a provider to read a selection, review dictation, listen for a keyword or check live voice availability. | Tests use simulated providers. Real audio capture and playback remain unverified. |
 | [Integrated browser](README.md#open-an-integrated-browser) | Browse HTTP and HTTPS in separate native tabs. Move between groups, reload, duplicate and navigate back and forward. | The debugging interface supports a subset of CDP. Downloads and pop-up windows are disabled. |
 | [Extension views](README.md#open-the-secondary-side-bar) | A Node extension host, native webviews, both side bars, tree views, custom editors and [inline webviews](README.md#inline-extension-webviews) | Claude Code startup reached sign-in. Authenticated conversations and full browser-worker compatibility remain unverified. |
 | [Profiles](README.md#transfer-profile-preferences) | Review selected settings and extension preferences before importing or exporting through a local file or provider. | Transfers cover a subset of preferences. Installing extensions for separate profiles remains open. |
@@ -85,12 +87,23 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## Remaining protocol work
 
-The [method list](host/protocol/coverage.md#main-thread) tracks each remaining call.
+At **0.276.0**, the [method list](host/protocol/coverage.md#main-thread) shows **31 missing handlers**. Of these, 28 are planned and three fall under [scope exclusions](#scope).
+
+| Remaining area | Methods | How to verify |
+| --- | ---: | --- |
+| Managed sockets | 5 | Replace a resolver, exchange data through its transport and check cancellation, half-close and disposal. |
+| Browser tunnel proxy | 5 | Exercise a browser connection through an approved remote workspace. Check partial reads, writes, cancellation and closure. |
+| MCP | 9 | Register and remove a collection, review access and check independent server messages, authentication and shutdown. |
+| Third-party authentication | 7 | Test registration, device prompts, consent, session replacement and dismissal with a local provider. |
+| Network authentication | 2 | Check proxy challenges and cancellation without exposing credentials to logs or unrelated hosts. |
+| Excluded Chat and telemetry | 3 | Keep the built-in Chat API absent and avoid sending telemetry. |
+
+### Behavior still to verify
 
 - [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Support insets in comparison editors.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
 - [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, managed sockets, browser connections, remote hosts and generic network authentication.
-- [ ] **Third-party providers** — Generic authentication prompts, speech and MCP integrations that can run independently of built-in Chat.
+- [ ] **Third-party providers** — Generic authentication prompts and MCP integrations that can run independently of built-in Chat.
 - [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Verify cancellation, disposal and user-visible effects as remaining methods land.
 
 ## Native workbench checklist
@@ -110,11 +123,13 @@ These are open workflow checks. The protocol percentage above measures registrat
 | [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
 | [Launch and recovery](src/main.rs) | CLI wait and merge, window routing and local file history. | Check exit timing and restore an untracked file after deletion. |
 
-For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. The last macOS run at 0.273.0 passed 55 desktop checks and 11 additional focused workflow tests. Windows verification remains open.
+For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. Windows verification remains open.
+
+At **0.276.0**, macOS passed the 55 desktop checks and separate [browser](src/workbench/smoke/browsers.rs), [ports](src/workbench/smoke/ports.rs) and [speech](host/test/speech-fixture/extension.cjs) tests. Browser and port tests used temporary loopback services. The speech fixture simulated provider events without accessing audio devices. The packaged app passed the signature check and [bundled runtime tests](scripts/smoke-package.mjs).
 
 ## Scope
 
-Built-in Chat, Copilot, Microsoft-only integrations, built-in GitHub or Microsoft sign-in, OAuth callbacks and telemetry are excluded. For continuity the 473-method baseline still counts the unused search telemetry callback. It remains unimplemented and is listed in the missing total. Independently installed extensions can use their own side bars, authentication providers, models and tools.
+Built-in Chat, Copilot, Microsoft-only integrations, built-in GitHub or Microsoft sign-in, OAuth callbacks and telemetry are excluded. For continuity, the 473-method baseline still counts three excluded methods in the missing total. One is the unused search telemetry callback. The other two register and unregister remote agent hosts through the pinned [Chat API](https://github.com/microsoft/vscode/blob/1.150.0/src/vscode-dts/vscode.proposed.remoteAgentHost.d.ts#L36-L54). They are separate from remote workspace connections. Independently installed extensions can use their own side bars, authentication providers, models and tools.
 
 ## Keeping this page current
 

@@ -58,6 +58,20 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     })
                     .unwrap_or(usize::MAX)
             }
+            _ if text.ends_with(" with local.speech?") => {
+                assert!(detail.is_some_and(|body| body.contains("Provider local.speech (sample)")));
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new("Allow Once"))
+                    .unwrap()
+            }
+            _ if text == "Insert dictated text?" => {
+                assert_eq!(detail, Some("voice sample 🌈"));
+                buttons
+                    .iter()
+                    .position(|b| *b == PromptButton::new("Replace Selection"))
+                    .unwrap()
+            }
             (_, 0) if text == "Share this search with the extension?" => {
                 assert!(detail.is_some_and(|body| body.contains("Provider test.recommendations")));
                 buttons

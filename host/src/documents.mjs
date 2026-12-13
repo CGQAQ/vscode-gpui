@@ -705,6 +705,38 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     return result.ok;
   }
 
+  // Bind speech to one live native text editor and its exact selection.
+  // Never redirect a delayed transcript to a different tab or a later caret.
+  function speechTarget() {
+    const id = activeEditor;
+    if (!id || id.startsWith('diff:')) return;
+    const doc = editorDocument(id);
+    if (!doc || doc.secondary?.length || (doc.uri && doc.uri.scheme !== 'untitled')) return;
+    const { version, text, model, anchor = start, activePosition = anchor } = doc;
+    const before = selections(doc);
+    const range = new Range(anchor.line + 1, anchor.character + 1, activePosition.line + 1, activePosition.character + 1);
+    const positions = new EditPositions(text);
+    const first = positions.offset(range.startLineNumber, range.startColumn);
+    const last = positions.offset(range.endLineNumber, range.endColumn);
+    const current = () => {
+      const next = editorDocument(id);
+      return id === activeEditor && next === doc && next.version === version && next.model === model &&
+        next.text === text && sameSelections(before, selections(next));
+    };
+    return {
+      current, selected: text.slice(first, last),
+      insert(value) {
+        if (!current()) return false;
+        const lines = value.split('\n');
+        const at = { line: range.startLineNumber + lines.length - 2,
+          character: (lines.length === 1 ? range.startColumn - 1 : 0) + lines.at(-1).length };
+        return editEditor(id, version, [{ range, text: value }], {
+          selection: { before: [anchor, activePosition], after: [at, at] },
+        });
+      },
+    };
+  }
+
   async function insertSnippet(options) {
     const doc = docs.get(active);
     if (!doc) return;
@@ -874,7 +906,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     },
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste,
-    activeDocument: () => docs.get(active) ?? virtualEditor(active),
+    activeDocument: () => docs.get(active) ?? virtualEditor(active), speechTarget,
     virtual, showTextDocument, text: path => docs.get(path)?.text,
     encodingAt,
     openFiles: () => new Map([...docs].map(([path, doc]) => [path, doc.text])),

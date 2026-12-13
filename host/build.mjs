@@ -190,6 +190,21 @@ await build({
               'for (const { folder, name, index } of original) { folder.name = name; folder.index = index; }\n' + reject)
             .replace(accept, accept + '\nconst optimistic = this._unconfirmedWorkspace;')) };
       });
+      // SpeechProvider methods may resolve without a session. The pinned
+      // bridge otherwise returns success and leaves the workbench waiting for
+      // events that will never arrive. Propagate failures without private text.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostSpeech\.ts$/ }, ({ path }) => {
+        let source = readFileSync(path, 'utf8');
+        for (const name of ['speechToTextSession', 'textToSpeech', 'keywordRecognitionSession']) {
+          const guard = 'if (!' + name + (name === 'textToSpeech' ? ' || cts.token.isCancellationRequested' : '') + ') {';
+          if (source.split(guard).length !== 2) throw new Error('Review Code - OSS speech session guards');
+          source = source.replace(guard, "if (!" + name + ") throw new Error('Speech session unavailable');\n" +
+            'if (cts.token.isCancellationRequested) {');
+        }
+        const say = 'this.synthesizers.get(session)?.synthesize(text);';
+        if (source.split(say).length !== 2) throw new Error('Review Code - OSS speech synthesis');
+        return { loader: 'ts', contents: source.replace(say, 'await ' + say) };
+      });
       // An AI search can disclose the user's query to a third party. The
       // pinned registration omits the owner. Carry the extension identity
       // from the API factory so consent never relies on a provider's label.

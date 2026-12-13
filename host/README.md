@@ -193,6 +193,8 @@ The `browser` proposal supports [standalone browser tabs](src/browser-tabs.mjs) 
 
 [Port attributes](src/port-attributes.mjs) consider explicit address and port entries, ranges, fallback settings and extension selectors. Local windows have no remote process finder or command lines. Explicitly supplied candidates can be filtered. The workbench never starts an automatic scan or silently opens a recommended URL.
 
+The [speech service](src/speech.mjs) activates independent providers on `onSpeech` and associates each session with one provider, a cancellation token and an explicit user decision. Commands initiated through the extension command API cannot start capture. Read-aloud accepts up to 16,384 UTF-16 units. Dictation accepts up to 4,096, ignores provisional text and checks the editor version and selection before replacing text. Provider removal, workspace changes and timeouts cancel pending work. Live voice uses the availability request with no SDP offer. Built-in Chat voice calls remain excluded.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

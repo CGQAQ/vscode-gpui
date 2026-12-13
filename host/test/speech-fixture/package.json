@@ -1,0 +1,12 @@
+{
+  "publisher": "local",
+  "name": "speech",
+  "version": "1.0.0",
+  "main": "extension.cjs",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["speech"],
+  "activationEvents": ["onCommand:test.speech"],
+  "contributes": {
+    "speechProviders": [{ "name": "sample", "description": "Local test provider without audio devices" }]
+  }
+}

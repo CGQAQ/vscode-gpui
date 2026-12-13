@@ -85,7 +85,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
   let debug = { inDebugMode: false, debugState: 'inactive', stepBackSupported: false };
   const expressions = new Map();
   const commands = new Map(contributedCommands.map(c => [c.id, c.title]));
-  const enablement = new Map();
+  const enablement = new Map(contributedCommands.filter(c => c.enablement).map(c => [c.id, c.enablement]));
   const menus = new Map();
   const labels = new Map();
   const bindings = [];

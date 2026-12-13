@@ -145,7 +145,7 @@ export function createUI({ ext, request, send, flushOutput, log, workspace, exte
     copyShare: native.copyShare, saveAsPrompt: native.saveAsPrompt, readForPaste: native.readForPaste,
     events: { ...quick.events, ...panels.events, ...native.events, ...output.events, statusClick: status.click, windowState },
     showView: panels.showView,
-    isViewFocused: panels.isViewFocused,
+    isViewFocused: panels.isViewFocused, windowFocused: () => state.isFocused,
     services: {
       ...panels.services, ...native.services,
       MainThreadWindow: {

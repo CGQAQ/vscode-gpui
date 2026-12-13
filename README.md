@@ -155,6 +155,17 @@ When an extension opens a multi-select Quick Pick, click a row or use **Space** 
 
 When an extension requests a temporary download, check the HTTPS origin or local file in the prompt. **Allow Once** covers a single transfer of up to 16 MiB. Use **Cancel** in progress notifications to stop it. The workbench leaves the file closed and removes unchanged temporary copies on normal exit. A forced quit can leave a temporary file behind.
 
+## Use a speech extension
+
+In a trusted workspace, install an extension that supports the proposed speech API. Open the command palette and search for **Speech**. Choose the provider if several are available and review its identity before allowing a session. The extension handles audio and may send audio or selected text to another service.
+
+- **Read Selection Aloud** sends one text selection to the approved provider.
+- **Dictate into Editor** listens for up to two minutes. Choose **Finish and Review Dictation** to stop sooner. Check the final transcript and select **Insert** or **Replace Selection**. The editor discards stale results if you change the document, selection or active editor.
+- **Listen for a Keyword Once** displays the recognized word. It never runs a command.
+- **Check Live Voice Availability** asks the provider whether it is available without starting an audio call.
+
+Use **Cancel Speech Session** or the progress cancel button to stop a session. Listening also stops when the window loses focus. These commands require an independent speech extension. No voice service is bundled.
+
 ## Extension accounts
 
 When an installed extension declares an authentication provider, **Accounts: Sign Out...** lists the available providers and accounts. Review the selected account, number of sessions and extensions granted access in this window. Confirming asks the provider to end the listed sessions. Removing several sessions can partially succeed if the provider fails during sign-out.

@@ -695,6 +695,12 @@ pub(crate) fn run(cx: &mut App) {
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/related-fixture")];
         modal::install(cx);
     }
+    if std::env::var_os("CODE_GPUI_SPEECH_PROBE").is_some() {
+        fs::write(root.join("speech.txt"), "source").unwrap();
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/speech-fixture")];
+        modal::install(cx);
+    }
     if std::env::var_os("CODE_GPUI_SEMANTIC_SEARCH_PROBE").is_some() {
         fs::write(root.join("test.js"), "source").unwrap();
         launch.extensions = vec![
@@ -4133,6 +4139,68 @@ async fn exercise(
             if page.filter.read(cx).value().as_ref() == "editor.tabSize")
         );
         println!("Verified extension suggestions open a filtered native Settings editor.");
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SPEECH_PROBE").is_some() {
+        const READ: &str = "workbench.action.speech.readSelection";
+        let path = root.join("speech.txt");
+        let reported =
+            |app: &Workbench, expected: &str| app.output.iter().any(|line| line.contains(expected));
+        wait_for!(|app: &Workbench, cx: &App| app
+            .palette_entries(cx)
+            .any(|(cmd, _)| cmd.id == READ));
+        view.read_with(cx, |app, _| {
+            // The probe runs in a hidden window. Model the focus event before
+            // listening, using only the fixture's synthetic speech provider.
+            app.send(json!({"type":"windowState","focused":true}));
+            app.send(json!({"type":"command","id":"test.speech","args":["mode","native"]}));
+        });
+        wait_for!(|app: &Workbench, _: &App| reported(app, "speech fixture ready"));
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&path, Some(Pos::default()), w, cx));
+            })
+            .unwrap();
+        key(cx, "cmd-a");
+        wait_for!(|app: &Workbench, cx: &App| app.tabs[app.active]
+            .editor()
+            .is_some_and(|e| e.read(cx).selected_range() == (0..6)));
+        wait_for!(|app: &Workbench, _: &App| reported(app, "speech selection ready"));
+        view.read_with(cx, |app, _| app.execute(READ));
+        wait_for!(
+            |app: &Workbench, _: &App| reported(app, "selection read") && app.progress.is_empty()
+        );
+        view.read_with(cx, |app, _| {
+            app.execute("workbench.action.speech.startDictation")
+        });
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text.as_str() == "voice sample 🌈"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "source");
+        view.read_with(cx, |app, _| {
+            app.send(json!({"type":"command","id":"test.speech","args":["mode","wait"]}));
+        });
+        wait_for!(|app: &Workbench, _: &App| reported(app, r#""done""#));
+        view.read_with(cx, |app, _| {
+            app.execute("workbench.action.speech.recognizeKeyword")
+        });
+        wait_for!(|app: &Workbench, _: &App| app
+            .progress
+            .values()
+            .any(|p| p.cancellable && p.title.contains("local.speech")));
+        view.read_with(cx, |app, _| {
+            let id = app
+                .progress
+                .values()
+                .find(|p| p.title.contains("local.speech"))
+                .unwrap()
+                .id;
+            app.send(json!({"type":"cancelProgress","id":id}));
+        });
+        wait_for!(|app: &Workbench, _: &App| app.progress.is_empty() && reported(app, "cancelled"));
+        println!(
+            "Verified native speech approvals, reading, reviewed dictation and keyword cancellation."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_SEMANTIC_SEARCH_PROBE").is_some() {

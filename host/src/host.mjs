@@ -24,6 +24,7 @@ import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createLanguageModelTools } from './language-model-tools.mjs';
+import { createSpeech } from './speech.mjs';
 import { createSemanticSearch, semanticCommand } from './search/semantic.mjs';
 import { createEmbeddings, compareEmbeddings } from './embeddings.mjs';
 import { createRelated, searchRelated } from './related.mjs';
@@ -178,6 +179,11 @@ const semantic = createSemanticSearch({
   activate, trusted: uri => trust.service.$isResourceTrusted(uri), request, send, ui,
 });
 builtinCommands.push(...semantic.commands);
+const speech = createSpeech({
+  ext, extensions: init.extensions.allExtensions, activate, docs, configuration, language: init.environment.appLanguage,
+  setContext: (key, value) => menus.setContext(key, value), request, send, ui,
+});
+builtinCommands.push(...speech.commands);
 builtinCommands.push(...testingProfileCommands);
 const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
 const menus = createMenus({
@@ -360,6 +366,8 @@ function editorLayout(layout) {
 }
 
 async function execute(id, args = [], current) {
+  // Only explicit native requests can begin or control microphone sessions.
+  if (speech.handles(id)) return;
   if (profiles.commands.has(id)) return profiles.commands.get(id)();
   if (id === semanticCommand && semantic.commands.length) return semantic.run();
   if (id === compareEmbeddings && embeddings.contributions.length) return embeddings.compare();
@@ -517,6 +525,7 @@ const folderChanges = createWorkspaceFolders({
     dispatch(tunnels.reset());
     search.cancelLocal();
     semantic.cancel();
+    speech.cancel();
     debug.cancelReviews();
     tasks.workspaceChanged();
     watchers.rebind();
@@ -598,6 +607,7 @@ const services = {
   MainThreadTesting: testing.service,
   MainThreadDebugService: debug.service,
   MainThreadSearch: search.service,
+  MainThreadSpeech: speech.service,
   MainThreadTask: tasks.service,
   MainThreadTerminalService: terminals.service,
   MainThreadTerminalShellIntegration: terminals.shellService,
@@ -685,7 +695,7 @@ const events = {
   fileDecorations: fileDecorations.observe,
   cancelProgress(event) {
     if (semantic.cancelProgress(event.id) || embeddings.cancelProgress(event.id)) return;
-    if (related.cancelProgress(event.id)) return;
+    if (speech.cancelProgress(event.id) || related.cancelProgress(event.id)) return;
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },
   async tabs(event) {
@@ -725,6 +735,7 @@ const events = {
     // Only native actions enter the manual flow. Requests made through
     // workspace.openTunnel always carry the requesting extension's identity.
     if (tunnels.commands.has(id)) return dispatch(tunnels.commands.get(id)());
+    if (speech.handles(id)) return dispatch(speech.run(id));
     if (id === shareCommand) return dispatch(share.share(true));
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
   },
@@ -793,6 +804,7 @@ for await (const line of input) {
     await events[event.type](event);
     if (['document', 'tabs', 'close', 'blur', 'save', 'panelFocus'].includes(event.type)) custom.invalidate();
     if (['document', 'tabs', 'close', 'blur', 'save'].includes(event.type)) scm.quick.info.schedule();
+    speech.observe();
     share.observe();
     reviews.observe();
     menus.changed();
@@ -805,6 +817,7 @@ dispatch(tunnels.shutdown());
 downloads.shutdown();
 power.shutdown();
 semantic.cancel();
+speech.cancel();
 watchers.shutdown();
 settings.stop();
 custom.shutdown();

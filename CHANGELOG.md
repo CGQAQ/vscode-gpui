@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.276.0
+
+Connect independent speech providers to selection playback, one-shot keyword recognition, live availability checks and reviewed dictation. Require per-session approval and cancel stale or background listening sessions.
+
 ## 0.275.0
 
 Add private, temporary loopback port forwarding through the command palette and the extension tunnel API. Review destinations and providers, apply port attributes, list or stop forwards, and close open connections when the workspace changes.

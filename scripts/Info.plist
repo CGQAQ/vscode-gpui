@@ -15,11 +15,13 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.275.0</string>
+    <string>0.276.0</string>
     <key>CFBundleVersion</key>
-    <string>0.275.0</string>
+    <string>0.276.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>A speech extension may use your microphone for dictation or keyword recognition when you start a listening session.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>LSApplicationCategoryType</key>
