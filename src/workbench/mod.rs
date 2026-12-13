@@ -536,6 +536,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.action.terminal.triggerSuggest",
+        "Terminal: Trigger Suggest",
+        "",
+    ),
+    (
         "workbench.action.terminal.showQuickFixes",
         "Terminal: Show Terminal Quick Fixes",
         "",
@@ -2013,6 +2018,13 @@ impl Workbench {
                         cx,
                     );
                 }
+            }
+            "complete"
+                if self
+                    .active_terminal()
+                    .is_some_and(|term| term.focus_handle(cx).is_focused(window)) =>
+            {
+                self.terminal_command("workbench.action.terminal.triggerSuggest", window, cx)
             }
             "complete" => self.complete(window, cx),
             "inline.trigger" => self.inline_action(host::InlineAction::Trigger, window, cx),

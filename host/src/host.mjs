@@ -144,7 +144,7 @@ const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders: init.workspace.folders });
 const terminals = createTerminals({
-  taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
+  menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
   report, activate, request, extensions: init.extensions.allExtensions,
 });
@@ -432,6 +432,7 @@ async function execute(id, args = [], current) {
     return menus.setContext(...args);
   }
   if (terminalFind.has(id)) return terminals.find(id);
+  if (id === 'workbench.action.terminal.triggerSuggest') return terminals.triggerSuggest();
   if (id === 'workbench.action.terminal.showQuickFixes') return terminals.quickFixes();
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
   if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
@@ -466,7 +467,7 @@ const services = {
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
-      'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,
+      'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', 'workbench.action.terminal.triggerSuggest', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
       ...indentationCommands, ...cursorCommands, ...movementCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands,
       ...foldingCommands, ...hierarchyCommands,
@@ -530,6 +531,7 @@ rpc.set(MainContext.MainThreadDataChannels, dataChannels.service);
 await tabs.initialize();
 settings.start(ext.ExtHostConfiguration, () => {
   dataChannels.refresh();
+  terminals.refreshCompletions();
   menus.refresh();
   themes.refresh();
   docs.documentColors.refresh();

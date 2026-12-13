@@ -5,9 +5,27 @@ pub enum TerminalEvent {
     Input(String),
     ShellOutput(Vec<u8>),
     ShellInput,
-    Links { session: u64, line: String },
-    ActivateLink { session: u64, link: u64 },
-    Resize { rows: u16, columns: u16 },
+    Complete {
+        session: u64,
+        command_line: String,
+        cursor_index: usize,
+        trigger: bool,
+    },
+    CancelCompletion {
+        session: u64,
+    },
+    Links {
+        session: u64,
+        line: String,
+    },
+    ActivateLink {
+        session: u64,
+        link: u64,
+    },
+    Resize {
+        rows: u16,
+        columns: u16,
+    },
     Exit(Option<u32>),
 }
 
@@ -30,7 +48,7 @@ impl Terminal {
                 size.rows,
                 size.cols,
                 3000,
-                Replies(input.clone()),
+                Replies(input.clone(), Default::default()),
             )));
             (
                 Session {
@@ -111,6 +129,7 @@ impl Terminal {
         if self.session.master.is_none() {
             self.session.parser.lock().unwrap().process(text.as_bytes());
             self.refresh_find(false, cx);
+            self.validate_suggestions(cx);
             cx.notify();
         }
     }

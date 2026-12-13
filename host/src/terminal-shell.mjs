@@ -196,6 +196,7 @@ function monitor(term, nonce, api, input, dispose, fixes, listeners) {
   }, output);
 
   return {
+    atPrompt: () => !closed && !!cwd && !running,
     discardCommandOutput() {
       if (running) running.output = undefined;
     },

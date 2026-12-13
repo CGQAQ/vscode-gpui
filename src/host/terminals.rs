@@ -27,8 +27,26 @@ pub struct Launch {
     pub link_provider: bool,
     #[serde(default, rename = "quickFixes")]
     pub quick_fixes: bool,
+    pub completions: Option<CompletionOptions>,
     #[serde(default, rename = "dataEvents")]
     pub data_events: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CompletionOptions {
+    pub triggers: Vec<String>,
+    pub commands: bool,
+    pub arguments: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Completion {
+    pub label: String,
+    pub detail: String,
+    pub documentation: String,
+    pub kind: Option<u8>,
+    pub start: usize,
+    pub end: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,6 +74,14 @@ pub enum Action {
     },
     Find {
         command: String,
+    },
+    CompletionProviders {
+        options: Option<CompletionOptions>,
+    },
+    TriggerSuggest,
+    Completions {
+        session: u64,
+        items: Vec<Completion>,
     },
     QuickFixes {
         session: Option<u64>,

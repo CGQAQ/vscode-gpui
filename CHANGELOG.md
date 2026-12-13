@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.249.0
+
+Offer extension terminal completions at marked prompts, including trigger characters, keyboard selection, UTF-16 replacement ranges and file suggestions. Keep tasks and private shells out of provider requests and reflect process support in command contexts.
+
 ## 0.248.0
 
 Inspect paused variables through extension-provided debugger visualizations. Choose a command or expand and edit a lazy tree, reset to the original variable and release stale trees on resume or provider disposal.

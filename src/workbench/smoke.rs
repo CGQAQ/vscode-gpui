@@ -341,6 +341,18 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/quick-input-fixture")];
     }
+    if std::env::var_os("CODE_GPUI_TERMINAL_COMPLETION_PROBE").is_some() {
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("host/test/terminal-completions-fixture"),
+        ];
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/settings.json"),
+            r#"{"terminal.integrated.suggest.suggestOnTriggerCharacters":true}"#,
+        )
+        .unwrap();
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_FIXES_PROBE").is_some() {
         let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test");
         launch.extensions = vec![
@@ -3257,6 +3269,40 @@ async fn exercise(
             .unwrap();
         println!(
             "Verified split terminal layout, drag resizing, pointer and keyboard focus, host cleanup and shell lifetime."
+        );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TERMINAL_COMPLETION_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.update(cx, |app, _| app.execute("fixture.suggest"));
+        wait_for!(|app: &Workbench, cx: &App| app
+            .active_terminal()
+            .is_some_and(|term| term.read(cx).contents() == "$ git "));
+        key(cx, "ctrl-space");
+        wait_for!(|app: &Workbench, cx: &App| app
+            .active_terminal()
+            .is_some_and(|term| term.read(cx).selected_suggestion() == Some("--help")));
+        draw(cx, "terminal-suggestions");
+        key(cx, "escape");
+        wait_for!(|app: &Workbench, cx: &App| app
+            .active_terminal()
+            .is_some_and(|term| term.read(cx).selected_suggestion().is_none()));
+        key(cx, "-");
+        wait_for!(|app: &Workbench, cx: &App| app
+            .active_terminal()
+            .is_some_and(|term| term.read(cx).selected_suggestion() == Some("--help")));
+        key(cx, "down");
+        key(cx, "tab");
+        wait_for!(
+            |app: &Workbench, cx: &App| app.active_terminal().is_some_and(|term| term
+                .read(cx)
+                .contents()
+                == "$ git --version"
+                && term.read(cx).selected_suggestion().is_none())
+        );
+        draw(cx, "terminal-suggestion-insert");
+        println!(
+            "Verified terminal completion registration, explicit and automatic requests, dismissal and replacement without execution."
         );
         return;
     }

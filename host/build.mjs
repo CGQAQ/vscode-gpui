@@ -199,12 +199,19 @@ await build({
         const token = 'const token = new CancellationTokenSource().token;';
         const result = 'const quickFixes = await provider.provideTerminalQuickFixes(matchResult, token);';
         const save = 'this._lastQuickFixCommands.value = store;';
+        // Forward the RPC cancellation token to the provider. Upstream creates
+        // an unrelated token in the method and never signals it.
+        const completion = '$provideTerminalCompletions(id: string, options: ITerminalCompletionContextDto)';
+        const offset = source.indexOf(completion);
+        const body = source.slice(offset, source.indexOf('public $acceptTerminalShellType', offset));
+        if (offset === -1 || !body.includes(token)) throw new Error('Review Code - OSS terminal completion cancellation');
         const start = source.indexOf(signature);
         const method = source.slice(start, source.indexOf('public async $createContributedProfileTerminal', start));
         if (!source.includes(imports) || !source.includes(cache) || ![signature, token, result, save].every(part => method.includes(part))) {
           throw new Error('Review Code - OSS terminal quick fix lifetime');
         }
         return { loader: 'ts', contents: source
+          .replace(body, body.replace(completion, '$provideTerminalCompletions(id, options, token)').replace(token, ''))
           .replace(imports, 'Disposable, DisposableMap }')
           .replace(cache, `private readonly _quickFixCommands = this._register(new DisposableMap());
             public $releaseTerminalQuickFixes(handle: number) { this._quickFixCommands.deleteAndDispose(handle); }`)

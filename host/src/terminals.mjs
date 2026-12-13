@@ -3,6 +3,7 @@ import { TerminalExitReason as Reason } from 'vs/platform/terminal/common/termin
 import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
 import { basename, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { createTerminalCompletions } from './terminal-completions.mjs';
 import { createTerminalFixes } from './terminal-fixes.mjs';
 import { shellIntegration } from './terminal-shell.mjs';
 import { filePath } from './documents.mjs';
@@ -27,7 +28,7 @@ function workingDirectory(workspace, config, activeFile) {
 
 // Code - OSS allocates a temporary UUID before its terminal-open notification.
 // Accept both IDs so immediate calls to show(), sendText() and dispose() work.
-export function createTerminals({ ext, send, dispatch, workspace, activeFile, report, activate, request, extensions, taskTerminals, execute, log }) {
+export function createTerminals({ menus, configuration, ext, send, dispatch, workspace, activeFile, report, activate, request, extensions, taskTerminals, execute, log }) {
   const api = ext.ExtHostTerminalService;
   const entries = new Map();
   const collections = new Map();
@@ -48,6 +49,8 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
   const listeners = {};
   const emit = (term, op, data = {}) => send({ type: 'terminal', event: { id: term.id, op, ...data } });
 
+  const completions = createTerminalCompletions({ api, emit, entries, configuration, log,
+    active: term => active === term && !term.closed });
   const fixes = createTerminalFixes({ api, extensions, activate, execute, request, dispatch, emit, log,
     active: term => active === term && !term.closed });
 
@@ -80,6 +83,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
   async function select(term) {
     if (active === term) return;
     fixes.dismiss(active);
+    completions.cancel(active);
     active = term;
     await api.$acceptActiveTerminalChanged(term?.id ?? null);
   }
@@ -124,6 +128,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
   function input(term, text) {
     if (!term || term.closed || term.finished) return;
     fixes.clear(term);
+    completions.cancel(term);
     if (term.desktopTask && !term.opened) term.pending.push(text);
     else if (!term.custom) emit(term, 'input', { text });
     else if (term.started) return api.$acceptProcessInput(term.id, text);
@@ -187,6 +192,7 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
     }
     term.opened = true;
     emit(term, 'open', { name, parentId, integration: term.integration?.launch, quickFixes: !!(term.integration && fixes.capture), custom: term.custom, cwd, shell: config.shellPath, linkProvider,
+      completions: completions.options(term),
       dataEvents: !term.custom && !term.integration && listeners.data ? true : undefined,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],
       env, strict: !!config.strictEnv, message: config.initialText });
@@ -243,8 +249,11 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
   return {
     task,
     desktopTask: taskTerminals && createTaskTerminals({ allocate, api, close, emit, start, input, reason: Reason }),
+    refreshCompletions: completions.refresh,
+    triggerSuggest: () => completions.trigger(active),
     quickFixes: () => fixes.showActive(active),
     async shutdown() {
+      completions.cancel(active);
       await Promise.allSettled([...new Set(entries.values())].map(term => term.integration?.close()));
     },
     shellService: {
@@ -305,7 +314,15 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
         if (text) return listeners.data(term.id, text);
         return;
       }
-      if (op === 'shellInput') return term.integration?.inputChanged();
+      if (op === 'shellInput') {
+        completions.cancel(term);
+        return term.integration?.inputChanged();
+      }
+      if (op === 'complete') {
+        dispatch(completions.complete(term, event));
+        return;
+      }
+      if (op === 'cancelCompletion') return completions.cancel(term, event.session);
       if (op === 'showQuickFixes') {
         dispatch(fixes.show(term, event.session));
         return;
@@ -334,7 +351,8 @@ export function createTerminals({ ext, send, dispatch, workspace, activeFile, re
     },
     service: {
       ...fixes.service,
-      $registerProcessSupport() {},
+      ...completions.service,
+      $registerProcessSupport(supported) { menus.setTerminalProcessSupported(supported); },
       $startSendingDataEvents() { setDataEvents(true); },
       $stopSendingDataEvents() { setDataEvents(false); },
       $startSendingCommandEvents() {

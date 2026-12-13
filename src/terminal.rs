@@ -4,6 +4,7 @@
 mod extension;
 mod find;
 mod links;
+mod suggest;
 pub use extension::TerminalEvent;
 
 use crate::theme::terminal::Colors;
@@ -38,9 +39,13 @@ const FONT: &str = if cfg!(target_os = "macos") {
 const FONT_SIZE: f32 = 13.;
 const LINE: f32 = 18.;
 
-struct Replies(mpsc::Sender<String>);
+struct Replies(mpsc::Sender<String>, suggest::Prompt);
 
 impl vt100::Callbacks for Replies {
+    fn unhandled_osc(&mut self, screen: &mut Screen, params: &[&[u8]]) {
+        self.1.osc(screen, params);
+    }
+
     // Cursor position queries are common during shell prompt initialization.
     fn unhandled_csi(
         &mut self,
@@ -169,7 +174,7 @@ impl Session {
             size.rows,
             size.cols,
             3000,
-            Replies(input.clone()),
+            Replies(input.clone(), Default::default()),
         )));
         let changed = Self::pump(
             pair.slave,
@@ -316,6 +321,7 @@ pub struct Terminal {
     anchor: Option<Position>,
     selection: Range<Position>,
     links: links::Links,
+    suggest: suggest::Suggest,
     find: Option<find::Find>,
     bright_bold: bool,
 }
@@ -354,9 +360,13 @@ impl Terminal {
             if let Some(changed) = changed {
                 Self::watch(changed, cx);
             }
+            let focus = cx.focus_handle();
+            cx.on_blur(&focus, window, |this, _, cx| this.dismiss_suggestions(cx))
+                .detach();
             Self {
                 restart_dir,
-                focus: cx.focus_handle(),
+                focus,
+                suggest: Default::default(),
                 session,
                 bounds: Bounds::default(),
                 advance,
@@ -376,6 +386,7 @@ impl Terminal {
                 if this
                     .update(cx, |this, cx| {
                         this.refresh_find(false, cx);
+                        this.validate_suggestions(cx);
                         if !data.is_empty() && this.session.stream.enabled() {
                             cx.emit(TerminalEvent::ShellOutput(data));
                         }
@@ -445,6 +456,7 @@ impl Terminal {
         });
         parser.screen_mut().set_size(size.rows, size.cols);
         drop(parser);
+        self.dismiss_suggestions(cx);
         self.refresh_find(false, cx);
         self.selection = (0, 0)..(0, 0);
         self.anchor = None;
@@ -499,7 +511,7 @@ impl Terminal {
             let Some(text) = encode_key(stroke, application_cursor) else {
                 return;
             };
-            self.send(text, cx);
+            self.typed_input(text, window, cx);
         }
         cx.stop_propagation();
     }
@@ -532,6 +544,7 @@ impl Terminal {
     }
 
     fn send(&mut self, text: String, cx: &mut Context<Self>) {
+        self.dismiss_suggestions(cx);
         self.session
             .parser
             .lock()
@@ -556,6 +569,7 @@ impl Terminal {
         let delta = self.scroll_remainder.trunc() as isize;
         self.scroll_remainder -= delta as f32;
         if delta != 0 {
+            self.dismiss_suggestions(cx);
             let mut parser = self.session.parser.lock().unwrap();
             let screen = parser.screen_mut();
             screen.set_scrollback(screen.scrollback().saturating_add_signed(delta));
@@ -635,6 +649,7 @@ impl Render for Terminal {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    this.dismiss_suggestions(cx);
                     if this.activate_link(e, cx) {
                         return;
                     }
@@ -682,6 +697,7 @@ impl Render for Terminal {
             .overflow_hidden()
             .child(surface)
             .children(self.find_widget(screen, cx))
+            .children(self.suggestion_widget(screen, cx))
             .on_action(
                 cx.listener(|this, _: &input::Search, w, cx| this.find_command("focusFind", w, cx)),
             )
@@ -889,7 +905,7 @@ mod tests {
             size.rows,
             size.cols,
             0,
-            Replies(input),
+            Replies(input, Default::default()),
         )));
         let changed = Session::pump(
             pair.slave,
@@ -924,7 +940,7 @@ mod tests {
             24,
             80,
             0,
-            Replies(input),
+            Replies(input, Default::default()),
         )));
         // Pace the reader explicitly, independent of shell and TTY settings.
         let (reader, mut child) = UnixStream::pair().unwrap();
@@ -1006,7 +1022,7 @@ mod tests {
     #[test]
     fn responds_to_cursor_queries_and_maps_ansi_colors() {
         let (input, keys) = mpsc::channel();
-        let mut parser = Parser::new_with_callbacks(4, 40, 10, Replies(input));
+        let mut parser = Parser::new_with_callbacks(4, 40, 10, Replies(input, Default::default()));
         parser.process(b"\x1b[38;5;196mred\x1b[0m\r\n> \x1b[6n");
         assert_eq!(keys.try_recv().unwrap(), "\x1b[2;3R");
         let screen = parser.screen();

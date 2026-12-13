@@ -149,6 +149,8 @@ Extensions with the `debugVisualization` proposal can contribute [debug visualiz
 
 [Notebook kernels](src/notebook-kernels.mjs) track controller affinity per document. The toolbar shows discovery and execution state, offers kernel sources and interrupt actions, and opens a variable picker for controllers with a variable provider. Changing a provider or closing the notebook cancels stale picker requests.
 
+[Terminal completion providers](src/terminal-completions.mjs) can suggest commands and arguments at marked prompts in extension terminals. Use Ctrl+Space to request suggestions, arrow keys to choose and Tab to insert. Escape dismisses the list. `terminal.integrated.suggest` controls providers, triggers and automatic suggestions. Tasks and private workbench shells stay outside this API.
+
 The proposed terminal data and command events follow listener subscriptions. Data events start when the first extension subscribes. There is no earlier output replay. Command events require a completed command and the next authenticated prompt from integrated Bash or Zsh. The event includes the starting directory and approximate plain-text output, omitted above 128 Ki UTF-16 units.
 
 Extensions with the `linkPresentation` proposal can declare `linkPresentationProviders` and use `window.createLinkPresentationWatcher`. The API shares live updates between watchers. Native link widgets remain unavailable. With `dataChannels`, enable `structuredLogger.enabled:editor.inlineSuggest.logChangeReason.commandId` via `setContext` to receive the corresponding `structuredLogger:editor.inlineSuggest.logChangeReason.commandId` channel. It sends the model URI, version and timestamp without document contents. GPUI currently reports the change source as `unknown`.

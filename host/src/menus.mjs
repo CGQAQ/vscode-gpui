@@ -81,6 +81,7 @@ function setting(configuration, key, language, folder) {
 export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged }) {
   const custom = new Map();
   let taskContext, workbenchContext;
+  let terminalProcessSupported = false;
   let debug = { inDebugMode: false, debugState: 'inactive', stepBackSupported: false };
   const expressions = new Map();
   const commands = new Map(contributedCommands.map(c => [c.id, c.title]));
@@ -154,7 +155,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       const editor = !explorer && !book && !!(diff || editorPath) && focus === 0;
       const dirty = !readonly && !!editorPath && !!(i & 2);
       const values = {
-        ...debug, ...taskContext,
+        ...debug, ...taskContext, terminalProcessSupported,
         editorFocus: editor, editorTextFocus: editor, textInputFocus: editor || focus === 1,
         inputFocus: editor || focus === 1, terminalFocus: focus === 2,
         editorHasSelection: !book && !!editorPath && !!(i & 1), editorHasMultipleSelections: !book && !!editorPath && !!(i & 16),
@@ -367,6 +368,11 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     scm: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     changed() {
       if (changed(active())) refresh();
+    },
+    setTerminalProcessSupported(supported) {
+      if (!supported || terminalProcessSupported) return;
+      terminalProcessSupported = true;
+      if (workbenchContext) refresh();
     },
     setTaskContext(values) {
       taskContext = values;

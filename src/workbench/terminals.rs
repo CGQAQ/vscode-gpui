@@ -88,6 +88,15 @@ impl Workbench {
         let Some(term) = self.active_terminal() else {
             return false;
         };
+        if term.focus_handle(cx).is_focused(window)
+            && matches!(
+                key.key.as_str(),
+                "space" | "tab" | "enter" | "up" | "down" | "pageup" | "pagedown" | "escape"
+            )
+            && term.update(cx, |term, cx| term.suggestion_key(key, window, cx))
+        {
+            return true;
+        }
         if key.key == "."
             && key.modifiers == gpui::Modifiers::secondary_key(cx)
             && term.focus_handle(cx).is_focused(window)
@@ -123,6 +132,13 @@ impl Workbench {
             "workbench.action.terminal.focusNextPane" => self.terminals.layout.focus(false),
             "workbench.action.terminal.focusPreviousPane" => self.terminals.layout.focus(true),
             "workbench.action.terminal.kill" => return self.close_terminal(window, cx),
+            "workbench.action.terminal.triggerSuggest" => {
+                self.show_bottom(Bottom::Terminal, window, cx);
+                if let Some(term) = self.active_terminal() {
+                    term.update(cx, |term, cx| term.trigger_suggest(window, cx));
+                }
+                return;
+            }
             "workbench.action.terminal.showQuickFixes" => {
                 if self.terminal_fixes().is_some() {
                     self.show_bottom(Bottom::Terminal, window, cx);
@@ -454,10 +470,17 @@ impl Workbench {
                 if config.link_provider {
                     terminal.update(cx, |term, cx| term.enable_links(true, cx));
                 }
+                if let Some(options) = config.completions {
+                    terminal.update(cx, |term, cx| {
+                        term.set_completion_providers(Some(options), cx)
+                    });
+                }
                 let track_input = config.quick_fixes;
                 cx.subscribe(&terminal, move |this, terminal, event, cx| {
                     if this.terminals.panes.get(&key).is_none_or(|p| p.terminal != terminal) { return; }
                     let message = match event {
+                        FromTerminal::Complete { session, command_line, cursor_index, trigger } => json!({"type":"terminal","op":"complete","id":id,"session":session,"commandLine":command_line,"cursorIndex":cursor_index,"trigger":trigger}),
+                        FromTerminal::CancelCompletion { session } => json!({"type":"terminal","op":"cancelCompletion","id":id,"session":session}),
                         FromTerminal::Links { session, line } => json!({"type":"terminal","op":"links","id":id,"session":session,"line":line}),
                         FromTerminal::ActivateLink { session, link } => json!({"type":"terminal","op":"activateLink","id":id,"session":session,"link":link}),
                         FromTerminal::ShellInput if track_input => {
@@ -500,6 +523,27 @@ impl Workbench {
                     && self.terminals.layout.selected == Some(key)
                 {
                     self.terminal_find_command(&command, window, cx);
+                }
+            }
+            Action::CompletionProviders { options } => {
+                if let Some(Pane { terminal, .. }) = pane {
+                    terminal.update(cx, |term, cx| term.set_completion_providers(options, cx));
+                }
+            }
+            Action::TriggerSuggest => {
+                if self.bottom_visible
+                    && self.bottom == Bottom::Terminal
+                    && self.terminals.layout.selected == Some(key)
+                    && let Some(Pane { terminal, .. }) = pane
+                {
+                    terminal.update(cx, |term, cx| term.trigger_suggest(window, cx));
+                }
+            }
+            Action::Completions { session, items } => {
+                if let Some(Pane { terminal, .. }) = pane {
+                    terminal.update(cx, |term, cx| {
+                        term.receive_completions(session, items, window, cx)
+                    });
                 }
             }
             Action::QuickFixes { session } => {
