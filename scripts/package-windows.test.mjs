@@ -42,7 +42,9 @@ function fixture(t) {
     // Check the shared allowlist against source-controlled assets.
     put(join(source, 'host', name), name.startsWith('dist/') ? 'fixture' : readFileSync(join(repo, 'host', name)));
   }
-  for (const file of Object.keys(licenses)) put(join(source, file), readFileSync(join(repo, file)));
+  for (const file of Object.keys(licenses)) {
+    put(join(source, file), file.startsWith('host/dist/') ? 'fixture' : readFileSync(join(repo, file)));
+  }
   put(join(source, 'host/dist/host.mjs'), '/* Includes Code - OSS ' + codeOSS + '\n*/\n');
   put(join(source, 'host/package.json'), JSON.stringify({
     name: 'gpui-extension-host', version, dependencies: { sample: '0.1.0' },

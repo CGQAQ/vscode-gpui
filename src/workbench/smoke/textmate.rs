@@ -1,14 +1,29 @@
 //! Inspect painted glyphs in an editor created from a grammar-only extension.
 use super::*;
 
+pub(super) fn builtin() -> bool {
+    std::env::var_os("CODE_GPUI_BUILTIN_INJECTIONS_PROBE").is_some()
+}
+
 pub(super) fn launch(root: &Path, file: &Path) -> Launch {
-    fs::write(file, "let \"hello\" <12345> /* TODO */\n").unwrap();
+    // Keep the three probe spans aligned in Quartz and JavaScript.
+    let (fixture, source) = if builtin() {
+        (
+            "builtin-injection-fixture",
+            "void\"hello\"; 12345; /* TODO */\n",
+        )
+    } else {
+        ("grammar-fixture", "let \"hello\" <12345> /* TODO */\n")
+    };
+    fs::write(file, source).unwrap();
     Launch {
         project: workspace::Project::single(root.to_owned()),
         disable_extensions: false,
         files: vec![file.to_owned().into()],
         extensions: vec![
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/grammar-fixture"),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("host/test")
+                .join(fixture),
         ],
     }
 }
@@ -20,9 +35,14 @@ pub(super) async fn exercise(
     draw: impl Fn(&mut gpui::AsyncApp, &str),
     key: impl Fn(&mut gpui::AsyncApp, &'static str),
 ) {
+    let (extension, language) = if builtin() {
+        ("gpui.builtin-injection", "javascript")
+    } else {
+        ("gpui.grammar-probe", "quartz")
+    };
     wait_until!(view, cx, |app: &Workbench, _: &App| app
-        .is_loaded("gpui.grammar-probe")
-        && app.tabs[app.active].doc().unwrap().language() == "quartz");
+        .is_loaded(extension)
+        && app.tabs[app.active].doc().unwrap().language() == language);
     let light = [0xa31515, 0x098658, 0x795e26];
     for (step, colors) in [[0xce9178, 0xb5cea8, 0xdcdcaa], light, light]
         .into_iter()
@@ -51,8 +71,10 @@ pub(super) async fn exercise(
                 .unwrap();
             wait_until!(view, cx, |app: &Workbench, _: &App| app
                 .is_loaded("gpui.syntax-tokens")
-                && !app.is_loaded("gpui.grammar-probe"));
+                && !app.is_loaded(extension));
         }
+        // Only the TODO injection should disappear in a built-in language.
+        let expected = [step != 2 || builtin(), step != 2 || builtin(), step != 2];
         let mut matches = [false; 3];
         for _ in 0..40 {
             cx.background_executor()
@@ -84,14 +106,12 @@ pub(super) async fn exercise(
                     })
                 })
             });
-            if matches == [step != 2; 3] {
+            if matches == expected {
                 break;
             }
         }
         draw(cx, ["grammar", "grammar-light", "grammar-removed"][step]);
-        assert_eq!(matches, [step != 2; 3], "TextMate colors at step {step}");
+        assert_eq!(matches, expected, "TextMate colors at step {step}");
     }
-    println!(
-        "Verified grammar-only language selection, embedded scope, injection, theme change and removal."
-    );
+    println!("Verified {language} syntax colors, injected scope, theme change and removal.");
 }

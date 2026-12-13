@@ -2,6 +2,7 @@
 import { build } from 'esbuild';
 import { mcpAdapters } from './build-mcp.mjs';
 import { buildEmmet } from './build-emmet.mjs';
+import { buildTextMate } from './build-textmate.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -24,10 +25,10 @@ if (digest.digest('hex') !== sha256) {
 }
 if (input !== archive) renameSync(input, archive);
 const marker = source + '/.extracted-with-emmet-' + sha256;
+// Windows bsdtar otherwise decodes UTF-8 archive names with the system code page.
+const utf8 = process.platform === 'win32' && execFileSync('tar', ['--version'], { encoding: 'utf8' }).startsWith('bsdtar')
+  ? ['--options', 'hdrcharset=UTF-8'] : [];
 if (!existsSync(marker)) {
-  // Windows bsdtar otherwise decodes UTF-8 archive names with the system code page.
-  const utf8 = process.platform === 'win32' && execFileSync('tar', ['--version'], { encoding: 'utf8' }).startsWith('bsdtar')
-    ? ['--options', 'hdrcharset=UTF-8'] : [];
   execFileSync('tar', ['xzf', archive, ...utf8, '-C', '.cache', root + '/src', root + '/extensions/emmet'], { stdio: 'inherit' });
   writeFileSync(marker, '');
 }
@@ -60,6 +61,7 @@ await build({
     CODE_OSS_VERSION: JSON.stringify(version),
     STRUCTURAL_DIFF_WORKER: JSON.stringify(diffWorker.outputFiles[0].text),
     TEXTMATE_WORKER: JSON.stringify(readFileSync('src/textmate-worker.cjs', 'utf8')),
+    TEXTMATE_BUILTINS: JSON.stringify(buildTextMate(utf8)),
   },
   logLevel: 'info',
   plugins: [{

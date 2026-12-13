@@ -8,7 +8,7 @@ const scopeName = s => typeof s === 'string' && /^[\w.+-]{1,256}$/.test(s);
 const localRequire = createRequire(import.meta.url);
 
 export function createGrammars(extensions) {
-  const entries = [], languages = new Map();
+  const entries = [], languages = new Map(), targets = new Set();
   for (const extension of extensions) {
     const items = extension.contributes?.grammars;
     if (!Array.isArray(items) || extension.extensionLocation?.scheme !== 'file') continue;
@@ -18,7 +18,19 @@ export function createGrammars(extensions) {
       const { scopeName: scope, language, path } = item;
       const injectTo = Array.isArray(item.injectTo) ? item.injectTo.slice(0, 32).filter(scopeName) : [];
       entries.push({ scopeName: scope, root: extension.extensionLocation.fsPath, path, injectTo });
-      if (scopeName(language)) languages.set(language, scope);
+      for (const target of injectTo) targets.add(target);
+      if (scopeName(language)) languages.set(language, { scope, overlay: false });
+    }
+  }
+  // A contributed base wins. Register a fallback only for a targeted scope
+  // (including parent scopes, as in Code - OSS TMGrammarFactory).
+  if (targets.size) {
+    for (const [language, scope] of TEXTMATE_BUILTINS.languages) {
+      if (languages.has(language)) continue;
+      const parts = scope.split('.');
+      if (parts.some((_, i) => targets.has(parts.slice(0, i + 1).join('.')))) {
+        languages.set(language, { scope, overlay: true });
+      }
     }
   }
 
@@ -30,7 +42,7 @@ export function createGrammars(extensions) {
     const w = new Worker(TEXTMATE_WORKER, {
       eval: true, resourceLimits: { maxOldGenerationSizeMb: 128 },
       workerData: {
-        entries, roles: Array.from(roles),
+        entries, builtins: TEXTMATE_BUILTINS.entries, roles: Array.from(roles),
         textmate: localRequire.resolve('vscode-textmate'),
         onig: localRequire.resolve('vscode-oniguruma'),
         wasm: localRequire.resolve('vscode-oniguruma/release/onig.wasm'),
@@ -42,8 +54,8 @@ export function createGrammars(extensions) {
   }
 
   async function tokenize(language, text, token = CancellationToken.None) {
-    const scope = languages.get(language);
-    if (!scope || !text || text.length > 2 * 1024 * 1024 ||
+    const grammar = languages.get(language);
+    if (!grammar || !text || text.length > 2 * 1024 * 1024 ||
         Buffer.byteLength(text) > 2 * 1024 * 1024 || jobs.size > 12) return;
     return jobs.queue(async () => {
       if (token.isCancellationRequested) return;
@@ -63,7 +75,7 @@ export function createGrammars(extensions) {
           w.once('message', listener);
           stopped = () => resolve();
           w.once('exit', stopped);
-          w.postMessage({ scope, text });
+          w.postMessage({ ...grammar, text });
         });
       } finally {
         clearTimeout(timer);
@@ -110,7 +122,9 @@ export function combineTokens(rows, semantic, range) {
     const left = row + 1 === range.startLineNumber ? range.startColumn - 1 : 0;
     const right = row + 1 === range.endLineNumber ? range.endColumn - 1 : Infinity;
     let cursor = left;
-    for (const [from, to, role] of rows[row]) {
+    for (const [from, to, syntax, , applied = true] of rows[row]) {
+      // Native parsers retain all unaffected runs of built-in languages.
+      const role = applied ? syntax : '';
       const end = Math.min(to, right);
       while (item?.line === row && item.start < end) {
         emit(row, Math.max(cursor, from), item.start, role);

@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.324.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.325.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Apply contributed injection rules in built-in languages with no contributed base grammar.
+**Next up** · Group related paths in a merge, review both destinations and reject stale changes.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.324.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.325.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
@@ -42,12 +42,13 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Language injections** — Apply contributed injection rules in built-in languages with no contributed base grammar.
-2. **Git rename conflicts** — Group related paths in a merge, review both destinations and reject stale changes.
-3. **Desktop checks** — Run named workflows with isolated profiles and a platform-specific results report.
+1. **Git rename conflicts** — Group related paths in a merge, review both destinations and reject stale changes.
+2. **Desktop checks** — Run named workflows with isolated profiles and a platform-specific results report.
+3. **Structured settings** — Edit simple lists, typed object properties and common exclusion maps. Preserve unsupported fields.
 
 ## Recent milestones
 
+- [x] **0.325** · [Use extension syntax rules in built-in languages](README.md#use-a-language-grammar). Highlight injected patterns while keeping native colors elsewhere and giving semantic providers priority.
 - [x] **0.324** · [Move built-in views](README.md#move-a-built-in-view) to either side bar. Keep the current search text, keyboard focus, view state and saved layout alongside extension views.
 - [x] **0.323** · [Route local text files to an existing window](README.md#choose-a-window-from-the-shell) on macOS and Linux. Keep independent wait targets and reject stale workspace trust or profile selections.
 - [x] **0.322** · [Exercise the remaining workbench methods over RPC](host/test/protocol-client.test.mjs). Check blocker state, account removal, individual test updates and the candidate port picker. Report the direct client and ordinary integration suite separately.
@@ -169,7 +170,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Git](src/workbench/source_control.rs) | Group related paths in rename conflicts. Verify SSH and HTTPS transfers and conflict resolution on Windows. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Verify debugger launches, session cleanup and individual coverage filters on Windows. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
 | [Settings](src/workbench/settings.rs) | Add native controls for complex settings. Verify language groups and shortcut review on Windows. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
-| [Languages](src/workbench/syntax_tokens.rs) | Broaden theme selector support and handle injections targeting built-in languages without a contributed grammar. Verify on Windows. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
+| [Languages](src/workbench/syntax_tokens.rs) | Expand support for complex TextMate theme selectors. Verify native colors, injected patterns and fallback on Windows. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Broaden browser-worker compatibility. Verify profile switches, grouped updates and offline restores on Windows. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
 | [Launch and recovery](src/main.rs) | Implement Windows window reuse. Track history across external renames and bulk edits. Verify CLI merge and Explorer history on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -17,6 +17,8 @@ const contents = staging ? resolve(staging) : windows
   ? join(repo, 'dist', 'Code GPUI')
   : join(repo, 'dist', 'Code GPUI.app', 'Contents');
 const runtime = join(contents, windows ? 'bin/node.exe' : 'MacOS/node');
+assert.match(readFileSync(join(contents, 'Resources/Notices/Code-OSS-ThirdPartyNotices.txt'), 'utf8'),
+  /TypeScript-TmLanguage/);
 const host = join(contents, 'Resources/host/dist/host.mjs');
 
 function temporary(prefix) {
@@ -47,6 +49,7 @@ const child = spawn(runtime, [
   join(repo, 'host/test/lens-fixture'), join(repo, 'host/test/inline-fixture'),
   join(repo, 'host/test/replace-fixture'),
   join(repo, 'examples/language-models/client'), join(repo, 'examples/language-models/provider'),
+  join(repo, 'host/test/builtin-injection-fixture'),
 ], {
   cwd: dir, env: environment(dir), windowsHide: true,
   stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
@@ -154,8 +157,17 @@ try {
       send({ type: 'semanticTokens', session: 7, path, version: 1,
         start: { line: 0, character: 0 }, end: { line: 1, character: 0 } });
     } else if (msg.type === 'semanticTokens') {
-      assert.deepEqual(msg.legend, ['string', 'comment']);
-      assert.deepEqual(msg.data, [0, 6, 5, 0, 1, 0, 8, 5, 1, 0]);
+      if (msg.session === 7) {
+        assert.deepEqual(msg.legend, ['string', 'comment']);
+        assert.deepEqual(msg.data, [0, 6, 5, 0, 1, 0, 8, 5, 1, 0]);
+        const path = js('injection', 'const n = 42; // TODO\n');
+        send({ type: 'semanticTokens', session: 70, path, version: 1,
+          start: { line: 0, character: 0 }, end: { line: 1, character: 0 } });
+        continue;
+      }
+      assert.equal(msg.session, 70);
+      assert.deepEqual(msg.legend, ['function']);
+      assert.deepEqual(msg.data, [0, 17, 4, 0, 0]);
       const path = js('lenses', 'function greet() {}\n');
       send({ type: 'codeLenses', session: 8, path, version: 1 });
     } else if (msg.type === 'codeLenses') {
@@ -205,7 +217,7 @@ try {
   assert.ok(edited);
   assert.ok(expanded);
   assert.ok(signature && queried && formatted && highlighted && lensSelected && inlineAccepted && replaced && counted);
-  console.log('Bundled Node verified browser modules, file and Blob workers, edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, CodeLens, partial inline suggestions, completion replacement and an offline model/tool round trip.');
+  console.log('Bundled Node verified browser modules, file and Blob workers, edits, snippets, signatures, completions, symbols, formatting, smart selection, inlay hints, highlights, document colors, semantic tokens, built-in grammar injections, CodeLens, partial inline suggestions, completion replacement and an offline model/tool round trip.');
 } finally {
   if (child.exitCode === null) child.kill();
   rmSync(dir, { force: true, recursive: true, maxRetries: 3 });

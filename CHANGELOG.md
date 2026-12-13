@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.325.0
+
+Load targeted TextMate injections using grammar data from the pinned Code OSS archive. Keep native highlighting outside the injected spans, preserve semantic token priority and ship the grammar notices with both app layouts.
+
 ## 0.324.0
 
 Move the six main built-in side bar views between the primary and secondary bars. Preserve state, focus and layout with extension trees and webviews.

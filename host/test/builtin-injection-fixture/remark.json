@@ -1,0 +1,5 @@
+{
+  "scopeName": "injection.gpui.remark",
+  "injectionSelector": "L:comment",
+  "patterns": [{ "name": "entity.name.function.gpui", "match": "\\bTODO\\b" }]
+}

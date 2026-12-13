@@ -20,6 +20,7 @@ export const hostFiles = [
 
 export const licenses = {
   'host/CODE-OSS-LICENSE.txt': 'CODE-OSS-LICENSE.txt',
+  'host/dist/Code-OSS-ThirdPartyNotices.txt': 'Code-OSS-ThirdPartyNotices.txt',
   'assets/codicons/LICENSE': 'Codicons-LICENSE.txt',
   'assets/codicons/LICENSE-CODE': 'Codicons-LICENSE-CODE.txt',
 };

@@ -5,39 +5,59 @@ const { readFileSync, realpathSync, statSync } = require('node:fs');
 const { relative, resolve, isAbsolute, sep } = require('node:path');
 const tm = require(workerData.textmate);
 const onig = require(workerData.onig);
-const descriptors = new Map(workerData.entries.map(item => [item.scopeName, item]));
-const injected = new Map();
-for (const { scopeName, injectTo } of descriptors.values()) {
-  for (const target of injectTo) {
-    const list = injected.get(target) ?? [];
-    list.push(scopeName);
-    injected.set(target, list);
-  }
-}
+const { gunzipSync } = require('node:zlib');
+const onigLib = onig.loadWASM(readFileSync(workerData.wasm)).then(() => ({
+  createOnigScanner: patterns => new onig.OnigScanner(patterns),
+  createOnigString: text => new onig.OnigString(text),
+}));
+const maxGrammar = 8 * 1024 * 1024;
 let remaining = 32 * 1024 * 1024;
-const registry = new tm.Registry({
-  onigLib: onig.loadWASM(readFileSync(workerData.wasm)).then(() => ({
-    createOnigScanner: patterns => new onig.OnigScanner(patterns),
-    createOnigString: text => new onig.OnigString(text),
-  })),
-  getInjections: name => injected.get(name) ?? [],
-  async loadGrammar(scopeName) {
-    const item = descriptors.get(scopeName);
-    if (!item) return null;
-    try {
-      const root = realpathSync(item.root);
-      const file = realpathSync(resolve(root, item.path));
-      const local = relative(root, file);
-      if (isAbsolute(local) || local === '..' || local.startsWith('..' + sep)) return null;
-      const meta = statSync(file);
-      if (!meta.isFile() || meta.size > Math.min(remaining, 8 * 1024 * 1024)) return null;
-      remaining -= meta.size;
-      const raw = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
-      const result = tm.parseRawGrammar(raw, /^\s*</.test(raw) ? 'grammar.plist' : 'grammar.json');
-      return result.scopeName === scopeName ? result : null;
-    } catch { return null; }
-  },
-});
+
+function read(item) {
+  if (item.gzip) {
+    return gunzipSync(Buffer.from(item.gzip, 'base64'), { maxOutputLength: maxGrammar }).toString();
+  }
+  const root = realpathSync(item.root);
+  const file = realpathSync(resolve(root, item.path));
+  const local = relative(root, file);
+  if (isAbsolute(local) || local === '..' || local.startsWith('..' + sep)) return;
+  const meta = statSync(file);
+  if (!meta.isFile() || meta.size > Math.min(remaining, maxGrammar)) return;
+  remaining -= meta.size;
+  return readFileSync(file, 'utf8');
+}
+
+function createRegistry(entries) {
+  const descriptors = new Map(entries.map(item => [item.scopeName, item]));
+  const injected = new Map();
+  for (const { scopeName, injectTo } of descriptors.values()) {
+    for (const target of injectTo) {
+      const list = injected.get(target) ?? [];
+      list.push(scopeName);
+      injected.set(target, list);
+    }
+  }
+  return new tm.Registry({
+    onigLib,
+    getInjections(name) {
+      const parts = name.split('.');
+      return [...new Set(parts.flatMap((_, i) => injected.get(parts.slice(0, i + 1).join('.')) ?? []))];
+    },
+    async loadGrammar(scopeName) {
+      const item = descriptors.get(scopeName);
+      if (!item) return null;
+      try {
+        const raw = read(item)?.replace(/^\uFEFF/, '');
+        if (!raw) return null;
+        const result = tm.parseRawGrammar(raw, /^\s*</.test(raw) ? 'grammar.plist' : 'grammar.json');
+        return result.scopeName === scopeName ? result : null;
+      } catch { return null; }
+    },
+  });
+}
+
+const registry = createRegistry([...workerData.builtins, ...workerData.entries]);
+let baseline;
 
 // Keep the most specific recognizable role. Embedded expressions can reopen
 // normal syntax inside strings, while escapes retain the enclosing token type.
@@ -56,28 +76,57 @@ function classify(scopes) {
   return [role, type];
 }
 
-async function tokenize({ scope, text }) {
+// The TextMate API does not annotate which grammar produced each token.
+// Compare scope stacks to the same pinned grammar without contributions.
+// Unchanged tokens still supply full syntax to the extension API when a
+// match exists, but must never repaint the native editor's other ranges.
+function differs(a, b) {
+  return a.length !== b.length || a.some((s, i) => s !== b[i]);
+}
+
+async function tokenize({ scope, text, overlay }) {
   const grammar = await registry.loadGrammar(scope);
   if (!grammar) return;
+  const base = overlay && await (baseline ??= createRegistry(workerData.builtins)).loadGrammar(scope);
+  if (overlay && !base) return;
   const rows = [];
-  let state = tm.INITIAL, count = 0;
+  let state = tm.INITIAL, original = tm.INITIAL, count = 0, baseCount = 0, applied = !overlay;
   const lines = text.split(/\r\n?|\n/);
   if (lines.length > 50_000) return;
+  // A first JS/TS line can also compile hundreds of bundled regexes. Keep
+  // the existing outer cancellation and worker timeout across both passes.
+  const lineLimit = overlay ? 200 : 50;
   for (const line of lines) {
     if (line.length > 32_768) return;
-    const result = grammar.tokenizeLine(line, state, 50);
+    const result = grammar.tokenizeLine(line, state, lineLimit);
     if (result.stoppedEarly || (count += result.tokens.length) > 50_000) return;
     state = result.ruleStack;
+    let prior, cursor = 0;
+    if (base) {
+      prior = base.tokenizeLine(line, original, lineLimit);
+      if (prior.stoppedEarly || (baseCount += prior.tokens.length) > 50_000) return;
+      original = prior.ruleStack;
+    }
     const row = [];
     for (const token of result.tokens) {
       const start = token.startIndex, end = Math.min(line.length, token.endIndex);
       if (start >= end) continue;
       if (/[\uDC00-\uDFFF]/.test(line[start]) || /[\uDC00-\uDFFF]/.test(line[end])) return;
-      row.push([start, end, ...classify(token.scopes)]);
+      const span = [start, end, ...classify(token.scopes)];
+      if (prior) {
+        while (prior.tokens[cursor]?.endIndex <= start) ++cursor;
+        let changed = false;
+        for (let i = cursor; prior.tokens[i]?.startIndex < end; ++i) {
+          if (differs(token.scopes, prior.tokens[i].scopes)) { changed = true; break; }
+        }
+        span.push(changed);
+        applied ||= changed;
+      }
+      row.push(span);
     }
     rows.push(row);
   }
-  return rows;
+  if (applied) return rows;
 }
 
 parentPort.on('message', async message => {

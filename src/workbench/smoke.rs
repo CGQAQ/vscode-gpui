@@ -316,8 +316,12 @@ pub(crate) fn run(cx: &mut App) {
         let launch = saved_search_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
-    if std::env::var_os("CODE_GPUI_TEXTMATE_PROBE").is_some() {
-        let file = root.join("test.quartz");
+    if std::env::var_os("CODE_GPUI_TEXTMATE_PROBE").is_some() || textmate_probe::builtin() {
+        let file = root.join(if textmate_probe::builtin() {
+            "test.js"
+        } else {
+            "test.quartz"
+        });
         let launch = textmate_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
@@ -1654,7 +1658,7 @@ async fn exercise(
         saved_search_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
-    if std::env::var_os("CODE_GPUI_TEXTMATE_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_TEXTMATE_PROBE").is_some() || textmate_probe::builtin() {
         textmate_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }

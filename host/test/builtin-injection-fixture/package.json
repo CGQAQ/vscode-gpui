@@ -1,0 +1,15 @@
+{
+  "name": "builtin-injection",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "contributes": {
+    "grammars": [
+      {
+        "scopeName": "injection.gpui.remark",
+        "path": "./remark.json",
+        "injectTo": ["source.js", "source.ts", "source.tsx", "source.rust", "source.python", "source.css"]
+      }
+    ]
+  }
+}
