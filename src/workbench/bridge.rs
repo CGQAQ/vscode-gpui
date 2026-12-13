@@ -696,28 +696,25 @@ impl Workbench {
                 request_id,
                 placement,
             } => {
-                let ok = match encoding {
-                    Some(id) => document::TextEncoding::parse(&id).is_some_and(|format| self.open_encoded(&path, Some(format.encoding), placement, window, cx)),
-                    None => self.open_text(&path, placement, window, cx),
+                let opened = match encoding {
+                    Some(id) => document::TextEncoding::parse(&id)
+                        .filter(|format| self.open_encoded(&path, Some(format.encoding), placement, window, cx))
+                        .and_then(|_| self.index(&workspace::canonicalize(&path).unwrap_or(path))),
+                    None => self.open_text_view(&path, placement, window, cx),
                 };
-                let opened = if ok {
-                    let canonical = workspace::canonicalize(&path).unwrap_or(path);
-                    self.index(&canonical).and_then(|ix|match &self.tabs[ix] {
-                        Tab::Doc(doc) => Some(doc.tab_id()),
-                        _ => None,
-                    })
-                } else { None };
-                self.reply(request_id, ok, json!(opened));
+                let id = opened.and_then(|ix| self.tabs.get(ix))
+                    .filter(|tab| matches!(tab, Tab::Doc(_) | Tab::Linked(_))).map(Tab::tab_id);
+                self.reply(request_id, opened.is_some(), json!(id));
             }
             Event::Selection {path, tab_id, version, anchor, active_position, secondary} => {
                 if let Some(ix) = self.text_view_index(&path, tab_id.as_deref())
-                    && let Some(doc) = self.tabs[ix].doc()
+                    && let Some(doc) = self.model_index(ix).and_then(|model| self.tabs[model].doc())
                     && version.is_none_or(|v|v == doc.version && doc.editor.read(cx).value() == doc.text) {
-                    super::multi_cursor::set(&doc.editor, (anchor,active_position), &secondary, cx);
+                    super::multi_cursor::set(self.tabs[ix].editor().unwrap(), (anchor,active_position), &secondary, cx);
                 }
             }
             Event::EditorOptions {path,tab_id,version,options} => {
-                if let Some(ix) = self.text_view_index(&path, tab_id.as_deref()) {
+                if let Some(ix) = self.text_view_index(&path, tab_id.as_deref()).and_then(|ix| self.model_index(ix)) {
                     self.editor_options(ix,version,&options,cx);
                 }
             }
@@ -976,6 +973,9 @@ impl Workbench {
             Event::LayoutCommand { request_id, id, layout, args } => {
                 let result = if id == centered::TOGGLE {
                     self.command(&Cmd(centered::TOGGLE), window, cx);
+                    Ok(Value::Null)
+                } else if linked::is_split(&id) {
+                    self.split_editor(&id, window, cx);
                     Ok(Value::Null)
                 } else if tab_moves::handles(&id) {
                     self.move_editor_command(&id, &args, window, cx);

@@ -38,6 +38,7 @@ mod language;
 mod layers;
 mod lenses;
 pub(crate) mod line_commands;
+mod linked;
 mod menus;
 mod multi_cursor;
 mod notebook;
@@ -665,7 +666,27 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("editor.action.fontZoomReset", "Reset Editor Font Size", ""),
     ("back", "Go Back", "ctrl--"),
     ("forward", "Go Forward", "ctrl-shift--"),
-    ("split", "View: Split Editor Right", "cmd-\\"),
+    (
+        "workbench.action.splitEditorLeft",
+        "View: Split Editor Left",
+        "",
+    ),
+    (
+        "workbench.action.splitEditorRight",
+        "View: Split Editor Right",
+        "",
+    ),
+    (
+        "workbench.action.splitEditorUp",
+        "View: Split Editor Up",
+        "",
+    ),
+    (
+        "workbench.action.splitEditorOrthogonal",
+        "View: Split Editor Orthogonal",
+        "",
+    ),
+    ("split", "View: Split Editor", "cmd-\\"),
     ("split.down", "View: Split Editor Down", ""),
     ("group.toggleLayout", "View: Toggle Editor Group Layout", ""),
     (
@@ -1185,6 +1206,7 @@ struct WebPane {
 }
 enum Tab {
     Doc(Box<Document>),
+    Linked(Box<linked::View>),
     Virtual(Box<virtual_editor::ProviderTab>),
     Diff(Box<diff::DiffEditor>, u64),
     Extension(Box<details::ExtensionPage>),
@@ -1196,6 +1218,7 @@ enum Tab {
 impl Tab {
     fn editor(&self) -> Option<&Entity<EditorState>> {
         match self {
+            Self::Linked(view) => Some(&view.editor),
             Self::Virtual(doc) => Some(&doc.editor),
             _ => self.doc().map(|doc| &doc.editor),
         }
@@ -1205,6 +1228,7 @@ impl Tab {
             Self::Doc(doc) => Some(doc),
             Self::Custom(editor) => editor.document.as_deref(),
             Self::Diff(..)
+            | Self::Linked(_)
             | Self::Virtual(_)
             | Self::Web(_)
             | Self::Notebook(_)
@@ -1215,6 +1239,7 @@ impl Tab {
     fn title(&self) -> &str {
         match self {
             Self::Doc(doc) => &doc.title,
+            Self::Linked(view) => &view.title,
             Self::Diff(editor, _) => &editor.title,
             Self::Virtual(doc) => &doc.title,
             Self::Extension(page) => &page.title,
@@ -1226,6 +1251,7 @@ impl Tab {
     }
     fn dirty(&self) -> bool {
         matches!(self, Self::Virtual(doc) if doc.dirty())
+            || matches!(self, Self::Linked(view) if view.dirty)
             || self.doc().is_some_and(Document::dirty)
             || self.binary().is_some_and(|editor| editor.dirty)
             || matches!(self, Self::Notebook(book) if book.dirty)
@@ -1697,7 +1723,7 @@ impl Workbench {
             "autoSave" => self.toggle_auto_save(window, cx),
             "saveAll" => {
                 for ix in 0..self.tabs.len() {
-                    if self.tabs[ix].dirty() {
+                    if self.tabs[ix].dirty() && !matches!(self.tabs[ix], Tab::Linked(_)) {
                         self.request_save(ix, saving::Reason::Manual, window, cx);
                     }
                 }
@@ -1713,7 +1739,7 @@ impl Workbench {
                 }
             }
             id if tab_moves::handles(id) => self.move_editor_command(id, &Value::Null, window, cx),
-            id if matches!(id, "split" | "split.down") || id.starts_with("group.") => {
+            id if linked::is_split(id) || id.starts_with("group.") => {
                 self.group_command(cmd.0, window, cx)
             }
             "next" | "previous" if !self.tabs.is_empty() => {

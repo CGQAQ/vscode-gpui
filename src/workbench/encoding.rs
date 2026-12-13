@@ -255,6 +255,7 @@ impl Workbench {
             {
                 host.send(doc.snapshot(true));
             }
+            self.sync_linked(w, cx);
             self.title(w);
             cx.notify();
         }

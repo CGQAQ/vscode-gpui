@@ -610,7 +610,15 @@ pub(crate) fn run(cx: &mut App) {
         .unwrap();
         launch.extensions.clear();
     }
-    if std::env::var_os("CODE_GPUI_RECENT_CLOSE_PROBE").is_some()
+    if std::env::var_os("CODE_GPUI_SPLIT_EDITOR_PROBE").is_some() {
+        fs::write(
+            &file,
+            format!("alpha 😀 beta\n{}", "scroll target\n".repeat(110)),
+        )
+        .unwrap();
+    }
+    if std::env::var_os("CODE_GPUI_SPLIT_EDITOR_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_RECENT_CLOSE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_TAB_MOVE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_GROUP_NAV_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LAYOUT_PROBE").is_some()
@@ -1042,6 +1050,10 @@ async fn exercise(
         layout_probe::run(&view, cx, draw, key, drag).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_SPLIT_EDITOR_PROBE").is_some() {
+        layout_probe::split_editor(&view, cx, draw, key, click).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_RECENT_CLOSE_PROBE").is_some() {
         layout_probe::recent_close(&view, cx, draw, key).await;
         return;
@@ -1130,7 +1142,8 @@ async fn exercise(
                 cx,
             )
         });
-        command(cx, "split");
+        command(cx, "new");
+        command(cx, "workbench.action.moveEditorToRightGroup");
         let columns = bounds(cx, "centered-columns");
         check(columns.0, left);
         // Compare input edges, which exclude the editor padding.
@@ -3277,7 +3290,7 @@ async fn exercise(
         view.downgrade()
             .update_in(cx, |app, w, cx| {
                 app.pin_tab(app.active, true, cx);
-                app.group_command("split", w, cx);
+                app.command(&Cmd("workbench.action.moveEditorToRightGroup"), w, cx);
                 app.execute(editor_switch::SHOW_MRU);
             })
             .unwrap();
@@ -5949,7 +5962,7 @@ async fn exercise(
         view.downgrade()
             .update_in(cx, |app, w, cx| {
                 assert!(app.open_file(&sample, Some(caret), w, cx));
-                app.command(&Cmd("split.down"), w, cx);
+                app.command(&Cmd("workbench.action.moveEditorToBelowGroup"), w, cx);
                 app.command(&Cmd("group.pin"), w, cx);
                 app.set_mode(app.active, "rust".into(), true, cx);
                 app.set_selection(app.active, anchor, caret, cx);
@@ -6533,7 +6546,9 @@ async fn exercise(
             })
             .unwrap();
         view.downgrade()
-            .update_in(cx, |app, w, cx| app.command(&Cmd("split.down"), w, cx))
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("workbench.action.moveEditorToBelowGroup"), w, cx)
+            })
             .unwrap();
         draw(cx, "stacked");
         drag(cx, 600., 386., 600., 316.);
@@ -6552,7 +6567,8 @@ async fn exercise(
         });
         view.downgrade()
             .update_in(cx, |app, w, cx| {
-                app.command(&Cmd("split.down"), w, cx);
+                app.new_file(w, cx);
+                app.command(&Cmd("workbench.action.moveEditorToBelowGroup"), w, cx);
                 assert_eq!(app.groups.len(), 3);
                 assert_eq!(app.groups.focused(), 2);
             })
@@ -6564,6 +6580,8 @@ async fn exercise(
         );
         key(cx, "cmd-1");
         wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 0);
+        key(cx, "cmd-2");
+        wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 1);
         key(cx, "cmd-3");
         wait_for!(|a: &Workbench, _: &App| a.groups.focused() == 2);
         key(cx, "cmd-w");
@@ -8690,9 +8708,19 @@ async fn exercise(
         "Verified provider preselection, insert and replace modes, Shift+Enter, Shift+Tab, extension commands and undo."
     );
 
-    // Split the two existing text editors, then switch groups with the mouse,
-    // keyboard and extension events. Both editor entities must stay alive.
+    // Split main.rs from the toolbar, then close its left view so notes.txt
+    // and main.rs are both visible for the independent editor checks below.
     click(cx, 1135., 52.);
+    wait_for!(|a: &Workbench, _: &App| a.groups.len() == 2
+        && a.tabs.len() == 3
+        && a.groups.focused() == 1);
+    key(cx, "cmd-1");
+    wait_for!(
+        |a: &Workbench, _: &App| a.tabs[a.active].title() == "main.rs" && a.groups.focused() == 0
+    );
+    key(cx, "cmd-w");
+    wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2);
+    key(cx, "cmd-2");
     wait_for!(|a: &Workbench, _: &App| a.groups.split()
         && a.groups.focused() == 1
         && a.active == 1);
@@ -8788,7 +8816,11 @@ async fn exercise(
             .any(|s| s.contains("Beside panel [2,true,true]")));
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| !a.groups.split() && a.active == 1 && a.tabs.len() == 2);
-    key(cx, "cmd-\\");
+    view.downgrade()
+        .update_in(cx, |a, w, cx| {
+            a.command(&Cmd("workbench.action.moveEditorToRightGroup"), w, cx)
+        })
+        .unwrap();
     wait_for!(|a: &Workbench, _: &App| a.groups.split() && a.active == 1);
     view.downgrade()
         .update_in(cx, |a, w, cx| a.command(&Cmd("group.move"), w, cx))

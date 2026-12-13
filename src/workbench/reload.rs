@@ -208,6 +208,7 @@ impl Workbench {
             if let Some(host) = &self.host {
                 host.send(doc.snapshot(active));
             }
+            self.sync_linked(window, cx);
             self.title(window);
             cx.notify();
         }

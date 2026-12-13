@@ -26,6 +26,230 @@ async fn run_test(view: &Entity<Workbench>, cx: &mut AsyncApp, id: &str, args: V
     value
 }
 
+async fn split_state(view: &Entity<Workbench>, cx: &mut AsyncApp, args: Value) -> Value {
+    let state = run_test(view, cx, "test.layoutSplit", args).await;
+    assert_eq!(state["ok"], true, "{state}");
+    assert_eq!(state["documents"], 1, "{state}");
+    assert_eq!(state["shared"], true, "{state}");
+    assert_eq!(state["active"], state["focused"], "{state}");
+    state
+}
+
+fn group_editor(app: &Workbench, group: usize) -> &Entity<EditorState> {
+    match &app.tabs[app.groups.selected(group).unwrap()] {
+        Tab::Doc(doc) => &doc.editor,
+        Tab::Linked(view) => &view.editor,
+        _ => panic!("Expected a text editor in group {group}"),
+    }
+}
+
+pub(super) async fn split_editor(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+    click: impl Fn(&mut AsyncApp, f32, f32),
+) {
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let original = view.read_with(cx, |a, _| a.tabs[a.active].doc().unwrap().text.clone());
+    let before = split_state(view, cx, json!([])).await;
+    let document = &before["views"][0]["document"];
+    key(cx, "cmd-\\");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 2
+        && a.groups.focused() == 1
+        && a.tabs.len() == 2);
+    draw(cx, "split-views");
+    view.read_with(cx, |a, _| {
+        assert_ne!(
+            group_editor(a, 0).entity_id(),
+            group_editor(a, 1).entity_id()
+        );
+        assert!(a.tabs.iter().all(|tab| tab.title() == "notes.txt"));
+    });
+    let split = split_state(view, cx, json!([])).await;
+    let views = &split["views"];
+    assert_eq!(split["active"], 2);
+    assert_eq!(views[0]["document"], *document);
+    assert_eq!(views[0]["editor"], before["views"][0]["editor"]);
+    assert_ne!(views[0]["editor"], views[1]["editor"]);
+    let check_views = |state: &Value, active: usize| {
+        assert_eq!(state["active"], active, "{state}");
+        for i in 0..2 {
+            assert_eq!(state["views"][i]["editor"], views[i]["editor"]);
+            assert_eq!(state["views"][i]["document"], *document);
+        }
+    };
+
+    // Paint different ranges with one shared decoration type. Keep the
+    // original tab ID for a clear after the underlying editor entities swap.
+    const MARK: &str = "smoke.split";
+    let marks = |a: &Workbench, cx: &App| {
+        [0, 1].map(|group| a.decorations.ranges(group_editor(a, group), MARK, cx))
+    };
+    let (path, right_tab) = view.update(cx, |a, cx| {
+        let doc = a.tabs[a.active].doc().unwrap();
+        let path = doc.path.clone().unwrap();
+        let version = doc.version;
+        let tabs = [0, 1].map(|group| a.tabs[a.groups.selected(group).unwrap()].tab_id());
+        a.decorate(
+            serde_json::from_value(json!({
+                "kind": "register", "key": MARK, "whole": false,
+                "dark": {"background": "#3794ff40"}, "light": {"background": "#3794ff40"}
+            }))
+            .unwrap(),
+            cx,
+        );
+        for (id, range) in tabs.iter().zip([[0, 0, 0, 5], [0, 6, 0, 8]]) {
+            a.decorate(
+                decorations::Update::Set {
+                    tab_id: Some(id.clone()),
+                    key: MARK.into(),
+                    path: path.clone(),
+                    version,
+                    ranges: vec![range],
+                },
+                cx,
+            );
+        }
+        (path, tabs[1].clone())
+    });
+    // The right-hand mark covers the emoji, two UTF-16 units and four bytes.
+    let painted = [0..5, 6..10].map(|range| vec![range]);
+    assert_eq!(view.read_with(cx, marks), painted);
+
+    // Select and reveal a distant row in the inactive editor. Use its own
+    // shaped coordinates to click, exercising the normal pointer focus path.
+    let selected = split_state(view, cx, json!(["select", 1, 80, 1, 80, 4])).await;
+    check_views(&selected, 2);
+    draw(cx, ""); // GPUI applies deferred scrolling during layout.
+    wait_until!(view, cx, |a: &Workbench, cx: &App| group_editor(a, 0)
+        .read(cx)
+        .scroll_y_f64()
+        < -300.);
+    draw(cx, "split-scroll");
+    let point = view.read_with(cx, |a, cx| {
+        let left = group_editor(a, 0).read(cx);
+        let right = group_editor(a, 1).read(cx);
+        assert!(right.scroll_y_f64().abs() < 1.);
+        assert_eq!(right.cursor_position().line, 0);
+        assert_eq!(left.cursor_position().line, 80);
+        let offset = Pos {
+            line: 75,
+            character: 3,
+        }
+        .byte(left.text());
+        left.range_to_bounds(&(offset..offset)).unwrap().center()
+    });
+    click(cx, f32::from(point.x), f32::from(point.y));
+    wait_until!(view, cx, |a: &Workbench, cx: &App| a.groups.focused() == 0
+        && group_editor(a, 0).read(cx).cursor_position().line == 75);
+    let clicked = split_state(view, cx, json!([])).await;
+    check_views(&clicked, 1);
+    assert_eq!(clicked["views"][0]["cursor"][0], 75);
+    assert_eq!(clicked["views"][1]["cursor"], views[1]["cursor"]);
+    assert_eq!(view.read_with(cx, marks), painted);
+    view.update(cx, |a, cx| {
+        a.decorate(
+            decorations::Update::Clear {
+                path,
+                tab_id: Some(right_tab),
+            },
+            cx,
+        );
+    });
+    let left_only = [painted[0].clone(), vec![]];
+    assert_eq!(view.read_with(cx, marks), left_only);
+    key(cx, "q");
+    wait_until!(view, cx, |a: &Workbench, cx: &App| {
+        let left = group_editor(a, 0).read(cx).value();
+        left != original && group_editor(a, 1).read(cx).value() == left
+    });
+    key(cx, "cmd-2");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.focused() == 1);
+    let typed = split_state(view, cx, json!([])).await;
+    check_views(&typed, 2);
+    assert_eq!(typed["views"][0]["dirty"], true);
+    assert_eq!(typed["views"][1]["dirty"], true);
+    assert_eq!(view.read_with(cx, marks), left_only);
+    view.update(cx, |a, cx| {
+        a.decorate(decorations::Update::Dispose { key: MARK.into() }, cx);
+        assert!(marks(a, cx).iter().all(Vec::is_empty));
+    });
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |a: &Workbench, cx: &App| (0..2)
+        .all(|group| group_editor(a, group).read(cx).value() == original));
+
+    // Replace the emoji through the background TextEditor. Close the other
+    // dirty view, then undo from the survivor without a save prompt.
+    let selected = split_state(view, cx, json!(["select", 1, 0, 6, 0, 8])).await;
+    check_views(&selected, 2);
+    wait_until!(view, cx, |a: &Workbench, cx: &App| group_editor(a, 0)
+        .read(cx)
+        .selected_range()
+        == (6..10));
+    let edited = split_state(view, cx, json!(["edit", 1, "rust"])).await;
+    check_views(&edited, 2);
+    let changed = original.replacen('😀', "rust", 1);
+    wait_until!(view, cx, |a: &Workbench, cx: &App| (0..2).all(
+        |group| group_editor(a, group).read(cx).value().as_ref() == changed.as_str()
+    ));
+    assert!(
+        edited["views"][1]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("alpha rust beta")
+    );
+    let protected = split_state(view, cx, json!(["closeAll"])).await;
+    check_views(&protected, 2);
+    draw(cx, "split-edited");
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 1
+        && a.tabs.len() == 1
+        && a.tabs[0].dirty());
+    let remaining = split_state(view, cx, json!([])).await;
+    assert_eq!(remaining["views"][0]["editor"], views[0]["editor"]);
+    assert_eq!(remaining["views"][0]["document"], *document);
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs[0]
+        .doc()
+        .unwrap()
+        .text
+        == original
+        && !a.tabs[0].dirty());
+
+    // Revealing an existing file Beside with preserveFocus returns the
+    // inactive editor. Explicitly requesting that column reuses the view.
+    let shown = split_state(view, cx, json!(["show", -2, 2])).await;
+    assert_eq!(shown["active"], 1);
+    assert_eq!(shown["views"].as_array().unwrap().len(), 2);
+    let reused = split_state(view, cx, json!(["show", 2, 2])).await;
+    assert_eq!(reused["views"], shown["views"]);
+    let closed = split_state(view, cx, json!(["close", 2])).await;
+    assert_eq!(closed["views"].as_array().unwrap().len(), 1);
+
+    let again = split_state(view, cx, json!(["workbench.action.splitEditorRight"])).await;
+    assert_eq!(again["views"].as_array().unwrap().len(), 2);
+    let third = split_state(view, cx, json!(["workbench.action.splitEditorLeft"])).await;
+    assert_eq!(third["views"].as_array().unwrap().len(), 3);
+    assert_eq!(third["active"], 2);
+    view.downgrade()
+        .update_in(cx, |a, w, cx| a.command(&Cmd("group.join"), w, cx))
+        .unwrap();
+    let merged = split_state(view, cx, json!([])).await;
+    assert_eq!(merged["views"].as_array().unwrap().len(), 1);
+    assert_eq!(merged["views"][0]["document"], *document);
+    assert_eq!(merged["views"][0]["editor"], third["views"][1]["editor"]);
+    view.read_with(cx, |a, _| {
+        assert_eq!(a.groups.len(), 1);
+        assert_eq!(a.tabs.len(), 1);
+        assert_eq!(a.tabs[0].doc().unwrap().text, original);
+    });
+    println!(
+        "Verified shared text, independent cursors, scroll and decorations, pointer focus, extension edits, cross-pane undo, dirty close and merge."
+    );
+}
+
 pub(super) async fn run(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
@@ -141,7 +365,8 @@ pub(super) async fn sizing(
             "{actual} expected {expected}"
         )
     };
-    command(cx, "split");
+    command(cx, "new");
+    command(cx, "workbench.action.moveEditorToRightGroup");
     let normal = width(cx, "sizing-normal");
     let max = request(view, cx, json!([MAXIMIZE])).await;
     assert_eq!(max["groups"], json!([["notes.txt"], ["Untitled-1"]]));
@@ -184,7 +409,7 @@ pub(super) async fn sizing(
     let secondary = view.read_with(cx, |a, _| a.secondary.width);
     command(cx, SMALLER);
     view.read_with(cx, |a, _| assert_eq!(a.secondary.width, secondary - 60.));
-    command(cx, "split");
+    command(cx, "workbench.action.moveEditorToRightGroup");
     command(cx, MAXIMIZE_HIDE);
     draw(cx, "sizing-hide-bars");
     view.read_with(cx, |a, _| {

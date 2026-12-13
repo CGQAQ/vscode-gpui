@@ -26,6 +26,10 @@ struct Draft {
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct Entry {
     path: Option<PathBuf>,
+    // The first saved view of a model carries the draft. Later views point
+    // to its (pane, slot), including for untitled editors without a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    linked: Option<(usize, usize)>,
     draft: Option<Draft>,
     // Only needed when the backing bytes contain no line break.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -345,6 +349,7 @@ impl Workbench {
 
     fn snapshot_session(&self, discard: bool) -> Snapshot {
         let mut slots = vec![None; self.tabs.len()];
+        let mut models = vec![None; self.tabs.len()];
         let (panes, recent_editors) = (0..self.groups.len())
             .map(|group| {
                 let mut next = 0;
@@ -354,18 +359,32 @@ impl Workbench {
                     .iter()
                     .enumerate()
                     .filter_map(|(slot, &ix)| {
-                        let doc = self.tabs.get(ix)?.doc()?;
+                        let tab = self.tabs.get(ix)?;
+                        let model = self.model_index(ix).unwrap_or(ix);
+                        let doc = self.tabs.get(model)?.doc()?;
                         if discard && doc.path.is_none() {
                             return None;
                         }
+                        // The writable editor can live in a later pane. Save
+                        // its model at the first view so links point backwards.
+                        let linked = models[model];
+                        models[model].get_or_insert((group, next));
+                        let (selection, secondary) = match tab {
+                            Tab::Linked(view) => (view.selection, view.secondary.clone()),
+                            _ => (doc.selection, doc.secondary.clone()),
+                        };
                         slots[ix] = Some(next);
                         next += 1;
                         Some(Entry {
                             path: doc.path.clone(),
-                            fallback: Some(doc.saved.format().fallback())
+                            linked,
+                            fallback: linked
+                                .is_none()
+                                .then(|| doc.saved.format().fallback())
                                 .filter(|e| *e != document::Encoding::Utf8),
-                            saved_crlf: (!doc.saved.text.contains('\n')).then_some(doc.saved.crlf),
-                            draft: (!discard && doc.dirty()).then(|| Draft {
+                            saved_crlf: (linked.is_none() && !doc.saved.text.contains('\n'))
+                                .then_some(doc.saved.crlf),
+                            draft: (linked.is_none() && !discard && doc.dirty()).then(|| Draft {
                                 crlf: Some(doc.crlf),
                                 original: doc.saved.original.clone(),
                                 encoding: doc.saved.encoding,
@@ -375,9 +394,13 @@ impl Workbench {
                             selected: self.groups.selected(group) == Some(ix),
                             pinned: slot < self.groups.pinned_count(group),
                             preview: self.groups.preview(group) == Some(ix),
-                            selection: doc.selection,
-                            secondary: doc.secondary.clone(),
-                            mode: doc.mode.clone(),
+                            selection,
+                            secondary,
+                            mode: if linked.is_none() {
+                                doc.mode.clone()
+                            } else {
+                                None
+                            },
                         })
                     })
                     .collect::<Vec<_>>();
@@ -422,6 +445,63 @@ impl Workbench {
         }
     }
 
+    fn restore_document(
+        &mut self,
+        entry: &Entry,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(usize, bool)> {
+        if let Some(path) = &entry.path
+            && (!path.is_absolute() || self.index(path).is_some())
+        {
+            return None;
+        }
+        let (mut base, conflict) = entry.contents().ok()?;
+        if entry.path.is_none() {
+            self.untitled += 1;
+        }
+        if !base.text.contains('\n') {
+            base.crlf = entry.saved_crlf.unwrap_or_else(|| {
+                self.settings.default_crlf(
+                    entry.path.as_deref(),
+                    entry
+                        .path
+                        .as_deref()
+                        .map(document::language)
+                        .unwrap_or("plaintext"),
+                )
+            });
+        }
+        let mut initial = base.clone();
+        if let Some(draft) = &entry.draft {
+            initial.text = draft.text.clone();
+        }
+        let ix = self.add_doc(entry.path.clone(), initial, w, cx);
+        let doc = self.tabs[ix].doc_mut().unwrap();
+        doc.crlf = entry
+            .draft
+            .as_ref()
+            .and_then(|draft| draft.crlf)
+            .unwrap_or(base.crlf);
+        doc.output_encoding = entry
+            .draft
+            .as_ref()
+            .and_then(|draft| draft.output_encoding)
+            .filter(|format| *format != base.format());
+        doc.saved = base;
+        doc.disk_warning = conflict;
+        if let Some(mode) = &entry.mode {
+            doc.editor.update(cx, |s, cx| {
+                s.set_highlighter(document::grammar(mode).to_owned(), cx)
+            });
+            doc.mode = Some(mode.clone());
+            doc.configure_editor(&self.settings, None, cx);
+        }
+        super::multi_cursor::set(&doc.editor, entry.selection, &entry.secondary, cx);
+        doc.capture_selections(cx);
+        Some((ix, conflict))
+    }
+
     fn restore_session(&mut self, state: Snapshot, w: &mut Window, cx: &mut Context<Self>) {
         self.pending_webviews = bounded_panels(state.webviews.into_iter());
         self.wrap = state.wrap;
@@ -451,77 +531,54 @@ impl Workbench {
             });
         self.groups.apply_layout(layout, state.stacked);
         let mut group_ids = vec![None; count];
+        let mut models = BTreeMap::<(usize, usize), usize>::new();
         let mut panes = Vec::with_capacity(count);
         let mut conflicts = 0;
         let mut recovered = 0;
         for (group, pane) in state.panes.into_iter().enumerate() {
             let mut tabs = vec![None; pane.len()];
+            let mut linked = std::collections::HashSet::new();
             let mut selected = None;
             for (slot, entry) in pane.into_iter().enumerate() {
-                if let Some(path) = &entry.path
-                    && (!path.is_absolute() || self.index(path).is_some())
-                {
-                    continue;
-                }
-                let Ok((mut base, conflict)) = entry.contents() else {
-                    continue;
+                let (ix, model) = if let Some(source) = entry.linked {
+                    // Refer to saved slots, not compacted pane or tab indices.
+                    // A missing file leaves a hole for all of its views.
+                    let Some(&owner) = models.get(&source) else {
+                        continue;
+                    };
+                    if source.0 >= group
+                        || entry.draft.is_some()
+                        || self.tabs[owner].path() != entry.path.as_deref()
+                        || !linked.insert(owner)
+                    {
+                        continue;
+                    }
+                    let ix = self.add_linked_view(owner, w, cx);
+                    let Tab::Linked(view) = &mut self.tabs[ix] else {
+                        unreachable!()
+                    };
+                    super::multi_cursor::set(&view.editor, entry.selection, &entry.secondary, cx);
+                    (view.selection, view.secondary) = document::selections(view.editor.read(cx));
+                    (ix, owner)
+                } else {
+                    let Some((ix, conflict)) = self.restore_document(&entry, w, cx) else {
+                        continue;
+                    };
+                    recovered += usize::from(entry.draft.is_some());
+                    conflicts += usize::from(conflict);
+                    models.insert((group, slot), ix);
+                    (ix, ix)
                 };
-                if entry.path.is_none() {
-                    self.untitled += 1;
-                }
-                if !base.text.contains('\n') {
-                    base.crlf = entry.saved_crlf.unwrap_or_else(|| {
-                        self.settings.default_crlf(
-                            entry.path.as_deref(),
-                            entry
-                                .path
-                                .as_deref()
-                                .map(document::language)
-                                .unwrap_or("plaintext"),
-                        )
-                    });
-                }
-                let crlf = entry
-                    .draft
-                    .as_ref()
-                    .and_then(|draft| draft.crlf)
-                    .unwrap_or(base.crlf);
-                let output_encoding = entry
-                    .draft
-                    .as_ref()
-                    .and_then(|draft| draft.output_encoding)
-                    .filter(|format| *format != base.format());
-                let mut initial = base.clone();
-                if let Some(draft) = entry.draft {
-                    initial.text = draft.text;
-                    recovered += 1;
-                }
-                let ix = self.add_doc(entry.path, initial, w, cx);
-                let doc = self.tabs[ix].doc_mut().unwrap();
-                doc.crlf = crlf;
-                doc.output_encoding = output_encoding;
-                doc.saved = base;
-                doc.disk_warning = conflict;
-                conflicts += usize::from(conflict);
-                if let Some(mode) = entry.mode {
-                    doc.editor.update(cx, |s, cx| {
-                        s.set_highlighter(document::grammar(&mode).to_owned(), cx)
-                    });
-                    doc.mode = Some(mode);
-                    doc.configure_editor(&self.settings, None, cx);
-                }
-                super::multi_cursor::set(&doc.editor, entry.selection, &entry.secondary, cx);
-                let doc = self.tabs[ix].doc_mut().unwrap();
-                doc.capture_selections(cx);
                 self.groups.restore_tab(group, ix);
                 if entry.pinned {
                     self.groups.set_pinned(ix, true);
                 } else if entry.preview
-                    && !self.tabs[ix].dirty()
-                    && self
-                        .settings
-                        .at(self.tabs[ix].path(), "workbench.editor.enablePreview", "")
-                        != false
+                    && !self.tabs[model].dirty()
+                    && self.settings.at(
+                        self.tabs[model].path(),
+                        "workbench.editor.enablePreview",
+                        "",
+                    ) != false
                 {
                     self.groups.preview_tab(ix);
                 }
@@ -676,6 +733,19 @@ impl Workbench {
         Ok(())
     }
 
+    fn dirty_models(&self) -> impl Iterator<Item = &Tab> {
+        self.tabs
+            .iter()
+            .filter(|tab| !matches!(tab, Tab::Linked(_)) && tab.dirty())
+    }
+
+    fn can_keep_drafts(&self) -> bool {
+        self.session.is_some()
+            && self.dirty_models().all(|tab| {
+                tab.doc().is_some() || tab.binary().is_some_and(|editor| editor.backed_up)
+            })
+    }
+
     pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if self
             .tabs
@@ -689,17 +759,14 @@ impl Workbench {
             );
             return false;
         }
-        if !self.tabs.iter().any(Tab::dirty) {
+        if self.dirty_models().next().is_none() {
             if let Err(e) = self.finish_session(false) {
                 self.message("error", format!("Cannot save window state. {e}"), cx);
                 return false;
             }
             return true;
         }
-        let can_keep = self.session.is_some()
-            && self.tabs.iter().all(|t| {
-                !t.dirty() || t.doc().is_some() || t.binary().is_some_and(|e| e.backed_up)
-            });
+        let can_keep = self.can_keep_drafts();
         let ask = if can_keep {
             w.prompt(PromptLevel::Warning, "Keep unsaved changes for the next session?",
                 Some("Reopen this folder with the same extensions to recover your edits. Files on disk will stay unchanged."),
@@ -718,13 +785,7 @@ impl Workbench {
             let discard = answer == if can_keep { 2 } else { 1 };
             if discard || (can_keep && answer == 0) {
                 let _ = this.update_in(cx, |app, w, cx| {
-                    if !discard
-                        && app.tabs.iter().any(|t| {
-                            t.dirty()
-                                && t.doc().is_none()
-                                && !t.binary().is_some_and(|e| e.backed_up)
-                        })
-                    {
+                    if !discard && !app.can_keep_drafts() {
                         return;
                     }
                     match app.finish_session(discard) {
@@ -792,8 +853,13 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
         assert!(app.open_file(&closed, Some(Pos::default()), w, cx));
         app.close(app.active, w, cx);
         assert!(app.open_file(&file, None, w, cx));
-        app.group_command("split.down", w, cx);
-        app.group_command("split", w, cx);
+        for id in [
+            "workbench.action.newGroupBelow",
+            "workbench.action.newGroupRight",
+        ] {
+            app.move_editor_command(id, &Value::Null, w, cx);
+            app.new_file(w, cx);
+        }
         app.groups.layout.resize(2, 0.42);
         app.sidebar_width = 290.;
         app.centered.enabled = true;
@@ -915,8 +981,12 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     });
     drop(second);
     fs::remove_file(&missing).unwrap();
+    let at = |character| Pos { line: 0, character };
+    let left_selection = (at(5), at(2));
+    let extra = (at(8), at(8));
+    let right_selection = (at(10), at(10));
     let third = cx.new(|cx| Workbench::new(launch(), w, cx));
-    third.update(cx, |app, _| {
+    third.update(cx, |app, cx| {
         assert_eq!(app.active_path(), Some(closed.as_path()));
         assert_eq!(app.groups.recent_groups(), [0, 2, 1]);
         assert_eq!(app.groups.reserved_empty_groups(), [1, 2]);
@@ -924,10 +994,138 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             app.groups.recent_editors(0),
             [&closed, &recent, &file].map(|path| app.index(path).unwrap())
         );
+
+        // The writable view will be in the later pane. The earlier one
+        // retains its own reversed selection, extra cursor and pin.
+        assert!(app.groups.close_empty(2));
+        assert!(app.groups.close_empty(1));
+        let left = app.index(&file).unwrap();
+        app.activate(left, false, w, cx);
+        let editor = app.tabs[left].editor().unwrap().clone();
+        editor.update(cx, |s, cx| s.replace_all("shared draft\n", w, cx));
+        app.changed(left, w, cx);
+        super::multi_cursor::set(&editor, left_selection, &[extra], cx);
+        app.tabs[left].doc_mut().unwrap().capture_selections(cx);
+        app.group_command("split", w, cx);
+        let right = app.active;
+        assert_ne!(left, right);
+        assert_eq!(app.model_index(left), Some(right));
+        super::multi_cursor::set(&editor, right_selection, &[], cx);
+        app.tabs[right].doc_mut().unwrap().capture_selections(cx);
+
+        // Link the clean file that will be missing and a second shared
+        // model without any path. A lost slot must not redirect either link.
+        let clean = app.index(&recent).unwrap();
+        let clean_copy = app.add_linked_view(clean, w, cx);
+        app.groups.restore_tab(1, clean_copy);
+        app.new_file(w, cx);
+        let draft = app.active;
+        app.tabs[draft]
+            .editor()
+            .unwrap()
+            .update(cx, |s, cx| s.replace_all("shared untitled", w, cx));
+        app.changed(draft, w, cx);
+        let copy = app.add_linked_view(draft, w, cx);
+        app.groups.restore_tab(0, copy);
+        app.pin_tab(left, true, cx);
+        app.pin_tab(draft, true, cx);
+        app.activate(right, false, w, cx);
+        assert!(app.can_keep_drafts());
+        let saved = app.snapshot_session(false);
+        assert_eq!(
+            saved
+                .panes
+                .iter()
+                .flatten()
+                .filter(|e| e.draft.is_some())
+                .count(),
+            2
+        );
+        assert_eq!(
+            saved.panes[1].iter().filter(|e| e.linked.is_some()).count(),
+            3
+        );
+        let discarded = app.snapshot_session(true);
+        assert!(
+            discarded
+                .panes
+                .iter()
+                .flatten()
+                .all(|e| e.path.is_some() && e.draft.is_none())
+        );
         app.finish_session(false).unwrap();
+        app.session.take();
+    });
+    drop(third);
+    fs::remove_file(&file).unwrap();
+    fs::remove_file(&recent).unwrap();
+    let fourth = cx.new(|cx| Workbench::new(launch(), w, cx));
+    fourth.update(cx, |app, cx| {
+        assert_eq!(app.groups.recent_groups(), [1, 0]);
+        assert_eq!(app.tabs.len(), 5);
+        assert!(app.index(&recent).is_none());
+        let left = app.groups.selected(0).unwrap();
+        let right = app.groups.selected(1).unwrap();
+        assert_eq!(app.active, right);
+        assert_eq!(app.model_index(left), Some(right));
+        let doc = app.tabs[right].doc().unwrap();
+        assert!(doc.disk_warning && doc.dirty());
+        assert_eq!(doc.text.as_ref(), "shared draft\n");
+        assert_eq!(
+            document::selections(doc.editor.read(cx)),
+            (right_selection, vec![])
+        );
+        let Tab::Linked(view) = &app.tabs[left] else {
+            panic!("missing linked view")
+        };
+        assert_eq!(
+            document::selections(view.editor.read(cx)),
+            (left_selection, vec![extra])
+        );
+        let copy = app.groups.indices(0)[2];
+        let draft = app.groups.indices(1)[0];
+        let owner = app.model_index(draft).unwrap();
+        assert_eq!(app.model_index(copy), Some(owner));
+        assert_eq!(
+            app.tabs[owner].doc().unwrap().text.as_ref(),
+            "shared untitled"
+        );
+        assert_eq!(
+            app.groups.recent_editors(0),
+            [left, app.index(&closed).unwrap(), copy]
+        );
+        assert_eq!(app.groups.recent_editors(1), [right, draft]);
+        assert!(app.groups.is_pinned(left) && !app.groups.is_pinned(right));
+        assert!(app.groups.is_pinned(draft) && !app.groups.is_pinned(copy));
+        assert_eq!(app.dirty_models().count(), 2);
+        assert!(app.can_keep_drafts());
+
+        // Save through the passive view. A second operation in the same
+        // frame must see both tabs under the new path with clean state.
+        let saved = root.join("recovered.txt");
+        app.save(left, Some(saved.clone()), w, cx).unwrap();
+        for ix in [left, right] {
+            assert_eq!(app.tabs[ix].path(), Some(saved.as_path()));
+            assert!(!app.tabs[ix].dirty());
+        }
+        app.exercise_rename(saved, "renamed.md", w, cx);
+        let renamed = root.join("renamed.md");
+        for ix in [left, right] {
+            assert_eq!(app.tabs[ix].path(), Some(renamed.as_path()));
+            assert_eq!(app.tabs[ix].title(), "renamed.md");
+        }
+        // Put the owner first in the tab list. Removing that one alone
+        // would otherwise leave a promoted view of the deleted file.
+        app.activate(left, false, w, cx);
+        fs::remove_file(&renamed).unwrap();
+        app.remap_entry(&renamed, None, w, cx);
+        assert!(app.index(&renamed).is_none());
+        assert_eq!(app.tabs.len(), 3);
+        assert_eq!(app.dirty_models().count(), 1);
+        app.finish_session(true).unwrap();
     });
     println!(
-        "Verified draft recovery across three nested editor groups and external change protection."
+        "Verified shared and independent drafts, split selections, pins, recent editors and external change protection."
     );
 }
 
@@ -947,6 +1145,7 @@ mod tests {
     fn draft(path: Option<PathBuf>) -> Entry {
         Entry {
             path,
+            linked: None,
             fallback: None,
             saved_crlf: None,
             draft: Some(Draft {

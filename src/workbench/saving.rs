@@ -312,6 +312,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let ix = self.model_index(ix).unwrap_or(ix);
         if self.groups.is_preview(ix) {
             self.keep_preview(ix, cx);
             self.sync_tabs();

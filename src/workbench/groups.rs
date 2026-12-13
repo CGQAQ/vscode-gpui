@@ -614,24 +614,34 @@ impl Groups {
     // up to ViewColumn.Nine, and fall back to Beside for missing larger
     // columns. Reuse a single model without collapsing a source pane that
     // would renumber the requested target.
+    pub(super) fn existing_column(&self, column: i32, down: bool) -> Option<usize> {
+        match column {
+            0.. if (column as usize) < self.len() => Some(column as usize),
+            0..=8 => None,
+            -2 | 0.. => self.layout.neighbor(self.focused, down),
+            _ => Some(self.focused),
+        }
+    }
+
     pub(super) fn place_column(&mut self, ix: usize, column: i32, down: bool) {
         if self.locate(ix).is_none() {
             return;
         }
-        let target = match column {
-            0.. if (column as usize) < self.len().max(9) => {
+        if column < 0 && column != -2 {
+            return;
+        }
+        let target = self.existing_column(column, down).unwrap_or_else(|| {
+            if (0..=8).contains(&column) {
                 let target = column as usize;
                 while self.len() <= target {
                     self.insert_pane(self.len() - 1, down, Pane::default());
                 }
                 target
-            }
-            -2 | 0.. => self.layout.neighbor(self.focused, down).unwrap_or_else(|| {
+            } else {
                 self.insert_pane(self.focused, down, Pane::default());
                 self.focused + 1
-            }),
-            _ => return,
-        };
+            }
+        });
         let (from, pos) = self.locate(ix).expect("placing an existing editor");
         self.select_group(target);
         if from == target {

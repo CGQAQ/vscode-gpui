@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.218.0
+
+Split local files and untitled drafts across editor groups with independent cursors, scrolling and extension decorations. Share one undo history, save operation and recovery draft. Support directional splits, Open to the Side and focused or background extension views. Protect the final dirty view when closing or merging groups.
+
 ## 0.217.0
 
 Track local text editors separately from the files they show. Give extension views independent cursors, decorations, column changes and edit targets while sharing document versions and source control comparisons. Reject stale native view requests.

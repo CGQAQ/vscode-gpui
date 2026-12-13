@@ -224,6 +224,7 @@ const layoutCommands = new Set([
     'workbench.action.focus' + direction + 'Group', 'workbench.action.focus' + direction + 'GroupWithoutWrap',
   ]),
   ...['Left', 'Right', 'Up', 'Down'].map(direction => 'workbench.action.moveActiveEditorGroup' + direction),
+  ...['', 'Left', 'Right', 'Up', 'Down', 'Orthogonal'].map(direction => 'workbench.action.splitEditor' + direction),
   ...['Left', 'Right', 'Above', 'Below'].map(direction => 'workbench.action.newGroup' + direction),
   ...['Left', 'Right', 'Above', 'Below', 'Previous', 'Next', 'First', 'Last']
     .map(target => 'workbench.action.moveEditorTo' + target + 'Group'),

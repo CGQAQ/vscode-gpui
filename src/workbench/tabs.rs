@@ -21,6 +21,7 @@ impl Tab {
             Self::Diff(_, id) => format!("diff:{id}"),
             Self::Virtual(doc) => format!("virtual:{}", doc.editor.entity_id().as_u64()),
             Self::Doc(doc) => doc.tab_id(),
+            Self::Linked(view) => format!("text:{}", view.view_id),
             Self::Custom(editor) => format!("custom:{}", editor.pane.id),
             Self::Web(pane) => format!("web:{}", pane.id),
             Self::Notebook(book) => format!("notebook:{}", book.id),
@@ -35,6 +36,7 @@ impl Tab {
                 json!({"kind":"diff","original":editor.original,"modified":editor.modified})
             }
             Self::Doc(doc) => json!({"kind":"text","path":doc.path}),
+            Self::Linked(view) => json!({"kind":"text","path":view.path}),
             Self::Virtual(doc) => {
                 json!({"kind":"virtual","uri":doc.uri,"languageId":doc.language,"writable":doc.writable})
             }
@@ -73,7 +75,10 @@ impl Workbench {
             context["hasSelection"] = (!state.selected_range().is_empty()).into();
             context["multipleSelections"] = (state.selections().len() > 1).into();
         }
-        if let Some(doc) = tab.doc() {
+        if let Some(doc) = self
+            .model_index(ix)
+            .and_then(|model| self.tabs[model].doc())
+        {
             context["languageId"] = doc.language().into();
         } else if let Some(path) = context["path"]
             .as_str()
@@ -195,7 +200,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> usize {
         // Code - OSS sends zero-based columns. Beside targets the next
-        // pane. Keep a single editor and undo history for every open file.
+        // pane. The caller resolves an existing view in that pane first.
         let mut previous = self.active;
         let origin = self.groups.focused();
         let mut had_editor = self.groups.selected(origin).is_some();
@@ -289,7 +294,7 @@ impl Workbench {
         if let Some(focus) = focus {
             w.focus(&focus, cx)
         }
-        ix
+        self.active
     }
 
     pub(super) fn new_in_group(&mut self, group: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -326,6 +331,10 @@ impl Workbench {
     }
 
     pub(super) fn group_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if linked::is_split(command) {
+            self.split_editor(command, w, cx);
+            return;
+        }
         let focused = self.groups.focused();
         let count = self.groups.len();
         let target = match command {
@@ -354,15 +363,6 @@ impl Workbench {
             self.focus_group_at(group, w, cx);
             return;
         }
-        if self.groups.selected(focused).is_none() && matches!(command, "split" | "split.down") {
-            if self
-                .groups
-                .add_empty_after(focused, command == "split.down")
-            {
-                self.focus_group_at(focused + 1, w, cx);
-            }
-            return;
-        }
         match command {
             "group.keep" => self.keep_open(self.active, cx),
             "group.pin" | "group.unpin" => self.pin_tab(self.active, command == "group.pin", cx),
@@ -381,9 +381,9 @@ impl Workbench {
                 self.groups.move_to(self.active, (focused + 1) % count);
                 self.activate(self.active, false, w, cx);
             }
-            _ => {
-                // Never orphan a group's last buffer or create two divergent
-                // editable copies of the same file.
+            "group.move" | "group.toggleLayout" => {
+                // Preserve the single-group layout actions without duplicating
+                // a document when the user only asked to move it.
                 if self.tabs.is_empty() {
                     self.new_file(w, cx);
                 }
@@ -395,10 +395,10 @@ impl Workbench {
                 } else {
                     self.active
                 };
-                self.groups
-                    .split_tab(ix, matches!(command, "split.down" | "group.toggleLayout"));
+                self.groups.split_tab(ix, command == "group.toggleLayout");
                 self.activate(ix, false, w, cx);
             }
+            _ => {}
         }
     }
 
@@ -439,21 +439,42 @@ impl Workbench {
         // Preflight the entire request. Never let an extension discard unsaved
         // work or close an unrelated tab after the user rearranges the strip.
         let mut indices = Vec::with_capacity(ids.len());
+        let mut dirty = std::collections::BTreeSet::new();
         for id in ids {
             let Some(ix) = self.tabs.iter().position(|t| &t.tab_id() == id) else {
                 return false;
             };
             let tab = &self.tabs[ix];
-            if tab.dirty()
-                || matches!(tab, Tab::Virtual(doc) if doc.saving())
+            if matches!(tab, Tab::Virtual(doc) if doc.saving())
                 || matches!(tab, Tab::Notebook(book) if book.saving())
             {
                 return false;
+            }
+            if tab.dirty() {
+                let Some(model) = self.model_index(ix) else {
+                    return false;
+                };
+                dirty.insert(model);
             }
             indices.push(ix);
         }
         indices.sort_unstable();
         indices.dedup();
+        // A dirty model must have a view outside the entire close request.
+        // Checking tabs one at a time could allow two closing siblings to
+        // count each other as the surviving editor.
+        if !dirty.is_empty() {
+            for ix in 0..self.tabs.len() {
+                if indices.binary_search(&ix).is_err()
+                    && let Some(model) = self.model_index(ix)
+                {
+                    dirty.remove(&model);
+                }
+            }
+            if !dirty.is_empty() {
+                return false;
+            }
+        }
         let requested = close_groups
             .iter()
             .copied()
@@ -528,14 +549,14 @@ impl Workbench {
         kind: u8,
         cx: &mut Context<Self>,
     ) {
-        let Some(doc) = self
+        let Some(editor) = self
             .text_view_index(path, tab_id)
             .filter(|&ix| self.groups.visible(ix))
-            .and_then(|ix| self.tabs[ix].doc())
+            .and_then(|ix| self.tabs[ix].editor())
         else {
             return;
         };
-        Self::reveal_editor(&doc.editor, start, end, kind, cx);
+        Self::reveal_editor(editor, start, end, kind, cx);
     }
 
     pub(super) fn reveal_editor(

@@ -422,8 +422,25 @@ impl Workbench {
                     .menu("Join All Editor Groups", Box::new(Cmd("group.join")));
             }
             menu = menu
-                .menu("Split Editor Right", Box::new(Cmd("split")))
-                .menu("Split Editor Down", Box::new(Cmd("split.down")));
+                .menu("Split Editor", Box::new(Cmd("split")))
+                .menu(
+                    "Split Editor Orthogonal",
+                    Box::new(Cmd("workbench.action.splitEditorOrthogonal")),
+                )
+                .submenu(
+                    "Editor Layout",
+                    NativeMenu::new()
+                        .menu("Split Up", Box::new(Cmd("workbench.action.splitEditorUp")))
+                        .menu("Split Down", Box::new(Cmd("split.down")))
+                        .menu(
+                            "Split Left",
+                            Box::new(Cmd("workbench.action.splitEditorLeft")),
+                        )
+                        .menu(
+                            "Split Right",
+                            Box::new(Cmd("workbench.action.splitEditorRight")),
+                        ),
+                );
             if !self.tabs.is_empty() {
                 if self.groups.is_preview(self.active) {
                     menu = menu.menu("Keep Open", Box::new(Cmd("group.keep")));
@@ -751,6 +768,10 @@ impl Workbench {
         }
         if id == "editor.action.pasteAs" {
             self.paste_action(false, arg, window, cx);
+            return;
+        }
+        if linked::is_split(id) {
+            self.split_editor(id, window, cx);
             return;
         }
         let task_filter = arg.is_some()

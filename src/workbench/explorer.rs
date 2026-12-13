@@ -353,6 +353,27 @@ impl Workbench {
         self.begin_file_operation(operation, w, cx)
     }
 
+    #[cfg(feature = "smoke")]
+    pub(super) fn exercise_rename(
+        &mut self,
+        path: PathBuf,
+        name: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.finish_entry(
+            Edit {
+                path,
+                folder: false,
+                rename: true,
+            },
+            name,
+            w,
+            cx,
+        )
+        .unwrap();
+    }
+
     fn validate_operation(&self, op: &Operation) -> Result<()> {
         ensure!(
             self.explorer.trashing.is_none(),
@@ -664,6 +685,9 @@ impl Workbench {
 
 fn entry_path(tab: &Tab) -> Option<&Path> {
     match tab {
+        // Validate each file once against its writable document, including
+        // when a linked view comes first in the tab list.
+        Tab::Linked(_) => None,
         Tab::Notebook(book) => Some(&book.path),
         _ => tab.path(),
     }
@@ -715,19 +739,34 @@ impl Workbench {
                     host.send(doc.snapshot(ix == self.active));
                 }
             }
+            // Follow-up workspace edits can target a specific view before
+            // the next frame, so publish the new path to every split now.
+            self.sync_linked(w, cx);
             for (ix, old_path) in moved {
                 self.moved_save(&old_path, ix, w, cx);
             }
             self.start_script_host(w, cx);
         } else {
-            // Preserve any edits made while the system Trash request was running.
-            for ix in (0..self.tabs.len()).rev() {
-                if let Tab::Doc(doc) = &self.tabs[ix]
-                    && !doc.dirty()
-                    && doc.path.as_ref().is_some_and(|p| p.starts_with(old))
-                {
-                    self.remove(ix, w, cx);
-                }
+            // Closing an owner promotes a sibling and shifts indices. Capture
+            // all view IDs first, excluding whole models edited during Trash.
+            self.sync_linked(w, cx);
+            let ids = self
+                .tabs
+                .iter()
+                .enumerate()
+                .filter_map(|(ix, tab)| {
+                    let Tab::Doc(doc) = &self.tabs[self.model_index(ix)?] else {
+                        return None;
+                    };
+                    if !doc.path.as_ref()?.starts_with(old) || doc.dirty() {
+                        return None;
+                    }
+                    let state = doc.editor.read(cx);
+                    (!state.is_composing() && state.value() == doc.text).then(|| tab.tab_id())
+                })
+                .collect::<Vec<_>>();
+            if !ids.is_empty() {
+                self.close_tabs(&ids, true, w, cx);
             }
         }
         self.closed_editors.remap(old, new);

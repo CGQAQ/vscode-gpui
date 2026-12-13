@@ -9,6 +9,7 @@
       { "command": "test.layoutCommands", "title": "List editor layouts" },
       { "command": "test.layoutSettings", "title": "Read editor group settings" },
       { "command": "test.layoutFocus", "title": "Inspect editor group focus" },
+      { "command": "test.layoutSplit", "title": "Inspect and edit split views" },
       { "command": "test.layoutCloseGroup", "title": "Close an editor group" },
       { "command": "test.layout", "title": "Run an editor layout command" }
     ]

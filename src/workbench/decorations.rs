@@ -200,15 +200,77 @@ impl Decorations {
             .sum()
     }
 
+    #[cfg(feature = "smoke")]
+    pub(super) fn ranges(
+        &self,
+        editor: &Entity<EditorState>,
+        key: &str,
+        cx: &App,
+    ) -> Vec<Range<usize>> {
+        self.editors
+            .get(&editor.downgrade())
+            .and_then(|owner| owner.layers.get(key))
+            .map(|layer| layer.ranges(cx))
+            .unwrap_or_default()
+    }
+
     pub(super) fn edited(&self, doc: &Document, cx: &mut App) {
-        let Some(editor) = self.editors.get(&doc.editor.downgrade()) else {
+        self.edited_view(&doc.editor, cx);
+    }
+
+    pub(super) fn edited_view(&self, editor: &Entity<EditorState>, cx: &mut App) {
+        let Some(owner) = self.editors.get(&editor.downgrade()) else {
             return;
         };
         // GPUI tracks byte ranges through edits. Only whole-row providers need a fresh index.
-        for layer in editor.layers.values() {
+        for layer in owner.layers.values() {
             if let Some((lines, color)) = &layer.lines {
-                let bands = Bands::new(doc.editor.read(cx).text(), &layer.ranges(cx), *color);
+                let bands = Bands::new(editor.read(cx).text(), &layer.ranges(cx), *color);
                 lines.set_provider(Rc::new(bands), cx);
+            }
+        }
+    }
+
+    pub(super) fn exchange_views(
+        &mut self,
+        first: &Entity<EditorState>,
+        second: &Entity<EditorState>,
+        themes: &[theme::ColorTheme],
+        cx: &mut App,
+    ) {
+        if first == second {
+            return;
+        }
+        // GPUI collections belong to their creating editor. Capture the
+        // tracked ranges of both tabs before painting either destination,
+        // leaving cleared text collections in each entity's own spare pool.
+        let [a, b] = [first, second].map(|editor| {
+            let owner = self.editors.get_mut(&editor.downgrade())?;
+            if owner.layers.is_empty() {
+                return None;
+            }
+            let marks = owner
+                .layers
+                .iter()
+                .map(|(key, layer)| (key.clone(), layer.ranges(cx)))
+                .collect::<Vec<_>>();
+            owner.reset(cx);
+            Some((
+                std::mem::take(&mut owner.tab_id),
+                std::mem::take(&mut owner.path),
+                marks,
+            ))
+        });
+        for (editor, snapshot) in [(first, b), (second, a)] {
+            let Some((tab_id, path, marks)) = snapshot else {
+                continue;
+            };
+            let owner = self.editors.entry(editor.downgrade()).or_default();
+            owner.tab_id = tab_id;
+            owner.path = path;
+            for (key, ranges) in marks {
+                let kind = &self.kinds[&key];
+                owner.paint(editor, key, kind, ranges, themes, cx);
             }
         }
     }
@@ -363,6 +425,21 @@ impl Workbench {
         decorations
             .editors
             .retain(|editor, _| editor.is_upgradable());
+        // A legacy path-only update must identify a single editor, including
+        // when clearing marks on a tab that has just been hidden.
+        if let Update::Set {
+            path, tab_id: None, ..
+        }
+        | Update::Clear { path, tab_id: None } = &update
+            && self
+                .tabs
+                .iter()
+                .filter(|tab| tab.path() == Some(path.as_path()))
+                .nth(1)
+                .is_some()
+        {
+            return;
+        }
         match update {
             Update::Register {
                 key,
@@ -402,38 +479,40 @@ impl Workbench {
                     }
                     return;
                 }
-                let Some(doc) = (0..self.groups.len())
+                let Some(tab) = (0..self.groups.len())
                     .filter_map(|group| self.groups.selected(group))
-                    .filter_map(|ix| self.tabs.get(ix).and_then(Tab::doc))
-                    .find(|doc| {
-                        doc.path.as_ref() == Some(&path)
-                            && tab_id.as_ref().is_none_or(|id| doc.tab_id() == *id)
+                    .filter_map(|ix| self.tabs.get(ix))
+                    .find(|tab| {
+                        tab.path() == Some(path.as_path())
+                            && tab_id.as_ref().is_none_or(|id| tab.tab_id() == *id)
                     })
                 else {
                     return;
                 };
-                if version != doc.version {
+                let (editor, current_version) = match tab {
+                    Tab::Doc(doc) => (&doc.editor, doc.version),
+                    Tab::Linked(view) => (&view.editor, view.version),
+                    _ => return,
+                };
+                if version != current_version {
                     return;
                 }
                 let Some(kind) = decorations.kinds.get(&key) else {
                     return;
                 };
-                let text = doc.editor.read(cx).text();
+                let text = editor.read(cx).text();
                 let marks = ranges
                     .into_iter()
                     .filter_map(|r| bytes(r, text, kind.whole))
                     .collect();
-                let owner = decorations
-                    .editors
-                    .entry(doc.editor.downgrade())
-                    .or_default();
-                let view = doc.tab_id();
+                let owner = decorations.editors.entry(editor.downgrade()).or_default();
+                let view = tab.tab_id();
                 if !owner.matches(&path, Some(&view)) {
                     owner.reset(cx);
                     owner.path = path;
                     owner.tab_id = view;
                 }
-                owner.paint(&doc.editor, key, kind, marks, &self.themes, cx);
+                owner.paint(editor, key, kind, marks, &self.themes, cx);
             }
         }
     }

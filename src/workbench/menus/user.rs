@@ -395,7 +395,7 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.clearRecentFiles" => "clearRecent",
         "workbench.action.gotoSymbol" => "gotoSymbol",
         "workbench.action.showAllSymbols" => "showAllSymbols",
-        "workbench.action.splitEditor" | "workbench.action.splitEditorRight" => "split",
+        "workbench.action.splitEditor" => "split",
         "workbench.action.splitEditorDown" => "split.down",
         "workbench.action.toggleEditorGroupLayout" => "group.toggleLayout",
         id if group_navigation::indexed_alias(id).is_some() => {
@@ -591,6 +591,23 @@ mod tests {
         assert!(b.label(&ctx, "save").is_some());
         std::fs::write(&path, r#"[{"bad":1}"#).unwrap();
         assert!(Bindings::load(&path, MAC).is_err());
+    }
+
+    #[test]
+    fn directional_splits_stay_distinct_from_the_preferred_direction() {
+        let actions = [
+            "workbench.action.splitEditor",
+            "workbench.action.splitEditorRight",
+            "workbench.action.splitEditorLeft",
+            "workbench.action.splitEditorUp",
+            "workbench.action.splitEditorDown",
+            "workbench.action.splitEditorOrthogonal",
+        ]
+        .map(canonical);
+        for (index, action) in actions.iter().enumerate() {
+            assert!(linked::is_split(action));
+            assert!(!actions[..index].contains(action));
+        }
     }
 
     #[test]

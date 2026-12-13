@@ -26,6 +26,8 @@ pub enum LineNumbers {
 }
 
 pub struct Document {
+    // The view id stays with the tab while the undo-owning editor follows focus.
+    pub view_id: u64,
     pub path: Option<PathBuf>,
     // A model loaded by openTextDocument has no show options until first reveal.
     pub preloaded: bool,
@@ -58,7 +60,7 @@ pub use eol::EolHistory;
 
 impl Document {
     pub fn tab_id(&self) -> String {
-        format!("text:{}", self.editor.entity_id().as_u64())
+        format!("text:{}", self.view_id)
     }
 
     pub fn format(&self) -> TextEncoding {

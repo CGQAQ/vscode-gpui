@@ -193,6 +193,7 @@ impl Workbench {
         self.resizing = None;
         self.groups.sync(self.tabs.len(), self.active);
         self.groups.apply_layout(next, stacked);
+        self.active = self.coalesce_views(self.active, window, cx);
         if self.active == NO_EDITOR
             && let Some(index) = self.groups.selected(self.groups.focused())
         {

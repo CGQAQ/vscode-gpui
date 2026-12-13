@@ -358,7 +358,9 @@ Hold **Ctrl** and press **Tab** to move through recently used editors in the act
 
 In Quick Open, enter `edt ` to list open editors by group, `edt mru ` to sort them by recent use or `edt active ` to search only the active group. Type a file name or path after the space. These pickers are also in the **View** menu.
 
-Right-click a file in Explorer and choose **Open to the Side**. With two files open you can also press **⌘\\** to move the active tab to the right. If only one file is open, the new group starts with an untitled editor. Each file has a single editable tab and undo history. Opening an existing file to the side moves its tab.
+Press **⌘\\** on macOS or **Ctrl+\\** on Windows to split a local text editor. You can also split an untitled draft. Both panes share edits and undo history. Each keeps its own selections, scrolling and extension decorations. Closing one view leaves unsaved changes in the others. Joining groups keeps one tab per file in the merged group.
+
+To open a file in a neighboring group, right-click it in Explorer and choose **Open to the Side**. Set **Workbench › Editor › Open Side By Side Direction** to **down** to split below by default. Use **View → Split Editor Orthogonal** to split on the other axis, or choose a specific direction from the Command Palette.
 
 Press **⇧⌘T** or choose **File → Reopen Closed Editor** to restore a closed editor or a batch of tabs. The last 20 entries can include Settings, extension details, notebooks and custom editors. Text files and Settings persist across restarts. Unsaved untitled tabs, webview panels and diffs are excluded.
 
@@ -368,7 +370,7 @@ Right-click an editor tab to see extension actions for that tab. You can run a c
 
 Right-click an editor tab and choose **Pin** to keep it at the start of the group. Click its pin to unpin it. **Close Saved Editors in Group** leaves pinned tabs and unsaved changes open. You can still close a pinned tab individually with **⌘W** or its context menu.
 
-Use **View → Split Editor Down** or **Split Editor Right** in any group to build a grid. **Toggle Editor Group Layout** swaps rows and columns. Press **⌘1** through **⌘8** to focus a numbered group and **⌘9** to focus the last group, or cycle with **Focus Next Editor Group**. An extension can open an editor directly in a later column. Use the intervening empty groups to open files, drop tabs or create new documents. Close an empty group with its **×** button. Drag any divider to resize its two sections and double-click it to return to equal sizes. Drag a tab onto either half of a tab to place it before or after that tab, or drop it on blank strip space to append it. The palette also offers **Move Editor Left** and **Move Editor Right**. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. By default, closing the last tab in a group expands the remaining groups.
+Choose **View → Editor Layout** and split up, down, left or right to build a grid. **Toggle Editor Group Layout** swaps rows and columns. Press **⌘1** through **⌘8** to focus a numbered group and **⌘9** to focus the last group, or cycle with **Focus Next Editor Group**. An extension can open an editor directly in a later column. Use the intervening empty groups to open files, drop tabs or create new documents. Close an empty group with its **×** button. Drag any divider to resize its two sections and double-click it to return to equal sizes. Drag a tab onto either half of a tab to place it before or after that tab, or drop it on blank strip space to append it. The palette also offers **Move Editor Left** and **Move Editor Right**. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. By default, closing the last tab in a group expands the remaining groups.
 
 ## Navigate a grid
 

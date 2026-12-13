@@ -1138,6 +1138,11 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
+            Tab::Linked(view) => self.file_icons.file(
+                view.path.as_deref().unwrap_or(Path::new("")),
+                &view.language,
+                cx,
+            ),
             Tab::Doc(doc) => self.file_icons.file(
                 doc.path.as_deref().unwrap_or(Path::new("")),
                 doc.language(),
@@ -1541,8 +1546,29 @@ impl Workbench {
                     .min_w_0()
                     .min_h_0()
                     .capture_any_mouse_down(cx.listener(move |this, _, w, cx| {
-                        if this.groups.focused() != group {
+                        if this.groups.focused() != group
+                            && !this
+                                .groups
+                                .selected(group)
+                                .is_some_and(|ix| matches!(this.tabs[ix], Tab::Linked(_)))
+                        {
                             this.focus_group_at(group, w, cx);
+                        }
+                    }))
+                    .capture_any_mouse_up(cx.listener(move |this, _, w, cx| {
+                        // Let the inactive editor finish hit testing and drag selection
+                        // using its own layout before handing off the writable buffer.
+                        if let Some(ix) = this.groups.selected(group)
+                            && matches!(this.tabs[ix], Tab::Linked(_))
+                        {
+                            cx.defer_in(w, move |app, w, cx| {
+                                if group < app.groups.len()
+                                    && app.groups.selected(group) == Some(ix)
+                                    && matches!(app.tabs.get(ix), Some(Tab::Linked(_)))
+                                {
+                                    app.focus_group_at(group, w, cx);
+                                }
+                            });
                         }
                     }))
                     .child(self.group_view(group, extent[0], focus, cx)),
@@ -1761,8 +1787,12 @@ impl Workbench {
                     .size_full()
                     .child(view.panel.element()),
             ),
-            Tab::Doc(doc) => {
-                let target = doc.editor.entity_id();
+            Tab::Doc(_) | Tab::Linked(_) => {
+                let ix = self.groups.selected(group).unwrap();
+                let doc = self.tabs[self.model_index(ix).unwrap()].doc().unwrap();
+                let editor = tab.editor().unwrap();
+                let linked = matches!(tab, Tab::Linked(_));
+                let target = editor.entity_id();
                 let mut crumbs = row()
                     .h(px(23.))
                     .flex_shrink_0()
@@ -1831,17 +1861,19 @@ impl Workbench {
                                 app.file_drop(target, drag.paths(), window, cx);
                             }),
                         )
-                        .capture_any_mouse_down(cx.listener(Self::editor_mouse_down))
+                        .when(!linked, |el| {
+                            el.capture_any_mouse_down(cx.listener(Self::editor_mouse_down))
+                        })
                         .overflow_hidden()
                         .child(self.source_editor(
-                            &doc.editor,
+                            editor,
                             doc.path.as_deref(),
                             doc.language(),
                             Some(doc),
-                            false,
+                            linked,
                             cx,
                         ))
-                        .children(self.lens_layer(doc, cx)),
+                        .when(!linked, |el| el.children(self.lens_layer(doc, cx))),
                 )
             }
         }
@@ -2950,6 +2982,7 @@ impl Workbench {
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
+        self.sync_linked(window, cx);
         self.sync_output(window, cx);
         self.sync_gutters(cx);
         self.sync_folding(window, cx);

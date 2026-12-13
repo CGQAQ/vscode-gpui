@@ -397,6 +397,7 @@ impl Workbench {
                 None
             } else {
                 self.text_view_index(path, change.tab_id.as_deref())
+                    .and_then(|ix| self.model_index(ix))
             };
             // A stale view is not an unopened file. Reject the complete batch.
             if change.tab_id.is_some() && index.is_none() {
@@ -445,12 +446,11 @@ impl Workbench {
             // this event reaches GPUI. Never restore a stale selection.
             if let Some(selection) = &change.selection
                 && !self
-                    .tabs
-                    .get(self.active)
-                    .and_then(Tab::doc)
-                    .is_some_and(|doc| {
-                        doc.path.as_ref() == Some(path)
-                            && doc.current_selection(cx) == selection.before
+                    .text_view_index(path, change.tab_id.as_deref())
+                    .filter(|&ix| change.tab_id.is_some() || ix == self.active)
+                    .and_then(|ix| self.tabs[ix].editor())
+                    .is_some_and(|editor| {
+                        document::selections(editor.read(cx)).0 == selection.before
                     })
             {
                 return None;
@@ -479,10 +479,11 @@ impl Workbench {
             saved,
         ) in staged
         {
-            let ix = match saved {
+            let view = match saved {
                 Some(file) => self.add_doc(Some(path), file, window, cx),
                 None => self.text_view_index(&path, tab_id.as_deref()).unwrap(),
             };
+            let ix = self.model_index(view).unwrap();
             let text = text.replace("\r\n", "\n");
             if let Some(crlf) = crlf
                 && self.tabs[ix].doc().unwrap().text.as_ref() == text
@@ -494,19 +495,27 @@ impl Workbench {
             }
             // Every version and disk snapshot has passed preflight. Only
             // the focused text editor should start navigating placeholders.
-            if ix == self.active && !tabstops.is_empty() && matches!(self.tabs[ix], Tab::Doc(_)) {
+            if view == self.active && !tabstops.is_empty() && matches!(self.tabs[ix], Tab::Doc(_)) {
                 self.insert_suggestion_eol(text, None, tabstops, crlf, window, cx);
                 continue;
             }
             let doc = self.tabs[ix].doc_mut().unwrap();
             doc.snippet = None;
-            let (a, b) = selection.map_or(doc.selection, |s| s.after);
+            let (a, b) = selection
+                .as_ref()
+                .filter(|_| view == ix)
+                .map_or(doc.selection, |s| s.after);
             if doc.text.as_ref() != text {
                 doc.editor
                     .update(cx, |state, cx| state.replace_all(text, window, cx));
             }
             self.set_selection(ix, a, b, cx);
             self.changed_with_eol(ix, crlf, window, cx);
+            if view != ix
+                && let Some(selection) = selection
+            {
+                self.set_selection(view, selection.after.0, selection.after.1, cx);
+            }
         }
     }
 }

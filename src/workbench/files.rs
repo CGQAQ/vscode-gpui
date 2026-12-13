@@ -6,7 +6,9 @@ impl Workbench {
         self.tabs.get(self.active)?.doc()?.path.as_deref()
     }
     pub(super) fn index(&self, path: &Path) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.path() == Some(path))
+        self.tabs
+            .iter()
+            .position(|tab| !matches!(tab, Tab::Linked(_)) && tab.path() == Some(path))
     }
     // A late reply for a closed view must never target a different editor
     // that happens to have the same file open.
@@ -14,7 +16,9 @@ impl Workbench {
         match tab_id {
             None => self.index(path),
             Some(id) => self.tabs.iter().position(|tab| {
-                matches!(tab, Tab::Doc(doc) if doc.path.as_deref() == Some(path) && doc.tab_id() == id)
+                matches!(tab, Tab::Doc(_) | Tab::Linked(_))
+                    && tab.path() == Some(path)
+                    && tab.tab_id() == id
             }),
         }
     }
@@ -49,11 +53,13 @@ impl Workbench {
         } else {
             ix.min(self.tabs.len().saturating_sub(1))
         };
+        self.promote_linked(self.active, window, cx);
         if let Some(doc) = self.tabs.get_mut(self.active).and_then(Tab::doc_mut) {
             doc.preloaded = false;
         }
         self.groups.position_new(self.active, self.tabs.len());
         self.groups.sync(self.tabs.len(), self.active);
+        self.active = self.coalesce_views(self.active, window, cx);
         self.groups.visited(self.active);
         self.sync_panels();
         let group = self.groups.focused();
@@ -124,11 +130,21 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.open_text_view(path, placement, window, cx).is_some()
+    }
+
+    pub(super) fn open_text_view(
+        &mut self,
+        path: &Path,
+        placement: host::Placement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
         if let Some(ix) = self.index(path) {
             if self.tabs[ix].binary().is_some()
                 && (self.tabs[ix].dirty() || document::read(path).is_err())
             {
-                return false;
+                return None;
             }
             self.detach_custom(ix, window, cx);
         }
@@ -153,6 +169,7 @@ impl Workbench {
             window,
             cx,
         )
+        .is_some()
     }
 
     pub(super) fn preview_file(
@@ -174,6 +191,7 @@ impl Workbench {
             window,
             cx,
         )
+        .is_some()
     }
 
     pub(super) fn open_to_side(
@@ -196,6 +214,8 @@ impl Workbench {
         );
     }
 
+    // Pending custom editor resolution has no text tab yet. Otherwise
+    // return the exact tab opened, including unfocused split views.
     fn open_file_as(
         &mut self,
         path: &Path,
@@ -204,7 +224,7 @@ impl Workbench {
         mut placement: host::Placement,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Option<usize> {
         let path = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let existing = self.notebook_index(&path).or_else(|| self.index(&path));
         let try_custom = auto && existing.is_none() && self.host.is_some();
@@ -217,15 +237,39 @@ impl Workbench {
                 Err(err) if try_custom => {
                     self.send(json!({"type":"openEditor","path":path,"auto":true,
                         "readError":format!("{} • {err}", name(&path))}));
-                    return true;
+                    return Some(NO_EDITOR);
                 }
                 Err(err) => {
                     self.message("error", format!("{} • {err}", name(&path)), cx);
-                    return false;
+                    return None;
                 }
             };
             self.add_doc(Some(path.clone()), contents, window, cx)
         };
+        let mut view = ix;
+        if existing.is_some()
+            && !placement.background
+            && matches!(&self.tabs[ix], Tab::Doc(doc) if !doc.preloaded)
+        {
+            let column = placement.column.unwrap_or(-1);
+            let down = self
+                .settings
+                .get("workbench.editor.openSideBySideDirection", "")
+                == "down";
+            let target = self.groups.existing_column(column, down);
+            if let Some(found) = target.and_then(|group| {
+                self.groups
+                    .indices(group)
+                    .iter()
+                    .copied()
+                    .find(|&slot| self.model_index(slot) == Some(ix))
+            }) {
+                view = found;
+            } else if column >= 0 || column == -2 {
+                self.keep_preview(ix, cx);
+                view = self.add_linked_view(ix, window, cx);
+            }
+        }
         if let Some(doc) = self.tabs[ix].doc_mut() {
             let fresh = existing.is_none() || doc.preloaded;
             doc.preloaded = fresh && placement.background;
@@ -247,7 +291,7 @@ impl Workbench {
         if auto && position.is_none() && placement.preview == Some(false) {
             self.record_recent(recent::Entry::File(path.clone()), cx);
         }
-        let ix = self.place_tab(ix, placement, true, window, cx);
+        let ix = self.place_tab(view, placement, true, window, cx);
         self.start_script_host(window, cx);
         if try_custom {
             self.send(json!({"type":"openEditor","path":path,"auto":true}));
@@ -255,7 +299,7 @@ impl Workbench {
         if let Some(point) = position {
             self.set_selection(ix, point, point, cx);
         }
-        true
+        Some(ix)
     }
 
     pub(super) fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -405,6 +449,7 @@ impl Workbench {
         // Reopening the same path must invalidate responses from its previous editor.
         self.version += 1;
         self.tabs.push(Tab::Doc(Box::new(Document {
+            view_id: editor.entity_id().as_u64(),
             path,
             preloaded: false,
             title,
@@ -434,8 +479,8 @@ impl Workbench {
     }
 
     pub(super) fn set_selection(&self, ix: usize, anchor: Pos, at: Pos, cx: &mut Context<Self>) {
-        if let Some(doc) = self.tabs.get(ix).and_then(Tab::doc) {
-            doc.editor.update(cx, |state, cx| {
+        if let Some(editor) = self.tabs.get(ix).and_then(Tab::editor) {
+            editor.update(cx, |state, cx| {
                 for position in [anchor, at] {
                     state.unfold_at(
                         lsp_types::Position::new(position.line as u32, position.character as u32),
@@ -498,6 +543,7 @@ impl Workbench {
         {
             host.send(doc.snapshot(text_active))
         }
+        self.sync_linked(window, cx);
         self.keep_preview(ix, cx);
         if text_active {
             self.refresh_highlights(true, cx);
@@ -538,11 +584,8 @@ impl Workbench {
             }
             return self.save_notebook(ix, false);
         }
-        let doc = self
-            .tabs
-            .get(ix)
-            .and_then(Tab::doc)
-            .context("No document selected")?;
+        let ix = self.model_index(ix).context("No document selected")?;
+        let doc = self.tabs[ix].doc().unwrap();
         let target = destination
             .as_deref()
             .or(doc.path.as_deref())
@@ -601,7 +644,11 @@ impl Workbench {
                 host.send(doc.snapshot(ix == self.active))
             }
             host.send(json!({"type":"save","path":path}))
-        } else if renamed {
+        }
+        // Title and host startup both publish tab snapshots synchronously.
+        // Every view must already show the saved URI and clean state.
+        self.sync_linked(window, cx);
+        if renamed && self.host.is_none() {
             self.start_script_host(window, cx);
         }
         self.sync_diagnostics(cx);
@@ -745,6 +792,10 @@ impl Workbench {
 
     pub(super) fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(ix) else { return };
+        if self.sibling_view(ix).is_some() {
+            self.remove(ix, window, cx);
+            return;
+        }
         if let Tab::Notebook(_) = tab {
             self.close_notebook(ix, window, cx);
             return;
@@ -787,7 +838,9 @@ impl Workbench {
         }
     }
     pub(super) fn remove(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.remember_closed(ix);
+        if self.sibling_view(ix).is_none() {
+            self.remember_closed(ix);
+        }
         let next = self.discard_tab(ix, window, cx);
         self.activate(next, false, window, cx)
     }
@@ -798,6 +851,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        if matches!(self.tabs[ix], Tab::Doc(_))
+            && let Some(other) = self.sibling_view(ix)
+        {
+            self.promote_linked(other, window, cx);
+        }
         if let Tab::Notebook(book) = &self.tabs[ix] {
             self.send(json!({"type":"notebook", "op":"close", "id":book.id}));
         }

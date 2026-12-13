@@ -30,6 +30,7 @@ impl Tab {
     pub(super) fn path(&self) -> Option<&Path> {
         match self {
             Self::Custom(editor) => Some(&editor.path),
+            Self::Linked(view) => view.path.as_deref(),
             _ => self.doc()?.path.as_deref(),
         }
     }
@@ -170,7 +171,9 @@ impl Workbench {
         if (custom.reopen.is_some() && custom.binary && ix.is_some())
             || (!custom.binary && ix.is_none())
             || ix.is_some_and(|i| {
-                !matches!(self.tabs[i], Tab::Doc(_)) || (custom.binary && self.tabs[i].dirty())
+                !matches!(self.tabs[i], Tab::Doc(_))
+                    || self.sibling_view(i).is_some()
+                    || (custom.binary && self.tabs[i].dirty())
             })
         {
             self.send(json!({"type":"dispose","id":pane.id}));

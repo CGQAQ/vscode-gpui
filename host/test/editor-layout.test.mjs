@@ -30,6 +30,9 @@ const movement = [
   'moveEditorToPreviousGroup', 'moveEditorToNextGroup', 'moveEditorToFirstGroup', 'moveEditorToLastGroup',
   'moveEditorLeftInGroup', 'moveEditorRightInGroup', 'moveEditorToStart', 'moveEditorToEnd',
 ].map(name => 'workbench.action.' + name);
+const splits = [
+  'splitEditor', 'splitEditorLeft', 'splitEditorRight', 'splitEditorUp', 'splitEditorDown', 'splitEditorOrthogonal',
+].map(name => 'workbench.action.' + name);
 
 function invoke(h, ...args) {
   h.send({ type: 'command', id: 'test.layout', args });
@@ -106,6 +109,87 @@ test('extensions discover editor placement settings, group creation and movement
     h.result(await request(h, id), null);
     await inspect(h, { orientation: 0, groups: [{}] }, [[]]);
   }
+  await h.stop();
+});
+
+test('all six split commands are discoverable, await the layout change and propagate failures', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.send({ type: 'command', id: 'test.layoutCommands', args: [splits] });
+  assert.deepEqual(await h.message(), [...splits].sort());
+  for (const id of splits) {
+    invoke(h, id, { ignored: true });
+    h.result(await request(h, id), 'ignored');
+    await inspect(h, { orientation: 0, groups: [{}] }, [[]]);
+  }
+  invoke(h, splits[0]);
+  h.result(await request(h, splits[0]), 'Cannot split this editor', false);
+  assert.deepEqual(await h.message(), { error: 'Cannot split this editor' });
+  await h.stop();
+});
+
+test('splitting accepts snapshots before tabs and preserves editor identity through a sibling edit and close', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const probe = (...args) => h.send({ type: 'command', id: 'test.layoutSplit', args });
+  const file = id => ({ id, title: 'test.js', path: p.path, kind: 'text' });
+  const [first, second] = [file('text:1'), file('text:2')];
+  const layout = (...tabs) => h.send({
+    type: 'tabs', tabs, active: tabs.length - 1,
+    groups: tabs.map((_, i) => ({ id: i + 1, active: i, indices: [i] })),
+  });
+  const pos = character => ({ line: 0, character });
+  const snapshot = (tab, at, version = 1, text = 'source') => h.send({
+    type: 'document', path: p.path, tabId: tab.id, active: version === 1 || tab === second,
+    text, version, dirty: version > 1, languageId: 'javascript', anchor: pos(at), activePosition: pos(at),
+  });
+  snapshot(first, 1);
+  layout(first);
+  probe();
+  const initial = await h.message();
+  const left = initial.views[0];
+  probe('workbench.action.splitEditorRight');
+  const split = await request(h, 'workbench.action.splitEditorRight');
+  snapshot(second, 4);
+  layout(first, second);
+  h.result(split);
+  const opened = await h.message();
+  const right = opened.views[1];
+  assert.notEqual(left.editor, right.editor);
+  assert.deepEqual(opened, {
+    focused: 2, active: 2, shared: true, documents: 1, ok: true,
+    views: [left, { ...left, column: 2, editor: right.editor, anchor: [0, 4], cursor: [0, 4] }],
+  });
+  probe('select', 1, 0, 3, 0, 1);
+  const selection = await h.next('selection');
+  assert.equal(selection.tabId, first.id);
+  h.send(selection);
+  assert.deepEqual(await h.next('revealRange'), {
+    type: 'revealRange', path: p.path, tabId: first.id, kind: 0, start: pos(1), end: pos(3),
+  });
+  assert.deepEqual((await h.message()).views, [{ ...left, anchor: [0, 3] }, right]);
+  probe('edit', 1, 'X');
+  const edit = await h.next('edit');
+  assert.equal(edit.tabId, first.id);
+  assert.equal(edit.text, 'sXrce');
+  snapshot(first, 2, 2, edit.text);
+  snapshot(second, 3, 2, edit.text);
+  h.result(edit);
+  const changed = await h.message();
+  assert.equal(changed.ok, true);
+  assert.deepEqual(changed.views.map(v => [v.text, v.version, v.dirty]), [[edit.text, 2, true], [edit.text, 2, true]]);
+  probe('save', 2);
+  const save = await h.next('saveRequest');
+  h.send({ type: 'save', path: p.path });
+  h.result(save);
+  const saved = await h.message();
+  assert.deepEqual(saved.views.map(v => v.dirty), [false, false]);
+  probe('close', 1);
+  const close = await h.next('closeTabs');
+  assert.deepEqual(close.ids, [first.id]);
+  assert.equal(close.preserveFocus, true);
+  layout(second);
+  h.result(close);
+  assert.deepEqual(await h.message(), { ...saved, focused: 1, active: 1, views: [{ ...saved.views[1], column: 1 }] });
   await h.stop();
 });
 
