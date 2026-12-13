@@ -708,6 +708,10 @@ pub(crate) fn run(cx: &mut App) {
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/git-fixture")];
     }
     let identity_probe = std::env::var_os("CODE_GPUI_IDENTITY_PROBE").is_some();
+    if std::env::var_os("CODE_GPUI_PORTS_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/ports-fixture")];
+    }
     if std::env::var_os("CODE_GPUI_POWER_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/power-fixture")];
@@ -974,6 +978,8 @@ mod layout_probe;
 mod multi_highlight_probe;
 #[path = "smoke/panel_icon.rs"]
 mod panel_icon_probe;
+#[path = "smoke/ports.rs"]
+mod ports_probe;
 #[path = "smoke/review_comments.rs"]
 mod review_comments_probe;
 #[path = "smoke/typography.rs"]
@@ -1290,6 +1296,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_INSET_PROBE").is_some() {
         inset_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PORTS_PROBE").is_some() {
+        ports_probe::exercise(&view, cx, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EDIT_SEQUENCE_PROBE").is_some() {

@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 427/564 | 425/473 | 0 |
+| MainContext | 438/564 | 436/473 | 0 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -25,5 +25,4 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadRemoteAgentHosts | 0/2 | $registerRemoteAgentHost, $unregisterRemoteAgentHost |  |
 | MainThreadSearch | 7/8 | $handleTelemetry |  |
 | MainThreadSpeech | 0/6 | $emitKeywordRecognitionEvent, $emitSpeechToTextEvent, $emitTextToSpeechEvent, $registerProvider, $registerVoiceLiveSessionProvider, $unregisterProvider |  |
-| MainThreadTunnelService | 0/11 | $closeTunnel, $getTunnels, $hasTunnelProvider, $onFoundNewCandidates, $openTunnel, $registerPortsAttributesProvider, $setCandidateFilter, $setCandidatePortSource, $setRemoteTunnelService, $setTunnelProvider, $unregisterPortsAttributesProvider |  |
 | MainThreadWorkspace | 19/21 | $lookupAuthorization, $lookupKerberosAuthorization |  |

@@ -30,18 +30,42 @@ pub(in crate::workbench) struct MessageProbe(Vec<Record>);
 impl gpui::Global for MessageProbe {}
 
 pub(super) fn install(cx: &mut App) {
+    install_for(cx, None);
+}
+
+pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
     cx.set_global(MessageProbe::default());
-    cx.set_prompt_builder(|level, text, detail, buttons, handle, window, cx| {
+    cx.set_prompt_builder(move |level, text, detail, buttons, handle, window, cx| {
         let probe = cx.global_mut::<MessageProbe>();
-        let answer = match probe.0.len() {
-            0 if text == "Share this search with the extension?" => {
+        let answer = match (port, probe.0.len()) {
+            (Some(expected), n) => {
+                // Only approve the listener owned by this disposable probe.
+                let approve = n == 0
+                    && text == format!("Forward port {expected}?")
+                    && detail.is_some_and(|body| {
+                        body.contains("Requested from the Ports command")
+                            && body.contains(&format!("Destination 127.0.0.1:{expected}\n"))
+                            && body.contains("marked to be ignored")
+                    });
+                buttons
+                    .iter()
+                    .position(|b| {
+                        if approve {
+                            *b == PromptButton::new("Forward Locally")
+                        } else {
+                            b.is_cancel()
+                        }
+                    })
+                    .unwrap_or(usize::MAX)
+            }
+            (_, 0) if text == "Share this search with the extension?" => {
                 assert!(detail.is_some_and(|body| body.contains("Provider test.recommendations")));
                 buttons
                     .iter()
                     .position(|b| *b == PromptButton::new("Allow Once"))
                     .unwrap()
             }
-            0 if text == "Share this search with local.semantic?" => {
+            (_, 0) if text == "Share this search with local.semantic?" => {
                 let body = detail.expect("search approval must include the query and folder");
                 assert!(body.contains("Query find") && body.contains("hello-world"));
                 buttons
@@ -49,10 +73,10 @@ pub(super) fn install(cx: &mut App) {
                     .position(|b| *b == PromptButton::new("Allow Once"))
                     .unwrap()
             }
-            0 => 0, // synthetic OK
-            1 => 1, // second of two identically named actions
-            3 if text == "Allow gpui.native-ui-test to use this language model?" => 1,
-            4 if text == "Run the test tool?" => 0,
+            (_, 0) => 0, // synthetic OK
+            (_, 1) => 1, // second of two identically named actions
+            (_, 3) if text == "Allow gpui.native-ui-test to use this language model?" => 1,
+            (_, 4) if text == "Run the test tool?" => 0,
             _ => buttons
                 .iter()
                 .position(PromptButton::is_cancel)

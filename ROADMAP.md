@@ -1,25 +1,30 @@
 # Code GPUI roadmap
 
-**Current release** [0.274.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.275.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Review proposed local port forwards, show active ports and close temporary listeners with the workspace.
+**Next up** · Connect independent speech extensions to explicit reading and dictation sessions, with cancellation and review before insertion.
 
 ## Where we stand
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered in scope | Missing | Flagged for review |
 | --- | ---: | ---: | ---: |
-| Workbench | 425/473 (89.9%) | 48 | 0 |
+| Workbench | 436/473 (92.2%) | 37 | 0 |
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
-At **0.274.0**, integration tests called **419/473 workbench methods** and 330/428 extension-host methods. That leaves 48 missing handlers and 6 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
+At **0.275.0**, integration tests called **425/473 workbench methods** and 334/428 extension-host methods. That leaves 37 missing handlers and 11 registered workbench methods without a recorded test call. Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
 
-Some methods are tested without a separate call across the host boundary. For example, the pinned extension host reads a power blocker’s `isStarted` flag locally. The [service tests](host/test/power.test.mjs) check the workbench query separately. The pinned testing API also batches four test updates into one call. [Run and observer tests](host/test/testing-runtime.test.mjs) exercise their effects. The [account tests](host/test/accounts.test.mjs) verify sign-out through the shared removal service and the reverse call into the provider. The pinned extension API never sends a separate forward removal request. These six individual methods still count as untraced above.
+The 11 untraced methods have separate service tests.
+
+- **Power · 1** — The pinned host reads the blocker’s `isStarted` flag locally. [Power tests](host/test/power.test.mjs) check the workbench query.
+- **Test runs · 4** — The host batches four updates into one call. [Run and observer tests](host/test/testing-runtime.test.mjs) verify their effects.
+- **Accounts · 1** — The host signs out through a shared service and a reverse call to the provider. [Account tests](host/test/accounts.test.mjs) check both.
+- **Ports · 5** — [Port tests](host/test/ports.test.mjs) check provider availability, remote service setup and candidate handling. The remote workflows that send these calls are unavailable in local windows.
 
 **Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS and Windows. Keep untested behavior open even when registration reaches 100%.
 
@@ -27,12 +32,13 @@ Some methods are tested without a separate call across the host boundary. For ex
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Port forwarding** — Review proposed local ports, apply extension port attributes and close temporary forwards when the workspace closes.
-2. **Speech providers** — Connect independent extension providers to explicit speech sessions and stop capture on cancellation or disposal.
-3. **Managed connections** — Let independent remote providers register transports and handle connection cleanup on shutdown.
+1. **Speech providers** — Connect independent extension providers to explicit speech sessions and stop capture on cancellation or disposal.
+2. **Managed connections** — Let independent remote providers register transports and handle connection cleanup on shutdown.
+3. **MCP servers** — Review servers contributed by independent extensions and verify their lifecycle outside built-in Chat.
 
 ## Recent milestones
 
+- [x] **0.275** · [Forward a local development port](README.md#forward-a-local-port) with approval, apply extension suggestions and stop forwarding manually or when the workspace changes.
 - [x] **0.274** · Open [integrated browser tabs](README.md#open-an-integrated-browser) with an address bar, navigation history and extension events. Review extension requests to open and inspect tabs.
 - [x] **0.273** · Use [--goto and --diff](README.md#open-files-from-the-command-line) to navigate to a source position or compare two local files in a read-only tab.
 - [x] **0.272** · [Find settings and commands](README.md#find-settings-and-commands-with-an-extension) with a selected extension. Review suggestions in the native workbench before acting on them.
@@ -71,6 +77,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Integrated browser](README.md#open-an-integrated-browser) | Browse HTTP and HTTPS in separate native tabs. Move between groups, reload, duplicate and navigate back and forward. | The debugging interface supports a subset of CDP. Downloads and pop-up windows are disabled. |
 | [Extension views](README.md#open-the-secondary-side-bar) | A Node extension host, native webviews, both side bars, tree views, custom editors and [inline webviews](README.md#inline-extension-webviews) | Claude Code startup reached sign-in. Authenticated conversations and full browser-worker compatibility remain unverified. |
 | [Profiles](README.md#transfer-profile-preferences) | Review selected settings and extension preferences before importing or exporting through a local file or provider. | Transfers cover a subset of preferences. Installing extensions for separate profiles remains open. |
+| [Ports](README.md#forward-a-local-port) | Forward, list, copy and stop temporary local ports. Apply provider recommendations and review the destination first. | Local loopback only. Automatic discovery and remote sessions remain open. |
 | [Workspace services](README.md#workspace-identity) | Live folder changes, edit session comparisons, canonical URI lookup, local and virtual file watchers and read-only Git events | Git events cover workspace roots. Cloud session transfer remains open. |
 | [Editing tools](host/README.md#compatibility) | Completions, diagnostics, navigation, rename, formatting, code actions, snippets and semantic highlighting | Provider combinations and cancellation during rapid editing need broader testing. |
 | [Run and debug](examples/counter-debug) | Launch configurations, breakpoints, stepping, watches, variable visualizers, [test profile selection](README.md#run-tests) and [tasks](docs/tasks.md) | Generated-source breakpoints and detailed coverage remain incomplete. |
@@ -82,7 +89,7 @@ The [method list](host/protocol/coverage.md#main-thread) tracks each remaining c
 
 - [ ] **Documents and UI** — Broaden browser debugging beyond the current tab and navigation commands. Support insets in comparison editors.
 - [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
-- [ ] **Network and remote development** — Automatic proxy discovery, tunnels, port attributes, managed sockets, browser connections, remote hosts and generic network authentication.
+- [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, managed sockets, browser connections, remote hosts and generic network authentication.
 - [ ] **Third-party providers** — Generic authentication prompts, speech and MCP integrations that can run independently of built-in Chat.
 - [ ] **Behavior checks** — Keep direct service tests separate from protocol traces. Verify cancellation, disposal and user-visible effects as remaining methods land.
 

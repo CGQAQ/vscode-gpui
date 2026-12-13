@@ -189,6 +189,10 @@ Local `--goto` and `--diff` launches use the native startup path. They work with
 
 The `browser` proposal supports [standalone browser tabs](src/browser-tabs.mjs) in the OS webview, including background opens, focus, title and URL updates, and disposal. A user-approved CDP session exposes only its tab through `Target.getTargets`, `Target.getTargetInfo`, `Page.getFrameTree` (top frame), `Page.enable`, `Page.disable`, `Page.reload` and `Page.bringToFront`. It reports main URL changes through `Page.frameNavigated`. Other methods, including evaluation and scripts on reload, return explicit errors.
 
+[Tunnel services](src/tunnels.mjs) support the proposed local tunnel and port attributes APIs. The workbench verifies requester and provider identity and retires each tunnel handle when stopped or replaced. A provider must return a private loopback endpoint. The [local TCP listener](src/loopback.mjs) only dials an approved destination when a client connects. The host permits up to 32 forwards, with up to 64 simultaneous connections per local listener. Suggested listener ports must be 1024–65535. A busy port falls back to a temporary one after review. Protocol labels do not change TCP traffic.
+
+[Port attributes](src/port-attributes.mjs) consider explicit address and port entries, ranges, fallback settings and extension selectors. Local windows have no remote process finder or command lines. Explicitly supplied candidates can be filtered. The workbench never starts an automatic scan or silently opens a recommended URL.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

@@ -171,6 +171,14 @@ With a matching extension installed, use **Workspace: Copy Canonical URI...** to
 
 Use **Workspace: Compare Edit Session Identities...** to compare two folders or select the same folder again after changing branches. The provider reports a complete, partial, absent or unknown match. The workbench keeps the IDs in memory only for that comparison.
 
+## Forward a local port
+
+In a trusted workspace, run **Ports: Forward a Port...** and enter a port such as `3000`, `localhost:3000`, `127.0.0.1:3000` or `[::1]:3000`. Review the destination and choose **Forward Locally** to give the service another address on this computer. The listener binds to `127.0.0.1`. Other apps on this computer can use it. The workbench connects to the chosen service only when a client connects to the listener.
+
+**Ports: Show Forwarded Ports...** lets you copy the local address or stop forwarding. You can also use **Ports: Copy Local Address...** and **Ports: Stop Forwarding...** directly. Closing the workspace, changing workspace folders or restarting the extension host stops forwarding and closes active connections.
+
+Extension requests show their identifier and need approval. **Use Extension Provider** delegates forwarding to the named provider. Choose it only if you trust that extension with the traffic. Local port attributes can suggest a label or action. Silent and automatic actions still require review. Remote machines, public listeners and automatic port discovery are unavailable.
+
 ## Extension networking
 
 Use **Preferences: Open User Settings (JSON)** to set `http.proxy` or an `http.noProxy` list for Node extensions. By default the host checks proxy environment variables and uses system certificates. Folder and workspace proxy settings cannot redirect this traffic. Local extension web links using `0.0.0.0` or `[::]` resolve to loopback. Resolving a link leaves it closed. Opening an external site still requires approval.

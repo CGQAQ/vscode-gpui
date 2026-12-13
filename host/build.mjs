@@ -87,6 +87,8 @@ await build({
         // rejection instead of handing a malformed URL back to the caller.
         const fallback = /if \(matchesScheme\(uri, Schemas.http\) \|\| matchesScheme\(uri, Schemas.https\)\) \{\s*return uri;\s*\}/;
         if (!fallback.test(source)) throw new Error('Review Code - OSS asExternalUri fallback');
+        const registerTunnel = 'extHostTunnelService.registerTunnelProvider(tunnelProvider, information)';
+        if (source.split(registerTunnel).length !== 2) throw new Error('Review Code - OSS tunnel provider identity');
         const search = 'extHostSearch.registerAITextSearchProvider(scheme, provider)';
         if (source.split(search).length !== 2) throw new Error('Review Code - OSS AI text search identity');
         const compute = 'extHostEmbeddings.computeEmbeddings(embeddingsModel, input, token)';
@@ -97,10 +99,47 @@ await build({
           throw new Error('Review Code - OSS related information request cancellation');
         }
         return { loader: 'ts', contents: source.replace(chat, '').replace(interactive, '').replace(fallback, '')
+          .replace(registerTunnel, registerTunnel.slice(0, -1) + ', extension.identifier.value)')
           .replace(relatedSignature, relatedSignature.slice(0, -1) + ', token?: vscode.CancellationToken)')
           .replace(relatedCall, relatedCall.slice(0, -1) + ', token)')
           .replace(search, 'extHostSearch.registerAITextSearchProvider(scheme, provider, extension.identifier.value)')
           .replaceAll(compute, 'extHostEmbeddings.computeEmbeddings(embeddingsModel, input, token, extension.identifier.value)') };
+      });
+      // The pinned API uses a display name for approval and closes by
+      // mutable host/port alone. Bind both requester and provider callbacks
+      // to a single approved lease, including late provider resolutions.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostTunnelService\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const open = 'const tunnel = await this._proxy.$openTunnel(forward, extension.displayName);';
+        const end = 'async getTunnels():';
+        const register = 'registerTunnelProvider(provider: vscode.TunnelProvider, information: vscode.TunnelInformation): Promise<IDisposable> {';
+        const publish = 'this._proxy.$setTunnelProvider(tunnelFeatures, true);';
+        const invoke = 'const providedPort = this._forwardPortProvider(tunnelOptions, tunnelCreationOptions,);';
+        const store = 'if (!this._extensionTunnels.has(tunnelOptions.remoteAddress.host))';
+        const closed = 'return this._proxy.$closeTunnel(tunnel.remoteAddress);';
+        const dispose = 'await hostMap.get(remote.port)!.tunnel.dispose();';
+        const forget = 'hostMap.delete(remote.port);';
+        if (![open, end, register, publish, invoke, store, dispose, forget].every(marker => source.split(marker).length === 2)
+          || source.split(closed).length !== 3 || source.indexOf(open) > source.indexOf(end)) {
+          throw new Error('Review Code - OSS tunnel ownership and lifetime');
+        }
+        const adapter = JSON.stringify(resolve('src/tunnel-handles.mjs'));
+        return { loader: 'ts', contents: 'import { extensionTunnel, isLive } from ' + adapter + ';\n' + source
+          .replace(source.slice(source.indexOf(open), source.indexOf(end)),
+            'const tunnel = await this._proxy.$openTunnel(forward, extension.identifier.value);\n' +
+            'return extensionTunnel(ExtensionTunnel, tunnel, this._proxy);\n}\n')
+          .replace(register, register.replace('information: vscode.TunnelInformation', 'information: vscode.TunnelInformation, owner: string'))
+          .replace(publish, 'this._proxy.$setTunnelProvider({ ...tunnelFeatures, owner }, true);')
+          .replace(invoke, `const lease = tunnelCreationOptions.lease;
+            if (!isLive(lease)) return undefined;
+            const providedPort = this._forwardPortProvider({ ...tunnelOptions, remoteAddress: { ...tunnelOptions.remoteAddress } }, { elevationRequired: false });`)
+          .replace(store, 'if (!isLive(lease)) { await tunnel.dispose(); return undefined; }\n' + store)
+          .replace(closed, `const address = tunnelOptions.remoteAddress;
+            const map = this._extensionTunnels.get(address.host);
+            if (map?.get(address.port)?.tunnel === tunnel) map.delete(address.port);
+            return this._proxy.$closeTunnel({ ...address, lease, fromProvider: true });`)
+          .replace(dispose, 'const active = hostMap.get(remote.port)!.tunnel;')
+          .replace(forget, forget + '\nawait active.dispose();') };
       });
       // The upstream proxy agent's debug output can include credentials,
       // request URLs and headers. Scope the silent logger to this adapter.

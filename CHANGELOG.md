@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.275.0
+
+Add private, temporary loopback port forwarding through the command palette and the extension tunnel API. Review destinations and providers, apply port attributes, list or stop forwards, and close open connections when the workspace changes.
+
 ## 0.274.0
 
 Open native integrated browser tabs with an address bar, history, reload and editor groups. Keep ordinary pages isolated from the extension webview bridge. Ask before extensions open pages or attach tab-specific debugging sessions and support a limited set of target and navigation commands.

@@ -7,6 +7,8 @@ import { ExtensionHostMain } from 'vs/workbench/api/common/extensionHostMain.js'
 import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol.js';
 import { MainContext, ExtHostContext } from 'vs/workbench/api/common/extHost.protocol.js';
 import { Emitter } from 'vs/base/common/event.js';
+import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { createTunnels } from './tunnels.mjs';
 import { createWorkspaceFolders } from './workspace-folders.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { existsSync, promises as fs } from 'node:fs';
@@ -136,6 +138,8 @@ const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEd
   openLink: (uri, beside, token) => openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, workspace: init.workspace, execute, dispatch, extensions: init.extensions.allExtensions });
+const tunnels = createTunnels({ ext, request, send, log, ui, configuration,
+  extensions: init.extensions.allExtensions, newSource: parent => new CancellationTokenSource(parent) });
 const embeddings = createEmbeddings({ ext, extensions: init.extensions.allExtensions, activate, request, send, ui, report });
 builtinCommands.push(...embeddings.contributions);
 const related = createRelated({ ext, extensions: init.extensions.allExtensions, activate, request, send, ui });
@@ -510,6 +514,7 @@ const folderChanges = createWorkspaceFolders({
   workspace: init.workspace, ready: workspaceReady.promise, request, ext, trust,
   refresh() {
     identity.cancel();
+    dispatch(tunnels.reset());
     search.cancelLocal();
     semantic.cancel();
     debug.cancelReviews();
@@ -524,6 +529,7 @@ const gitExtension = createGitExtension({ workspace: init.workspace, extensions:
 const services = {
   ...docs.services, ...ui.services,
   MainThreadShare: share.service,
+  MainThreadTunnelService: tunnels.service,
   MainThreadPower: power.service,
   MainThreadUriOpeners: openers.service,
   MainThreadWindow: { ...ui.services.MainThreadWindow, $openUri: openers.open },
@@ -716,6 +722,9 @@ const events = {
   customNavigation(event) { dispatch(custom.navigation(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
   command({ id, args, resource, resourceUri }) {
+    // Only native actions enter the manual flow. Requests made through
+    // workspace.openTunnel always carry the requesting extension's identity.
+    if (tunnels.commands.has(id)) return dispatch(tunnels.commands.get(id)());
     if (id === shareCommand) return dispatch(share.share(true));
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
   },
@@ -792,6 +801,7 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
+dispatch(tunnels.shutdown());
 downloads.shutdown();
 power.shutdown();
 semantic.cancel();

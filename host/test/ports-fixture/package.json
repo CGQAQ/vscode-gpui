@@ -1,0 +1,9 @@
+{
+  "name": "ports-test",
+  "publisher": "local",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "activationEvents": ["onCommand:ports.test"],
+  "enabledApiProposals": ["tunnels", "portsAttributes", "tunnelFactory"],
+  "main": "./extension.cjs"
+}
