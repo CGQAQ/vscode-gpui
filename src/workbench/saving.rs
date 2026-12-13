@@ -138,8 +138,15 @@ impl Workbench {
         self.sync_tabs();
         self.saves.auto_override = None;
         self.saves.delays.clear();
-        for doc in self.tabs.iter_mut().filter_map(Tab::doc_mut) {
-            doc.configure_editor(&self.settings, self.host.as_ref(), cx);
+        for tab in &mut self.tabs {
+            match tab {
+                Tab::Doc(doc) => doc.configure_editor(&self.settings, self.host.as_ref(), cx),
+                Tab::Virtual(doc) => {
+                    let size = self.settings.tab_size(None, &doc.language);
+                    doc.editor.update(cx, |s, cx| s.set_tab_size(size, cx));
+                }
+                _ => {}
+            }
         }
         cx.notify();
     }

@@ -260,6 +260,8 @@ export function setup(workspace, roots, report) {
   defaults['editor.comments.ignoreEmptyLines'] = true;
   defaults['editor.detectIndentation'] = true;
   defaults['editor.fontSize'] = 13;
+  defaults['editor.guides.indentation'] = true;
+  defaults['editor.guides.highlightActiveIndentation'] = true;
   defaults['editor.lineHeight'] = 0;
   defaults['editor.lineNumbers'] = 'on';
   defaults['editor.renderWhitespace'] = 'selection';
@@ -275,6 +277,7 @@ export function setup(workspace, roots, report) {
   defaults['debug.console.closeOnEnd'] = false;
   const resourceKeys = new Set([
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',
+    'editor.guides.indentation', 'editor.guides.highlightActiveIndentation',
     'editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines',
   ]);
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',

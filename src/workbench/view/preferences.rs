@@ -46,6 +46,18 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.guides.indentation",
+        title: "Editor · Guides · Indentation",
+        help: "Draw a vertical guide at each indentation level.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.guides.highlightActiveIndentation",
+        title: "Editor · Guides · Highlight Active Indentation",
+        help: "Highlight the indentation guide for the block at the cursor.",
+        values: &["true", "false", "always"],
+    },
+    Setting {
         key: "editor.renderWhitespace",
         title: "Editor · Render Whitespace",
         help: "Show spaces as dots and tabs as arrows. Boundary hides single spaces between words.",

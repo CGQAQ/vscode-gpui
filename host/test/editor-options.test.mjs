@@ -98,6 +98,40 @@ test('editor display settings honor resource and language scopes in a multi-root
   await h.stop();
 });
 
+test('indentation guides agree across nested and dotted reads with folder and language overrides', async t => {
+  const p = project(t);
+  const other = join(p.dir, 'other');
+  mkdirSync(other);
+  const folders = [{ name: 'Root', path: p.root }, { name: 'Other', path: other }];
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders) };
+  const h = await run(t, p, async () => {
+    const [root, folder] = v.workspace.workspaceFolders;
+    const uri = v.Uri.joinPath(folder.uri, 'app.js');
+    const js = { uri, languageId: 'javascript' };
+    const guides = scope => v.workspace.getConfiguration('editor.guides', scope);
+    const editor = scope => v.workspace.getConfiguration('editor', scope);
+    const keys = ['indentation', 'highlightActiveIndentation'];
+    const defaults = keys.map(key => guides().inspect(key).defaultValue);
+    await guides(uri).update('indentation', false);
+    await editor(uri).update('guides.highlightActiveIndentation', false);
+    await guides(js).update('indentation', true, undefined, true);
+    await guides(js).update('highlightActiveIndentation', 'always', undefined, true);
+    const read = scope => ({
+      section: keys.map(key => guides(scope).get(key)),
+      dotted: keys.map(key => editor(scope).get('guides.' + key)),
+      nested: keys.map(key => editor(scope).get('guides')[key]),
+    });
+    await v.window.showInformationMessage(JSON.stringify([defaults, read(root.uri), read(uri), read(js)]));
+  });
+  const values = pair => ({ section: pair, dotted: pair, nested: pair });
+  assert.deepEqual(await h.message(), [[true, true], values([true, true]), values([false, false]), values([true, 'always'])]);
+  assert.deepEqual(JSON.parse(readFileSync(join(other, '.vscode', 'settings.json'), 'utf8')), {
+    'editor.guides.indentation': false, 'editor.guides.highlightActiveIndentation': false,
+    '[javascript]': { 'editor.guides.indentation': true, 'editor.guides.highlightActiveIndentation': 'always' },
+  });
+  await h.stop();
+});
+
 test('native line-number modes round-trip through editor options without resetting indentation', async t => {
   const p = project(t);
   const h = await run(t, p, context => {

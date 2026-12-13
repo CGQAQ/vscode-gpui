@@ -26,14 +26,16 @@ impl Workbench {
         state: &Entity<EditorState>,
         path: Option<&Path>,
         language: &str,
-        local_numbers: Option<LineNumbers>,
+        local: Option<&Document>,
         readonly: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let metrics = self.metrics(path, language);
-        let mode = local_numbers.unwrap_or_else(|| self.settings.line_numbers(path, language));
+        let mode = local
+            .map(|doc| doc.line_numbers)
+            .unwrap_or_else(|| self.settings.line_numbers(path, language));
         let folding =
-            local_numbers.is_none() || self.settings.at(path, "editor.folding", language) != false;
+            local.is_none() || self.settings.at(path, "editor.folding", language) != false;
         let colors = theme::palette(cx);
         let owner = cx.weak_entity();
         let gutter = GutterStyle::default()
@@ -77,7 +79,8 @@ impl Workbench {
             .child(guide_layer::layer(
                 state,
                 metrics.font,
-                self.settings.guides(path, language),
+                self.settings
+                    .guides(path, language, local.map(|doc| doc.indent)),
             ));
         if matches!(mode, LineNumbers::On | LineNumbers::Off) {
             return content;

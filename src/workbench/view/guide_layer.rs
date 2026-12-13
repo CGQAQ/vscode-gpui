@@ -3,7 +3,8 @@
 use super::*;
 use gpui::{App, Bounds, ContentMask, PathBuilder, Pixels, Point, canvas, fill, point, rgba, size};
 use gpui_kit::component::{ActiveTheme, input::Rope};
-use guides::{Guides, Whitespace};
+use guides::{Guides, Indentation, Whitespace};
+mod indent_guides;
 use std::ops::Range;
 
 pub(super) fn visible_rows(
@@ -61,6 +62,78 @@ impl Layout {
             column: system.layout_width(face, px(font), 'n'),
             height: editor.line_height()?,
         })
+    }
+
+    fn paint_indents(
+        &self,
+        editor: &EditorState,
+        style: Indentation,
+        colors: &[[u32; 2]],
+        window: &mut Window,
+    ) {
+        let Some(visible) = editor.visible_row_range() else {
+            return;
+        };
+        if colors.is_empty() || self.cell <= px(0.) {
+            return;
+        }
+        let step = self.cell * style.step as f32;
+        let start = (f32::from(self.clip.left() - self.origin) / f32::from(step))
+            .floor()
+            .max(0.) as usize;
+        let rows: Vec<_> = visible_rows(editor, visible).collect();
+        let caret = if style.highlight {
+            editor.cursor_position().line as usize
+        } else {
+            usize::MAX
+        };
+        let guides = indent_guides::guides(
+            editor.text(),
+            style.tab_size,
+            style.step,
+            &rows,
+            caret,
+            style.off_side,
+        );
+        for (row, guide) in rows.into_iter().zip(guides) {
+            if guide.depth <= start {
+                continue;
+            }
+            let Some(bounds) = editor.row_bounds(row) else {
+                continue;
+            };
+            // GPUI may cap or drop the indentation on continuation rows.
+            // Never paint through their first glyph.
+            let continuation = if bounds.size.height > self.height {
+                let map = editor.display_map();
+                map.buffer_line_to_display_row_range(row)
+                    .filter(|span| span.len() > 1)
+                    .and_then(|span| {
+                        let offset = map.display_row_column_to_offset(span.start + 1, 0);
+                        editor.range_to_bounds(&(offset..offset))
+                    })
+                    .map(|caret| caret.left())
+            } else {
+                None
+            };
+            for level in start..guide.depth {
+                let x = self.origin + step * level as f32;
+                if x >= self.clip.right() {
+                    break;
+                }
+                let height = if continuation.is_some_and(|limit| x + px(1.) <= limit) {
+                    bounds.size.height
+                } else {
+                    self.height.min(bounds.size.height)
+                };
+                let active = usize::from(guide.active_depth == Some(level + 1));
+                let color = colors[level % colors.len()][active];
+                window.paint_quad(fill(
+                    Bounds::new(point(x, bounds.top()), size(px(1.), height)),
+                    rgba(color),
+                ));
+            }
+        }
     }
 
     fn markers(&self, editor: &EditorState, mode: Whitespace) -> Vec<Mark> {
@@ -165,6 +238,41 @@ impl Layout {
     }
 }
 
+// As in Code OSS, cycle only through complete, nontransparent color pairs.
+fn indent_palette(cx: &App) -> Vec<[u32; 2]> {
+    let base = theme::ink(cx, "editorIndentGuide.background", 0x404040ff, 0xd3d3d3ff);
+    let active = theme::ink(
+        cx,
+        "editorIndentGuide.activeBackground",
+        0x707070ff,
+        0x939393ff,
+    );
+    macro_rules! pair {
+        ($n:literal, $bg:expr, $fg:expr) => {
+            [
+                theme::ink(cx, concat!("editorIndentGuide.background", $n), $bg, $bg),
+                theme::ink(
+                    cx,
+                    concat!("editorIndentGuide.activeBackground", $n),
+                    $fg,
+                    $fg,
+                ),
+            ]
+        };
+    }
+    [
+        pair!("1", base, active),
+        pair!("2", 0, 0),
+        pair!("3", 0, 0),
+        pair!("4", 0, 0),
+        pair!("5", 0, 0),
+        pair!("6", 0, 0),
+    ]
+    .into_iter()
+    .filter(|pair| pair.iter().all(|c| c & 0xff != 0))
+    .collect()
+}
+
 // The scan is clipped horizontally, but boundaries and trailing runs belong
 // to the entire visual row, not the clipped substring.
 fn spaces<'a>(
@@ -242,7 +350,7 @@ pub(super) fn layer(
                 return;
             };
             let marks = layout.markers(editor, guides.whitespace);
-            if marks.is_empty() && guides.rulers.is_empty() {
+            if marks.is_empty() && guides.rulers.is_empty() && guides.indentation.is_none() {
                 return;
             }
             let color = rgba(theme::ink(
@@ -252,8 +360,12 @@ pub(super) fn layer(
                 0x33333333,
             ));
             let ruler = theme::ink(cx, "editorRuler.foreground", 0x5a5a5aff, 0xd3d3d3ff);
+            let indent_colors = guides.indentation.map(|_| indent_palette(cx));
             let clip = layout.clip;
             window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
+                if let (Some(style), Some(colors)) = (guides.indentation, &indent_colors) {
+                    layout.paint_indents(editor, style, colors, window);
+                }
                 for guide in &guides.rulers {
                     let x = layout.origin + layout.column * guide.column as f32;
                     if x >= clip.right() {

@@ -124,3 +124,127 @@ pub(super) async fn run(
         "Verified all five whitespace modes and ruler pixels under multi-selection, scroll, zoom and wrapping."
     );
 }
+
+pub(super) fn indentation(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+) {
+    let (editor, version) = view.update(cx, |a, cx| {
+        for (key, value) in [
+            ("editor.detectIndentation", json!(false)),
+            ("editor.insertSpaces", json!(false)),
+            ("editor.tabSize", json!(4)),
+            ("editor.indentSize", json!(2)),
+            (
+                "workbench.colorCustomizations",
+                json!({
+                    "editorIndentGuide.background1":"#00ff00",
+                    "editorIndentGuide.activeBackground1":"#ff00ff",
+                    "editorIndentGuide.background2":"#ffff00",
+                    "editorIndentGuide.activeBackground2":"#00ffff"
+                }),
+            ),
+        ] {
+            a.set_preference(true, key, value, cx);
+        }
+        let doc = a.tabs[a.active].doc().unwrap();
+        let editor = doc.editor.clone();
+        editor.update(cx, |s, cx| s.set_selected_range(1..1, cx));
+        (editor, doc.version)
+    });
+    let capture = |cx: &mut AsyncApp, id: &str, expected: &[&str]| {
+        draw(cx, "");
+        draw(cx, id);
+        let image = image::open(format!("target/smoke/{id}.png"))
+            .unwrap()
+            .into_rgb8();
+        let scale = image.width() as f32 / 1180.;
+        let coord = |p: gpui::Pixels| (f32::from(p) * scale).round() as u32;
+        editor.read_with(cx, |s, _| {
+            for (index, &wanted) in expected.iter().enumerate() {
+                let row = s.row_bounds(index).unwrap();
+                let y = coord(row.top() + s.line_height().unwrap() / 3.);
+                let mut marks = String::new();
+                let mut prev = ' ';
+                for x in coord(row.left())..coord(row.right()).min(image.width()) {
+                    let [r, g, b] = image.get_pixel(x, y).0;
+                    let mark = match (r > 170, g > 170, b > 170) {
+                        (false, true, false) if r < 90 && b < 90 => 'g',
+                        (true, false, true) if g < 90 => 'm',
+                        (true, true, false) if b < 90 => 'y',
+                        (false, true, true) if r < 90 => 'c',
+                        _ => ' ',
+                    };
+                    if mark != ' ' && mark != prev {
+                        marks.push(mark);
+                    }
+                    prev = mark;
+                }
+                assert_eq!(marks, wanted, "{id} row {index}");
+            }
+        });
+    };
+    capture(
+        cx,
+        "indents-outer",
+        &["", "m", "my", "my", "my", "m", "", "gy"],
+    );
+    view.update(cx, |_, cx| {
+        editor.update(cx, |s, cx| s.set_selected_range(17..18, cx))
+    });
+    capture(
+        cx,
+        "indents-inner",
+        &["", "g", "gc", "gc", "gc", "g", "", "gy"],
+    );
+    view.update(cx, |a, cx| {
+        a.set_preference(
+            true,
+            "editor.guides.highlightActiveIndentation",
+            json!(false),
+            cx,
+        )
+    });
+    capture(
+        cx,
+        "indents-plain",
+        &["", "g", "gy", "gy", "gy", "g", "", "gy"],
+    );
+    view.update(cx, |a, cx| {
+        a.set_preference(
+            true,
+            "editor.guides.highlightActiveIndentation",
+            json!("always"),
+            cx,
+        );
+        a.set_preference(true, "editor.tabSize", json!(2), cx);
+    });
+    capture(
+        cx,
+        "indents-tab",
+        &["", "g", "gc", "gc", "g", "g", "", "gy"],
+    );
+    view.downgrade()
+        .update_in(cx, |a, w, cx| a.command(&Cmd("wrap"), w, cx))
+        .unwrap();
+    capture(
+        cx,
+        "indents-wrap",
+        &["", "g", "gc", "gc", "g", "g", "", "gy"],
+    );
+    view.update(cx, |a, cx| {
+        a.set_preference(true, "editor.guides.indentation", json!(false), cx)
+    });
+    capture(cx, "indents-hidden", &[""; 8]);
+    view.read_with(cx, |a, cx| {
+        let doc = a.tabs[a.active].doc().unwrap();
+        assert_eq!(doc.version, version);
+        assert!(!doc.dirty());
+        assert_eq!(editor.read(cx).selected_range(), 17..18);
+        assert!(editor.read(cx).display_map().display_row_count() > 9);
+    });
+    println!(
+        "Verified live indentation guide pixels, active scopes, blank rows, tab changes, wrapping and hiding without edits."
+    );
+}

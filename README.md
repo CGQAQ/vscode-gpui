@@ -336,6 +336,14 @@ Choose **View → Render Whitespace** to toggle marks for spaces and tabs. In Se
 
 Add `"editor.rulers": [80, {"column": 120, "color": "#ff880080"}]` in settings.json to show two vertical guides. The first uses the theme’s `editorRuler.foreground`, and the second uses translucent orange. Set `editorWhitespace.foreground` to change the marker color. These are visual aids and leave the file untouched.
 
+## Follow indentation
+
+Indentation guides show the nesting of each block. Move the cursor to highlight the current block. On a header or closing line the editor looks for an adjacent child block. A blank line between blocks uses the neighboring indentation, with dedent rules for Python, YAML, CoffeeScript and Pug.
+
+Set `editor.guides.indentation` to false to hide guides, or `editor.guides.highlightActiveIndentation` to false to keep a uniform color. Both default to true. The `"always"` option currently behaves like true. To color levels separately, pair `editorIndentGuide.background1` with `editorIndentGuide.activeBackground1` and repeat for levels 2 through 6 in `workbench.colorCustomizations`. Colors repeat at deeper levels.
+
+To keep large files responsive, the editor checks up to 2,048 neighboring lines in each direction for scope and blank-line context and skips guides on lines with over 4,096 leading whitespace bytes.
+
 ## Change indentation
 
 Click **Spaces** or **Tab Size** in the status bar to change how the current file is indented. Choose **Indent Using Spaces** or **Indent Using Tabs** and select a width. These options apply to the open document. **Convert Indentation to Spaces** and **Convert Indentation to Tabs** rewrite only leading whitespace as an undoable edit.

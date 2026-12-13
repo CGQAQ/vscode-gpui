@@ -1690,7 +1690,7 @@ impl Workbench {
                             &doc.editor,
                             doc.path.as_deref(),
                             doc.language(),
-                            Some(doc.line_numbers),
+                            Some(doc),
                             false,
                             cx,
                         ))

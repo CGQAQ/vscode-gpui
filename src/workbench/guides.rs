@@ -1,5 +1,6 @@
 //! Text-only adornments follow the same settings scopes as editor typography.
 use super::*;
+use document::indentation::Indent;
 
 const KEY: &str = "editor.renderWhitespace";
 const OPTIONS: [&str; 5] = ["none", "boundary", "selection", "trailing", "all"];
@@ -23,6 +24,15 @@ pub(super) struct Ruler {
 pub(super) struct Guides {
     pub whitespace: Whitespace,
     pub rulers: Vec<Ruler>,
+    pub indentation: Option<Indentation>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Indentation {
+    pub tab_size: usize,
+    pub step: usize,
+    pub highlight: bool,
+    pub off_side: bool,
 }
 
 fn command_value(id: &str, current: &Value) -> Option<&'static str> {
@@ -53,7 +63,12 @@ impl Workbench {
 }
 
 impl settings::Settings {
-    pub(super) fn guides(&self, path: Option<&Path>, language: &str) -> Guides {
+    pub(super) fn guides(
+        &self,
+        path: Option<&Path>,
+        language: &str,
+        local: Option<Indent>,
+    ) -> Guides {
         let whitespace = match self.at(path, KEY, language).as_str() {
             Some("none") => Whitespace::None,
             Some("boundary") => Whitespace::Boundary,
@@ -80,7 +95,24 @@ impl settings::Settings {
             })
             .collect();
         rulers.sort_by_key(|r| r.column);
-        Guides { whitespace, rulers }
+        let indentation =
+            (self.at(path, "editor.guides.indentation", language) != false).then(|| {
+                let style = local.unwrap_or_else(|| self.indentation(path, language).style);
+                Indentation {
+                    // Local tabs use the document's live input options. Virtual
+                    // editors display tabs at the configured tab stops.
+                    tab_size: local.map_or(style.tab_size, |i| i.editor().tab_size),
+                    step: style.step(),
+                    highlight: self.at(path, "editor.guides.highlightActiveIndentation", language)
+                        != false,
+                    off_side: matches!(language, "python" | "yaml" | "coffeescript" | "pug"),
+                }
+            });
+        Guides {
+            whitespace,
+            rulers,
+            indentation,
+        }
     }
 }
 
@@ -90,20 +122,23 @@ mod tests {
     #[test]
     fn resolves_scoped_modes_and_sorted_colored_columns() {
         let mut settings = settings::Settings::default();
-        assert_eq!(settings.guides(None, "").whitespace, Whitespace::Selection);
+        assert_eq!(
+            settings.guides(None, "", None).whitespace,
+            Whitespace::Selection
+        );
         settings.user = json!({"editor.renderWhitespace":"all","editor.rulers":[
             120, true, -8, "oops", {"column":80, "color":"#94ac"}, {"column":11000,"color":"wrong"}
         ]});
-        settings.workspace =
-            json!({"[rust]":{"editor.rulers":[],"editor.renderWhitespace":"trailing"}});
+        settings.workspace = json!({"[rust]":{"editor.rulers":[],"editor.renderWhitespace":"trailing","editor.guides.indentation":false}});
         assert_eq!(
-            settings.guides(None, "rust"),
+            settings.guides(None, "rust", None),
             Guides {
                 whitespace: Whitespace::Trailing,
-                rulers: vec![]
+                rulers: vec![],
+                indentation: None
             }
         );
-        let general = settings.guides(None, "go");
+        let general = settings.guides(None, "go", None);
         assert_eq!(general.whitespace, Whitespace::All);
         assert_eq!(
             general.rulers.iter().map(|r| r.column).collect::<Vec<_>>(),
@@ -111,6 +146,54 @@ mod tests {
         );
         assert_eq!(general.rulers[1].color, Some(0x9944aacc));
         assert_eq!(general.rulers[3].color, None);
+    }
+
+    #[test]
+    fn resolves_live_indent_widths_and_language_specific_highlighting() {
+        let mut settings = settings::Settings::default();
+        let local = Indent {
+            tab_size: 8,
+            indent_size: Some(2),
+            insert_spaces: false,
+        };
+        let indent = settings
+            .guides(None, "python", Some(local))
+            .indentation
+            .unwrap();
+        assert_eq!(
+            indent,
+            Indentation {
+                tab_size: 8,
+                step: 2,
+                highlight: true,
+                off_side: true
+            }
+        );
+        settings.workspace = json!({
+            "editor.guides.highlightActiveIndentation":false,
+            "[rust]":{"editor.guides.highlightActiveIndentation":"always"},
+            "editor.tabSize": 6, "editor.indentSize": 3,
+        });
+        let virtual_doc = settings.guides(None, "go", None).indentation.unwrap();
+        assert_eq!(
+            virtual_doc,
+            Indentation {
+                tab_size: 6,
+                step: 3,
+                highlight: false,
+                off_side: false
+            }
+        );
+        let spaces = Indent {
+            insert_spaces: true,
+            ..local
+        };
+        let rust = settings
+            .guides(None, "rust", Some(spaces))
+            .indentation
+            .unwrap();
+        assert!(rust.highlight);
+        assert_eq!((rust.tab_size, rust.step), (2, 2));
     }
 
     #[test]

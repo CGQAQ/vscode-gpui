@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.208.0
+
+Draw indentation guides and highlight the active scope in local and provider-backed text editors. Respect tab stops, per-document indentation, blank lines, folded ranges and language overrides. Read guide settings in extensions and use up to six pairs of theme colors.
+
 ## 0.207.0
 
 Render spaces and tabs under all five whitespace modes in local and virtual text editors. Configure colored column rulers and theme overrides, toggle marks from View and run whitespace commands from extensions. Keep markers aligned with multiple selections, wrapping, zoom and scrolling.

@@ -600,6 +600,17 @@ pub(crate) fn run(cx: &mut App) {
         ];
         modal::install(cx);
     }
+    if std::env::var_os("CODE_GPUI_INDENT_GUIDES_PROBE").is_some() {
+        fs::write(
+            &file,
+            format!(
+                "root\n  child\n    nested\n\n\tpeer\n  sibling\nend\n    {}\n",
+                "wrap ".repeat(76)
+            ),
+        )
+        .unwrap();
+        launch.extensions.clear();
+    }
     if std::env::var_os("CODE_GPUI_GUIDES_PROBE").is_some() {
         fs::write(
             &file,
@@ -956,6 +967,10 @@ async fn exercise(
     draw(cx, "");
     if std::env::var_os("CODE_GPUI_GUIDES_PROBE").is_some() {
         guides_probe::run(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_INDENT_GUIDES_PROBE").is_some() {
+        guides_probe::indentation(&view, cx, draw);
         return;
     }
     if std::env::var_os("CODE_GPUI_TYPOGRAPHY_PROBE").is_some() {

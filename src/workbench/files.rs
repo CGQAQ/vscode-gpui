@@ -283,6 +283,7 @@ impl Workbench {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(document::grammar(lang))
+                .indent_guides(false)
                 .soft_wrap(self.wrap)
                 .tab_size(indent.editor())
                 .default_value(text.clone())
