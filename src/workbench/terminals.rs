@@ -554,7 +554,14 @@ impl Workbench {
                 } else {
                     return Ok(());
                 };
-                if preserve_focus && !had_focus {
+                // Another approved task can start while a second plan is
+                // awaiting review. Never let its terminal obscure that plan.
+                if self.bottom_visible
+                    && self.bottom == Bottom::Tasks
+                    && self.tasks.reviewing().is_some()
+                {
+                    self.sync_terminal_selection();
+                } else if preserve_focus && !had_focus {
                     self.bottom_visible = true;
                     self.bottom = tab;
                     self.sync_terminal_selection();

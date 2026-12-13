@@ -81,7 +81,9 @@ export async function run(job, api, send, terminals) {
   let error;
   send({ op: 'started', name: task.name });
   try {
-    await api.$onWillStartTask(id);
+    // executeTask has already installed its exact custom callback under id.
+    // Native launches resolve the registered callback by its discovery key.
+    await api.$onWillStartTask(job.callback ?? id, id);
     if (terminals.desktopTask) {
       job.terminal = await terminals.desktopTask(job, output, async pid => {
         if (!job.pid && pid > 0) {
@@ -90,7 +92,10 @@ export async function run(job, api, send, terminals) {
         }
       });
     } else if (plan.custom) job.terminal = await terminals.task(task.name, output);
-    await api.$onDidStartTask(execution, job.terminal?.id ?? -1, task.definition);
+    // Code - OSS reconstructs native task events using a CustomExecution map
+    // indexed by the execution id. Leave the original provider DTO untouched.
+    const event = job.callback ? { id, task: { ...task, _id: id } } : execution;
+    await api.$onDidStartTask(event, job.terminal?.id ?? -1, task.definition);
     if (job.cancelled) return;
     if (job.terminal) {
       code = await job.terminal.run();

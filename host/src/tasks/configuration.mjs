@@ -60,6 +60,7 @@ function configuredTasks(config, source) {
       source, [inputDefinitions]: inputs,
       group: group && { _id: group.kind ?? group, isDefault: group.isDefault },
       isBackground, detail, problemMatchers: matches,
+      runOptions: { ...defaults.runOptions, ...task.runOptions },
       presentationOptions: defaults.presentation ? { ...defaults.presentation, ...task.presentation } : task.presentation,
     };
     // Only matcher names belong in the upstream Task API's string array.

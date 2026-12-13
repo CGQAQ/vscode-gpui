@@ -1,5 +1,6 @@
-import { matchesTask, refreshTask, rememberTask } from './repeat.mjs';
+import { identity, matchesTask, refreshTask, rememberTask } from './repeat.mjs';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
 import { taskFolder, workspaceTasks } from './configuration.mjs';
@@ -14,7 +15,10 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
   const providers = new Map();
   const known = new Map();
   const discovered = new WeakSet();
-  let previous, repeating;
+  const groups = new Map();
+  const aliases = new Map();
+  const completed = new Map(), repeating = new Map();
+  let previous, generation = 0;
   const catalogs = new WeakMap();
   const definitions = extensions.flatMap(e => e.contributes?.taskDefinitions ?? []);
   const emit = event => send({ type: 'task', event });
@@ -25,7 +29,6 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
     const folder = multi && taskFolder(task, workspace);
     return folder ? folder.name + ' · ' + label : label;
   }
-  let current;
   let disconnected = false;
 
   async function fetchTasks(filter, includeHidden = false) {
@@ -48,6 +51,7 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
           if (resolved) {
             task = { ...resolved, _id: fingerprint(resolved), name: task.name, group: task.group ?? resolved.group,
               isBackground: task.isBackground ?? resolved.isBackground,
+              runOptions: { ...resolved.runOptions, ...task.runOptions },
               configuredMatchers: task.configuredMatchers, [inputDefinitions]: task[inputDefinitions],
               detail: task.detail ?? resolved.detail, dependencies: task.dependencies, order: task.order, hidden: task.hidden };
             break;
@@ -75,30 +79,55 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
     return catalog.filter(task => (includeHidden || !task.hidden) && include(task.definition.type));
   }
 
+  // Reserve before opening any prompts. Identical labels from other folders
+  // and provider definitions with different parameters are independent.
+  function reserve(group) {
+    const task = group.execution.task;
+    const limit = task.runOptions?.instanceLimit ?? 1;
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid instanceLimit on ' + task.name);
+    group.identity = identity(task);
+    const matching = [...groups.values()].filter(other => other.identity === group.identity &&
+      isDeepStrictEqual(other.execution.task.definition, task.definition));
+    if (matching.length >= limit) {
+      emit({ op: 'reveal', run: matching.at(-1).run });
+      throw new Error('Task “' + task.name + '” has reached its instance limit (' + limit + ').');
+    }
+    groups.set(group.run, group);
+  }
+
+  function release(group) {
+    group.cancel?.dispose();
+    groups.delete(group.run);
+    if (group.saved) {
+      // Keep only standalone task locators, never resolved inputs, execution
+      // plans, debug-owned watches, or approval credentials.
+      completed.set(group.run, group.saved);
+      if (completed.size > 32) completed.delete(completed.keys().next().value);
+    }
+  }
+
   // Always bind consent to one immutable launch plan. Even executeTask calls
   // originating in an extension must go through the native review panel.
   async function prepare(value, debug) {
     if (disconnected) throw new Error('The workbench has closed');
-    if (current) throw new Error('A task is already running or awaiting review');
-    const task = value.definition ? value : known.get(value.id);
+    const task = value.definition ? value : known.get(value.id) ?? aliases.get(value.id);
     if (!task) throw new Error('Task is no longer available. Refresh the task list.');
     const group = prepareGroup(task, catalogs.get(task), workspace, fingerprint, debug?.phase);
-    group.cancel = debug?.token.onCancellationRequested(() => stopGroup(group).catch(report));
-    current = group;
     try {
+      reserve(group);
+      group.cancel = debug?.token.onCancellationRequested(() => stopGroup(group).catch(report));
       const file = debug ? debug.file : activeFile();
       const source = task => [debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)]
         .filter(Boolean).join(' · ');
       const inputs = taskInputs(group.ordered, task => ({
-        name: task.name, source: source(task), cwd: (taskFolder(task, workspace) ?? workspace.folders[0]).uri.fsPath,
+        run: group.run, name: task.name, source: source(task), cwd: (taskFolder(task, workspace) ?? workspace.folders[0]).uri.fsPath,
       }));
       if (!await resolveInputs(inputs.prompts, group.consent.token) || disconnected || group.cancelled) return;
       preparePlans(group, workspace, file, matchers, inputs.values);
-      group.key = fingerprint(value);
       for (const [index, job] of group.reviews.entries()) {
         const { plan: prepared, execution: { task } } = job;
         const result = await request({
-          type: 'taskConfirm', name: task.name,
+          type: 'taskConfirm', run: group.run, name: task.name,
           source: source(task),
           more: index + 1 < group.reviews.length,
           ...(group.reviews.length > 1 ? { step: index + 1, total: group.reviews.length } : {}),
@@ -108,43 +137,44 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
         if (!result.ok || result.value !== true || disconnected || group.cancelled) return;
       }
       group.approved = true;
-      return group.execution;
+      return group;
     } finally {
       group.consent.dispose();
-      if (group.cancelled && !disconnected) emit({ op: 'ended', cancelled: true });
-      if (!group.approved) {
-        group.cancel?.dispose();
-        current = undefined;
-      }
+      if (group.cancelled && !disconnected) emit({ op: 'ended', run: group.run, cancelled: true });
+      if (!group.approved) release(group);
     }
   }
 
-  function begin(value) {
-    const job = current;
-    if (!job?.approved || job.started || job.key !== fingerprint(value) || disconnected) {
+  function begin(job) {
+    if (!job?.approved || job.started || groups.get(job.run) !== job || disconnected) {
       throw new Error('Task execution was not approved');
     }
     job.started = true;
     if (!job.phase) {
       const task = job.execution.task;
-      previous = rememberTask(task, discovered.has(task));
+      previous = job.saved = rememberTask(task, discovered.has(task), job.run);
+    }
+    for (const step of job.ordered) {
+      // Tasks reconstructed from native CustomExecution events can be
+      // submitted again through executeTask using their fresh handle.
+      if (step.callback) {
+        aliases.set(step.execution.id, step.execution.task);
+        if (aliases.size > 1024) aliases.delete(aliases.keys().next().value);
+      }
     }
     let outcome;
     const done = runGroup(job, api, event => {
       if (event.op === 'ended') outcome = event;
-      emit(event.op === 'started' ? { ...event, repeatable: !job.phase } : event);
-    }, terminals).then(() => outcome).finally(() => {
-      job.cancel?.dispose();
-      current = undefined;
-    });
+      if (event.op === 'started') event.repeatable = !job.phase;
+      emit({ ...event, run: job.run });
+    }, terminals).then(() => outcome).finally(() => release(job));
     job.done = done;
     return { job, done };
   }
 
-  function execute(value) {
-    const { job, done } = begin(value);
-    dispatch(done);
-    return job.execution;
+  async function launch(task) {
+    const group = await prepare(task);
+    if (group) dispatch(begin(group).done);
   }
 
   // A debugger must wait for the whole reviewed graph, including process exit,
@@ -152,15 +182,15 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
   // to resolve a label belonging to a different launch configuration.
   async function runDebugTask({ phase, ref, folderUri, file, token }) {
     if (disconnected || token.isCancellationRequested) return false;
-    if (current) throw new Error('Finish the current task before running ' + phase);
     const tasks = await fetchTasks(undefined, true);
     if (disconnected || token.isCancellationRequested) return false;
     const candidates = multi ? tasks.filter(task => folderUri
       ? taskFolder(task, workspace)?.uri.toString() === folderUri.toString()
       : task.source.scope === TaskScope.Workspace) : tasks;
     const task = matchTask(candidates, ref, phase);
-    if (!await prepare(task, { phase, file, token })) return false;
-    const { job, done } = begin(task);
+    const group = await prepare(task, { phase, file, token });
+    if (!group) return false;
+    const { job, done } = begin(group);
     if (job.session) {
       const ready = await Promise.race([job.session.promise.then(() => true), done.then(() => false)]);
       if (ready) {
@@ -183,54 +213,99 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
     return true;
   }
 
-  async function repeat(restart, filter) {
-    if (repeating || disconnected) return;
-    const running = current;
-    if (restart) {
-      if (!running?.started || running.phase || !matchesTask(running.execution.task, filter)) {
-        send({ type: 'message', level: 'info', text: 'No matching standalone task is running.' });
-        return;
-      }
-    } else if (running) {
-      send({ type: 'message', level: 'info', text: 'A task is active. Use Restart Running Task to restart it.' });
+  // Look up the exact run before waiting for a picker. A stale click must
+  // never target a newer launch with a matching name.
+  async function select(action, filter, run) {
+    const restart = action === 'restart';
+    const matches = [...groups.values()].filter(group => (run == null || group.run === run)
+      && (!restart || (group.started && !group.phase)) && matchesTask(group.execution.task, filter));
+    if (!matches.length) {
+      if (run == null && action !== 'show') send({ type: 'message', level: 'info',
+        text: restart ? 'No matching standalone task is running.' : 'No matching task is running.' });
       return;
     }
-    if (!previous) return choose();
-    const saved = previous;
-    const ticket = repeating = {};
+    if (matches.length === 1) return matches[0];
+    const title = restart ? 'Restart Running Task' : action === 'show' ? 'Show Running Tasks' : 'Terminate Task';
+    const selection = await request({
+      type: 'pick', title, placeholder: 'Select a running task',
+      items: matches.map(({ execution: { task }, phase }, index) => ({
+        handle: index, label: task.name,
+        description: [sourceLabel(task, task.source.label), phase, '#' + (index + 1)].filter(Boolean).join(' · '),
+      })),
+    });
+    const group = selection.ok && matches[selection.value];
+    if (group && groups.get(group.run) === group) return group;
+  }
+
+  async function showTasks(filter) {
+    if (!groups.size) return emit({ op: 'reveal' });
+    const group = await select('show', filter);
+    if (group) emit({ op: 'reveal', run: group.run });
+  }
+
+  async function repeat(running, run) {
+    if (disconnected) return;
+    const saved = running ? running.saved : run == null ? previous : completed.get(run);
+    // A stale panel can outlive its history entry. Never fall back to
+    // another task when a particular completed run was requested.
+    if (run != null && !saved) return;
+    if (!saved) return choose();
+    const key = running?.run ?? run ?? 'rerun';
+    if (repeating.has(key)) return;
+    const ticket = {};
+    repeating.set(key, ticket);
     try {
       if (running) {
         await stopGroup(running);
         await running.done;
       }
-      if (disconnected || current || repeating !== ticket || previous !== saved) return;
+      if (disconnected || repeating.get(key) !== ticket) return;
       const task = await refreshTask(saved, fetchTasks);
-      if (disconnected || current || repeating !== ticket || previous !== saved) return;
+      if (disconnected || repeating.get(key) !== ticket) return;
       if (!task) {
         send({ type: 'message', level: 'warn',
           text: 'Cannot uniquely identify “' + saved.name + '” in its original workspace folder. Choose a task again.' });
         return;
       }
-      if (await prepare(task)) execute(task);
+      return launch(task);
     } finally {
-      if (repeating === ticket) repeating = undefined;
+      if (repeating.get(key) === ticket) repeating.delete(key);
     }
   }
 
-  function stopCurrent(filter) {
-    if (current && filter !== 'terminateAll' && !matchesTask(current.execution.task, filter)) return;
-    repeating = undefined;
-    return stopGroup(current);
+  async function restart(filter, run) {
+    const group = await select('restart', filter, run);
+    if (group && !group.cancelled) await repeat(group);
+  }
+
+  async function stopTask(filter, run) {
+    if (filter === 'terminateAll') return stopAll();
+    if (run != null) repeating.delete(run);
+    const group = await select('stop', filter, run);
+    if (!group) return;
+    repeating.delete(group.run);
+    await stopGroup(group);
+  }
+
+  function stopAll(force = false) {
+    generation++;
+    repeating.clear();
+    return Promise.all([...groups.values()].map(group => stopGroup(group, force)));
+  }
+
+  function restartAll() {
+    return Promise.all([...groups.values()].filter(group => group.started && !group.phase && !group.cancelled)
+      .map(group => repeat(group)));
   }
 
   async function choose(group, filter) {
-    if (current) throw new Error('Finish the current task first');
+    const selectionGeneration = generation;
     let available = (await fetchTasks()).filter(task => !group || task.group?._id === group);
+    if (disconnected || generation !== selectionGeneration) return;
     if (filter) {
       const exact = available.filter(task => matchesTask(task, filter));
       if (exact.length === 1) {
-        if (await prepare(exact[0])) execute(exact[0]);
-        return;
+        return launch(exact[0]);
       }
       available = exact.length ? exact : available.filter(task => matchesTask(task, filter, true));
     }
@@ -241,8 +316,7 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
     if (multi && group) {
       const defaults = available.filter(task => task.group.isDefault === true);
       if (defaults.length === 1) {
-        if (await prepare(defaults[0])) execute(defaults[0]);
-        return;
+        return launch(defaults[0]);
       }
     }
     const selection = await request({
@@ -251,7 +325,7 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
         description: [sourceLabel(task, task.source.label), task.detail].filter(Boolean).join(' · ') })),
     });
     const task = selection.ok && available[selection.value];
-    if (task && await prepare(task)) execute(task);
+    if (task && !disconnected && generation === selectionGeneration) return launch(task);
   }
 
   return {
@@ -260,20 +334,23 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
       ['workbench.action.tasks.runTask', filter => choose(undefined, filter)],
       ['workbench.action.tasks.build', () => choose('build')],
       ['workbench.action.tasks.test', () => choose('test')],
-      ['workbench.action.tasks.reRunTask', () => repeat(false)],
-      ['workbench.action.tasks.restartTask', filter => repeat(true, filter)],
-      ['workbench.action.tasks.rerunAllRunningTasks', () => repeat(true)],
-      ['workbench.action.tasks.showTasks', () => emit({ op: 'reveal' })],
-      ['workbench.action.tasks.terminate', stopCurrent],
+      ['workbench.action.tasks.reRunTask', () => repeat()],
+      ['workbench.action.tasks.restartTask', filter => restart(filter)],
+      ['workbench.action.tasks.rerunAllRunningTasks', restartAll],
+      ['workbench.action.tasks.showTasks', filter => showTasks(filter)],
+      ['workbench.action.tasks.terminate', filter => stopTask(filter)],
     ]),
     handle(event) {
-      if (event.op === 'stop') return stopCurrent();
-      if (event.op === 'rerun' || event.op === 'restart') dispatch(repeat(event.op === 'restart'));
+      if (event.op === 'stop') dispatch(stopTask(undefined, event.run));
+      if (event.op === 'stopAll') dispatch(stopAll());
+      if (event.op === 'restart') dispatch(restart(undefined, event.run));
+      if (event.op === 'restartAll') dispatch(restartAll());
+      if (event.op === 'rerun') dispatch(repeat(undefined, event.run));
       if (event.op === 'pick') dispatch(choose(event.group));
     },
     shutdown() {
       disconnected = true;
-      try { stopGroup(current, true)?.catch(report); } catch (error) { report(error); }
+      stopAll(true).catch(report);
     },
     service: {
       $registerTaskSystem() {}, $registerSupportedExecutions() {},
@@ -282,13 +359,24 @@ export function createTasks({ ext, activate, resolveInputs, workspace, terminals
       $createTaskId: fingerprint,
       $fetchTasks: filter => fetchTasks(filter),
       async $getTaskExecution(value) {
-        const execution = await prepare(value);
-        if (!execution) throw new Error('Task run cancelled');
-        return execution;
+        const group = await prepare(value);
+        if (!group) throw new Error('Task run cancelled');
+        // Require both the approved task and its unique launch handle.
+        group.approvedKey = fingerprint(value);
+        return group.execution;
       },
-      $executeTask: execute,
+      $executeTask(value, run) {
+        const group = groups.get(run);
+        if (!group || group.approvedKey !== fingerprint(value)) throw new Error('Task execution was not approved');
+        group.approvedKey = undefined;
+        group.root.callback = undefined;
+        dispatch(begin(group).done);
+        return group.execution;
+      },
       $terminateTask(id) {
-        if (current?.ids.has(id)) return stopGroup(current);
+        for (const group of groups.values()) {
+          if (group.ids.has(id)) return stopTask(undefined, group.run);
+        }
       },
     },
   };

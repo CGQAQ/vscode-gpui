@@ -33,9 +33,10 @@ export function prepareGroup(root, catalog, workspace, fingerprint, phase) {
     if (task.dependencies && !['sequence', 'parallel'].includes(task.order)) {
       throw new Error('Invalid dependsOrder on ' + task.name);
     }
-    // CustomExecution callbacks are stored upstream under the $createTaskId key.
-    const id = task.execution?.customExecution ? (task._id ?? fingerprint(task)) : randomUUID();
-    const job = { execution: { id, task } };
+    // Each TaskExecution (and therefore each terminate handle) is unique.
+    // CustomExecution discovery still uses the provider's stable callback key.
+    const callback = task.execution?.customExecution ? (task._id ?? fingerprint(task)) : undefined;
+    const job = { execution: { id: randomUUID(), task }, callback };
     jobs.set(task, job);
     visiting.add(task);
     // A sibling folder can contain a task with exactly the same label or
@@ -52,7 +53,7 @@ export function prepareGroup(root, catalog, workspace, fingerprint, phase) {
   }
   const job = visit(root);
   const ids = new Set(ordered.map(j => j.execution.id));
-  return { root: job, execution: job.execution, ordered, ids, phase, active: new Set(), consent: new CancellationTokenSource() };
+  return { root: job, run: job.execution.id, execution: job.execution, ordered, ids, phase, active: new Set(), consent: new CancellationTokenSource() };
 }
 
 // Resolve the complete graph once, before the first task review.
@@ -91,7 +92,7 @@ export async function stopGroup(group, force = false) {
   await halt(group, force);
 }
 
-// The native panel shows one run and a combined log. Each executable still
+// Each graph has one combined log in the native panel. Each executable still
 // receives its own task/process events through the upstream extension API.
 export async function runGroup(group, api, emit, terminals) {
   const { root, active } = group;

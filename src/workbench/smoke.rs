@@ -1976,6 +1976,93 @@ async fn exercise(
         );
         return;
     }
+    if std::env::var_os("CODE_GPUI_TASK_PARALLEL_PROBE").is_some() {
+        wait_for!(|a: &Workbench, _: &App| !a.extensions.is_empty());
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        let watch = |name: &str| {
+            json!({
+                "label": name, "type":"process", "command":"node",
+                "args":["-e","console.log(process.argv[1] + ' ready'); setInterval(() => {}, 500);","--", name],
+                "presentation":{"reveal":"never","close":true}
+            })
+        };
+        fs::write(
+            root.join(".vscode/tasks.json"),
+            json!({"version":"2.0.0","tasks":[watch("Compiler"),watch("Tests")]}).to_string(),
+        )
+        .unwrap();
+        let run = |cx: &mut gpui::AsyncApp, name: &str| {
+            view.read_with(cx, |a, _| {
+                a.send(json!({
+                    "type":"command","id":"workbench.action.tasks.runTask","args":[name]
+                }))
+            });
+        };
+        let command = |cx: &mut gpui::AsyncApp, name| {
+            view.downgrade()
+                .update_in(cx, |a, w, cx| a.command(&Cmd(name), w, cx))
+                .unwrap();
+        };
+        run(cx, "Compiler");
+        wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());
+        let first = view.read_with(cx, |a, _| a.tasks.reviewing().unwrap());
+        run(cx, "Tests");
+        wait_for!(|a: &Workbench, _: &App| a
+            .tasks
+            .label()
+            .is_some_and(|s| s.starts_with("2 pending")));
+        draw(cx, "task-parallel-reviews");
+        view.update(cx, |a, cx| {
+            assert_eq!(a.tasks.reviewing(), Some(first));
+            a.answer_task(first, true, cx);
+            assert_ne!(a.tasks.reviewing(), Some(first));
+            a.answer_task(first, false, cx); // stale clicks cannot cancel the next approval
+            a.answer_task(a.tasks.reviewing().unwrap(), true, cx);
+        });
+        wait_for!(|a: &Workbench, _: &App| a.tasks.contains("Tests ready"));
+        command(cx, "runningTasks");
+        wait_for!(
+            |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::TaskRuns(_)))
+                && a.choices.len() == 2
+        );
+        draw(cx, "task-parallel-picker");
+        let choose = |cx: &mut gpui::AsyncApp, title: &str| {
+            let ix = view.read_with(cx, |a, _| {
+                a.choices.iter().position(|c| c.title == title).unwrap()
+            });
+            for _ in 0..ix {
+                key(cx, "down");
+            }
+            key(cx, "enter");
+        };
+        choose(cx, "Compiler");
+        wait_for!(|a: &Workbench, _: &App| a.tasks.contains("Compiler ready")
+            && !a.tasks.contains("Tests ready"));
+        draw(cx, "task-parallel-output");
+        command(cx, "stopTask");
+        wait_for!(|a: &Workbench, _: &App| a.choices.len() == 2);
+        choose(cx, "Compiler");
+        wait_for!(|a: &Workbench, _: &App| a.tasks.count_running() == 1);
+        command(cx, "runningTasks");
+        wait_for!(|a: &Workbench, _: &App| a.tasks.contains("Tests ready")
+            && !a.tasks.contains("Compiler ready"));
+        command(cx, "restartTask");
+        wait_for!(|a: &Workbench, _: &App| a.tasks.reviewing().is_some());
+        view.update(cx, |a, cx| {
+            a.answer_task(a.tasks.reviewing().unwrap(), true, cx)
+        });
+        wait_for!(|a: &Workbench, _: &App| a.tasks.contains("Tests ready"));
+        command(cx, "stopTasks");
+        wait_for!(|a: &Workbench, _: &App| !a.tasks.busy());
+        command(cx, "switchTask");
+        wait_for!(|a: &Workbench, _: &App| a.choices.len() == 3);
+        choose(cx, "Compiler");
+        wait_for!(|a: &Workbench, _: &App| a.tasks.contains("Compiler ready"));
+        println!(
+            "Verified independent task reviews, PTY output, targeted stop, restart, terminate all and task history."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_TASK_TERMINAL_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         let keys = settings::profile().unwrap().join("keybindings.json");

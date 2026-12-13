@@ -79,6 +79,51 @@ await build({
         if (!source.includes(check)) throw new Error('Review Code - OSS Timeline provider cancellation');
         return { loader: 'ts', contents: source.replace(check, 'if (token.isCancellationRequested || this._disposed || result == null)') };
       });
+      // A direct CustomExecution has no provider to query on rerun. Its DTO
+      // omits the callback, so two distinct launches can have identical DTOs.
+      // Bind approvals and closures to unique execution IDs, including when
+      // the native task history requests a replay of one specific launch.
+      context.onLoad({ filter: /[\\/]node[\\/]extHostTask\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const header = 'export class ExtHostTask extends ExtHostTaskBase {';
+        const handle = 'this._proxy.$executeTask(handleDto)';
+        const direct = 'this._proxy.$executeTask(dto)';
+        const start = source.indexOf('// If this task is a custom execution');
+        const end = source.indexOf(direct, start);
+        const before = source.slice(start, end);
+        if (!source.includes(header) || !source.includes(handle) || start < 0 || end < 0 ||
+            !before.includes('await this.addCustomExecution(dto, task);') ||
+            !before.includes('this._proxy.$getTaskExecution(dto)')) {
+          throw new Error('Review Code - OSS task execution identities');
+        }
+        return { loader: 'ts', contents: source
+          .replace(handle, 'this._proxy.$executeTask(handleDto, executionDTO.id)')
+          .replace(before + direct, `const callback = CustomExecutionDTO.is(dto.execution) ? task.execution : undefined;
+            const launch = await this._proxy.$getTaskExecution(dto);
+            const execution = await this.getTaskExecution(launch, task);
+            if (callback) this._activeCustomExecutions2.set(launch.id, callback);
+            this._proxy.$executeTask(dto, launch.id)`)
+          .replace(header, `${header}
+            private readonly recentCallbacks = new Map<string, types.CustomExecution>();
+            public override $onWillStartTask(taskId: string, startId = taskId): void {
+              if (taskId.startsWith('gpui-replay:')) {
+                const callback = this.recentCallbacks.get(taskId);
+                if (!callback) throw new Error('Custom task is no longer available');
+                this._activeCustomExecutions2.set(startId, callback);
+                taskId = startId;
+              }
+              super.$onWillStartTask(taskId, startId);
+            }
+            public override async $OnDidEndTask(execution: tasks.ITaskExecutionDTO, startId?: string) {
+              const callback = this._activeCustomExecutions2.get(execution.id);
+              const id = execution.task?._id;
+              if (callback && (!id || id.startsWith('gpui-replay:'))) {
+                this.recentCallbacks.set('gpui-replay:' + execution.id, callback);
+                if (this.recentCallbacks.size > 32) this.recentCallbacks.delete(this.recentCallbacks.keys().next().value);
+              }
+              return super.$OnDidEndTask(execution, startId);
+            }`) };
+      });
       // The pinned debug service swaps the condition arguments on creation
       // and omits data points from changes. Keep extension objects in sync
       // with the native editor without modifying the cached upstream source.

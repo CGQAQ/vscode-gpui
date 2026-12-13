@@ -5,7 +5,7 @@ use gpui::{
 
 fn button(
     colors: crate::theme::Palette,
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     label: &'static str,
     primary: bool,
 ) -> Stateful<Div> {
@@ -40,7 +40,6 @@ fn button(
 impl Workbench {
     pub(in crate::workbench) fn tasks_view(&self, cx: &mut Context<Self>) -> Div {
         let colors = crate::theme::palette(cx);
-        let tasks = &self.tasks;
         let panel = div()
             .flex()
             .flex_col()
@@ -55,6 +54,21 @@ impl Workbench {
             .gap(px(10.))
             .flex_shrink_0()
             .h(px(30.));
+        let Some(tasks) = self.tasks.current() else {
+            return panel.child(
+                heading
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_color(rgb(colors.dim))
+                            .child("Choose a task from your workspace or a loaded extension."),
+                    )
+                    .child(button(colors, "task-pick", "Run Task…", true).on_click(
+                        cx.listener(|this, _, w, cx| this.task_command("runTask", w, cx)),
+                    )),
+            );
+        };
+        let key = tasks.key;
         if let Phase::Review(id, review) = &tasks.phase {
             let id = *id;
             let (title, accept, note) = if review.input_command {
@@ -97,7 +111,7 @@ impl Workbench {
                 command
             };
             let details = div()
-                .id("task-review")
+                .id(("task-review", id))
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -131,119 +145,105 @@ impl Workbench {
                     heading
                         .child(div().text_color(rgb(colors.modified)).child(title))
                         .child(div().flex_1().truncate().child(review.name.clone()))
-                        .child(button(colors, "task-decline", "Cancel", false).on_click(
-                            cx.listener(move |this, _, _, cx| this.answer_task(id, false, cx)),
-                        ))
-                        .child(button(colors, "task-approve", accept, true).on_click(
+                        .child(
+                            button(colors, ("task-decline", id), "Cancel", false).on_click(
+                                cx.listener(move |this, _, _, cx| this.answer_task(id, false, cx)),
+                            ),
+                        )
+                        .child(button(colors, ("task-approve", id), accept, true).on_click(
                             cx.listener(move |this, _, _, cx| this.answer_task(id, true, cx)),
                         )),
                 )
                 .child(div().text_size(px(12.)).child(note))
                 .child(details);
         }
-        let (status, color) = match &tasks.phase {
-            Phase::Failed(message) => (message.to_string(), 0xf48771),
-            Phase::Resolving(_) => ("Waiting for command…".into(), colors.link),
-            Phase::Starting => ("Starting…".into(), colors.link),
-            Phase::Running => ("Running".into(), colors.link),
-            Phase::Restarting => ("Restarting…".into(), colors.link),
-            Phase::Stopping => ("Stopping…".into(), colors.link),
-            Phase::Cancelled => ("Cancelled".into(), colors.dim),
-            Phase::Exited(Some(code)) => (
-                format!("Exited with code {code}"),
-                if *code == 0 { colors.added } else { 0xf48771 },
-            ),
-            Phase::Exited(None) => ("Stopped".into(), colors.dim),
-            _ => (String::new(), colors.dim),
+        let status = tasks.phase.label();
+        let color = match &tasks.phase {
+            Phase::Failed(_) => 0xf48771,
+            Phase::Exited(Some(0)) => colors.added,
+            Phase::Exited(Some(_)) => 0xf48771,
+            Phase::Cancelled | Phase::Exited(None) => colors.dim,
+            _ => colors.link,
         };
         let heading = heading
-            .child(div().truncate().child(if tasks.name.is_empty() {
-                "No task selected".to_string()
-            } else {
-                tasks.name.clone()
-            }))
-            .child(div().text_color(rgb(color)).child(status))
+            .child(div().truncate().min_w_0().child(tasks.name.clone()))
+            .child(div().flex_shrink_0().text_color(rgb(color)).child(status))
             .child(div().flex_1())
             .when(!tasks.lines.is_empty(), |s| {
                 s.child(
-                    button(colors, "task-copy", "Copy Output", false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            let text = this
-                                .tasks
-                                .lines
-                                .iter()
-                                .map(String::as_str)
-                                .collect::<Vec<_>>()
-                                .join("\n");
-                            cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    button(colors, ("task-copy", key), "Copy Output", false).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            if let Some(run) = this.tasks.current().filter(|r| r.key == key) {
+                                let text = run
+                                    .lines
+                                    .iter()
+                                    .map(String::as_str)
+                                    .collect::<Vec<_>>()
+                                    .join("\n");
+                                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                            }
                         },
                     )),
                 )
             })
             .when(
-                tasks.repeatable
-                    && matches!(
-                        tasks.phase,
-                        Phase::Running | Phase::Exited(_) | Phase::Cancelled | Phase::Failed(_)
-                    ),
+                tasks.repeatable && (matches!(tasks.phase, Phase::Running) || !tasks.phase.busy()),
                 |s| {
-                    let (label, command) = if tasks.busy() {
-                        ("Restart", "restartTask")
-                    } else {
-                        ("Rerun", "rerunTask")
-                    };
-                    s.child(button(colors, "task-repeat", label, false).on_click(
-                        cx.listener(move |this, _, w, cx| this.task_command(command, w, cx)),
-                    ))
-                },
-            )
-            .when_else(
-                tasks.busy(),
-                |s| {
+                    let restart = tasks.phase.busy();
                     s.child(
                         button(
                             colors,
-                            "task-stop",
-                            if matches!(tasks.phase, Phase::Resolving(_)) {
-                                "Stop Waiting"
-                            } else {
-                                "Stop"
-                            },
+                            ("task-repeat", key),
+                            if restart { "Restart" } else { "Rerun" },
                             false,
                         )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.task_command("stopTask", window, cx)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            if restart {
+                                this.choose_task_run(Action::Restart, key, w, cx);
+                            } else if let Some(item) = this
+                                .tasks
+                                .current()
+                                .filter(|r| r.key == key && r.repeatable && this.trust.trusted)
+                            {
+                                this.send(json!({"type":"task","op":"rerun","run":item.id}));
+                            }
                         })),
                     )
                 },
-                |s| {
-                    s.child(button(colors, "task-pick", "Run Task…", true).on_click(
-                        cx.listener(|this, _, window, cx| this.task_command("runTask", window, cx)),
-                    ))
-                },
-            );
-        let mut panel = panel.child(heading);
+            )
+            .when(tasks.phase.busy(), |s| {
+                let label = if matches!(tasks.phase, Phase::Resolving(_)) {
+                    "Stop Waiting"
+                } else {
+                    "Stop"
+                };
+                s.child(
+                    button(colors, ("task-stop", key), label, false).on_click(cx.listener(
+                        move |this, _, w, cx| this.choose_task_run(Action::Stop, key, w, cx),
+                    )),
+                )
+            })
+            .child(button(colors, "task-pick", "Run Task…", true).on_click(
+                cx.listener(|this, _, window, cx| this.task_command("runTask", window, cx)),
+            ));
+        let panel = panel.child(heading);
         if tasks.lines.is_empty() {
-            if tasks.name.is_empty() {
-                panel = panel.child(
-                    div()
-                        .text_color(rgb(colors.dim))
-                        .child("Choose a task from .vscode/tasks.json or a loaded extension."),
-                );
-            }
             return panel;
         }
         panel.child(
             uniform_list(
-                "task-output",
+                ("task-output", key),
                 tasks.lines.len(),
-                cx.processor(|this, range: std::ops::Range<usize>, _, _| {
+                cx.processor(move |this, range: std::ops::Range<usize>, _, _| {
+                    let Some(run) = this.tasks.current().filter(|r| r.key == key) else {
+                        return vec![];
+                    };
                     range
                         .map(|ix| {
                             div()
                                 .h(px(18.))
                                 .whitespace_nowrap()
-                                .child(this.tasks.lines[ix].clone())
+                                .child(run.lines[ix].clone())
                         })
                         .collect()
                 }),

@@ -2,6 +2,7 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 pub struct Review {
+    pub run: Option<String>,
     pub name: String,
     #[serde(default, rename = "inputCommand")]
     pub input_command: bool,
@@ -21,7 +22,9 @@ pub struct Review {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum TaskEvent {
-    Reveal,
+    Reveal {
+        run: Option<String>,
+    },
     InputDone {
         id: u64,
         ok: bool,
@@ -30,14 +33,17 @@ pub enum TaskEvent {
         id: u64,
     },
     Started {
+        run: String,
         name: String,
         #[serde(default)]
         repeatable: bool,
     },
     Output {
+        run: String,
         text: String,
     },
     Ended {
+        run: String,
         code: Option<i32>,
         error: Option<String>,
         cancelled: bool,

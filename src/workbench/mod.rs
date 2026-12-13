@@ -444,6 +444,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("testTask", "Tasks: Run Test Task", ""),
     ("stopTask", "Tasks: Terminate Task", ""),
     ("showTasks", "Tasks: Show Task Output", ""),
+    ("switchTask", "Tasks: Select Task Output", ""),
+    ("runningTasks", "Tasks: Show Running Tasks", ""),
+    ("stopTasks", "Tasks: Terminate All Tasks", ""),
+    ("restartTasks", "Tasks: Restart All Running Tasks", ""),
     (
         "terminalNew",
         "Terminal: Create New Terminal",
@@ -1483,7 +1487,9 @@ impl Workbench {
                 self.focus_editor(window, cx);
             }
             "runTask" | "rerunTask" | "restartTask" | "buildTask" | "testTask" | "stopTask"
-            | "showTasks" => self.task_command(cmd.0, window, cx),
+            | "showTasks" | "switchTask" | "stopTasks" | "runningTasks" | "restartTasks" => {
+                self.task_command(cmd.0, window, cx)
+            }
             id if id.starts_with("workbench.action.terminal.") => {
                 self.terminal_command(id, window, cx)
             }

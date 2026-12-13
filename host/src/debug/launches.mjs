@@ -5,7 +5,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 // serialize the interactive part of a launch. An adapter can wait for another
 // launch (including a child requested by an extension) before replying.
 export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }) {
-  const pending = new Map(), watchers = new Set(), posts = [];
+  const pending = new Map();
   let tail = Promise.resolve(), closed = false;
 
   const valid = (parent, token) => !closed && !token.isCancellationRequested &&
@@ -34,20 +34,16 @@ export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }
   }
 
   async function finish(group) {
-    // A watch task occupies the sole task runner. Release it as soon as its
-    // own group ends, even with a different group's approval dialog open.
-    for (const cleanup of group.cleanups) await cleanup().catch(report);
-    watchers.delete(group);
-    if (closed) return;
-    posts.push(...group.posts);
-    if (!watchers.size && posts.length) {
-      dispatch(review(undefined, async token => {
-        // Another launch may have acquired the task runner in the meantime.
-        while (!watchers.size && posts.length && !token.isCancellationRequested) {
-          await runDebugTask({ ...posts.shift(), phase: 'postDebugTask', token }).catch(report);
-        }
-      }));
-    }
+    // A watcher belongs only to its own launch. Other groups' cleanup
+    // tasks can be reviewed while that watcher continues to run.
+    await Promise.all(group.cleanups.map(cleanup => cleanup().catch(report)));
+    if (closed || !group.posts.length) return;
+    dispatch(review(undefined, async token => {
+      for (const post of group.posts) {
+        if (token.isCancellationRequested) break;
+        await runDebugTask({ ...post, phase: 'postDebugTask', token }).catch(report);
+      }
+    }));
   }
 
   async function start(event, begin) {
@@ -71,10 +67,7 @@ export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }
         ]) {
           if (ref == null) continue;
           const pre = await runDebugTask({ folderUri, file: event.file, phase: 'preLaunchTask', ref, token });
-          if (pre?.cleanup) {
-            group.cleanups.push(pre.cleanup);
-            watchers.add(group);
-          }
+          if (pre?.cleanup) group.cleanups.push(pre.cleanup);
           if (!pre || !valid(parent, token)) return;
         }
         // Install every session before releasing the queue, but await the

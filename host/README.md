@@ -165,13 +165,13 @@ Numbered placeholder transforms use the current text of each transformed occurre
 
 ### Concurrent debug sessions
 
-Each launch creates a group containing one session or the selected compound. The workbench reviews configurations, input prompts and debug tasks one at a time. Once approved, adapters can initialize concurrently, including adapters waiting for a subsequent launch. A failed startup rolls back the affected group. Each group releases its own pre-launch watcher after its final member exits. Post-debug tasks still require review and wait for any debug watcher to release the shared task runner.
+Each launch creates a group containing one session or the selected compound. The workbench reviews configurations, input prompts and debug tasks one at a time. Once approved, adapters can initialize concurrently, including adapters waiting for a subsequent launch. A failed startup rolls back the affected group. Each group releases its own pre-launch watcher after its final member exits. Post-debug tasks require review and can start while unrelated watchers are active.
 
 `workbench.action.debug.start`, `workbench.action.debug.selectandstart` and `debug.startFromConfig` use the launch picker. `workbench.action.debug.selectDebugSession` selects a session or starts another one. `workbench.action.debug.focusProcess` accepts a session ID or an object with an `id`. `workbench.action.debug.continue` and `workbench.action.debug.stop` use the selected session or a call stack context. Ending the selected session returns focus to the most recently focused survivor. Numbered display labels disambiguate duplicate configurations without modifying `DebugSession.name`.
 
 `vscode.debug.startDebugging` preserves `parentSession`. For `lifecycleManagedByParent` children, an explicit stop delegates to the parent, and parent shutdown ends managed descendants. `vscode.debug.stopDebugging(session)` targets that session. Omitting the argument cancels pending launches and stops every group. DAP `startDebugging` requests inherit the parent debugger type and require configuration and task approval. Adapter `runInTerminal` requests remain unsupported.
 
-Compact child presentation and per-session toolbar suppression remain unavailable. There is one task runner. A second pre-launch task cannot start while a watcher owns it.
+Compact child presentation and per-session toolbar suppression remain unavailable.
 
 ### Debug Console
 
@@ -262,6 +262,12 @@ The [theme loader](src/themes.mjs) accepts theme-only packages without a JavaScr
 The workbench applies `workbench.colorCustomizations` and the comments, strings, numbers, keywords, types, functions and variables groups in `editor.tokenColorCustomizations`. Theme IDs support bracketed lists and leading or trailing wildcards. Each settings change starts with the original contributions.
 
 The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. Complex TextMate selectors, font decorations and per-language token rules are outside this implementation. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
+
+## Concurrent tasks
+
+The host reserves a slot for each independent task graph before requesting input or launch approval. It applies the root task’s `runOptions.instanceLimit` across pending and running instances with matching folder, source, label and definition. Every execution has its own ID. Replaying a direct `CustomExecution` keeps the original callback even when two tasks have identical descriptions. Each host retains up to 32 recent standalone run locators. Every restart or rerun requires new approvals.
+
+Task reviews and start, output and end events carry the graph ID in `run`. The GPUI panel can target stop, restart or rerun requests to that run. A picker choice cannot redirect to a replacement. Run `CODE_GPUI_TASK_PARALLEL_PROBE=1` with the desktop smoke build to exercise concurrent task terminals and approval routing.
 
 ## GPUI protocol
 

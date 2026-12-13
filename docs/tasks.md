@@ -12,9 +12,17 @@ Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, a
 
 On Windows, shell tasks default to Windows PowerShell without a startup profile. Use a process task to pass arguments directly to an executable. **Stop** uses Windows taskkill to end the running task and its child processes. If taskkill is unavailable, only the launched process is stopped.
 
+## Run tasks together
+
+Use **Tasks: Run Task** again while a build or watcher is running. Each run has its own approvals, output, exit status and terminal. If another request arrives while you are reading a command, the current review stays on screen. Use the selector in the Tasks panel to switch between pending reviews, running tasks and recent results. Each entry includes its run number and source.
+
+**Tasks: Show Running Tasks** lists active runs. Choose **Tasks: Terminate Task** to stop one, or **Tasks: Terminate All Tasks** to stop all groups, including pending reviews and debugger watches. **Tasks: Restart All Running Tasks** requests fresh approvals for standalone tasks. Debugger watches belong to their own launch and finish independently.
+
+By default you can run one instance of each root task at a time. To allow two copies of the same task, add `"runOptions": { "instanceLimit": 2 }` to its definition. Pending reviews reserve slots too. A dependency shared by two independently reviewed groups runs separately in each group.
+
 ## Repeat a task
 
-Choose **Tasks: Rerun Last Task** to repeat the last standalone task or group started during this extension host session. If the history is empty, the task picker opens. Choose **Tasks: Restart Running Task** to stop the current standalone run and review a fresh one. Both actions are available in the Tasks panel. A build owned by a debug session stays under debugger control.
+Choose **Tasks: Rerun Last Task** to repeat the last standalone task or group started during this extension host session. If the history is empty, the task picker opens. Choose **Tasks: Restart Running Task** to choose a standalone run and review a fresh one. The **Restart** and **Rerun** buttons in the panel operate on the selected run. A build owned by a debug session stays under debugger control.
 
 The workbench fetches configured and provider tasks again in the original folder. If the task is missing or ambiguous, select it again. For tasks created directly by an extension, the original execution definition supplies the next plan. Inputs and approvals are always requested again, including when `reevaluateOnRerun` is false.
 
@@ -166,7 +174,7 @@ Running the task again clears its previous findings and leaves unrelated diagnos
 ## Coverage
 
 - Local JSONC tasks use version 2.0.0, including process and shell tasks, group selection, platform overrides, environment, working directory, shell choice and common workspace, environment and active-file variables. Shell command lines are evaluated by the configured shell. Process arguments are passed directly.
-- The host uses the Code - OSS task APIs for provider activation, discovery, resolution, execution, task start and end, process start and end, and termination. It supports `ProcessExecution`, `ShellExecution` and `CustomExecution`. Custom executions use extension pseudoterminals. The panel runs one task or group at a time and shows combined plain-text output, with a bounded tail of 2,000 lines. High-volume output may be truncated.
+- The host uses the Code - OSS task APIs for provider activation, discovery, resolution, execution, task start and end, process start and end, and termination. It supports `ProcessExecution`, `ShellExecution` and `CustomExecution`. Custom executions use extension pseudoterminals. Each group has a separate plain-text log with up to 2,000 lines and 1 MiB of text. The panel retains up to 16 finished runs. High-volume output may be truncated.
 - Password configuration inputs are unavailable. The desktop PTY combines stdout and stderr. A standalone host without a desktop terminal uses separate output pipes and closed stdin.
 - Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host. Contributed profiles, links in extension terminals and session-scoped environment collections are supported. Extensions can split a terminal beside a parent terminal or the active pane.
 

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.192.0
+
+Run independent tasks and debug watchers together. Review each launch separately, select its output, restart or terminate one run or all of them and configure task instance limits.
+
 ## 0.191.0
 
 Preview Markdown in native webview tabs with live edits, source navigation, local images, locking and session restoration. Expose built-in commands and focused webview title actions through workbench menus.

@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { URI } from 'vs/base/common/uri.js';
 import { inputDefinitions } from './inputs.mjs';
 
-function identity(task) {
+export function identity(task) {
   const { scope, extensionId, label } = task.source;
   return JSON.stringify([
     typeof scope === 'object' && scope ? URI.revive(scope).toString() : scope,
@@ -13,10 +13,12 @@ function identity(task) {
   ]);
 }
 
-export function rememberTask(task, discovered) {
+export function rememberTask(task, discovered, run) {
   // A task constructed directly by an extension may have no definition in
   // the workspace or any provider. Rebuild its plan from the original DTO.
-  if (!discovered) return { direct: task };
+  if (!discovered) return {
+    direct: task.execution?.customExecution ? { ...task, _id: 'gpui-replay:' + run } : task,
+  };
   return { key: identity(task), definition: task.definition, name: task.name, id: task._id };
 }
 

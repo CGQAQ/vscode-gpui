@@ -28,7 +28,7 @@ test('CustomExecution callbacks use their upstream task ID, finish with output a
     assert.deepEqual(await h.message(), { opened: 'Custom' });
     assert.match((await h.next('task')).event.text, /Task output/);
     assert.deepEqual(await h.message(), { closed: 'Custom', code: 4 });
-    assert.deepEqual((await h.next('task')).event, { op: 'ended', code: 4, cancelled: false });
+    assert.deepEqual((await h.next('task')).event, { op: 'ended', run: confirm.run, code: 4, cancelled: false });
   }
   await h.stop();
 });
@@ -94,13 +94,14 @@ test('Environment collections affect only new non-strict process terminals withi
 test('Cancelling an extension-created CustomExecution closes the pseudoterminal and finishes the task', async t => {
   const h = await launch(t, project(t), fixture);
   h.command('fixture.watch');
-  h.result(await h.next('taskConfirm'), true);
+  const confirm = await h.next('taskConfirm');
+  h.result(confirm, true);
   assert.equal((await h.next('task')).event.op, 'started');
   assert.deepEqual(await h.message(), { opened: 'Watch' });
   assert.match((await h.next('task')).event.text, /Watching/);
   h.send({ type: 'task', op: 'stop' });
   assert.deepEqual(await h.message(), { closed: 'Watch' });
-  assert.deepEqual((await h.next('task')).event, { op: 'ended', cancelled: true });
+  assert.deepEqual((await h.next('task')).event, { op: 'ended', run: confirm.run, cancelled: true });
   await h.stop();
 });
 

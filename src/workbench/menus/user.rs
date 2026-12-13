@@ -461,10 +461,9 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "repl.action.copyAll" => "debug.copyConsole",
         "workbench.action.tasks.runTask" => "runTask",
         "workbench.action.tasks.reRunTask" => "rerunTask",
-        "workbench.action.tasks.restartTask" | "workbench.action.tasks.rerunAllRunningTasks" => {
-            "restartTask"
-        }
-        "workbench.action.tasks.showTasks" => "showTasks",
+        "workbench.action.tasks.restartTask" => "restartTask",
+        "workbench.action.tasks.rerunAllRunningTasks" => "restartTasks",
+        "workbench.action.tasks.showTasks" => "runningTasks",
         "workbench.action.tasks.build" => "buildTask",
         "workbench.action.tasks.test" => "testTask",
         "workbench.action.tasks.terminate" => "stopTask",

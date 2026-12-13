@@ -172,7 +172,7 @@ function compile(rule, workspace, cwd, layout, named, warn) {
 const evaluate = new Script('patterns.map(pattern => lines.map(line => line == null ? null : pattern.exec(line)))');
 
 export function createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn }) {
-  const owners = new Map();
+  const completed = new Map();
   const definition = definitions(extensions);
   return (task, cwd) => {
     const folder = taskFolder(task, workspace);
@@ -201,11 +201,10 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     return {
       watching: !!monitors.length,
       start(watch, cancelled) {
-        // Only an approved rerun may replace this task's previous findings.
-        if (owners.has(key)) {
-          diagnostics.$clear(owners.get(key));
-          owners.delete(key);
-        }
+        // Replace earlier completed runs only. Another live instance can
+        // still append diagnostics and reset its own watcher independently.
+        for (const owner of completed.get(key) ?? []) diagnostics.$clear(owner);
+        completed.delete(key);
         if (rules.length || monitors.length) return collect(key, rules, monitors, watch, cancelled);
       },
     };
@@ -325,7 +324,6 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         if (ended && !monitors.some(m => m.active)) watch.ready(errors);
       }
       if (!changed.size) return;
-      owners.set(key, owner);
       diagnostics.$changeMany(owner, [...changed].map(path => [URI.file(path), markers.get(path)]));
     }
     return {
@@ -344,6 +342,10 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
       async finish() {
         flush(true);
         await work;
+        if (markers.size) {
+          if (!completed.has(key)) completed.set(key, []);
+          completed.get(key).push(owner);
+        }
         return errors || (searching && disabled);
       },
     };

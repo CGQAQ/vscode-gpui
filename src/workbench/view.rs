@@ -1943,6 +1943,33 @@ impl Workbench {
         }
         strip = strip
             .child(spacer())
+            .when(self.bottom == Bottom::Tasks, |s| {
+                s.when_some(self.tasks.label(), |s, label| {
+                    s.child(
+                        row()
+                            .id("task-run-list")
+                            .gap(px(5.))
+                            .min_w_0()
+                            .max_w(px(220.))
+                            .px(px(6.))
+                            .h(px(22.))
+                            .cursor_pointer()
+                            .bg(rgb(colors.input))
+                            .border_1()
+                            .border_color(rgb(colors.input_border))
+                            .text_size(px(12.))
+                            .child(div().min_w_0().truncate().child(label))
+                            .child(icon(
+                                self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
+                                14.,
+                                colors.text,
+                            ))
+                            .on_click(
+                                cx.listener(|app, _, w, cx| app.command(&Cmd("switchTask"), w, cx)),
+                            ),
+                    )
+                })
+            })
             .when(self.bottom == Bottom::Debug, |s| {
                 s.when_some(self.repl.label(), |s, label| {
                     s.child(

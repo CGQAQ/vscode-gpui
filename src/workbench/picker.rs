@@ -19,6 +19,7 @@ pub(super) enum Picker {
     Indent(indentation::Menu),
     TerminalFolder,
     DebugConsoles(Vec<(String, String, String)>),
+    TaskRuns(tasks::Menu),
     OutputChannels(Vec<Option<String>>),
     LogLevel(String),
     Themes,
@@ -94,6 +95,7 @@ impl Picker {
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalFolder => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
+            Self::TaskRuns(menu) => menu.prompt(),
             Self::DebugConsoles(_) => "Select Debug Console",
             Self::OutputChannels(_) => "Show Output Channel",
             Self::LogLevel(_) => "Set Log Level",
@@ -438,6 +440,11 @@ impl Workbench {
                     add(i, &item.label, &format!("{mark}{}", item.detail));
                 }
             }
+            Picker::TaskRuns(menu) => {
+                for (index, (_, name, detail)) in menu.items.iter().enumerate() {
+                    add(index, name, detail);
+                }
+            }
             Picker::DebugConsoles(items) => {
                 for (index, (_, label, detail)) in items.iter().enumerate() {
                     add(index, label, detail);
@@ -695,6 +702,11 @@ impl Workbench {
             Picker::IconThemes { kind, items, .. } => {
                 if let Some(choice) = item.and_then(|i| items.get(i)) {
                     self.select_icon_theme(kind, choice, cx);
+                }
+            }
+            Picker::TaskRuns(menu) => {
+                if let Some((key, _, _)) = item.and_then(|i| menu.items.get(i)) {
+                    self.choose_task_run(menu.action, *key, window, cx);
                 }
             }
             Picker::DebugConsoles(items) => {
