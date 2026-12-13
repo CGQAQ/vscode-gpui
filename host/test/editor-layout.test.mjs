@@ -33,6 +33,7 @@ const movement = [
 const splits = [
   'splitEditor', 'splitEditorLeft', 'splitEditorRight', 'splitEditorUp', 'splitEditorDown', 'splitEditorOrthogonal',
 ].map(name => 'workbench.action.' + name);
+const duplicates = ['Left', 'Right', 'Up', 'Down'].map(direction => 'workbench.action.duplicateActiveEditorGroup' + direction);
 
 function invoke(h, ...args) {
   h.send({ type: 'command', id: 'test.layout', args });
@@ -42,7 +43,7 @@ async function request(h, id, argument) {
   const { requestId, ...payload } = await h.next('layoutCommand');
   assert.ok(Number.isSafeInteger(requestId));
   const expected = { type: 'layoutCommand', id };
-  if (id === 'moveActiveEditor') expected.args = argument;
+  if (id === 'moveActiveEditor' || id === 'copyActiveEditor') expected.args = argument;
   else if (argument) expected.layout = argument;
   assert.deepEqual(payload, expected);
   return { requestId };
@@ -250,23 +251,63 @@ test('moveActiveEditor forwards only its command fields and waits for the new ac
   await h.stop();
 });
 
-test('moveActiveEditor supports omitted arguments, checks target and unit, and bounds signed offsets', async t => {
-  const h = await launch(t, project(t), fixture);
-  const id = 'moveActiveEditor';
-  for (const argument of [null, 1, [], {}, { to: 'unknown' }, { to: 'up', by: 'column' },
-    ...['1', null, 1.5, -(2 ** 31) - 1, 2 ** 31].map(value => ({ to: 'left', value }))]) {
-    invoke(h, id, argument);
-    assert.match((await h.message()).error, /moveActiveEditor/);
+test('extensions discover copy and duplicate commands and observe the copied editor before resolution', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const id = 'copyActiveEditor';
+  const requested = [id, ...duplicates];
+  h.send({ type: 'command', id: 'test.layoutCommands', args: [requested] });
+  assert.deepEqual(await h.message(), requested.sort());
+  const source = { id: 'file', title: 'test.js', path: p.path, kind: 'text' };
+  const first = { id: 1, indices: [0], active: 0 };
+  const second = { id: 2, indices: [1], active: 1 };
+  h.send({ type: 'document', path: p.path, tabId: source.id, active: true, text: 'source', languageId: 'javascript', version: 1 });
+  h.send({ type: 'tabs', tabs: [source], active: 0, groups: [first] });
+  const args = { to: 'position', by: 'group', value: 2 };
+  h.send({ type: 'command', id: 'test.layoutFocus', args: [id, { ...args, unrelated: true }, 'ignored'] });
+  const copy = await request(h, id, args);
+  const tabs = [source, { ...source, id: 'copy' }];
+  h.send({ type: 'tabs', tabs, active: 1, groups: [first, second] });
+  h.result(copy);
+  assert.deepEqual(await h.message(), { focused: 2, editor: p.path, groups: [['test.js'], ['test.js']] });
+  for (const command of duplicates) {
+    h.send({ type: 'command', id: 'test.layoutFocus', args: [command, { ignored: true }] });
+    const change = await request(h, command);
+    const before = command.endsWith('Left') || command.endsWith('Up');
+    const groups = (before ? [0, 2, 1] : [0, 1, 2]).map((active, i) => ({ id: i + 1, indices: [active], active }));
+    h.send({ type: 'tabs', tabs: [...tabs, { ...source, id: command }], active: 2, groups });
+    h.result(change);
+    assert.deepEqual(await h.message(), { focused: before ? 2 : 3, editor: p.path, groups: [['test.js'], ['test.js'], ['test.js']] });
+    h.send({ type: 'tabs', tabs, active: 1, groups: [first, second] });
   }
-  for (const argument of [undefined, { to: 'center' }, { to: 'previous', by: 'group' },
-    ...[0, -(2 ** 31), 2 ** 31 - 1].map(value => ({ to: 'right', by: 'tab', value }))]) {
-    if (argument === undefined) invoke(h, id);
-    else invoke(h, id, argument);
-    h.result(await request(h, id, argument ?? {}), 'Move refused', false);
-    assert.deepEqual(await h.message(), { error: 'Move refused' });
-  }
+  invoke(h, duplicates[0]);
+  h.result(await request(h, duplicates[0]), 'Cannot duplicate this group', false);
+  assert.deepEqual(await h.message(), { error: 'Cannot duplicate this group' });
   await h.stop();
 });
+
+for (const id of ['moveActiveEditor', 'copyActiveEditor']) {
+  test(`${id} supports omitted arguments, checks target and unit, and bounds signed offsets`, async t => {
+    const h = await launch(t, project(t), fixture);
+    // User and extension keybindings dispatch a native command with one argument.
+    const binding = { by: 'group', to: 'right' };
+    h.send({ type: 'command', id, args: [binding], resource: null });
+    h.result(await request(h, id, binding));
+    for (const argument of [null, 1, [], {}, { to: 'unknown' }, { to: 'up', by: 'column' },
+      ...['1', null, 1.5, -(2 ** 31) - 1, 2 ** 31].map(value => ({ to: 'left', value }))]) {
+      invoke(h, id, argument);
+      assert.match((await h.message()).error, new RegExp(id));
+    }
+    for (const argument of [undefined, { to: 'center' }, { to: 'previous', by: 'group' },
+      ...[0, -(2 ** 31), 2 ** 31 - 1].map(value => ({ to: 'right', by: 'tab', value }))]) {
+      if (argument === undefined) invoke(h, id);
+      else invoke(h, id, argument);
+      h.result(await request(h, id, argument ?? {}), 'Command refused', false);
+      assert.deepEqual(await h.message(), { error: 'Command refused' });
+    }
+    await h.stop();
+  });
+}
 
 test('an empty group can gain focus without taking the visible file as its active tab or text editor', async t => {
   const p = project(t);

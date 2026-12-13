@@ -207,6 +207,7 @@ const editorPickers = new Set([
 ]);
 const editorZoom = new Set(['editor.action.fontZoomIn', 'editor.action.fontZoomOut', 'editor.action.fontZoomReset']);
 const setLayoutCommands = new Set(['vscode.setEditorLayout', 'layoutEditorGroups']);
+const moveCopyCommands = new Set(['moveActiveEditor', 'copyActiveEditor']);
 const getLayout = 'vscode.getEditorLayout';
 const layoutCommands = new Set([
   'workbench.action.toggleCenteredLayout', 'workbench.action.toggleZenMode', 'workbench.action.exitZenMode',
@@ -223,13 +224,15 @@ const layoutCommands = new Set([
   ...['Left', 'Right', 'Above', 'Below'].flatMap(direction => [
     'workbench.action.focus' + direction + 'Group', 'workbench.action.focus' + direction + 'GroupWithoutWrap',
   ]),
-  ...['Left', 'Right', 'Up', 'Down'].map(direction => 'workbench.action.moveActiveEditorGroup' + direction),
+  ...['Left', 'Right', 'Up', 'Down'].flatMap(direction => [
+    'workbench.action.moveActiveEditorGroup' + direction, 'workbench.action.duplicateActiveEditorGroup' + direction,
+  ]),
   ...['', 'Left', 'Right', 'Up', 'Down', 'Orthogonal'].map(direction => 'workbench.action.splitEditor' + direction),
   ...['Left', 'Right', 'Above', 'Below'].map(direction => 'workbench.action.newGroup' + direction),
   ...['Left', 'Right', 'Above', 'Below', 'Previous', 'Next', 'First', 'Last']
     .map(target => 'workbench.action.moveEditorTo' + target + 'Group'),
   'workbench.action.moveEditorLeftInGroup', 'workbench.action.moveEditorRightInGroup',
-  'workbench.action.moveEditorToStart', 'workbench.action.moveEditorToEnd', 'moveActiveEditor',
+  'workbench.action.moveEditorToStart', 'workbench.action.moveEditorToEnd', ...moveCopyCommands,
   getLayout, ...setLayoutCommands,
   ...['Single', 'TwoColumns', 'ThreeColumns', 'TwoRows', 'ThreeRows', 'TwoByTwoGrid', 'TwoColumnsBottom', 'TwoRowsRight']
     .map(name => 'workbench.action.editorLayout' + name),
@@ -245,15 +248,15 @@ const terminalFind = new Set(['focusFind', 'findNext', 'findPrevious', 'hideFind
 const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine']
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
-function moveEditorArguments(options) {
+function moveCopyEditorArguments(id, options) {
   // Omitting the argument uses the native defaults. An explicit options
-  // object requires a target, as in the moveActiveEditor command metadata.
+  // object requires a target, as in the shared move/copy command metadata.
   if (options === undefined) return {};
   const { to, by, value } = options ?? {};
   if (!['first', 'last', 'left', 'right', 'up', 'down', 'center', 'position', 'previous', 'next'].includes(to)
     || (by !== undefined && by !== 'tab' && by !== 'group')
     || (value !== undefined && (!Number.isInteger(value) || value < -2147483648 || value > 2147483647))) {
-    throw new Error('Invalid moveActiveEditor arguments.');
+    throw new Error(`Invalid ${id} arguments.`);
   }
   return { to, by, value };
 }
@@ -369,7 +372,7 @@ async function execute(id, args = [], current) {
   if (layoutCommands.has(id)) {
     const command = { type: 'layoutCommand', id };
     if (setLayoutCommands.has(id)) command.layout = editorLayout(args?.[0]);
-    if (id === 'moveActiveEditor') command.args = moveEditorArguments(args?.[0]);
+    if (moveCopyCommands.has(id)) command.args = moveCopyEditorArguments(id, args?.[0]);
     const { ok, value } = await request(command);
     if (!ok) {
       const fallback = id === getLayout ? 'Could not read the editor layout.' : 'Could not change the workbench layout.';

@@ -5,11 +5,19 @@ use editor_layout::Direction::{self, Down, Left, Right, Up};
 #[derive(Clone, Copy)]
 enum Action<'a> {
     New(Direction),
+    Duplicate(Direction),
+    Copy(&'a str),
     Tab(&'a str),
     Group(&'a str),
 }
 
 fn action<'a>(id: &str, args: &'a Value) -> Option<Action<'a>> {
+    if id == "copyActiveEditor" {
+        // Copying within one strip would duplicate a resource in the
+        // same group. Code - OSS only acts on an explicit group request.
+        return (args["by"] == "group")
+            .then(|| Action::Copy(args["to"].as_str().unwrap_or("right")));
+    }
     if id == "moveActiveEditor" {
         let to = args["to"].as_str().unwrap_or("right");
         return Some(if args["by"] == "group" {
@@ -19,6 +27,10 @@ fn action<'a>(id: &str, args: &'a Value) -> Option<Action<'a>> {
         });
     }
     Some(match id.strip_prefix("workbench.action.")? {
+        "duplicateActiveEditorGroupLeft" => Action::Duplicate(Left),
+        "duplicateActiveEditorGroupRight" => Action::Duplicate(Right),
+        "duplicateActiveEditorGroupUp" => Action::Duplicate(Up),
+        "duplicateActiveEditorGroupDown" => Action::Duplicate(Down),
         "newGroupLeft" => Action::New(Left),
         "newGroupRight" => Action::New(Right),
         "newGroupAbove" => Action::New(Up),
@@ -40,7 +52,7 @@ fn action<'a>(id: &str, args: &'a Value) -> Option<Action<'a>> {
 }
 
 pub(super) fn handles(id: &str) -> bool {
-    action(id, &Value::Null).is_some()
+    id == "copyActiveEditor" || action(id, &Value::Null).is_some()
 }
 
 fn tab_slot(to: &str, value: i32, current: usize, count: usize) -> usize {
@@ -125,6 +137,10 @@ impl Workbench {
             return;
         };
         let source = self.groups.focused();
+        if let Action::Duplicate(dir) = action {
+            self.duplicate_editor_group(dir, w, cx);
+            return;
+        }
         if let Action::New(dir) = action {
             if self.groups.add_empty(source, dir) {
                 let focus = w.focused(cx).filter(|_| {
@@ -164,7 +180,15 @@ impl Workbench {
                     self.resizing = None;
                 }
             }
-            Action::New(_) => unreachable!(),
+            Action::Copy(to) => {
+                if matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_))
+                    && let Some(target) = self.move_destination(to, value, w)
+                {
+                    self.copy_editor_to(ix, target, None, w, cx);
+                }
+                return;
+            }
+            Action::New(_) | Action::Duplicate(_) => unreachable!(),
         }
         self.activate(ix, false, w, cx);
     }
@@ -173,6 +197,31 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_requires_group_arguments_and_keeps_explicit_targets() {
+        let id = "copyActiveEditor";
+        assert!(handles(id));
+        for args in [
+            Value::Null,
+            json!({"to":"left"}),
+            json!({"to":"right","by":"tab"}),
+        ] {
+            assert!(action(id, &args).is_none());
+        }
+        assert!(matches!(
+            action(id, &json!({"by":"group","to":"up"})),
+            Some(Action::Copy("up"))
+        ));
+        for axis in ["Left", "Right", "Up", "Down"] {
+            let command = format!("workbench.action.duplicateActiveEditorGroup{axis}");
+            assert!(matches!(
+                action(&command, &Value::Null),
+                Some(Action::Duplicate(_))
+            ));
+            assert!(COMMANDS.iter().any(|&(id, _, _)| id == command));
+        }
+    }
 
     #[test]
     fn tab_move_offsets_and_one_based_positions_are_clamped() {

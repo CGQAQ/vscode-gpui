@@ -770,6 +770,10 @@ impl Workbench {
             self.paste_action(false, arg, window, cx);
             return;
         }
+        if tab_moves::handles(id) {
+            self.move_editor_command(id, arg.as_ref().unwrap_or(&Value::Null), window, cx);
+            return;
+        }
         if linked::is_split(id) {
             self.split_editor(id, window, cx);
             return;

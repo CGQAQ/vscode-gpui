@@ -229,13 +229,16 @@ impl Workbench {
                 Tab::Virtual(doc) => {
                     !doc.dirty() && !doc.saving() && doc.editor.read(cx).value() == doc.text
                 }
-                Tab::Doc(doc) => {
-                    !doc.dirty() && !doc.disk_warning && doc.editor.read(cx).value() == doc.text
-                }
+                Tab::Doc(_) | Tab::Linked(_) => self
+                    .model_index(old)
+                    .and_then(|ix| self.tabs[ix].doc())
+                    .is_some_and(|doc| {
+                        !doc.dirty() && !doc.disk_warning && doc.editor.read(cx).value() == doc.text
+                    }),
                 _ => false,
             }
         {
-            // Retire the old model without publishing an intermediate focus
+            // Retire the old view without publishing an intermediate focus
             // change or adding a replaced preview to the closed-editor list.
             self.discard_tab(old, w, cx);
             had_editor &= previous != old;

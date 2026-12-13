@@ -9,6 +9,17 @@ pub(super) struct TabDrag {
     title: String,
 }
 
+// Like VS Code's tab strip, always move single-instance editors and
+// reorder within a group, even if the copy modifier is held.
+fn copies_tab(modifiers: gpui::Modifiers, source: usize, target: usize, can_copy: bool) -> bool {
+    let copy = if cfg!(target_os = "macos") {
+        modifiers.alt
+    } else {
+        modifiers.control
+    };
+    copy && can_copy && source != target
+}
+
 impl Render for TabDrag {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
@@ -75,14 +86,57 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if drag.owner != cx.entity_id() {
+        if drag.owner != cx.entity_id()
+            || group >= self.groups.len()
+            || slot > self.groups.indices(group).len()
+        {
             return;
         }
         let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == drag.id) else {
             return;
         };
-        if self.groups.insert_at(ix, group, slot) {
+        let Some(source) = self.groups.group_of(ix) else {
+            return;
+        };
+        // Read the modifier on release so it can change during the drag.
+        let can_copy = matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_));
+        if copies_tab(w.modifiers(), source, group, can_copy) {
+            self.copy_editor_to(ix, group, Some(slot), w, cx);
+        } else if self.groups.insert_at(ix, group, slot) {
             self.activate(ix, true, w, cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copies_tab;
+    use gpui::Modifiers;
+
+    #[test]
+    fn only_the_platform_modifier_copies_between_groups() {
+        let option = Modifiers {
+            alt: true,
+            ..Default::default()
+        };
+        let control = Modifiers {
+            control: true,
+            ..Default::default()
+        };
+        assert_eq!(copies_tab(option, 0, 1, true), cfg!(target_os = "macos"));
+        assert_eq!(copies_tab(control, 0, 1, true), !cfg!(target_os = "macos"));
+        assert!(!copies_tab(Modifiers::default(), 0, 1, true));
+    }
+
+    #[test]
+    fn same_group_and_singleton_drops_always_move() {
+        let modifiers = Modifiers {
+            alt: true,
+            control: true,
+            ..Default::default()
+        };
+        assert!(copies_tab(modifiers, 2, 1, true));
+        assert!(!copies_tab(modifiers, 2, 2, true));
+        assert!(!copies_tab(modifiers, 2, 1, false));
     }
 }

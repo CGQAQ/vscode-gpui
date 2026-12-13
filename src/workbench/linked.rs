@@ -140,11 +140,15 @@ impl Workbench {
 
     pub(super) fn add_linked_view(
         &mut self,
-        owner_ix: usize,
+        source: usize,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        let owner_ix = self.model_index(source).unwrap();
         let doc = self.tabs[owner_ix].doc().unwrap();
+        // Duplicating a group can copy a background view. Use its own
+        // cursor and scroll, even when the writable editor is elsewhere.
+        let position = Position::capture(self.tabs[source].editor().unwrap().read(cx));
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
                 .language(document::grammar(doc.language()))
@@ -153,7 +157,7 @@ impl Workbench {
                 .tab_size(doc.indent.editor())
                 .default_value(doc.text.clone());
             state.set_readonly(true, cx);
-            Position::capture(doc.editor.read(cx)).restore(&mut state, cx);
+            position.restore(&mut state, cx);
             state
         });
         let (selection, secondary) = document::selections(editor.read(cx));

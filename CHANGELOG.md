@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.220.0
+
+Copy local text tabs between groups by dragging with Option on macOS or Ctrl on Windows, or call copyActiveEditor from an extension or keybinding. Duplicate groups in all four directions with independent cursors, shared undo, pins, preview and recent-tab order. Replace copied previews without closing their original views.
+
 ## 0.219.0
 
 Report measured text editor visible ranges to extensions for local files, split views and provider documents. Follow scrolling, layout, folded sections and soft wraps. Suppress unchanged notifications and reject stale viewport updates.

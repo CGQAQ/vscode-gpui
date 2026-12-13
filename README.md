@@ -372,6 +372,10 @@ Right-click an editor tab and choose **Pin** to keep it at the start of the grou
 
 Choose **View → Editor Layout** and split up, down, left or right to build a grid. **Toggle Editor Group Layout** swaps rows and columns. Press **⌘1** through **⌘8** to focus a numbered group and **⌘9** to focus the last group, or cycle with **Focus Next Editor Group**. An extension can open an editor directly in a later column. Use the intervening empty groups to open files, drop tabs or create new documents. Close an empty group with its **×** button. Drag any divider to resize its two sections and double-click it to return to equal sizes. Drag a tab onto either half of a tab to place it before or after that tab, or drop it on blank strip space to append it. The palette also offers **Move Editor Left** and **Move Editor Right**. Use the editor’s **…** menu to move a tab or choose **Join All Editor Groups**. By default, closing the last tab in a group expands the remaining groups.
 
+Hold **Option** on macOS or **Ctrl** on Windows while dropping a file tab into another editor group to copy its view. A drop in the same group reorders the tab. If the destination already shows the file, its existing view keeps its cursor.
+
+Choose **View → Duplicate Editor Group** and a direction to copy a group of local files and untitled drafts. The new group retains tab order, pins, preview, active tab and recent-tab history. Webviews, comparisons and other single-instance tabs stay in their original group. A modified drag of a single-instance tab moves it.
+
 ## Navigate a grid
 
 Focus the group on the other side of a divider with **⌘K** then **⌘** plus an arrow on macOS or **Ctrl+K** then **Ctrl** plus an arrow on Windows. The commands wrap at the edge. Search for **Without Wrap** in the Command Palette to stop at the edge instead. Where several groups meet the same edge, the editor prefers the most recently focused one.

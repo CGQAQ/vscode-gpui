@@ -65,6 +65,7 @@ mod smart_select;
 pub(crate) mod smoke;
 mod source_control;
 mod symbols;
+mod tab_copies;
 mod tab_moves;
 mod tabs;
 mod tasks;
@@ -843,6 +844,26 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "workbench.action.moveEditorToBelowGroup",
         "View: Move Editor into Group Below",
+        "",
+    ),
+    (
+        "workbench.action.duplicateActiveEditorGroupLeft",
+        "View: Duplicate Editor Group Left",
+        "",
+    ),
+    (
+        "workbench.action.duplicateActiveEditorGroupRight",
+        "View: Duplicate Editor Group Right",
+        "",
+    ),
+    (
+        "workbench.action.duplicateActiveEditorGroupUp",
+        "View: Duplicate Editor Group Up",
+        "",
+    ),
+    (
+        "workbench.action.duplicateActiveEditorGroupDown",
+        "View: Duplicate Editor Group Down",
         "",
     ),
     (

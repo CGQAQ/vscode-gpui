@@ -255,6 +255,15 @@ impl Groups {
         pane.reserved = false;
     }
 
+    // The new index has never belonged to a group. Insert it directly so
+    // no temporary source pane entry can affect focus or close history.
+    pub(super) fn insert_copy(&mut self, ix: usize, group: usize, slot: usize, pinned: bool) {
+        let pane = &mut self.panes[group];
+        pane.reserved = false;
+        let slot = pane.insert(ix, slot, pinned);
+        pane.activate(slot);
+    }
+
     fn locate(&self, ix: usize) -> Option<(usize, usize)> {
         self.panes.iter().enumerate().find_map(|(group, pane)| {
             pane.indices

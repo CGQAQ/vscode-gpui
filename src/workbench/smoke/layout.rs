@@ -790,6 +790,268 @@ pub(super) async fn tab_moves(
     );
 }
 
+pub(super) async fn copy_editor(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+    drag_with: impl Fn(&mut AsyncApp, f32, f32, f32, f32, gpui::Modifiers),
+) {
+    wait_until!(view, cx, |a: &Workbench, _: &App| a
+        .is_loaded("test.editor-layout-fixture"));
+    let command = |cx: &mut AsyncApp, id| {
+        view.downgrade()
+            .update_in(cx, |a, w, cx| a.command(&Cmd(id), w, cx))
+            .unwrap()
+    };
+    let ids = |a: &Workbench, group| {
+        a.groups
+            .indices(group)
+            .iter()
+            .map(|&ix| a.tabs[ix].tab_id())
+            .collect::<Vec<_>>()
+    };
+    let original = view.read_with(cx, |a, _| a.tabs[a.active].tab_id());
+
+    // Drag into an empty adjacent pane with the platform copy modifier.
+    command(cx, "workbench.action.newGroupRight");
+    command(cx, "group.first");
+    draw(cx, "");
+    let (left, [width, _]) = view
+        .downgrade()
+        .update_in(cx, |a, w, _| a.editor_area(w))
+        .unwrap();
+    drag_with(
+        cx,
+        left + 14.,
+        52.,
+        left + width / 2. + 40.,
+        52.,
+        gpui::Modifiers {
+            alt: cfg!(target_os = "macos"),
+            control: !cfg!(target_os = "macos"),
+            ..Default::default()
+        },
+    );
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.focused() == 1
+        && a.tabs.len() == 2);
+    let dragged = split_state(view, cx, json!([])).await;
+    assert_eq!(dragged["views"].as_array().unwrap().len(), 2);
+    draw(cx, "copy-editor-drag");
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 1
+        && a.tabs[a.active].tab_id() == original);
+
+    // Custom chords forward their options even when the native command
+    // has no default binding. An explicit group copy to the left adds a pane.
+    let keymap = settings::profile().unwrap().join("keybindings.json");
+    let chord = if cfg!(windows) {
+        "ctrl+k ctrl+j"
+    } else {
+        "cmd+k cmd+j"
+    };
+    fs::File::create_new(keymap)
+        .unwrap()
+        .write_all(
+            json!([{
+                "key":chord, "command":"copyActiveEditor", "args":{"by":"group","to":"left"}
+            }])
+            .to_string()
+            .as_bytes(),
+        )
+        .unwrap();
+    wait_until!(view, cx, |a: &Workbench, cx: &App| a
+        .palette_shortcut("copyActiveEditor", "", cx)
+        .contains(' '));
+    key(cx, "cmd-k");
+    key(cx, "cmd-j");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 2
+        && a.groups.focused() == 0
+        && a.tabs[a.groups.selected(1).unwrap()].tab_id() == original);
+    key(cx, "cmd-w");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs.len() == 1
+        && a.tabs[a.active].tab_id() == original);
+
+    // Copy a sticky named tab including its UTF-16 selection. Copying back
+    // to an occupied column reuses the original view and its undo history.
+    command(cx, "group.pin");
+    split_state(view, cx, json!(["select", 1, 0, 4, 0, 6])).await;
+    let copied = run_test(
+        view,
+        cx,
+        "test.layoutFocus",
+        json!(["copyActiveEditor", {"by":"group","to":"right"}]),
+    )
+    .await;
+    assert_eq!(
+        copied["groups"],
+        json!([["notes.txt"], ["notes.txt"]]),
+        "{copied}"
+    );
+    assert_eq!(copied["focused"], 2);
+    let pair = split_state(view, cx, json!([])).await;
+    for editor in pair["views"].as_array().unwrap() {
+        assert_eq!(editor["anchor"], json!([0, 4]));
+        assert_eq!(editor["cursor"], json!([0, 6]));
+    }
+    view.read_with(cx, |a, _| {
+        assert!(a.groups.is_pinned(0) && a.groups.is_pinned(1));
+        assert_eq!(a.tabs[a.groups.selected(0).unwrap()].tab_id(), original);
+    });
+    key(cx, "q");
+    wait_until!(view, cx, |a: &Workbench, cx: &App| (0..2).all(
+        |group| group_editor(a, group).read(cx).value().as_ref() == "abc q  \n"
+    ));
+    let reused = run_test(
+        view,
+        cx,
+        "test.layoutFocus",
+        json!(["copyActiveEditor", {"by":"group","to":"position","value":1}]),
+    )
+    .await;
+    assert_eq!(reused["focused"], 1);
+    assert_eq!(reused["groups"], copied["groups"]);
+    let same = split_state(view, cx, json!([])).await;
+    for col in 0..2 {
+        assert_eq!(same["views"][col]["editor"], pair["views"][col]["editor"]);
+    }
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |a: &Workbench, cx: &App| a
+        .tabs
+        .iter()
+        .all(|tab| !tab.dirty())
+        && (0..2).all(
+            |g| group_editor(a, g).read(cx).value().as_ref() == "abc 😀  \n"
+        ));
+    let closed = run_test(view, cx, "test.layoutCloseGroup", json!([2])).await;
+    assert_eq!(closed["closed"], true, "{closed}");
+
+    // Build a mixed group of two dirty documents and one clean preview.
+    key(cx, "x");
+    wait_until!(view, cx, |a: &Workbench, _: &App| a.tabs[a.active].dirty());
+    key(cx, "cmd-n");
+    key(cx, "u");
+    key(cx, "cmd-a");
+    wait_until!(view, cx, |a: &Workbench, cx: &App| a.tabs[a.active].dirty()
+        && group_editor(a, 0).read(cx).selected_range() == (0..1));
+    let draft = view
+        .downgrade()
+        .update_in(cx, |a, w, cx| {
+            let draft = a.active;
+            let path = a.workspace.root.join("Cargo.toml");
+            assert!(a.preview_file(&path, None, w, cx));
+            assert!(a.groups.is_preview(a.active));
+            draft
+        })
+        .unwrap();
+    let preview = run_test(
+        view,
+        cx,
+        "test.layoutFocus",
+        json!(["copyActiveEditor", {"by":"group","to":"down"}]),
+    )
+    .await;
+    assert_eq!(preview["focused"], 2);
+    view.read_with(cx, |a, _| {
+        assert!(a.groups.layout.root().0);
+        assert_eq!(a.groups.preview(0), a.groups.selected(0));
+        assert!(!a.groups.is_preview(a.active));
+        assert_eq!(a.tabs[a.active].title(), "Cargo.toml");
+    });
+    let closed = run_test(view, cx, "test.layoutCloseGroup", json!([2])).await;
+    assert_eq!(closed["closed"], true, "{closed}");
+    view.downgrade()
+        .update_in(cx, |a, w, cx| a.activate(draft, false, w, cx))
+        .unwrap();
+    let source_ids = view.read_with(cx, |a, _| ids(a, 0));
+    let labels = json!(["notes.txt", "Untitled-1", "Cargo.toml"]);
+    for (direction, target, stacked) in [
+        ("Left", 0, false),
+        ("Right", 1, false),
+        ("Up", 0, true),
+        ("Down", 1, true),
+    ] {
+        let command = format!("workbench.action.duplicateActiveEditorGroup{direction}");
+        let duplicated = run_test(view, cx, "test.layoutFocus", json!([command])).await;
+        assert_eq!(
+            duplicated["focused"],
+            target + 1,
+            "{direction}: {duplicated}"
+        );
+        assert_eq!(
+            duplicated["groups"],
+            json!([labels, labels]),
+            "{duplicated}"
+        );
+        draw(cx, &format!("copy-group-{direction}"));
+        view.read_with(cx, |a, cx| {
+            let source = 1 - target;
+            assert_eq!(a.groups.layout.root().0, stacked);
+            assert_eq!(a.groups.focused(), target);
+            assert_eq!(ids(a, source), source_ids);
+            let history = |group| {
+                a.groups
+                    .recent_editors(group)
+                    .iter()
+                    .map(|&ix| a.tabs[ix].title())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(history(source), history(target));
+            for group in [source, target] {
+                let order = a.groups.indices(group);
+                assert_eq!(a.groups.pinned_count(group), 1);
+                assert_eq!(a.groups.selected(group), Some(order[1]));
+                assert_eq!(a.groups.preview(group), Some(order[2]));
+                assert!(a.tabs[order[0]].dirty() && a.tabs[order[1]].dirty());
+                assert!(!a.tabs[order[2]].dirty());
+                let editor = group_editor(a, group).read(cx);
+                assert_eq!(editor.value().as_ref(), "u");
+                assert_eq!(editor.selected_range(), 0..1);
+            }
+            for (&old, &new) in a
+                .groups
+                .indices(source)
+                .iter()
+                .zip(a.groups.indices(target))
+            {
+                assert_ne!(a.tabs[old].tab_id(), a.tabs[new].tab_id());
+                assert!(a.model_index(old).is_some());
+                assert_eq!(a.model_index(old), a.model_index(new));
+            }
+        });
+        // Replacing a duplicated preview only retires the copy. Keep the
+        // original view, including its path and preview flag, in the source.
+        if direction == "Down" {
+            view.downgrade()
+                .update_in(cx, |a, w, cx| {
+                    let path = a.workspace.root.join("src/main.rs");
+                    assert!(a.preview_file(&path, None, w, cx));
+                    assert_eq!(a.groups.indices(target).len(), 3);
+                    assert_eq!(a.tabs[a.groups.preview(target).unwrap()].title(), "main.rs");
+                    assert_eq!(
+                        a.tabs[a.groups.preview(1 - target).unwrap()].title(),
+                        "Cargo.toml"
+                    );
+                    assert_eq!(ids(a, 1 - target), source_ids);
+                })
+                .unwrap();
+        }
+        let closed = run_test(view, cx, "test.layoutCloseGroup", json!([target + 1])).await;
+        assert_eq!(closed["closed"], true, "{closed}");
+        assert_eq!(closed["groups"], json!([labels]));
+        view.read_with(cx, |a, _| {
+            assert_eq!(ids(a, 0), source_ids);
+            assert_eq!(a.active, a.groups.indices(0)[1]);
+        });
+    }
+    key(cx, "cmd-z");
+    wait_until!(view, cx, |a: &Workbench, _: &App| !a.tabs[a.active].dirty()
+        && a.tabs[a.groups.indices(0)[0]].dirty());
+    println!(
+        "Verified modifier drag, custom copy chord, sticky tabs, preview replacement, group duplication, close order and shared undo."
+    );
+}
+
 pub(super) async fn recent_close(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,

@@ -460,6 +460,24 @@ fn main() -> Result<()> {
                         item("New Editor Group Above", "workbench.action.newGroupAbove"),
                         item("New Editor Group Below", "workbench.action.newGroupBelow"),
                     ])),
+                    MenuItem::submenu(Menu::new("Duplicate Editor Group").items([
+                        item(
+                            "Duplicate Group Left",
+                            "workbench.action.duplicateActiveEditorGroupLeft",
+                        ),
+                        item(
+                            "Duplicate Group Right",
+                            "workbench.action.duplicateActiveEditorGroupRight",
+                        ),
+                        item(
+                            "Duplicate Group Up",
+                            "workbench.action.duplicateActiveEditorGroupUp",
+                        ),
+                        item(
+                            "Duplicate Group Down",
+                            "workbench.action.duplicateActiveEditorGroupDown",
+                        ),
+                    ])),
                     item("Move Editor into Other Group", "group.move"),
                     MenuItem::submenu(Menu::new("Navigate Editor Groups").items([
                         item("Focus Left", "workbench.action.focusLeftGroup"),
