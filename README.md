@@ -323,7 +323,11 @@ Choose **Search: New Search Editor** to start with the current single-line selec
 
 Each tab can search all local workspace folders, including unsaved edits in open files. Change the query, match options or include and exclude patterns to search again. Press Cmd+Shift+R on macOS or Ctrl+Shift+R on Windows to rerun, or Escape to cancel. Use Up and Down to select matches. F4 and Shift+F4 wrap at the ends. Press Enter or double-click to open the source. Cmd+click or Ctrl+click opens it beside the results.
 
-Results are read-only. Reopen a closed search in the same window with **Reopen Closed Editor**. Queries are not restored on relaunch. Saved `.code-search` files and context lines remain unsupported.
+Use **Search Editor: Toggle Context Lines** (Cmd+Alt+L on macOS, Alt+L on Windows) to show surrounding lines. Alt+= and Alt+- adjust the count. New searches use `search.searchEditor.defaultNumberOfContextLines`, which defaults to one. Results copied from the sidebar start with zero. The filter controls can limit the search to open editors or include ignored files.
+
+Choose **Save** to store the query, filters and read-only results in a `.code-search` file. The snapshot can contain text from unsaved files. Review it before sharing. Results are limited to 5,000 matches. If the snapshot exceeds 100,000 source lines or 16 MiB, narrow your search before saving.
+
+Open the file or restore the window to see the saved snapshot. Rerun the search to update the results and navigate to source files. If another program changed the search file, choose **Revert File** to read the new version or **Save As** to keep your changes separately. Unsaved searches can be reopened with **Reopen Closed Editor** in the same window.
 
 ## Search and replace across files
 

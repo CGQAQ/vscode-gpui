@@ -98,6 +98,10 @@ impl Workbench {
     }
 
     pub(super) fn revert(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Tab::Search(page)) = self.tabs.get(self.active) {
+            self.revert_search_file(page, window, cx);
+            return;
+        }
         if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
             self.revert_virtual(doc, window, cx);
             return;

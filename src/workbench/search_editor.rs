@@ -1,7 +1,9 @@
 //! A Search Editor owns a query and a read-only result list. The only text
 //! edits happen in the source documents, never in a synthetic text buffer.
 use super::*;
-use crate::workspace::search::{Match, Query};
+mod format;
+mod saved;
+use crate::workspace::search::{EditorOptions, Match, Query, SourceLine};
 use search::Search;
 
 pub(super) const NEW: &str = "search.action.openNewEditor";
@@ -17,11 +19,29 @@ pub(super) const WORD: &str = "toggleSearchEditorWholeWord";
 pub(super) const REGEX: &str = "toggleSearchEditorRegex";
 pub(super) const FILTERS: &str = "searchEditor.details";
 pub(super) const CANCEL: &str = "searchEditor.cancel";
+pub(super) const CONTEXT: &str = "toggleSearchEditorContextLines";
+pub(super) const MORE: &str = "increaseSearchEditorContextLines";
+pub(super) const LESS: &str = "decreaseSearchEditorContextLines";
+pub(super) const ONLY_OPEN: &str = "searchEditor.onlyOpenEditors";
+pub(super) const IGNORE: &str = "searchEditor.ignoreExcludeSettings";
 
 pub(super) fn in_editor(cmd: &str) -> bool {
     matches!(
         cmd,
-        RERUN | FOCUS | INCLUDE | EXCLUDE | CASE | WORD | REGEX | FILTERS | CANCEL
+        RERUN
+            | FOCUS
+            | INCLUDE
+            | EXCLUDE
+            | CASE
+            | WORD
+            | REGEX
+            | FILTERS
+            | CANCEL
+            | CONTEXT
+            | MORE
+            | LESS
+            | ONLY_OPEN
+            | IGNORE
     )
 }
 
@@ -33,6 +53,8 @@ pub(super) fn handles(cmd: &str) -> bool {
 pub(super) enum Row {
     File { first: usize, count: usize },
     Hit(usize),
+    Context(usize),
+    Snapshot { start: usize, end: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -42,15 +64,27 @@ pub(super) enum Select {
     Beside,
 }
 
-fn result_rows(matches: &[Match]) -> Vec<Row> {
+fn result_rows(matches: &[Match], lines: &[SourceLine]) -> Vec<Row> {
     let mut rows = Vec::with_capacity(matches.len());
     let mut first = 0;
+    let mut lines = lines.iter().enumerate().peekable();
     for file in matches.chunk_by(|a, b| a.path == b.path) {
         rows.push(Row::File {
             first,
             count: file.len(),
         });
-        rows.extend((first..first + file.len()).map(Row::Hit));
+        let mut hit = first;
+        while let Some((index, line)) = lines.next_if(|(_, line)| line.file == first) {
+            let before = hit;
+            while hit < first + file.len() && matches[hit].start.line == line.number {
+                rows.push(Row::Hit(hit));
+                hit += 1;
+            }
+            if before == hit {
+                rows.push(Row::Context(index));
+            }
+        }
+        rows.extend((hit..first + file.len()).map(Row::Hit));
         first += file.len();
     }
     rows
@@ -75,7 +109,7 @@ fn title(query: &str) -> String {
     if query.is_empty() {
         return "Search".to_owned();
     }
-    let mut chars = query.chars();
+    let mut chars = query.chars().map(|c| if c.is_control() { ' ' } else { c });
     let mut label = format!("Search: {}", chars.by_ref().take(40).collect::<String>());
     if chars.next().is_some() {
         label.push('…');
@@ -92,11 +126,45 @@ pub(super) struct Editor {
     pub selected: Option<usize>,
     pub scroll: UniformListScrollHandle,
     pub cancelled: bool,
+    pub dirty: bool,
+    pub snapshot: bool,
+    pub lines: Vec<SourceLine>,
+    pub overflow: bool,
+    saved: Option<document::FileContents>,
+    prior_context: usize,
     #[cfg(feature = "smoke")]
     pub bounds: Vec<gpui::Bounds<gpui::Pixels>>,
 }
 
 impl Editor {
+    fn new(query: Query, w: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let title = query
+            .editor
+            .as_ref()
+            .unwrap()
+            .path
+            .as_deref()
+            .map(name)
+            .unwrap_or_else(|| title(&query.term));
+        Self {
+            title,
+            search: Search::from_query(query, w, cx),
+            focus: cx.focus_handle(),
+            last_input: None,
+            rows: vec![],
+            selected: None,
+            scroll: UniformListScrollHandle::new(),
+            cancelled: false,
+            dirty: false,
+            snapshot: false,
+            lines: Vec::new(),
+            saved: None,
+            prior_context: 1,
+            overflow: false,
+            #[cfg(feature = "smoke")]
+            bounds: vec![],
+        }
+    }
     pub fn id(&self) -> u64 {
         self.search.id()
     }
@@ -111,8 +179,45 @@ impl Editor {
         }
     }
 
-    pub fn index_results(&mut self) {
-        self.rows = result_rows(&self.search.matches);
+    pub fn options(&self) -> &EditorOptions {
+        self.search.editor.as_ref().unwrap()
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.options().path.as_deref()
+    }
+
+    pub fn snapshot_line(&self, start: usize, end: usize) -> Option<&str> {
+        self.saved.as_ref()?.text.get(start..end)
+    }
+
+    pub fn index_results(&mut self, lines: Option<Vec<SourceLine>>) {
+        self.overflow = lines.is_none() && !self.search.matches.is_empty();
+        self.lines = lines.unwrap_or_default();
+        self.rows = result_rows(&self.search.matches, &self.lines);
+    }
+
+    fn change_context(&mut self, cmd: &str) {
+        let options = self.search.editor.as_mut().unwrap();
+        let old = options.context;
+        options.context = match cmd {
+            MORE => old.saturating_add(1),
+            LESS => old.saturating_sub(1),
+            CONTEXT if old == 0 => self.prior_context.max(1),
+            CONTEXT => 0,
+            ONLY_OPEN => {
+                options.only_open ^= true;
+                old
+            }
+            IGNORE => {
+                options.ignore_excludes ^= true;
+                old
+            }
+            _ => old,
+        };
+        if old != 0 {
+            self.prior_context = old;
+        }
     }
 
     fn focus_input(&mut self, cmd: &str, w: &mut Window, cx: &mut Context<Workbench>) {
@@ -180,11 +285,12 @@ impl Workbench {
                     page.search.cancel();
                     page.cancelled = true;
                 }
-                CASE | WORD | REGEX | RERUN => {
+                CASE | WORD | REGEX | RERUN | CONTEXT | MORE | LESS | ONLY_OPEN | IGNORE => {
                     match cmd {
                         CASE => page.search.case ^= true,
                         WORD => page.search.word ^= true,
                         REGEX => page.search.regex ^= true,
+                        CONTEXT | MORE | LESS | ONLY_OPEN | IGNORE => page.change_context(cmd),
                         _ => {}
                     }
                     self.rerun_search_editor(id, cx);
@@ -199,6 +305,8 @@ impl Workbench {
         if cmd == HANDOFF {
             query = self.search.settings(cx);
             query.replace = None;
+            // The sidebar result handoff initially has no surrounding lines.
+            query.editor = Some(Default::default());
         } else if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) {
             let selection = editor.read(cx).selected_text();
             if selection.len() <= 4096 && !selection.chars().any(|ch| matches!(ch, '\n' | '\r')) {
@@ -215,18 +323,16 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let page = Editor {
-            title: title(&query.term),
-            search: Search::from_query(query, w, cx),
-            focus: cx.focus_handle(),
-            last_input: None,
-            rows: vec![],
-            selected: None,
-            scroll: UniformListScrollHandle::new(),
-            cancelled: false,
-            #[cfg(feature = "smoke")]
-            bounds: vec![],
-        };
+        let mut query = query;
+        query.editor.get_or_insert_with(|| EditorOptions {
+            context: self
+                .settings
+                .get("search.searchEditor.defaultNumberOfContextLines", "")
+                .as_u64()
+                .unwrap_or(1) as usize,
+            ..Default::default()
+        });
+        let page = Editor::new(query, w, cx);
         let id = page.id();
         self.tabs.push(Tab::Search(Box::new(page)));
         self.place_tab(
@@ -253,7 +359,7 @@ impl Workbench {
             return;
         };
         let label = title(&page.search.query.read(cx).value());
-        if page.title != label {
+        if page.path().is_none() && page.title != label {
             page.title = label;
             self.title(w);
         }
@@ -264,10 +370,21 @@ impl Workbench {
         let Some(page) = self.search_editor_mut(id) else {
             return;
         };
+        page.dirty = page.path().is_some();
+        page.snapshot = false;
+        page.overflow = false;
+        page.lines.clear();
         page.selected = None;
         page.rows.clear();
         page.cancelled = false;
         page.scroll = UniformListScrollHandle::new();
+        let saved = page.dirty;
+        if saved {
+            if let Some(ix) = self.search_editor_index(id) {
+                self.keep_preview(ix, cx);
+            }
+            self.sync_tabs();
+        }
         self.run_query(id, cx);
     }
 
@@ -276,7 +393,7 @@ impl Workbench {
             .tabs
             .iter()
             .filter_map(|tab| match tab {
-                Tab::Search(page) if !page.cancelled => Some(page.id()),
+                Tab::Search(page) if !page.cancelled && !page.snapshot => Some(page.id()),
                 _ => None,
             })
             .collect::<Vec<_>>();
@@ -311,7 +428,12 @@ impl Workbench {
         let modifiers = event.modifiers;
         let plain = modifiers == Default::default();
         let beside = modifiers == gpui::Modifiers::secondary_key(cx);
+        let mut toggle = gpui::Modifiers::alt();
+        toggle.platform = cfg!(target_os = "macos");
         match key {
+            "l" if modifiers == toggle => self.search_editor_command(CONTEXT, w, cx),
+            "=" if modifiers == gpui::Modifiers::alt() => self.search_editor_command(MORE, w, cx),
+            "-" if modifiers == gpui::Modifiers::alt() => self.search_editor_command(LESS, w, cx),
             "escape" if plain && page.search.searching => self.search_editor_command(CANCEL, w, cx),
             "escape" if plain && in_list => self.search_editor_command(FOCUS, w, cx),
             "enter" if in_list && (plain || beside) => {
@@ -441,7 +563,7 @@ mod tests {
         };
         let hits = find(&root, &query, &buffers, || false)?.hits;
         assert_eq!(
-            result_rows(&hits),
+            result_rows(&hits, &[]),
             [Row::File { first: 0, count: 2 }, Row::Hit(0), Row::Hit(1)]
         );
         assert_eq!((hits[0].start.character, hits[1].start.character), (3, 8));

@@ -3,7 +3,44 @@ use super::*;
 use crate::workspace::search::{self, Buffers, Match, Query};
 use std::sync::Arc;
 
+// GPUI single-line inputs strip tabs and line breaks. Expose a reversible
+// escaped form only when the file contains these characters. Normal searches
+// (especially regexes) keep their existing backslash semantics.
+fn display_query(term: &str) -> String {
+    term.replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\t', "\\t")
+}
+
+fn decode_query(term: &str) -> String {
+    let mut result = String::new();
+    let mut chars = term.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            match chars.peek() {
+                Some('n') => {
+                    result.push('\n');
+                    chars.next();
+                    continue;
+                }
+                Some('t') => {
+                    result.push('\t');
+                    chars.next();
+                    continue;
+                }
+                Some('\\') => {
+                    chars.next();
+                }
+                _ => {}
+            }
+        }
+        result.push(ch);
+    }
+    result
+}
+
 pub(super) struct Search {
+    pub escaped: bool,
     pub query: Entity<InputState>,
     pub replacement: Entity<InputState>,
     pub include: Entity<InputState>,
@@ -14,6 +51,7 @@ pub(super) struct Search {
     pub word: bool,
     pub regex: bool,
     pub matches: Vec<Match>,
+    pub editor: Option<search::EditorOptions>,
     pub files: usize,
     pub truncated: bool,
     pub searching: bool,
@@ -36,7 +74,13 @@ impl Search {
                     .default_value(value)
             })
         };
-        let query = field("Search", settings.term);
+        let escaped = settings.term.contains(['\n', '\t']);
+        let term = if escaped {
+            display_query(&settings.term)
+        } else {
+            settings.term
+        };
+        let query = field("Search", term);
         let replacement = field("Replace", settings.replace.unwrap_or_default());
         let filters = !settings.include.is_empty() || !settings.exclude.is_empty();
         let include = field("files to include", settings.include);
@@ -64,6 +108,7 @@ impl Search {
             .detach();
         }
         Self {
+            escaped,
             query,
             replacement,
             include,
@@ -74,6 +119,7 @@ impl Search {
             word: settings.word,
             regex: settings.regex,
             matches: vec![],
+            editor: settings.editor,
             files: 0,
             truncated: false,
             searching: false,
@@ -112,12 +158,17 @@ impl Search {
 
     pub fn settings(&self, cx: &gpui::App) -> Query {
         Query {
-            term: self.query.read(cx).value().to_string(),
+            term: if self.escaped {
+                decode_query(&self.query.read(cx).value())
+            } else {
+                self.query.read(cx).value().to_string()
+            },
             include: self.include.read(cx).value().to_string(),
             exclude: self.exclude.read(cx).value().to_string(),
             regex: self.regex,
             word: self.word,
             case: self.case,
+            editor: self.editor.clone(),
             replace: self
                 .replacing
                 .then(|| self.replacement.read(cx).value().to_string()),
@@ -126,11 +177,14 @@ impl Search {
 }
 
 impl Workbench {
-    fn search_buffers(&self) -> Buffers {
+    fn search_buffers(&self, only_open: bool) -> Buffers {
         self.tabs
             .iter()
             .filter_map(|tab| {
                 let doc = tab.doc()?;
+                if only_open && doc.preloaded {
+                    return None;
+                }
                 Some((doc.path.clone()?, (doc.version, doc.text.clone())))
             })
             .collect()
@@ -172,9 +226,12 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_millis(220))
                 .await;
-            let Ok((buffers, settings)) =
-                this.read_with(cx, |this, _| (this.search_buffers(), this.settings.clone()))
-            else {
+            let Ok((buffers, settings)) = this.read_with(cx, |this, _| {
+                (
+                    this.search_buffers(query.editor.as_ref().is_some_and(|o| o.only_open)),
+                    this.settings.clone(),
+                )
+            }) else {
                 return;
             };
             // Dropping the task also asks an in-flight walk to stop.
@@ -200,16 +257,18 @@ impl Workbench {
                     return;
                 }
                 state.searching = false;
+                let mut lines = None;
                 match result {
                     Ok(found) => {
                         state.matches = found.hits;
                         state.files = found.files;
                         state.truncated = found.truncated;
+                        lines = found.lines;
                     }
                     Err(error) => state.error = Some(error.to_string()),
                 }
                 if let Some(page) = this.search_editor_mut(id) {
-                    page.index_results();
+                    page.index_results(lines);
                 }
                 cx.notify();
             });
@@ -280,7 +339,7 @@ impl Workbench {
             None => state.matches.clone(),
         };
         let generation = state.generation;
-        let buffers = self.search_buffers();
+        let buffers = self.search_buffers(false);
         let pending = cx.background_spawn(async move { search::changes(&hits, &buffers) });
         cx.spawn_in(window, async move |this, cx| {
             let result = pending.await;
@@ -319,5 +378,15 @@ impl Workbench {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn escaped_saved_queries_survive_single_line_inputs() {
+    for raw in ["a\\b\nnext", "\tword\\n", "\\t\\\\\t", "\n\\"] {
+        let displayed = display_query(raw);
+        assert!(!displayed.contains(['\n', '\t']));
+        assert_eq!(decode_query(&displayed), raw);
     }
 }

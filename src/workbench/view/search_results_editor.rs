@@ -16,6 +16,8 @@ impl Workbench {
         let id = page.id();
         let generation = state.generation;
         let count = state.matches.len();
+        let options = page.options();
+        let context = options.context;
         let mut tools = row().flex_shrink_0().gap(px(2.)).text_size(px(12.));
         for (command, hint, text, active) in [
             (editor::CASE, "Match Case", "Aa", state.case),
@@ -39,7 +41,9 @@ impl Workbench {
                     ),
             );
         }
-        let filtered = !state.include.read(cx).value().is_empty()
+        let filtered = options.only_open
+            || options.ignore_excludes
+            || !state.include.read(cx).value().is_empty()
             || !state.exclude.read(cx).value().is_empty();
         tools = tools
             .child(
@@ -73,6 +77,14 @@ impl Workbench {
         } else {
             controls = controls.child(row().gap(px(5.)).child(query).child(tools));
         }
+        if state.escaped {
+            controls = controls.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(colors.dim))
+                    .child(r"Use \n for a line break, \t for a tab and \\ for a backslash."),
+            );
+        }
         if state.filters {
             let include = div()
                 .min_w_0()
@@ -89,8 +101,33 @@ impl Workbench {
             } else {
                 controls.child(row().gap(px(6.)).child(include).child(exclude))
             };
+            let mut flags = row().gap(px(5.)).text_size(px(12.));
+            for (id, label, on) in [
+                (editor::ONLY_OPEN, "Open Editors Only", options.only_open),
+                (editor::IGNORE, "Skip Ignore Files", options.ignore_excludes),
+            ] {
+                flags = flags.child(
+                    tool_button(id, label, cx)
+                        .w_auto()
+                        .px(px(5.))
+                        .when(on, |s| {
+                            s.bg(rgb(colors.selected))
+                                .border_1()
+                                .border_color(rgb(colors.accent))
+                        })
+                        .child(label)
+                        .on_click(
+                            cx.listener(move |app, _, w, cx| app.search_editor_command(id, w, cx)),
+                        ),
+                );
+            }
+            controls = controls.child(flags);
         }
-        let status = if state.searching {
+        let status = if page.snapshot {
+            "Saved results · Search Again to navigate current matches".to_owned()
+        } else if page.overflow {
+            format!("{count} results · Narrow the search to save or show context")
+        } else if state.searching {
             "Searching…".to_owned()
         } else if page.cancelled {
             "Search cancelled".to_owned()
@@ -108,9 +145,51 @@ impl Workbench {
                 .text_size(px(12.))
                 .text_color(rgb(colors.dim))
                 .child(div().min_w_0().flex_1().line_clamp(3).child(status))
-                .when(count != 0 && width >= 480., |s| {
+                .gap(px(3.))
+                .when(count != 0 && width >= 690., |s| {
                     s.child("Double-click or press Enter to open")
-                }),
+                })
+                .child(
+                    tool_button(editor::CONTEXT, "Toggle Context Lines", cx)
+                        .w_auto()
+                        .px(px(5.))
+                        .when(context > 0, |s| s.bg(rgb(colors.selected)))
+                        .child(if context == 0 {
+                            "Context".to_owned()
+                        } else {
+                            format!("Context {context}")
+                        })
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            app.search_editor_command(editor::CONTEXT, w, cx)
+                        })),
+                )
+                .child(
+                    tool_button(editor::LESS, "Decrease Context Lines (Alt+-)", cx)
+                        .child("−")
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            app.search_editor_command(editor::LESS, w, cx)
+                        })),
+                )
+                .child(
+                    tool_button(editor::MORE, "Increase Context Lines (Alt+=)", cx)
+                        .child("+")
+                        .on_click(cx.listener(|app, _, w, cx| {
+                            app.search_editor_command(editor::MORE, w, cx)
+                        })),
+                )
+                .child(
+                    tool_button("save-search", "Save Search", cx)
+                        .w_auto()
+                        .px(px(5.))
+                        .child("Save")
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            if matches!(app.tabs.get(app.active),Some(Tab::Search(page))
+                                if page.id()==id && page.search.generation==generation)
+                            {
+                                app.save_active(false, w, cx);
+                            }
+                        })),
+                ),
         );
         let section = col().flex_1().min_h_0().min_w_0().child(controls).child(
             uniform_list(
@@ -186,6 +265,52 @@ impl Workbench {
                             .text_size(px(11.))
                             .text_color(rgb(colors.dim))
                             .child(count.to_string()),
+                    )
+            }
+            Row::Snapshot { start, end } => {
+                let text = page.snapshot_line(start, end)?;
+                let header = !text.starts_with(' ') && text.ends_with(':');
+                line.font_family(cx.theme().mono_font_family.clone())
+                    .when(header, |s| {
+                        s.bg(rgb(colors.line)).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .when(
+                        !header
+                            && text.starts_with(' ')
+                            && !text
+                                .trim_start()
+                                .split_once(": ")
+                                .is_some_and(|(n, _)| n.parse::<usize>().is_ok()),
+                        |s| s.text_color(rgb(colors.dim)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(text.chars().take(1024).collect::<String>()),
+                    )
+            }
+            Row::Context(index) => {
+                let source = page.lines.get(index)?;
+                line.font_family(cx.theme().mono_font_family.clone())
+                    .text_color(rgb(if source.matched {
+                        colors.editor_text
+                    } else {
+                        colors.dim
+                    }))
+                    .child(
+                        div()
+                            .min_w(px(64.))
+                            .text_right()
+                            .text_size(px(12.))
+                            .text_color(rgb(colors.line_number))
+                            .child((source.number + 1).to_string()),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(source.text.chars().take(1024).collect::<String>()),
                     )
             }
             Row::Hit(index) => {

@@ -220,6 +220,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = problems_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SAVED_SEARCH_PROBE").is_some() {
+        let launch = saved_search_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {
         let launch = search_editor_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1025,6 +1029,8 @@ mod ports_probe;
 mod problems_probe;
 #[path = "smoke/review_comments.rs"]
 mod review_comments_probe;
+#[path = "smoke/saved_search.rs"]
+mod saved_search_probe;
 #[path = "smoke/search_editor.rs"]
 mod search_editor_probe;
 #[path = "smoke/typography.rs"]
@@ -1337,6 +1343,10 @@ async fn exercise(
     draw(cx, "");
     if std::env::var_os("CODE_GPUI_PROBLEMS_PROBE").is_some() {
         problems_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SAVED_SEARCH_PROBE").is_some() {
+        saved_search_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SEARCH_EDITOR_PROBE").is_some() {

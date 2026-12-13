@@ -61,6 +61,9 @@ enum Editor {
     // results are never persisted in session history.
     #[serde(skip)]
     Search(workspace::search::Query),
+    SavedSearch {
+        path: PathBuf,
+    },
     // Provider-backed views must be opened by a live host, never restored
     // from persisted extension identifiers.
     #[serde(skip)]
@@ -86,9 +89,10 @@ enum Editor {
 impl Editor {
     fn path(&self) -> Option<&Path> {
         match self {
-            Self::Text { path, .. } | Self::Custom { path, .. } | Self::Notebook { path, .. } => {
-                Some(path)
-            }
+            Self::SavedSearch { path }
+            | Self::Text { path, .. }
+            | Self::Custom { path, .. }
+            | Self::Notebook { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -125,7 +129,12 @@ impl History {
             entries: self
                 .entries
                 .iter()
-                .filter(|entry| matches!(entry.editor, Editor::Text { .. } | Editor::Settings))
+                .filter(|entry| {
+                    matches!(
+                        entry.editor,
+                        Editor::Text { .. } | Editor::SavedSearch { .. } | Editor::Settings
+                    )
+                })
                 .cloned()
                 .collect(),
             batch: None,
@@ -135,7 +144,8 @@ impl History {
     pub(super) fn remap(&mut self, old: &Path, new: Option<&Path>) {
         self.entries.retain_mut(|entry| {
             let path = match &mut entry.editor {
-                Editor::Text { path, .. }
+                Editor::SavedSearch { path }
+                | Editor::Text { path, .. }
                 | Editor::Notebook { path, .. }
                 | Editor::Custom { path, .. } => path,
                 _ => return true,
@@ -209,7 +219,12 @@ impl Workbench {
                 }
             }
             Tab::Settings(_) => Editor::Settings,
-            Tab::Search(page) => Editor::Search(page.search.settings(cx)),
+            Tab::Search(page) => match page.path() {
+                Some(path) => Editor::SavedSearch {
+                    path: path.to_owned(),
+                },
+                None => Editor::Search(page.search.settings(cx)),
+            },
             Tab::Extension(page) => Editor::Extension {
                 id: page.listing.id.clone(),
                 name: page.listing.display_name.clone(),
@@ -266,7 +281,8 @@ impl Workbench {
                 || !path.is_file()
                 || workspace::canonicalize(path).as_deref().ok() != Some(path)
                 || self.index(path).is_some()
-                || self.notebook_index(path).is_some())
+                || self.notebook_index(path).is_some()
+                || self.search_file_index(path).is_some())
         {
             return false;
         }
@@ -285,6 +301,21 @@ impl Workbench {
                 self.set_selection(self.active, anchor, caret, cx);
             }
             Editor::Search(query) => self.open_search_editor(query, false, w, cx),
+            Editor::SavedSearch { path } => {
+                let Ok(ix) = self.add_search_file(&path, w, cx) else {
+                    return false;
+                };
+                self.place_tab(
+                    ix,
+                    host::Placement {
+                        preview: Some(false),
+                        ..Default::default()
+                    },
+                    true,
+                    w,
+                    cx,
+                );
+            }
             Editor::Settings => {
                 if self.tabs.iter().any(|tab| matches!(tab, Tab::Settings(_))) {
                     return false;

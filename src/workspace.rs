@@ -268,6 +268,15 @@ fn read_children(
 }
 
 fn files(project: &Project, root: &Path, limit: Option<u64>) -> impl Iterator<Item = PathBuf> {
+    search_files(project, root, limit, false)
+}
+
+fn search_files(
+    project: &Project,
+    root: &Path,
+    limit: Option<u64>,
+    ignore_excludes: bool,
+) -> impl Iterator<Item = PathBuf> {
     let nested: HashSet<_> = project
         .folders
         .iter()
@@ -275,6 +284,7 @@ fn files(project: &Project, root: &Path, limit: Option<u64>) -> impl Iterator<It
         .map(|f| f.path.clone())
         .collect();
     WalkBuilder::new(absolute(root).unwrap_or_else(|_| root.to_owned()))
+        .standard_filters(!ignore_excludes)
         .hidden(false)
         .require_git(false)
         .max_filesize(limit)

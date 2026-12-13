@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.284.0
+
+Save and reopen .code-search files, retain named searches in restored sessions and protect external edits. Add context lines and filters for open editors and ignored files. Show stored results without opening paths or executing the query until the user reruns it.
+
 ## 0.283.0
 
 Approve Basic proxy credentials for one challenged connection in a trusted workspace. Show the proxy and target, mask both fields, and discard late replies after cancellation or settings changes. Keep MCP inspection and authorization requests out of interactive proxy sign-in.

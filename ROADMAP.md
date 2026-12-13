@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.283.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.284.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Save a Search Editor, reopen it after relaunch and rerun its query with configurable context lines.
+**Next up** · Verify access to a forwarded development port through the browser network proxy. Close the stream when the forward stops.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.283.0**, integration tests called **451/469 workbench methods** and 357/428 extension-host methods. That leaves 7 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.284.0**, integration tests called **451/469 workbench methods** and 357/428 extension-host methods. That leaves 7 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests.
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Search Editor files** — Save a search, reopen it after relaunch and rerun it with configurable context lines.
-2. **Browser network** — Verify a live development port through the pinned browser proxy and shut down its streams on revocation.
-3. **Enterprise authentication** — Check consent, expiry and client separation when using a device identity with a different MCP resource.
+1. **Browser network** — Verify a live development port through the pinned browser proxy and shut down its streams on revocation.
+2. **Enterprise authentication** — Check consent, expiry and client separation when using a device identity with a different MCP resource.
+3. **Kerberos proxy authentication** — Verify the TLS proxy challenge independently and close the one-use tunnel on cancellation.
 
 ## Recent milestones
 
+- [x] **0.284** · [Save and reopen Search Editors](README.md#open-a-search-editor) with context lines, match options and a snapshot of the results. Rerun to navigate live matches.
 - [x] **0.283** · [Review proxy sign-in](README.md#review-proxy-sign-in) for one connection. Verify the destination, enter masked credentials and cancel if the request changes.
 - [x] **0.282** · [Authorize an MCP inspection](README.md#authorize-an-mcp-inspection) with a public device client. Confirm the provider, renew an expired code and review token sharing for a single server.
 - [x] **0.281** · Track the [original baseline](host/protocol/coverage.md#original-workbench-baseline) alongside project scope and record actual integration test calls separately from registration. No new handlers were added by this reporting change.
@@ -124,7 +125,7 @@ These are open workflow checks. The protocol percentage above measures registrat
 | Area | Work remaining | How to verify |
 | --- | --- | --- |
 | [Layout and windows](src/workbench/view.rs) | Move views and panels, detach editors, persist layouts and reset them. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
-| [Editor and navigation](src/workbench) | Sticky scroll, minimap, saved Search Editor files, context lines and grouped Problems views. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
+| [Editor and navigation](src/workbench) | Sticky scroll, minimap and grouped Problems views. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Multi-select, move and copy, configurable excludes and per-file replacement previews. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Fetch, pull, push, stash, partial staging and three-way conflict resolution. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |

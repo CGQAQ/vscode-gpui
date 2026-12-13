@@ -236,6 +236,26 @@ impl Workbench {
     ) -> Option<usize> {
         let path = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let existing = self.notebook_index(&path).or_else(|| self.index(&path));
+        if auto
+            && existing.is_none()
+            && path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("code-search"))
+        {
+            let opened = match self.search_file_index(&path) {
+                Some(ix) => Ok(ix),
+                None => self.add_search_file(&path, window, cx),
+            };
+            match opened {
+                Ok(ix) => {
+                    if placement.preview == Some(false) {
+                        self.record_recent(recent::Entry::File(path), cx);
+                    }
+                    return Some(self.place_tab(ix, placement, true, window, cx));
+                }
+                Err(e) => self.message("warn", format!("Opening as plain text. {e}"), cx),
+            }
+        }
         let try_custom = auto && existing.is_none() && self.host.is_some();
         let ix = if let Some(ix) = existing {
             ix
@@ -588,6 +608,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if matches!(self.tabs.get(ix), Some(Tab::Search(_))) {
+            return self.save_search_file(ix, destination, window, cx);
+        }
         if self.tabs[ix].binary().is_some() {
             if let Some(path) = destination {
                 return self.save_binary_as(ix, path);
@@ -615,7 +638,10 @@ impl Workbench {
             workspace::canonicalize(target).unwrap_or_else(|_| workspace::normalize(target.into()));
         let renamed = Some(&path) != doc.path.as_ref();
         ensure!(
-            !renamed || (self.index(&path).is_none() && self.notebook_index(&path).is_none()),
+            !renamed
+                || (self.index(&path).is_none()
+                    && self.notebook_index(&path).is_none()
+                    && self.search_file_index(&path).is_none()),
             "The destination is open in another tab"
         );
         let saved = document::save_with_format(
@@ -684,6 +710,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(Tab::Search(page)) = self.tabs.get(self.active) {
+            if save_as || page.path().is_none() {
+                self.prompt_search_file(self.active, window, cx);
+            } else {
+                self.request_save(self.active, saving::Reason::Manual, window, cx);
+            }
+            return;
+        }
         if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
             if save_as && doc.draft.is_none() {
                 self.save_provider_copy(doc, window, cx);
@@ -815,6 +849,12 @@ impl Workbench {
         let Some(tab) = self.tabs.get(ix) else { return };
         if self.sibling_view(ix).is_some() {
             self.remove(ix, window, cx);
+            return;
+        }
+        if let Tab::Search(page) = tab
+            && page.dirty
+        {
+            self.close_search_file(page, window, cx);
             return;
         }
         if let Tab::Notebook(_) = tab {

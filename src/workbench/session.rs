@@ -26,8 +26,10 @@ struct Draft {
     text: SharedString,
 }
 
-#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
 struct Entry {
+    #[serde(default)]
+    search: bool,
     path: Option<PathBuf>,
     // The first saved view of a model carries the draft. Later views point
     // to its (pane, slot), including for untitled editors without a path.
@@ -376,6 +378,21 @@ impl Workbench {
                     .enumerate()
                     .filter_map(|(slot, &ix)| {
                         let tab = self.tabs.get(ix)?;
+                        // Only an explicitly saved search's path is persisted.
+                        // Never store query text or matching source lines here.
+                        if let Tab::Search(page) = tab {
+                            let path = page.path()?.to_owned();
+                            slots[ix] = Some(next);
+                            next += 1;
+                            return Some(Entry {
+                                path: Some(path),
+                                search: true,
+                                selected: self.groups.selected(group) == Some(ix),
+                                pinned: slot < self.groups.pinned_count(group),
+                                preview: self.groups.preview(group) == Some(ix),
+                                ..Default::default()
+                            });
+                        }
                         let model = self.model_index(ix).unwrap_or(ix);
                         let doc = self.tabs.get(model)?.doc()?;
                         if discard && doc.path.is_none() {
@@ -392,6 +409,7 @@ impl Workbench {
                         slots[ix] = Some(next);
                         next += 1;
                         Some(Entry {
+                            search: false,
                             path: doc.path.clone(),
                             linked,
                             fallback: linked
@@ -556,7 +574,21 @@ impl Workbench {
             let mut linked = std::collections::HashSet::new();
             let mut selected = None;
             for (slot, entry) in pane.into_iter().enumerate() {
-                let (ix, model) = if let Some(source) = entry.linked {
+                let (ix, model) = if entry.search {
+                    let Some(path) = entry.path.as_deref() else {
+                        continue;
+                    };
+                    if entry.draft.is_some()
+                        || entry.linked.is_some()
+                        || workspace::canonicalize(path).as_deref().ok() != Some(path)
+                    {
+                        continue;
+                    }
+                    let Ok(ix) = self.add_search_file(path, w, cx) else {
+                        continue;
+                    };
+                    (ix, ix)
+                } else if let Some(source) = entry.linked {
                     // Refer to saved slots, not compacted pane or tab indices.
                     // A missing file leaves a hole for all of its views.
                     let Some(&owner) = models.get(&source) else {
@@ -1197,6 +1229,7 @@ mod tests {
 
     fn draft(path: Option<PathBuf>) -> Entry {
         Entry {
+            search: false,
             path,
             linked: None,
             fallback: None,

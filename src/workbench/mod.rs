@@ -472,6 +472,31 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Search Editor: Focus Files to Exclude",
         "",
     ),
+    (
+        search_editor::CONTEXT,
+        "Search Editor: Toggle Context Lines",
+        "",
+    ),
+    (
+        search_editor::MORE,
+        "Search Editor: Increase Context Lines",
+        "",
+    ),
+    (
+        search_editor::LESS,
+        "Search Editor: Decrease Context Lines",
+        "",
+    ),
+    (
+        search_editor::ONLY_OPEN,
+        "Search Editor: Toggle Open Editors Only",
+        "",
+    ),
+    (
+        search_editor::IGNORE,
+        "Search Editor: Toggle Ignore Files",
+        "",
+    ),
     (search_editor::CASE, "Search Editor: Toggle Match Case", ""),
     (
         search_editor::WORD,
@@ -1429,6 +1454,7 @@ impl Tab {
     fn dirty(&self) -> bool {
         matches!(self, Self::Virtual(doc) if doc.dirty())
             || matches!(self, Self::Linked(view) if view.dirty)
+            || matches!(self, Self::Search(page) if page.dirty)
             || self.doc().is_some_and(Document::dirty)
             || self.binary().is_some_and(|editor| editor.dirty)
             || matches!(self, Self::Notebook(book) if book.dirty)

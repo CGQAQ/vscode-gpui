@@ -1,6 +1,6 @@
 //! A search result is also a replace preview. Only exact, still-current byte
 //! ranges can be applied. The caller commits all changes through workspace_edit.
-use super::{Project, files};
+use super::{Project, search_files};
 use crate::{
     document::{self, Encoding, Pos},
     host::Change,
@@ -30,6 +30,25 @@ pub struct Query {
     pub include: String,
     pub exclude: String,
     pub replace: Option<String>,
+    pub editor: Option<EditorOptions>,
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct EditorOptions {
+    pub context: usize,
+    pub only_open: bool,
+    pub ignore_excludes: bool,
+    pub path: Option<PathBuf>,
+}
+
+/// One complete source line captured in the worker, against exactly the same
+/// text as the match. A shared line with many hits is copied only once.
+#[derive(Debug)]
+pub struct SourceLine {
+    pub file: usize,
+    pub number: usize,
+    pub matched: bool,
+    pub text: String,
 }
 
 #[derive(Clone, Debug)]
@@ -58,6 +77,57 @@ pub struct Results {
     pub hits: Vec<Match>,
     pub truncated: bool,
     pub files: usize,
+    pub lines: Option<Vec<SourceLine>>,
+}
+
+// Bound both memory and the size of a saved .code-search snapshot. Exceeding
+// the bound still leaves the normal clipped, navigable matches available.
+fn collect_lines(
+    result: &mut Results,
+    first: usize,
+    text: &str,
+    context: usize,
+    budget: &mut usize,
+    cancelled: &impl Fn() -> bool,
+) {
+    if first == result.hits.len() {
+        return;
+    }
+    let Some(lines) = &mut result.lines else {
+        return;
+    };
+    let mut cursor = first;
+    for (number, line) in text.split('\n').enumerate() {
+        if number.is_multiple_of(1024) && cancelled() {
+            return;
+        }
+        while result.hits.get(cursor).is_some_and(|m| m.end.line < number) {
+            cursor += 1;
+        }
+        let next = result.hits.get(cursor);
+        let before =
+            cursor > first && result.hits[cursor - 1].end.line.saturating_add(context) >= number;
+        if !before && next.is_none() {
+            break;
+        }
+        if before || next.is_some_and(|m| m.start.line <= number.saturating_add(context)) {
+            let Some(remaining) = budget.checked_sub(line.len() + 24) else {
+                result.lines = None;
+                return;
+            };
+            if lines.len() >= 100_000 {
+                result.lines = None;
+                return;
+            }
+            *budget = remaining;
+            lines.push(SourceLine {
+                file: first,
+                number,
+                matched: next.is_some_and(|m| m.start.line <= number),
+                text: line.into(),
+            });
+        }
+    }
 }
 
 // Split the filter field without breaking brace groups such as *.{ts,tsx}.
@@ -219,11 +289,35 @@ pub fn find_all(
         .multi_line(true)
         .build()?;
     let mut budget = MAX_EDIT_BYTES;
+    let mut snapshot_budget = MAX_BYTES as usize;
+    let options = query.editor.as_ref();
+    result.lines = options.map(|_| Vec::new());
     for folder in &project.folders {
         let root = super::canonicalize(&folder.path)?;
         let include = globs(&root, &query.include)?;
         let exclude = globs(&root, &query.exclude)?;
-        for path in files(project, &root, Some(MAX_BYTES)) {
+        let paths: Box<dyn Iterator<Item = PathBuf> + '_> = if options.is_some_and(|o| o.only_open)
+        {
+            let mut open = buffers
+                .keys()
+                .filter(|p| project.folder(p) == Some(folder))
+                .cloned()
+                .collect::<Vec<_>>();
+            open.sort();
+            Box::new(open.into_iter())
+        } else {
+            Box::new(search_files(
+                project,
+                &root,
+                Some(MAX_BYTES),
+                options.is_some_and(|o| o.ignore_excludes),
+            ))
+        };
+        for path in paths {
+            // Rerunning a saved search must never recursively include its own results.
+            if options.and_then(|o| o.path.as_ref()) == Some(&path) {
+                continue;
+            }
             if cancelled() {
                 return Ok(result);
             }
@@ -245,6 +339,7 @@ pub fn find_all(
                 };
                 (None, file.text, Some((file.encoding, file.original)))
             };
+            let first = result.hits.len();
             let mut digest = None;
             let mut pos = Pos::default();
             let mut previous = 0;
@@ -254,7 +349,7 @@ pub fn find_all(
                 }
                 if result.hits.len() == MAX_MATCHES {
                     result.truncated = true;
-                    return Ok(result);
+                    break;
                 }
                 let (digest, disk) = *digest.get_or_insert_with(|| {
                     result.files += 1;
@@ -317,6 +412,19 @@ pub fn find_all(
                     version,
                     disk,
                 });
+            }
+            if let Some(options) = options {
+                collect_lines(
+                    &mut result,
+                    first,
+                    &text,
+                    options.context,
+                    &mut snapshot_budget,
+                    &cancelled,
+                );
+            }
+            if result.truncated {
+                return Ok(result);
             }
         }
     }
