@@ -29,6 +29,10 @@ impl Prepared {
     pub(super) fn new(before: String, after: String) -> Self {
         Self(Model::new(before, after))
     }
+
+    pub(super) fn line_changes(&self) -> Vec<[usize; 4]> {
+        self.0.line_changes()
+    }
 }
 
 pub(super) struct DiffEditor {

@@ -70,8 +70,22 @@ impl MergeEditor {
         } else {
             controls = controls.child("No common base");
         }
+        let mut inputs = div().flex_1().min_w_0().truncate();
+        if let Review::Local(local) = self.review.as_ref() {
+            let [current, incoming, base] = local.inputs();
+            let (left, right) = match self.pane {
+                1 => (base, current),
+                2 => (base, incoming),
+                _ => (current, incoming),
+            };
+            inputs = inputs.child(format!(
+                "{} ↔ {}",
+                name(left).escape_debug(),
+                name(right).escape_debug()
+            ));
+        }
         controls = controls
-            .child(div().flex_1())
+            .child(inputs)
             .child(button(ABORT, "Abort…", false, cx));
         let mut result = bar().child("Result");
         match &self.conflicts {

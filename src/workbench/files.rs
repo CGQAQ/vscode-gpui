@@ -932,6 +932,15 @@ impl Workbench {
                         return;
                     };
                     match answer {
+                        Ok(0)
+                            if this.tabs[i]
+                                .doc()
+                                .and_then(|doc| this.merge_for(doc))
+                                .is_some_and(|merge| merge.is_local()) =>
+                        {
+                            this.activate(i, true, window, cx);
+                            this.merge_command(source_control::merge::ACCEPT, window, cx);
+                        }
                         Ok(0) if this.tabs[i].doc().is_some_and(|d| d.path.is_none()) => {
                             this.prompt_save(i, true, window, cx)
                         }

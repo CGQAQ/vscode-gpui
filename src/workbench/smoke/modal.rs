@@ -69,6 +69,24 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     })
                     .unwrap_or(usize::MAX)
             }
+            (None, n) if std::env::var_os("CODE_GPUI_MERGE_CLI_PROBE").is_some() => {
+                let action = match text {
+                    "Save this merge result?" => "Save Result",
+                    "Discard this merge draft?" => "Discard Draft",
+                    _ => panic!("Unexpected CLI merge question: {text}"),
+                };
+                assert!(
+                    detail
+                        .unwrap()
+                        .lines()
+                        .next()
+                        .unwrap()
+                        .ends_with("merge result.txt")
+                );
+                assert!(buttons[0].is_cancel());
+                assert_eq!(buttons[1], PromptButton::new(action));
+                usize::from(n > 0)
+            }
             (None, n) if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some() => {
                 let (question, action) = match n {
                     0 | 1 => ("Discard this merge draft?", "Discard Draft"),

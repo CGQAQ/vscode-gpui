@@ -13,6 +13,9 @@ const HELP: &str = "code-gpui [folders... | project.code-workspace] [files...] [
   -g, --goto FILE[:LINE[:CHARACTER]]...   Open files at one-based lines and UTF-16 columns
   -w, --wait                              Wait for requested editors (or a folder window) to close
   -d, --diff LEFT RIGHT                   Compare two local files in a read-only editor
+  -m, --merge CURRENT INCOMING BASE RESULT
+                                           Review a three-way merge and write only RESULT
+                                           With --wait, abort or close returns an error
       --disable-extensions                 Disable extensions for this window
       --extension DIRECTORY_OR_VSIX        Load a trusted extension (repeatable)
   -h, --help                               Show usage
@@ -32,6 +35,80 @@ pub(crate) struct Launch {
 pub(crate) enum StartupEditor {
     File(PathBuf, Option<Pos>),
     Diff(PathBuf, PathBuf),
+    Merge(Box<MergePaths>),
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct MergePaths {
+    pub current: PathBuf,
+    pub incoming: PathBuf,
+    pub base: PathBuf,
+    pub result: PathBuf,
+}
+
+impl MergePaths {
+    fn parse(paths: &[PathBuf]) -> Result<Self> {
+        let [current, incoming, base, result] = paths else {
+            anyhow::bail!("--merge requires exactly four files: CURRENT INCOMING BASE RESULT");
+        };
+        let input = |path: &Path| -> Result<PathBuf> {
+            let path = resolve(path)?;
+            ensure!(
+                path.is_file(),
+                "--merge expects a regular file at {}",
+                path.display()
+            );
+            Ok(path)
+        };
+        let (current, incoming, base) = (input(current)?, input(incoming)?, input(base)?);
+        // Canonicalize the parent, never a final link. A missing result is
+        // created only by confirmed completion, never when parsing the CLI.
+        let spelling = result.as_os_str().as_encoded_bytes();
+        ensure!(
+            !spelling.ends_with(b"/") && !(cfg!(windows) && spelling.ends_with(b"\\")),
+            "Expected a file as --merge RESULT"
+        );
+        let parent = result
+            .parent()
+            .context("Missing --merge result directory")?;
+        let parent = resolve(if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        })?;
+        ensure!(
+            parent.is_dir() && !parent.iter().any(|part| part.eq_ignore_ascii_case(".git")),
+            "Expected a regular working directory at {}",
+            parent.display()
+        );
+        let leaf = result
+            .file_name()
+            .and_then(|s| s.to_str())
+            .context("Invalid --merge result name")?;
+        workspace::operations::validate_name(leaf)?;
+        let result = parent.join(leaf);
+        let result = match result.symlink_metadata() {
+            Ok(meta) => {
+                ensure!(
+                    meta.is_file() && !meta.permissions().readonly(),
+                    "--merge RESULT must be a writable regular file, not a link"
+                );
+                resolve(&result)?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => result,
+            Err(e) => return Err(e.into()),
+        };
+        ensure!(
+            ![&current, &incoming, &base].contains(&&result),
+            "--merge RESULT must differ from all three inputs"
+        );
+        Ok(Self {
+            current,
+            incoming,
+            base,
+            result,
+        })
+    }
 }
 
 impl From<PathBuf> for StartupEditor {
@@ -44,6 +121,7 @@ impl StartupEditor {
     pub fn path(&self) -> &Path {
         match self {
             Self::File(path, _) | Self::Diff(path, _) => path,
+            Self::Merge(paths) => &paths.result,
         }
     }
 }
@@ -56,6 +134,7 @@ impl Launch {
 
     pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<(Self, bool)> {
         let mut wait = false;
+        let mut merge = false;
         let mut args = args.into_iter();
         let mut paths = Vec::new();
         let mut extensions = Vec::new();
@@ -78,6 +157,7 @@ impl Launch {
                 Some("--goto" | "-g") => goto = true,
                 Some("--wait" | "-w") => wait = true,
                 Some("--diff" | "-d") => diff = true,
+                Some("--merge" | "-m") => merge = true,
                 Some("--") => {
                     paths.extend(args.map(PathBuf::from));
                     break;
@@ -90,13 +170,19 @@ impl Launch {
         }
         ensure!(!goto || !diff, "Choose either --goto or --diff");
         ensure!(
+            !merge || !(goto || diff),
+            "--merge cannot be combined with --goto or --diff"
+        );
+        ensure!(
             !disable_extensions || extensions.is_empty(),
             "Choose either --extension or --disable-extensions"
         );
 
         let mut roots = Vec::new();
         let mut files = Vec::new();
-        if diff {
+        if merge {
+            files.push(StartupEditor::Merge(Box::new(MergePaths::parse(&paths)?)));
+        } else if diff {
             let [left, right] = paths.as_slice() else {
                 anyhow::bail!("--diff requires exactly two files: LEFT RIGHT");
             };
@@ -368,5 +454,51 @@ fn wait_is_orthogonal_to_file_modes_and_does_not_consume_paths() -> Result<()> {
     }
     let (_, wait) = Launch::parse(["--".into(), name])?;
     assert!(!wait);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn merge_has_exactly_four_distinct_roles_and_never_creates_the_output() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = resolve(dir.path())?;
+    let output = root.join("destination");
+    std::fs::create_dir(&output)?;
+    let current = root.join("old λ file");
+    let incoming = root.join("incoming.txt");
+    let base = root.join("base.code-workspace");
+    for path in [&current, &incoming, &base] {
+        std::fs::write(path, "sample")?;
+    }
+    let result = output.join("new result.txt");
+    let paths = [&current, &incoming, &base, &result].map(|p| p.as_os_str().to_owned());
+    for flag in ["--merge", "-m"] {
+        let mut args = vec![flag.into(), "--disable-extensions".into(), "-w".into()];
+        args.extend(paths.clone());
+        let (launch, wait) = Launch::parse(args.clone())?;
+        assert!(wait && launch.disable_extensions);
+        assert_eq!(launch.project.folders[0].path, output);
+        assert!(
+            matches!(launch.files.as_slice(),[StartupEditor::Merge(files)] if files.current==current && files.incoming==incoming && files.base==base && files.result==result)
+        );
+        for bad in ["-d", "--goto", "extra"] {
+            let mut invalid = args.clone();
+            invalid.push(bad.into());
+            assert!(Launch::parse(invalid).is_err());
+        }
+        args.pop();
+        assert!(Launch::parse(args.clone()).is_err());
+        for bad in [&root, &base, &current, &output.join("missing/result")] {
+            let mut invalid = args.clone();
+            invalid.push(bad.as_os_str().to_owned());
+            assert!(Launch::parse(invalid).is_err());
+        }
+        assert!(!result.exists());
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&incoming, &result)?;
+        assert!(MergePaths::parse(&[current, incoming, base, result]).is_err());
+    }
     Ok(())
 }

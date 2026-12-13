@@ -71,6 +71,7 @@ fn receive(nonce: &Nonce, mut reader: impl Read) -> Result<()> {
         .read_exact(&mut frame)
         .context("The --wait window exited before closing the requested editors")?;
     ensure!(frame[..32] == *nonce, "Invalid --wait window response");
+    ensure!(frame[32] != 2, "The --wait merge did not complete");
     ensure!(
         frame[32] == 1,
         "The --wait window could not open all requested editors"
@@ -94,10 +95,14 @@ impl Reply {
     }
 
     pub fn complete(mut self) {
-        self.send(true);
+        self.send(1);
     }
 
-    fn send(&mut self, ok: bool) {
+    pub fn cancel_merge(mut self) {
+        self.send(2);
+    }
+
+    fn send(&mut self, status: u8) {
         let Some(nonce) = self.0.take() else {
             return;
         };
@@ -105,7 +110,7 @@ impl Reply {
         // A cancelled shell invocation must never close the workbench.
         let _ = output
             .write_all(&nonce)
-            .and_then(|()| output.write_all(&[u8::from(ok)]))
+            .and_then(|()| output.write_all(&[status]))
             .and_then(|()| output.flush());
     }
 }
@@ -114,7 +119,7 @@ impl Drop for Reply {
     fn drop(&mut self) {
         // A failed window creation, editor load or incomplete startup cannot
         // be mistaken for a successful edit, even when other windows survive.
-        self.send(false);
+        self.send(0);
     }
 }
 
@@ -132,6 +137,13 @@ mod tests {
         for size in 0..ok.len() {
             assert!(receive(&nonce, &ok[..size]).is_err());
         }
+        ok[32] = 2;
+        assert!(
+            receive(&nonce, ok.as_slice())
+                .unwrap_err()
+                .to_string()
+                .contains("merge did not complete")
+        );
         for status in [0, 2, 255] {
             ok[32] = status;
             assert!(receive(&nonce, ok.as_slice()).is_err());

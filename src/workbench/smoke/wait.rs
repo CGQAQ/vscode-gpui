@@ -6,7 +6,19 @@ use anyhow::{Result, ensure};
 use std::{ffi::OsString, io::Read};
 
 pub(crate) fn client() -> Result<()> {
-    for case in ["files", "diff", "folder", "failed"] {
+    let merge = std::env::var_os("CODE_GPUI_MERGE_CLI_PROBE").is_some();
+    let cases: &[&str] = if merge {
+        &[
+            "merge",
+            "merge-abort",
+            "merge-close",
+            "merge-stale",
+            "merge-binary",
+        ]
+    } else {
+        &["files", "diff", "folder", "failed"]
+    };
+    for &case in cases {
         let profile = tempfile::tempdir()?;
         let args = ["--smoke-test".into(), case.into()];
         let mut connection = Client::fixture(&args, profile.path())?;
@@ -20,11 +32,24 @@ pub(crate) fn client() -> Result<()> {
             connection.child.wait()?.success(),
             "GUI {case} assertions failed"
         );
-        if case == "failed" {
+        if matches!(case, "failed" | "merge-binary") {
             ensure!(result.unwrap_err().to_string().contains("could not open"));
+        } else if matches!(case, "merge-close" | "merge-abort" | "merge-stale") {
+            ensure!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("merge did not complete")
+            );
         } else {
             result?;
         }
+    }
+    if merge {
+        println!(
+            "Verified --merge draft review, completion, cancellation, stale disk protection and binary refusal with --wait."
+        );
+        return Ok(());
     }
     println!(
         "Verified --wait file, linked split, goto, diff, window close and failure using private launcher pipes."
@@ -46,6 +71,9 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
     let right = root.join("second λ.txt");
     fs::write(&left, "first\n").unwrap();
     fs::write(&right, "last\n").unwrap();
+    let base = root.join("base.txt");
+    let output = root.join("merge result.txt");
+    let existing = "\u{feff}previous\r\n";
     let mut flags = vec![OsString::from("--disable-extensions")];
     match case.as_str() {
         "files" => flags.extend([
@@ -63,6 +91,27 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
                 left.clone().into_os_string(),
                 right.clone().into_os_string(),
                 "--wait".into(),
+            ]);
+        }
+        case if case.starts_with("merge") => {
+            modal::install(cx);
+            fs::write(
+                &base,
+                if case == "merge-binary" {
+                    "\0"
+                } else {
+                    "base\n"
+                },
+            )
+            .unwrap();
+            fs::write(&output, existing).unwrap();
+            flags.extend([
+                "-m".into(),
+                left.clone().into_os_string(),
+                right.clone().into_os_string(),
+                base.clone().into_os_string(),
+                output.clone().into_os_string(),
+                "-w".into(),
             ]);
         }
         "folder" => flags.extend(["--wait".into(), root.clone().into_os_string()]),
@@ -165,7 +214,68 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
                         })
                         .unwrap();
                 }
-                "failed" => {
+                "merge" | "merge-abort" | "merge-close" | "merge-stale" => {
+                    use source_control::merge;
+                    wait_until!(view, cx, |app: &Workbench, _: &App| app
+                        .active_merge()
+                        .is_some());
+                    let command = |cx: &mut gpui::AsyncApp, id| {
+                        view.downgrade()
+                            .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+                            .unwrap();
+                    };
+                    command(cx, merge::BASE_CURRENT);
+                    command(cx, merge::BASE_INCOMING);
+                    command(cx, merge::INPUTS);
+                    key(cx, "cmd-s");
+                    view.read_with(cx, |app, _| {
+                        assert!(app.cli_wait.is_some() && app.git_update.is_none())
+                    });
+                    assert_eq!(fs::read_to_string(&output).unwrap(), existing);
+                    if case == "merge-close" {
+                        key(cx, "cmd-w");
+                    } else {
+                        key(cx, "f7");
+                        command(cx, merge::INCOMING);
+                        view.read_with(cx, |app, _| {
+                            assert_eq!(app.tabs[app.active].doc().unwrap().text.as_ref(), "last\n");
+                        });
+                        if case == "merge-stale" {
+                            fs::write(&output, "external edit").unwrap();
+                        }
+                        for first in [true, false] {
+                            if case == "merge-abort" {
+                                command(cx, merge::ABORT);
+                            } else {
+                                key(cx, "cmd-s");
+                            }
+                            wait_until!(view, cx, |app: &Workbench, _: &App| app
+                                .git_update
+                                .is_none());
+                            if first {
+                                view.read_with(cx, |app, _| {
+                                    assert!(app.cli_wait.is_some() && app.active_merge().is_some())
+                                });
+                            }
+                        }
+                        if case == "merge-stale" {
+                            view.read_with(cx, |app, _| {
+                                assert!(app.cli_wait.is_some() && app.active_merge().is_some())
+                            });
+                            command(cx, merge::ABORT);
+                        }
+                    }
+                    wait_until!(view, cx, |app: &Workbench, _: &App| app.cli_wait.is_none()
+                        && app.active_merge().is_none());
+                    let expected = match case.as_str() {
+                        "merge" => "\u{feff}last\r\n",
+                        "merge-stale" => "external edit",
+                        _ => existing,
+                    };
+                    assert_eq!(fs::read_to_string(&output).unwrap(), expected);
+                    assert_eq!(fs::read_to_string(&base).unwrap(), "base\n");
+                }
+                "failed" | "merge-binary" => {
                     wait_until!(view, cx, |app: &Workbench, _: &App| app.cli_wait.is_none()
                         && app.tabs.is_empty())
                 }

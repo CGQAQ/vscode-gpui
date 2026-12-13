@@ -55,7 +55,11 @@ fn main() -> Result<()> {
     #[cfg(not(feature = "smoke"))]
     let smoke = false;
     #[cfg(feature = "smoke")]
-    if smoke && !worker && env::var_os("CODE_GPUI_WAIT_PROBE").is_some() {
+    if smoke
+        && !worker
+        && (env::var_os("CODE_GPUI_WAIT_PROBE").is_some()
+            || env::var_os("CODE_GPUI_MERGE_CLI_PROBE").is_some())
+    {
         return workbench::smoke::wait_probe::client();
     }
 

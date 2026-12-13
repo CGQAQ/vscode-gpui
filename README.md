@@ -34,6 +34,14 @@ code-gpui --diff before.txt after.txt
 
 Without an explicit folder, the window opens in the first file’s parent directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for all supported flags.
 
+### Merge files from the shell
+
+Run `code-gpui --wait --merge current.txt incoming.txt base.txt result.txt` to review a three-way merge. The short form is `-w -m`. The window opens in the result’s parent folder. Resolve any markers and choose **Complete Merge…**, then **Save Result**. Only the result file is written. The command leaves the Git index alone.
+
+The result can be new. An existing result supplies its line endings and UTF-8 format. The draft comes from the three inputs. Each file and the draft must be UTF-8 text with consistent LF or CRLF endings, up to 4 MiB and 100,000 lines. Use a distinct output path without a symbolic link.
+
+With `--wait`, saving the reviewed result returns success. Aborting or closing without saving returns a nonzero status. Canceling the confirmation keeps the draft and caller open. If a file changed during review, abort and reopen the merge with the current files.
+
 ### Wait for an editor from the shell
 
 Use `--wait` or `-w` to keep the calling command open until the requested files or comparison close. For example, `code-gpui --wait --goto notes.txt:12` opens line 12. Use `code-gpui -w --diff before.txt after.txt` to wait for a comparison.

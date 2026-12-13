@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.307.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.308.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Review four paths from the command line, edit the result and check cancellation and exit status.
+**Next up** · Filter coverage by an individual test and check the editor when the selection changes.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.307.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.308.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **CLI merge** — Review four paths from the command line, edit the result and check cancellation and exit status.
-2. **Test filtering** — Filter coverage by an individual test and check the editor when the selection changes.
-3. **Side bar layout** — Move extension views between side bars, restore their positions and reset the layout.
+1. **Test filtering** — Filter coverage by an individual test and check the editor when the selection changes.
+2. **Side bar layout** — Move extension views between side bars, restore their positions and reset the layout.
+3. **Language grammars** — Load contributed TextMate grammars and injections. Verify removal and theme changes.
 
 ## Recent milestones
 
+- [x] **0.308** · [Merge three local files](README.md#merge-files-from-the-shell) into a reviewed result. Return success to `--wait` only after writing the result and leave the Git index alone.
 - [x] **0.307** · [Move a live terminal](README.md#use-a-terminal-in-an-editor) between the editor and panel, open a shell beside the current group and preserve input and scrollback.
 - [x] **0.306** · [Break in generated code](README.md#break-in-generated-code) from the active debug session. Retain conditions and logpoints across tab closes, follow adapter relocations and remove bindings on unload or stop.
 - [x] **0.305** · [Review folder-open tasks](docs/tasks.md#review-folder-open-tasks) in trusted workspaces. Skip or suppress the prompts and discard approvals when the task configuration changes.
@@ -150,7 +151,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Profile installs, version selection, rollback, bulk updates and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
-| [Launch and recovery](src/main.rs) | CLI merge, window routing and broader history across renames and bulk edits. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
+| [Launch and recovery](src/main.rs) | Window routing and broader history across renames and bulk edits. Verify CLI merge on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
 For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. Windows verification remains open.
 

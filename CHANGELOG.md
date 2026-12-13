@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.308.0
+
+Add --merge and -m for local three-way comparisons. Review and confirm the result before saving, reject stale or aliased paths and return success to --wait only after writing the merged file.
+
 ## 0.307.0
 
 Create and move terminal editors with live shell state, tab lifecycle, focus and split handling. Support extension terminal placement, keep local titles private and retain task and debug terminals in the panel.

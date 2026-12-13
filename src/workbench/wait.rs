@@ -38,6 +38,10 @@ enum Target {
     Window,
     Files(Files),
     Diff(Option<String>),
+    Merge {
+        editor: Option<u64>,
+        published: bool,
+    },
 }
 
 impl Target {
@@ -45,6 +49,10 @@ impl Target {
         match editors {
             [] => Self::Window,
             [StartupEditor::Diff(..)] => Self::Diff(None),
+            [StartupEditor::Merge(..)] => Self::Merge {
+                editor: None,
+                published: false,
+            },
             _ => Self::Files(Files {
                 pending: editors.iter().map(|e| e.path().to_owned()).collect(),
                 ..Default::default()
@@ -57,12 +65,13 @@ impl Target {
             Self::Window => true,
             Self::Files(files) => files.pending.is_empty(),
             Self::Diff(id) => id.is_some(),
+            Self::Merge { published, .. } => *published,
         }
     }
 
     fn closed(&mut self, tabs: &[Tab]) -> bool {
         match self {
-            Self::Window | Self::Diff(None) => false,
+            Self::Window | Self::Diff(None) | Self::Merge { .. } => false,
             Self::Diff(Some(id)) => !tabs.iter().any(|tab| tab.tab_id() == *id),
             Self::Files(files) => files.update(tabs.iter().filter_map(|tab| {
                 let path = match tab {
@@ -94,13 +103,46 @@ impl Wait {
             *id = Some(tab.tab_id());
         }
     }
+    pub(super) fn merge_opened(&mut self, key: u64) {
+        if let Target::Merge { editor, .. } = &mut self.target {
+            *editor = Some(key);
+        }
+    }
     fn needs_provider(&self) -> bool {
         matches!(&self.target,Target::Files(files) if !files.pending.is_empty())
     }
 }
 
 impl Workbench {
+    // A merge-tool caller must only receive success after an explicit,
+    // successful publish. Save As, Abort, tab and window close all cancel.
+    pub(super) fn complete_cli_merge(&mut self, key: u64) {
+        if let Some(Wait {
+            target:
+                Target::Merge {
+                    editor: Some(id),
+                    published,
+                },
+            ..
+        }) = &mut self.cli_wait
+            && key == *id
+        {
+            *published = true;
+        }
+    }
+
     pub(super) fn sync_cli_wait(&mut self) {
+        if let Some(Wait {
+            target: Target::Merge {
+                editor: Some(id), ..
+            },
+            ..
+        }) = &self.cli_wait
+            && !self.git_merges.contains_key(id)
+        {
+            self.finish_cli_wait();
+            return;
+        }
         if self
             .cli_wait
             .as_mut()
@@ -111,10 +153,12 @@ impl Workbench {
     }
 
     pub(super) fn finish_cli_wait(&mut self) {
-        if let Some(wait) = self.cli_wait.take()
-            && wait.target.ready()
-        {
-            wait.reply.complete();
+        if let Some(wait) = self.cli_wait.take() {
+            if wait.target.ready() {
+                wait.reply.complete();
+            } else if matches!(wait.target, Target::Merge { .. }) {
+                wait.reply.cancel_merge();
+            }
         }
     }
 
@@ -178,6 +222,16 @@ mod tests {
         assert!(!diff.ready() && !diff.closed(&[]));
         let mut opened = Target::Diff(Some("diff:6".into()));
         assert!(opened.ready() && opened.closed(&[]));
+        let mut draft = Target::Merge {
+            editor: Some(12),
+            published: false,
+        };
+        assert!(!draft.ready() && !draft.closed(&[]));
+        let committed = Target::Merge {
+            editor: Some(12),
+            published: true,
+        };
+        assert!(committed.ready());
         let mut file = Target::new(&[PathBuf::from("test").into()]);
         assert!(!file.ready() && !file.closed(&[]));
     }

@@ -1966,6 +1966,9 @@ impl Workbench {
                         this.cli_wait = None;
                     }
                 }
+                crate::cli::StartupEditor::Merge(paths) => {
+                    this.open_cli_merge(*paths, window, cx);
+                }
                 crate::cli::StartupEditor::Diff(left, right) => {
                     this.compare_files(left, right, window, cx);
                 }

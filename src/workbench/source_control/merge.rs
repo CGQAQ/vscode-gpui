@@ -1,7 +1,8 @@
-//! Merge inputs are immutable index snapshots. The editable result is a
+//! Merge inputs are immutable file or index snapshots. The editable result is a
 //! regular, untitled GPUI document, so typing, undo and cancellation have
 //! no effects on the conflicted file until completion is confirmed.
 mod complete;
+mod local;
 mod view;
 use super::*;
 use repository::partial::merge::{MergeReview, markers};
@@ -35,8 +36,47 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
     )
 }
 
+type Pane = (&'static str, &'static str, diff::Prepared);
+
+fn panes(base: Option<String>, current: String, incoming: String) -> Vec<Pane> {
+    let mut views = vec![(
+        "Current",
+        "Incoming",
+        diff::Prepared::new(current.clone(), incoming.clone()),
+    )];
+    if let Some(base) = base {
+        views.push((
+            "Base",
+            "Current",
+            diff::Prepared::new(base.clone(), current),
+        ));
+        views.push(("Base", "Incoming", diff::Prepared::new(base, incoming)));
+    }
+    views
+}
+
+enum Review {
+    Git(Box<MergeReview>),
+    Local(Box<local::Local>),
+}
+
+impl Review {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Git(review) => review.path(),
+            Self::Local(review) => review.path(),
+        }
+    }
+    fn marker_size(&self) -> usize {
+        match self {
+            Self::Git(review) => review.marker_size,
+            Self::Local(_) => 7,
+        }
+    }
+}
+
 pub(in crate::workbench) struct MergeEditor {
-    review: Arc<MergeReview>,
+    review: Arc<Review>,
     panes: Vec<diff::DiffEditor>,
     pane: usize,
     conflicts: anyhow::Result<Vec<markers::Conflict>>,
@@ -44,14 +84,21 @@ pub(in crate::workbench) struct MergeEditor {
 
 impl MergeEditor {
     pub(super) fn in_project(&self, project: &workspace::Project) -> bool {
-        project
-            .folders
-            .iter()
-            .any(|folder| folder.path == self.review.root())
+        match self.review.as_ref() {
+            Review::Local(_) => true,
+            Review::Git(review) => project
+                .folders
+                .iter()
+                .any(|folder| folder.path == review.root()),
+        }
+    }
+
+    pub(in crate::workbench) fn is_local(&self) -> bool {
+        matches!(self.review.as_ref(), Review::Local(_))
     }
 
     pub(in crate::workbench) fn changed(&mut self, text: &str) {
-        self.conflicts = markers::parse(text, self.review.marker_size);
+        self.conflicts = markers::parse(text, self.review.marker_size());
     }
 
     fn at(&self, cursor: usize) -> Option<&markers::Conflict> {
@@ -115,20 +162,7 @@ impl Workbench {
             let [base, Some(current), Some(incoming)] = review.inputs()? else {
                 anyhow::bail!("Both input files are required.");
             };
-            let mut panes = vec![(
-                "Current",
-                "Incoming",
-                diff::Prepared::new(current.clone(), incoming.clone()),
-            )];
-            if let Some(base) = base {
-                panes.push((
-                    "Base",
-                    "Current",
-                    diff::Prepared::new(base.clone(), current),
-                ));
-                panes.push(("Base", "Incoming", diff::Prepared::new(base, incoming)));
-            }
-            anyhow::Ok((review, panes))
+            anyhow::Ok((review, panes(base, current, incoming)))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = load.await;
@@ -148,55 +182,93 @@ impl Workbench {
                 {
                     return;
                 }
-                if !app.merge_target_ready(&review, cx) {
-                    return;
-                }
-                let panes = panes
-                    .into_iter()
-                    .map(|(left, right, prepared)| {
-                        let mut diff = diff::DiffEditor::new(
-                            String::new(),
-                            String::new(),
-                            String::new(),
-                            prepared,
-                        );
-                        diff.merge_labels = Some((left, right));
-                        diff
-                    })
-                    .collect();
                 let saved = document::FileContents::from_disk(
                     review.original().to_owned(),
                     document::Encoding::Utf8,
                     None,
                 );
-                let conflicts = markers::parse(&saved.text, review.marker_size);
-                let first = conflicts
-                    .as_ref()
-                    .ok()
-                    .and_then(|list| list.first())
-                    .map(|b| b.full.start);
-                app.untitled += 1;
-                let ix = app.add_doc(None, saved, w, cx);
-                let doc = app.tabs[ix].doc_mut().unwrap();
-                doc.title = format!("Merge Result · {}", name(review.path()));
-                let editor = doc.editor.clone();
-                let lang = document::language(review.path()).to_owned();
-                app.git_merges.insert(
-                    editor.entity_id().as_u64(),
-                    MergeEditor {
-                        review: Arc::new(review),
-                        panes,
-                        pane: 0,
-                        conflicts,
-                    },
-                );
-                app.set_mode(ix, lang, false, cx);
-                app.activate(ix, true, w, cx);
-                if let Some(offset) = first {
-                    editor.update(cx, |s, cx| s.set_selected_range(offset..offset, cx));
-                }
+                app.show_merge(Review::Git(Box::new(review)), panes, saved, w, cx);
             });
         }));
+    }
+
+    pub(in crate::workbench) fn open_cli_merge(
+        &mut self,
+        paths: crate::cli::MergePaths,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Independent of Git diff cancellation and provider startup.
+        cx.spawn_in(w, async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { local::Local::open(paths) })
+                .await;
+            let _ = this.update_in(cx, |app, w, cx| match result {
+                Ok((review, views, draft)) => {
+                    app.show_merge(Review::Local(Box::new(review)), views, draft, w, cx)
+                }
+                Err(error) => {
+                    app.cli_wait = None;
+                    app.message("error", format!("Cannot open --merge. {error:#}"), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn show_merge(
+        &mut self,
+        review: Review,
+        panes: Vec<Pane>,
+        saved: document::FileContents,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let local = matches!(review, Review::Local(_));
+        if !self.merge_target_ready(&review, cx) {
+            if local {
+                self.cli_wait = None;
+            }
+            return;
+        }
+        let panes = panes
+            .into_iter()
+            .map(|(left, right, prepared)| {
+                let mut diff =
+                    diff::DiffEditor::new(String::new(), String::new(), String::new(), prepared);
+                diff.merge_labels = Some((left, right));
+                diff
+            })
+            .collect();
+        let conflicts = markers::parse(&saved.text, review.marker_size());
+        let first = conflicts
+            .as_ref()
+            .ok()
+            .and_then(|list| list.first())
+            .map(|b| b.full.start);
+        self.untitled += 1;
+        let ix = self.add_doc(None, saved, w, cx);
+        let doc = self.tabs[ix].doc_mut().unwrap();
+        doc.title = format!("Merge Result · {}", name(review.path()));
+        let editor = doc.editor.clone();
+        let lang = document::language(review.path()).to_owned();
+        self.git_merges.insert(
+            editor.entity_id().as_u64(),
+            MergeEditor {
+                review: Arc::new(review),
+                panes,
+                pane: 0,
+                conflicts,
+            },
+        );
+        self.set_mode(ix, lang, false, cx);
+        self.activate(ix, true, w, cx);
+        if let Some(offset) = first {
+            editor.update(cx, |s, cx| s.set_selected_range(offset..offset, cx));
+        }
+        if local && let Some(wait) = &mut self.cli_wait {
+            wait.merge_opened(editor.entity_id().as_u64());
+        }
     }
 
     pub(in crate::workbench) fn merge_command(
@@ -280,9 +352,14 @@ impl Workbench {
                     cx,
                 );
             };
-            let next = block.apply(&doc.text, id != INCOMING, id != CURRENT);
+            let next = match merge.review.as_ref() {
+                Review::Local(review) => {
+                    review.accept(block, &doc.text, id != INCOMING, id != CURRENT)
+                }
+                Review::Git(_) => block.apply(&doc.text, id != INCOMING, id != CURRENT),
+            };
             let offset = block.full.start.min(next.len());
-            let target = markers::parse(&next, merge.review.marker_size)
+            let target = markers::parse(&next, merge.review.marker_size())
                 .ok()
                 .and_then(|remaining| {
                     remaining
