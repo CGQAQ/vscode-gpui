@@ -1023,6 +1023,19 @@ pub(crate) fn run(cx: &mut App) {
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-layout-fixture")];
     }
     if std::env::var_os("CODE_GPUI_CENTERED_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_SIZING_PROBE").is_some()
+    {
+        // We measure sash motion through the text input edges. As in the
+        // panel probe, keep the minimap visible but below its 23% cap even
+        // in a minimum-width group so it doesn't resize during the gesture.
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(
+            root.join(".vscode/settings.json"),
+            json!({"editor.minimap.maxColumn":24}).to_string(),
+        )
+        .unwrap();
+    }
+    if std::env::var_os("CODE_GPUI_CENTERED_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_ZEN_PROBE").is_some()
     {
         launch.extensions = vec![
@@ -1519,6 +1532,28 @@ async fn exercise(
         modified_click(cx, x, y, count, gpui::Modifiers::default());
     };
     let click = |cx: &mut gpui::AsyncApp, x, y| click_count(cx, x, y, 1);
+    let click_extension = |cx: &mut gpui::AsyncApp, target: &str| {
+        view.update(cx, |app, cx| {
+            let Tab::Extension(page) = &mut app.tabs[app.active] else {
+                panic!("Expected an extension preview");
+            };
+            page.button_bounds.clear();
+            cx.notify();
+        });
+        draw(cx, "");
+        let center = view.read_with(cx, |app, _| {
+            let Tab::Extension(page) = &app.tabs[app.active] else {
+                panic!("Expected an extension preview");
+            };
+            let bounds = page
+                .button_bounds
+                .get(target)
+                .unwrap_or_else(|| panic!("Missing extension button {target}"));
+            assert!(!bounds.is_empty(), "Extension button {target} is clipped");
+            bounds.center()
+        });
+        click(cx, f32::from(center.x), f32::from(center.y));
+    };
     let key = |cx: &mut gpui::AsyncApp, key: &'static str| {
         draw(cx, "");
         handle
@@ -2001,6 +2036,15 @@ async fn exercise(
         let check =
             |v: f32, target: f32| assert!((v - target).abs() < 1.5, "{v} expected {target}");
         let (left, right) = bounds(cx, "");
+        let panel = view
+            .downgrade()
+            .update_in(cx, |a, w, _| a.panel_layout(w))
+            .unwrap();
+        let [origin, top] = panel.origin;
+        let [width, height] = panel.editor;
+        let y = top + height / 2.;
+        let initial =
+            centered::State::default().layout(width, groups::Layout::Leaf.minimum()[0], false);
         view.read_with(cx, |a, _| {
             a.send(json!({"type":"command","id":"test.options","args":[null,centered::TOGGLE]}))
         });
@@ -2010,19 +2054,23 @@ async fn exercise(
             cx.notify()
         });
         let start = bounds(cx, "centered");
-        check(start.0 - left, 168.);
-        check(right - start.1, 168.);
-        drag(cx, 468., 215., 498., 215.);
+        check(start.0 - left, initial.left);
+        check(right - start.1, initial.right);
+        // Input bounds exclude padding and the minimap. Their offset from
+        // the uncentered editor locates the actual sash within the frame.
+        let left_sash = origin + (start.0 - left);
+        drag(cx, left_sash, y, left_sash + 30., y);
         let moved = bounds(cx, "centered-drag");
         check(moved.0 - start.0, 30.);
         check(start.1 - moved.1, 30.);
         // The drag helper first moves 8px normally, then switches to Alt.
+        let right_sash = origin + width - (right - moved.1);
         drag_with(
             cx,
-            982.,
-            215.,
-            1015.,
-            215.,
+            right_sash,
+            y,
+            right_sash + 33.,
+            y,
             gpui::Modifiers {
                 alt: true,
                 ..Default::default()
@@ -2035,7 +2083,7 @@ async fn exercise(
         check(bounds(cx, "").0, left);
         command(cx, centered::TOGGLE);
         check(bounds(cx, "").0, asym.0);
-        click_count(cx, 1015., 215., 2);
+        click_count(cx, right_sash + 33., y, 2);
         check(bounds(cx, "").0, start.0);
         view.update(cx, |a, cx| {
             a.set_preference(
@@ -2061,7 +2109,7 @@ async fn exercise(
         let columns = bounds(cx, "centered-columns");
         check(columns.0, left);
         // Compare input edges, which exclude the editor padding.
-        check(columns.1, right - 440.);
+        check(columns.1, right - width / 2.);
         command(cx, "group.toggleLayout");
         check(bounds(cx, "centered-stacked").0, start.0);
         command(cx, "group.toggleLayout");
@@ -2074,8 +2122,14 @@ async fn exercise(
             )
         });
         check(bounds(cx, "centered-split").0, start.0);
-        drag(cx, 740., 215., 710., 215.);
-        view.read_with(cx, |a, _| check(a.groups.layout.root().1 * 544., 242.));
+        let divider = left_sash + initial.editor / 2.;
+        drag(cx, divider, y, divider - 30., y);
+        view.read_with(cx, |a, _| {
+            check(
+                a.groups.layout.root().1 * initial.editor,
+                initial.editor / 2. - 30.,
+            )
+        });
         command(cx, "group.first");
         command(cx, "group.join");
         command(cx, centered::TOGGLE);
@@ -2108,8 +2162,7 @@ async fn exercise(
             |a: &Workbench, _: &App| matches!(&a.tabs[a.active],Tab::Extension(page)
             if matches!(page.state,PageState::Ready{changelog:Changelog::Unloaded,..}))
         );
-        draw(cx, "");
-        click(cx, 516., 238.);
+        click_extension(cx, "Changelog");
         wait_for!(
             |a: &Workbench, _: &App| matches!(&a.tabs[a.active],Tab::Extension(page)
             if page.section==Section::Changelog && matches!(page.state,PageState::Ready{changelog:Changelog::Ready{..},..}))
@@ -2132,11 +2185,11 @@ async fn exercise(
             _ => None,
         };
         let before = view.read_with(cx, |a, _| cached(a));
-        click(cx, 342., 238.);
+        click_extension(cx, "Details");
         wait_for!(
             |a: &Workbench, _: &App| matches!(&a.tabs[a.active],Tab::Extension(page) if page.section==Section::Details)
         );
-        click(cx, 516., 238.);
+        click_extension(cx, "Changelog");
         wait_for!(
             |a: &Workbench, _: &App| matches!(&a.tabs[a.active],Tab::Extension(page) if page.section==Section::Changelog && cached(a)==before)
         );
@@ -2967,18 +3020,17 @@ async fn exercise(
             .update_in(cx, |app, w, cx| {
                 assert!(app.is_installed("test.toolkit") && !app.is_installed("test.more"));
                 app.preview_local("test.toolkit", w, cx);
-                let Tab::Extension(page) = &mut app.tabs[app.active] else {
-                    unreachable!()
-                };
-                page.section = details::Section::Info;
             })
             .unwrap();
         wait_for!(|app: &Workbench, _: &App| matches!(&app.tabs[app.active],
             Tab::Extension(page) if matches!(&page.state, details::PageState::Ready{metadata,..} if metadata.members == ["test.helper"] && metadata.dependencies == ["code-gpui.workbench-extension"])));
+        click_extension(cx, "Extension Info");
+        wait_for!(|app: &Workbench, _: &App| matches!(&app.tabs[app.active],
+            Tab::Extension(page) if page.section == details::Section::Info));
         draw(cx, "extension-pack");
         #[cfg(target_os = "macos")]
         {
-            click(cx, 375., 548.);
+            click_extension(cx, "test.helper");
             wait_for!(
                 |app: &Workbench, _: &App| app.previewing("test.helper", true)
                     && matches!(&app.tabs[app.active], Tab::Extension(page) if matches!(&page.state,
@@ -7907,6 +7959,9 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_RENDERER_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         exercise_renderer(handle, &view, &root, cx).await;
+        println!(
+            "Verified notebook renderer inheritance and messaging through output replacement."
+        );
         return;
     }
     if std::env::var_os("CODE_GPUI_TREE_SELECTION_PROBE").is_some() {
@@ -8997,6 +9052,7 @@ async fn exercise(
             wait_for!(|a: &Workbench, _: &App| a.tabs.is_empty());
             exercise_custom_editors(handle, &view, &root, cx).await;
         }
+        println!("Verified split webview dimensions at two editor group sizes.");
         return;
     }
     if std::env::var_os("CODE_GPUI_SCM_HISTORY_PROBE").is_some() {
@@ -9207,8 +9263,12 @@ async fn exercise(
         );
         return;
     }
-    if std::env::var_os("CODE_GPUI_SAVE_PROBE").is_some() {
+    let bindings = std::env::var_os("CODE_GPUI_BINDINGS_PROBE").is_some();
+    if bindings || std::env::var_os("CODE_GPUI_SAVE_PROBE").is_some() {
         exercise_saving(handle, view, root, cx).await;
+        if !bindings {
+            println!("Verified native save participants, formatting and delayed Auto Save.");
+        }
         return;
     }
     key(cx, "cmd-shift-p");
@@ -11033,12 +11093,12 @@ async fn exercise(
             assert!(a.gallery.installing.is_none() && !a.is_installed(clangd));
         });
         draw(cx, "extension-details");
-        click(cx, 586., 238.);
+        click_extension(cx, "Extension Info");
         wait_for!(
             |a: &Workbench, _: &App| matches!(&a.tabs[a.active], Tab::Extension(page) if page.section==details::Section::Info)
         );
         draw(cx, "extension-info");
-        click(cx, 514., 238.);
+        click_extension(cx, "Details");
         wait_for!(
             |a: &Workbench, _: &App| matches!(&a.tabs[a.active], Tab::Extension(page) if page.section==details::Section::Details)
         );

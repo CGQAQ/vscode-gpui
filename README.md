@@ -1112,9 +1112,9 @@ node scripts/desktop-checks.mjs --list
 node scripts/desktop-checks.mjs --report target/desktop.json
 ```
 
-**List** prints the plan without opening windows. The next command runs each selected workflow in a separate temporary profile and writes JSON to a new file. Use a fresh output name for each run. Limit the checks with `--area editor,git` or `--probe MOVE_VIEWS,DETACH`. The default timeout is three minutes per workflow. Use `--verbose` for native logs.
+**List** prints the plan without opening windows. The next command runs each selected workflow in a separate temporary profile and writes JSON to a new file. Use a fresh output name for each run. Limit the checks with `--area editor,git` or `--probe MOVE_VIEWS,DETACH`. The default timeout is three minutes per workflow. Use `--verbose` for native logs. The Seti theme check extracts only the theme from the checksum-pinned Code OSS archive cached by the host build.
 
-Use `--binary` to test a specific smoke-enabled build from this checkout, including a packaged debug binary. The verifier checks the release, executable hash, exit status and expected completion message. It reports skipped and unrun checks. Windows skips Unix shell integration. Terminal checks have narrower process assertions there. A passing run covers the selected workflows on that machine.
+Use `--binary` to test a specific smoke-enabled build from this checkout, including a packaged debug binary. The verifier checks the release, executable hash, exit status and expected completion message. It reports skipped and unrun checks. The report groups results by area. `verified` covers the selection on that machine. `complete` requires every catalog entry to pass with no skipped workflows. The [catalog test](scripts/desktop-checks.test.mjs) checks the inventory against flags and completion messages in the Rust source. Windows skips the two Unix Bash workflows and makes fewer terminal process assertions.
 
 ## Verification
 

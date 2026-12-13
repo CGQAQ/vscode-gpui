@@ -13,6 +13,8 @@ pub(super) struct ExtensionPage {
     pub local: bool,
     pub section: Section,
     pub state: PageState,
+    #[cfg(feature = "smoke")]
+    pub button_bounds: HashMap<String, gpui::Bounds<gpui::Pixels>>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -324,6 +326,8 @@ impl Workbench {
                 Section::Details
             },
             state: PageState::Loading { _task: task },
+            #[cfg(feature = "smoke")]
+            button_bounds: HashMap::new(),
         }));
         if let Some(preview) = self.tabs.get_mut(index) {
             preview.release_preview_images(window, cx);

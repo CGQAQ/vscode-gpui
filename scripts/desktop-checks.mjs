@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { machine, release, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { probes, selection } from './desktop-probes.mjs';
+import { archive, root as sourceRoot, sha256 } from '../host/code-oss.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
@@ -47,6 +48,22 @@ export function parse(argv) {
   return result;
 }
 
+// SETI expects an unpacked theme directory. Use the archive already pinned
+// and downloaded for the extension host. No extension from the user's profile
+// or environment is eligible for the smoke test.
+async function setiFixture(dir, env) {
+  const bundle = join(root, 'host', archive);
+  const hash = createHash('sha256');
+  for await (const block of createReadStream(bundle)) hash.update(block);
+  if (hash.digest('hex') !== sha256) throw new Error('Invalid Code OSS archive for Seti.');
+  const path = sourceRoot + '/extensions/theme-seti';
+  const extraction = spawnSync('tar', ['xzf', bundle, '-C', dir, path], {
+    env, cwd: dir, timeout: 30000, windowsHide: true,
+  });
+  if (extraction.status !== 0) throw new Error('Could not extract the pinned Seti theme.');
+  return join(dir, path);
+}
+
 // No inherited probe flags, credentials, Git overrides or Node startup hooks.
 // Keep only platform launch requirements and use a private root even for
 // the app's own temporary workspaces, browser caches and target/smoke images.
@@ -70,7 +87,8 @@ async function environment(dir, flag) {
   });
   if (windows) Object.assign(env, { APPDATA: config, LOCALAPPDATA: data });
   else Object.assign(env, { SHELL: '/bin/bash', ZDOTDIR: home });
-  if (flag) env[flag] = '1';
+  if (flag === 'CODE_GPUI_LOCALIZATION_PROBE') env.CODE_GPUI_LOCALE = 'fr';
+  if (flag) env[flag] = flag === 'CODE_GPUI_SETI_PROBE' ? await setiFixture(dir, env) : '1';
   return env;
 }
 
@@ -172,6 +190,23 @@ export function totals(mode, checks) {
   };
 }
 
+// An individual pass may verify a selection. Full coverage requires every
+// known probe to have run on the same checked binary, without any skips.
+export function coverage(mode, checks) {
+  const areas = {};
+  for (const area of new Set(probes.map(p => p.area))) {
+    const rows = checks.filter(row => row.area === area);
+    if (!rows.length) continue;
+    areas[area] = { available: probes.filter(p => p.area === area).length, ...totals(mode, rows) };
+  }
+  const passed = new Set(checks.filter(row => row.launched && row.status === 'passed').map(row => row.id));
+  return {
+    areas,
+    available: probes.length,
+    complete: mode === 'desktop' && probes.length === checks.length && probes.every(p => passed.has(p.id))
+  };
+}
+
 export async function execute(checks, invoke, completed = () => {}) {
   for (const row of checks) {
     if (row.skip) continue;
@@ -223,8 +258,8 @@ async function run(options, signal) {
     for (const row of checks) if (row.status === 'pending') row.status = 'unrun';
   }
   summary.durationMs = Math.round(performance.now() - started);
-  Object.assign(summary, totals(summary.mode, checks));
-  if (summary.error) summary.verified = false;
+  Object.assign(summary, totals(summary.mode, checks), coverage(summary.mode, checks));
+  if (summary.error) summary.verified = summary.complete = false;
   return summary;
 }
 

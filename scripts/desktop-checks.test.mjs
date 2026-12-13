@@ -2,11 +2,11 @@
 // source. Runner tests launch small local Node children outside the desktop CLI.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { evaluate, execute, isolated, parse, totals } from './desktop-checks.mjs';
+import { coverage, evaluate, execute, isolated, parse, totals } from './desktop-checks.mjs';
 import { probes, selection } from './desktop-probes.mjs';
 
 const script = join(import.meta.dirname, 'desktop-checks.mjs');
@@ -17,6 +17,16 @@ test('every probe uses its Rust flag, exact output line and stream', () => {
   const root = resolve(import.meta.dirname, '../src/workbench');
   const rust = path => readFileSync(join(root, path), 'utf8');
   const dispatcher = rust('smoke.rs') + rust('../main.rs');
+  // Require a distinct workflow for every native flag, even when it is
+  // dispatched from its own module instead of smoke.rs.
+  const flags = new Set();
+  const src = resolve(root, '..');
+  for (const file of readdirSync(src, { recursive: true })) {
+    if (!file.endsWith('.rs')) continue;
+    const text = readFileSync(join(src, file), 'utf8');
+    for (const [, flag] of text.matchAll(/"(CODE_GPUI_[A-Z0-9_]+_PROBE)"/g)) flags.add(flag);
+  }
+  assert.deepEqual(new Set(probes.map(p => p.flag)), flags);
   assert.equal(new Set(probes.map(p => p.area)).size, 10);
   for (const key of ['id', 'flag', 'marker']) assert.equal(new Set(probes.map(p => p[key])).size, probes.length);
   for (const p of probes) {
@@ -34,17 +44,17 @@ test('every probe uses its Rust flag, exact output line and stream', () => {
 test('selection is exact, ordered and deduplicated, with only documented platform skips', () => {
   const { areas, ids } = parse(['--area', 'editor,git', '--area', 'git']);
   const selected = selection('darwin', areas, ids);
-  assert.deepEqual(selected.map(c => c.id), [
-    'EDITOR_NAVIGATION', 'STICKY', 'MINIMAP', 'PROBLEMS',
-    'GIT_ACTIONS', 'GIT_PARTIAL', 'GIT_MERGE', 'GIT_MERGE_DELETE', 'GIT_RENAME',
-  ]);
+  assert.deepEqual(selected.map(c => c.id),
+    probes.filter(p => p.area === 'editor' || p.area === 'git').map(p => p.id));
+  assert.ok(selected.some(c => c.id === 'GIT_MERGE'));
+  assert.ok(selected.some(c => c.id === 'EDITOR_NAVIGATION'));
   assert.ok(selected.every(c => areas.includes(c.area)));
-  assert.deepEqual(selection('win32').filter(c => c.skip).map(c => c.id), ['SHELL']);
+  assert.deepEqual(selection('win32').filter(c => c.skip).map(c => c.id).sort(), ['SHELL', 'TERMINAL_FIXES']);
   assert.ok(selection('win32', [], ['DEBUG_TERMINAL'])[0].limitation);
   assert.equal(selection('darwin').some(c => c.skip), false);
   assert.throws(() => selection('darwin', ['git'], ['GIT_PARTIAL']));
   assert.throws(() => parse(['--timeout-ms', 'NaN']));
-  for (const args of [['--area', 'gitt'], ['--probe', 'GIT'], ['--probe', 'WAIT,'], ['--fake']]) {
+  for (const args of [['--area', 'gitt'], ['--probe', 'GIT_NOT_A_PROBE'], ['--probe', 'WAIT,'], ['--fake']]) {
     assert.equal(cli('--list', ...args).status, 1);
   }
 });
@@ -82,6 +92,25 @@ test('a headless plan never launches a binary or reports verification, reports a
   assert.equal(totals('desktop', [{ status: 'skipped' }]).verified, false);
   assert.equal(totals('desktop', [{ status: 'passed' }]).verified, false);
   assert.equal(totals('desktop', [{ status: 'passed', launched: true }, { status: 'unrun' }]).verified, false);
+});
+
+test('only a complete run can claim full coverage, and skipped workflows stay visible by area', () => {
+  const simulate = platform => selection(platform).map(row =>
+    row.skip ? row : { ...row, launched: true, status: 'passed' });
+  const all = simulate('darwin');
+  const full = coverage('desktop', all);
+  assert.ok(full.complete);
+  assert.equal(Object.keys(full.areas).length, 10);
+  assert.equal(Object.values(full.areas).reduce((n, a) => n + a.passed, 0), probes.length);
+  assert.equal(coverage('plan', all).complete, false);
+  assert.equal(coverage('desktop', all.slice(1)).complete, false);
+  assert.equal(coverage('desktop', [...all.slice(1), all[1]]).complete, false);
+  const limited = coverage('desktop', simulate('win32'));
+  assert.equal(limited.complete, false);
+  assert.equal(limited.areas.terminals.skipped, 2);
+  assert.equal(limited.areas.terminals.passed, limited.areas.terminals.available - 2);
+  all[0].status = 'failed';
+  assert.equal(coverage('desktop', all).complete, false);
 });
 
 test('a version mismatch stops before launching the first native probe', () => {

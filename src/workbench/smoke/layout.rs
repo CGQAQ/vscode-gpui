@@ -1247,25 +1247,36 @@ pub(super) async fn sizing(
     command(cx, "new");
     command(cx, "workbench.action.moveEditorToRightGroup");
     let normal = width(cx, "sizing-normal");
+    let half = view
+        .downgrade()
+        .update_in(cx, |a, w, _| a.panel_layout(w).editor[0] / 2.)
+        .unwrap();
+    // The second group has a one-pixel divider on its left.
+    let border = 1.;
+    let minimum = groups::Layout::Leaf.minimum()[0];
     let max = request(view, cx, json!([MAXIMIZE])).await;
     assert_eq!(max["groups"], json!([["notes.txt"], ["Untitled-1"]]));
     view.read_with(cx, |a, _| assert!(a.groups.maximized()));
     let wide = width(cx, "sizing-maximized");
     assert!(wide > normal + 400.);
+    check(wide, normal + half + border);
     key(cx, "cmd-k");
     key(cx, "cmd-m");
     check(width(cx, ""), normal);
     let resized = request(view, cx, json!([WIDER])).await;
-    assert_eq!(resized["layout"]["groups"][1]["size"], 500);
+    assert_eq!(
+        resized["layout"]["groups"][1]["size"],
+        (half + 60.).round() as u32
+    );
     check(width(cx, "sizing-wider"), normal + 60.);
     command(cx, MAXIMIZE);
     command(cx, "group.first");
-    check(width(cx, ""), normal - 59.);
+    check(width(cx, ""), normal - 60. + border);
     command(cx, EXPAND);
     let expanded = width(cx, "sizing-expanded");
-    check(expanded, normal + 251.);
+    check(expanded, normal + half - minimum + border);
     command(cx, "group.second");
-    check(width(cx, ""), expanded - 1.);
+    check(width(cx, ""), expanded - border);
     key(cx, "cmd-k");
     key(cx, "=");
     check(width(cx, "sizing-even"), normal);
@@ -1276,13 +1287,15 @@ pub(super) async fn sizing(
     command(cx, "group.join");
     command(cx, "explorer");
     draw(cx, "");
+    let primary = view.read_with(cx, |a, _| a.sidebar_width);
     command(cx, BIGGER);
-    view.read_with(cx, |a, _| assert_eq!(a.sidebar_width, 312.));
+    view.read_with(cx, |a, _| assert_eq!(a.sidebar_width, primary + 60.));
     command(cx, WIDER);
-    view.read_with(cx, |a, _| assert_eq!(a.sidebar_width, 252.));
+    view.read_with(cx, |a, _| assert_eq!(a.sidebar_width, primary));
     command(cx, "problems");
+    let bottom = view.read_with(cx, |a, _| a.bottom_height);
     command(cx, TALLER);
-    view.read_with(cx, |a, _| assert_eq!(a.bottom_height, 185.));
+    view.read_with(cx, |a, _| assert_eq!(a.bottom_height, bottom - 60.));
     command(cx, "secondary");
     draw(cx, "");
     let secondary = view.read_with(cx, |a, _| a.secondary.width);
@@ -1296,7 +1309,24 @@ pub(super) async fn sizing(
             a.groups.maximized() && !a.sidebar_visible && !a.secondary.visible && a.bottom_visible
         )
     });
-    click(cx, 1082., 52.);
+    // Restore precedes all other title actions, including More Actions.
+    let (x, y) = view
+        .downgrade()
+        .update_in(cx, |a, w, cx| {
+            let panel = a.panel_layout(w);
+            let width = panel.editor[0];
+            let actions = a
+                .editor_title_actions(width, a.binding_focus(w, cx), cx)
+                .len();
+            let after = actions + 1 + if a.menu_uri().is_none() { 2 } else { 0 };
+            let right = panel.origin[0] + width;
+            (
+                right - 7. - 11.5 - 26. * after as f32,
+                panel.origin[1] + 17.5,
+            )
+        })
+        .unwrap();
+    click(cx, x, y);
     view.read_with(cx, |a, _| assert!(!a.groups.maximized()));
     println!(
         "Verified maximize, restore button, group switching, expand, equal sizes, focused view resizing and extension controls."

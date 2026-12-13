@@ -100,4 +100,7 @@ pub(super) async fn exercise(
     for name in ["ran", "skipped", "stale"] {
         assert!(!root.join(name).exists());
     }
+    println!(
+        "Verified folder-open task selection, rejection, execution in the selected root and stale configuration checks."
+    );
 }

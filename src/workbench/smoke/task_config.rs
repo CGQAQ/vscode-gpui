@@ -165,4 +165,7 @@ pub(super) async fn exercise(
     view.update(cx, |app, _| app.trust.trusted = false);
     command(cx, tasks::CONFIGURE);
     view.read_with(cx, |app, _| assert!(app.picker.is_none()));
+    println!(
+        "Verified task configuration across folders, cancellation, stale edits and restricted mode."
+    );
 }

@@ -4,6 +4,22 @@ use crate::registry::details::{Details, https_link};
 use crate::workbench::details::{Changelog, ExtensionPage, Images, PageState, Section};
 use gpui_kit::component::text::{TextView, TextViewState};
 
+// Wrapped header controls and optional metadata move the buttons. Record
+// the visible label inside each clickable row for native pointer checks.
+#[cfg(feature = "smoke")]
+fn measure_button(button: Div, key: String, cx: &Context<Workbench>) -> Div {
+    button.on_children_prepainted(cx.processor(
+        move |app, children: Vec<gpui::Bounds<gpui::Pixels>>, w, _| {
+            if let Some(Tab::Extension(page)) = app.tabs.get_mut(app.active)
+                && let Some(label) = children.first()
+            {
+                page.button_bounds
+                    .insert(key.clone(), label.intersect(&w.content_mask().bounds));
+            }
+        },
+    ))
+}
+
 // This resolver is authoritative. Only pre-decoded local assets are
 // available, and only explicit browser links or sibling sections can open.
 fn package_document(
@@ -346,8 +362,11 @@ impl Workbench {
             (Section::Changelog, "Changelog"),
         ] {
             let active = page.section == section;
+            let button = row();
+            #[cfg(feature = "smoke")]
+            let button = measure_button(button, label.into(), cx);
             tabs = tabs.child(
-                row()
+                button
                     .id(label)
                     .h_full()
                     .cursor_pointer()
@@ -573,8 +592,11 @@ impl Workbench {
                 } else {
                     "Not Installed"
                 };
+                let button = row();
+                #[cfg(feature = "smoke")]
+                let button = measure_button(button, id.clone(), cx);
                 info = info.child(
-                    row()
+                    button
                         .id((title, index))
                         .py(px(5.))
                         .gap(px(12.))

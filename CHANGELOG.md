@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.337.0
+
+Expand the desktop checklist from 36 to all 185 native workflows. Verify each check against its own completion message, present results by area and distinguish a selection from complete coverage. Check the Seti theme from the pinned Code OSS archive and drive extension previews by their rendered controls. Exercise the packaged host’s own proxy dependencies in the offline test.
+
 ## 0.336.0
 
 Show native webview insets below lines of the modified file in a comparison. Align split and unified views, preserve source navigation and dispose insets on a revision change. The original side has no exposed text editor.

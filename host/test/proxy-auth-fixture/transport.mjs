@@ -5,7 +5,10 @@ import { Duplex } from 'node:stream';
 import net from 'node:net';
 import tls from 'node:tls';
 
-const require = createRequire(import.meta.resolve('@vscode/proxy-agent'));
+// Resolve from the launched host. A staged app has its own dependencies,
+// distinct from those beside this checkout's test fixtures.
+const hostRequire = createRequire(process.argv[1]);
+const require = createRequire(hostRequire.resolve('@vscode/proxy-agent'));
 const undici = require('undici');
 const { HttpsProxyAgent } = require('https-proxy-agent');
 const blocked = () => { throw new Error('Offline proxy fixture attempted network I/O'); };
