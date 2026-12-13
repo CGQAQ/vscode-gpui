@@ -4,8 +4,11 @@ use crate::{
     registry,
 };
 use anyhow::{Context as _, Result, ensure};
+use std::collections::BTreeSet;
 mod versions;
 pub(super) use versions::VersionMenu;
+
+pub(super) const UPDATE_ALL: &str = "workbench.extensions.action.updateAllExtensions";
 
 pub(super) struct PendingInstall {
     plan: Plan,
@@ -101,6 +104,72 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.prepare_install(
+            label,
+            None,
+            move |dir, paths, session| {
+                let (package, source) = stage(dir)?;
+                Plan::new(dir, paths, session, package, source, selection).map(Some)
+            },
+            window,
+            cx,
+        )
+    }
+
+    pub(super) fn update_all_extensions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.installed.is_empty() {
+            self.message(
+                "info",
+                "No extensions are installed for this workspace.",
+                cx,
+            );
+            return;
+        }
+        let disabled = self.gallery.disabled.clone();
+        let ids = self
+            .installed
+            .iter()
+            .filter_map(|path| path.file_stem()?.to_str())
+            .filter(|id| {
+                self.local_info(id)
+                    .is_none_or(|ext| ext.root >= self.extension_paths.len())
+            })
+            .map(|id| {
+                if disabled.contains(id) {
+                    format!("{id} · Disabled")
+                } else {
+                    id.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        if ids.is_empty() {
+            self.message(
+                "info",
+                "Reopen without session overrides to update these extensions.",
+                cx,
+            );
+            return;
+        }
+        self.prepare_install(
+            "workspace extensions".into(),
+            Some(ids),
+            move |dir, paths, session| Plan::updates(dir, paths, session, &disabled),
+            window,
+            cx,
+        );
+    }
+
+    fn prepare_install(
+        &mut self,
+        label: String,
+        update_ids: Option<String>,
+        prepare: impl FnOnce(&Path, &[PathBuf], BTreeSet<String>) -> Result<Option<Plan>>
+        + Send
+        + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.disable_extensions {
             self.message(
                 "info",
@@ -133,16 +202,39 @@ impl Workbench {
             .map(|ext| ext.id.to_ascii_lowercase())
             .collect();
         let session_paths = self.extension_paths.clone();
-        let scan = cx.background_spawn(async move {
-            let dir = project.profile()?;
-            let (package, source) = stage(&dir)?;
-            let mut plan = Plan::new(&dir, &paths, session, package, source, selection)?;
-            let missing = plan.missing()?;
-            Ok::<_, anyhow::Error>((plan, missing))
+        let prompt = update_ids.map(|ids| {
+            let detail = format!(
+                "Code GPUI will send these workspace extension IDs to Open VSX and download \
+                 newer compatible stable versions for review. Disabled extensions stay disabled. \
+                 Nothing is installed until you approve the complete list.\n\n{ids}"
+            );
+            window.prompt(
+                PromptLevel::Warning,
+                "Check for extension updates?",
+                Some(&detail),
+                &["Cancel", "Check and Download for Review"],
+                cx,
+            )
         });
         cx.spawn_in(window, async move |this, cx| {
             let result: Result<Option<Plan>> = async {
-                let (mut plan, mut missing) = scan.await?;
+                if let Some(prompt) = prompt && !matches!(prompt.await, Ok(1)) {
+                    return Ok(None);
+                }
+                let scan = cx.background_spawn(async move {
+                    let dir = project.profile()?;
+                    let Some(mut plan) = prepare(&dir, &paths, session)? else {
+                        return Ok::<_, anyhow::Error>(None);
+                    };
+                    let missing = plan.missing()?;
+                    Ok(Some((plan, missing)))
+                });
+                let Some((mut plan, mut missing)) = scan.await? else {
+                    let _ = this.update(cx, |app, cx| {
+                        app.message("info", "No newer compatible stable releases found on Open VSX.", cx);
+                    });
+                    return Ok(None);
+                };
                 loop {
                     // Settle required dependencies first. The next offer may
                     // contain members of a pack we just downloaded.
@@ -188,7 +280,12 @@ impl Workbench {
                         .await?;
                 }
                 let root = plan.root();
-                let (title, action) = if let Some(version) = &plan.previous {
+                let (title, action) = if plan.update_count() > 1 {
+                    (
+                        format!("Update {} workspace extensions?", plan.update_count()),
+                        "Update All for Workspace",
+                    )
+                } else if let Some(version) = plan.previous() {
                     let (verb, button) = if installed::plan::newer(version, &root.version) {
                         ("Downgrade", "Downgrade for Workspace")
                     } else {
@@ -202,7 +299,7 @@ impl Workbench {
                     )
                 };
                 let details = format!(
-                    "{}\n\nThese packages run as your user whenever you reopen {workspace}. \
+                    "{}\n\nEnabled packages can run as your user whenever you reopen {workspace}. \
                      Continue only if you trust all publishers and this folder. \
                      The extension host will restart and close its panels and terminals.",
                     plan.summary()
@@ -262,7 +359,11 @@ impl Workbench {
                 app.finish_install(None, w, cx);
             });
         });
-        self.gallery.installing = Some(plan.root().id.clone());
+        self.gallery.installing = Some(if plan.update_count() > 1 {
+            "workspace extensions".into()
+        } else {
+            plan.root().id.clone()
+        });
         self.gallery.pending_install = Some(PendingInstall {
             plan,
             _timeout: timeout,
@@ -282,8 +383,15 @@ impl Workbench {
             return false;
         };
         self.gallery.installing = None;
-        let id = pending.plan.root().id.clone();
-        let version = pending.plan.root().version.clone();
+        let updates = pending.plan.update_count();
+        let refresh = match self.tabs.get(self.active) {
+            Some(Tab::Extension(page)) => pending
+                .plan
+                .staged_version(&page.listing.id)
+                .filter(|version| page.local || page.listing.version != *version)
+                .map(|_| (page.listing.id.clone(), page.local)),
+            _ => None,
+        };
         let result = ready
             .context("The extension host did not finish loading.")
             .and_then(|(loaded, inactive)| {
@@ -300,12 +408,19 @@ impl Workbench {
         match result {
             Ok(paths) => {
                 self.installed = paths;
-                if self.previewing(&id, false)
-                    && matches!(self.tabs.get(self.active), Some(Tab::Extension(page)) if page.listing.version != version)
-                {
-                    self.preview_local(&id, w, cx);
-                } else if self.previewing(&id, true) {
-                    self.reload_preview(w, cx);
+                if let Some((id, local)) = refresh {
+                    if local {
+                        self.reload_preview(w, cx);
+                    } else {
+                        self.preview_local(&id, w, cx);
+                    }
+                }
+                if updates > 1 {
+                    self.message(
+                        "info",
+                        format!("Updated {updates} workspace extensions."),
+                        cx,
+                    );
                 }
                 self.show_side(Sidebar::Extensions, w, cx);
                 false

@@ -250,3 +250,57 @@ await checkBuiltIn('html', 'page.html', '<arti', 'article');
 await checkBuiltIn('html', 'emmet.html', 'ul>li.item$*2', 'ul>li.item$*2');
 await checkBuiltIn('html', 'style.html', '<style>.card { display: gri', 'grid');
 await checkBuiltIn('html', 'script.html', '<script>document.', 'getElementById', '.');
+
+async function checkTextMate() {
+  const folder = mkdtempSync(join(tmpdir(), 'gpui-grammar-'));
+  const path = join(folder, 'sample.quartz');
+  const text = 'let "😀" <42> /* block\nTODO more */';
+  writeFileSync(path, text);
+  const service = spawn(join(contents, 'MacOS/node'), [
+    '--experimental-vm-modules', join(contents, 'Resources/host/dist/host.mjs'), folder, join(repo, 'host/test/grammar-fixture'),
+  ], {
+    windowsHide: true, cwd: folder, env: { HOME: folder, PATH: '', CODE_GPUI_DATA_DIR: join(folder, 'state') },
+    stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
+  });
+  const exited = once(service, 'close');
+  const send = msg => service.stdin.write(JSON.stringify(msg) + '\n');
+  let opened = false, enabled = false, requested = false, checked = false;
+  try {
+    for await (const line of createInterface({ input: service.stdout })) {
+      const msg = JSON.parse(line);
+      if (msg.type === 'message' && msg.level === 'error') throw new Error(msg.text);
+      if (msg.type === 'ready') {
+        send({ type: 'document', languageId: 'quartz', path, active: true, explicitLanguage: true,
+          text, version: 1, dirty: false });
+        opened = true;
+      }
+      // A grammar can register before the host is ready to receive documents.
+      if (msg.type === 'refreshSemanticTokens') enabled = msg.enabled;
+      if (opened && enabled && !requested) {
+        requested = true;
+        send({ type: 'semanticTokens', path, version: 1, session: 1,
+          start: { line: 0, character: 0 }, end: { line: 1, character: 12 } });
+      } else if (msg.type === 'semanticTokens') {
+        const spans = [];
+        let row = 0, col = 0;
+        for (let i = 0; i < msg.data.length; i += 5) {
+          row += msg.data[i];
+          col = (msg.data[i] ? 0 : col) + msg.data[i + 1];
+          const token = msg.legend[msg.data[i + 3]];
+          if (['keyword', 'number', 'function'].includes(token)) spans.push([row, col, msg.data[i + 2], token]);
+        }
+        assert.deepEqual(spans, [[0, 0, 3, 'keyword'], [0, 10, 2, 'number'], [1, 0, 4, 'function']]);
+        checked = true;
+        service.stdin.end();
+      }
+    }
+    assert.equal((await exited)[0], 0);
+    assert.ok(checked, 'No tokens from the packaged grammar worker');
+    console.log('Bundled TextMate and Oniguruma verified embedded and injected scopes.');
+  } finally {
+    if (service.exitCode === null) service.kill();
+    rmSync(folder, { force: true, recursive: true });
+  }
+}
+
+await checkTextMate();

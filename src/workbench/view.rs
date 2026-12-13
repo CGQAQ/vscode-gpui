@@ -823,7 +823,18 @@ impl Workbench {
                     .when(
                         self.sidebar == Sidebar::Extensions && !self.disable_extensions,
                         |s| {
-                            s.child(tool(
+                            s.when(
+                                !self.installed.is_empty() && self.gallery.installing.is_none(),
+                                |s| {
+                                    s.child(tool(
+                                        installs::UPDATE_ALL,
+                                        self.product_icons.get("refresh", icons::REFRESH),
+                                        "Update All Extensions",
+                                        cx,
+                                    ))
+                                },
+                            )
+                            .child(tool(
                                 "load",
                                 self.product_icons.get("add", icons::ADD),
                                 "Load Extension Directory",

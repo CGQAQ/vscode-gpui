@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.316.0
+
+Review compatible Open VSX updates as a group. Preserve disabled extensions and restore installed packages when a replacement fails. Exercise the packaged TextMate worker with an injected grammar.
+
 ## 0.315.0
 
 Edit shared language settings in the native Settings editor. Show values by language and scope, preserve existing group order and notify extensions when overlapping overrides change priority.

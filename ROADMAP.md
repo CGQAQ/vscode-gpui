@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.315.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.316.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Review compatible updates and their dependencies together. Roll back a failed replacement.
+**Next up** · Select a named extension profile for multiple workspaces and verify installation isolation.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.315.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.316.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Bulk extension updates** — Review compatible updates and their dependencies together. Roll back a failed replacement.
-2. **Profiles** — Select a named extension profile for multiple workspaces and verify installation isolation.
-3. **Local history** — Follow earlier file versions across Explorer moves and renames. Check that copies start independently.
+1. **Profiles** — Select a named extension profile for multiple workspaces and verify installation isolation.
+2. **Local history** — Follow earlier file versions across Explorer moves and renames. Check that copies start independently.
+3. **Detached editors** — Keep a dirty file editable in a separate window and verify save, close and return to the main window.
 
 ## Recent milestones
 
+- [x] **0.316** · [Update multiple extensions](README.md#update-all-extensions) after a single package review. Verify the complete selection before switching versions and recover if a replacement fails.
 - [x] **0.315** · [Edit shared language settings](README.md#share-a-setting-between-languages) and check the effective value and source for each language before saving or resetting a group.
 - [x] **0.314** · [Dock the panel on any edge](README.md#move-the-panel) without interrupting a terminal or discarding a console draft. Save the position, height and width with the workspace.
 - [x] **0.313** · [Install another extension version](README.md#install-another-extension-version) from Open VSX, review a downgrade and keep the existing package if verification or registration fails.
@@ -157,16 +158,16 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Settings](src/workbench/settings.rs) | Add native controls for complex settings. Verify language groups and shortcut review on Windows. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
 | [Languages](src/workbench/syntax_tokens.rs) | Broaden theme selector support and handle injections targeting built-in languages without a contributed grammar. Verify on Windows. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
-| [Extensions and webviews](src/webview.rs) | Profile installs, bulk updates, offline rollback and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
+| [Extensions and webviews](src/webview.rs) | Profile installs, offline rollback and broader browser-worker compatibility. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
 | [Launch and recovery](src/main.rs) | Window routing and broader history across renames and bulk edits. Verify CLI merge on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
 For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. Windows verification remains open.
 
 ### Latest verification
 
-**0.307.0 on macOS arm64** passed 55 integrated desktop checks, 33 focused desktop scenarios, 600 Rust tests including two live Open VSX checks and 1,312 extension host tests. The ad hoc signed app passed signature verification, 13 command-line checks and [bundled runtime tests](scripts/smoke-package.mjs). The standalone native webview and pinned extension samples also passed.
+**0.316.0 on macOS arm64** passed 55 integrated desktop checks, 45 focused desktop scenarios, 651 Rust tests including three live Open VSX checks and 1,322 extension host tests. The ad hoc signed app passed signature verification, 15 command-line checks and [bundled runtime tests](scripts/smoke-package.mjs), including TextMate and Oniguruma with an empty PATH. The standalone native webview and pinned extension samples also passed.
 
-The focused checks include [editor terminals](src/workbench/terminals/editor/probe.rs), [debugger terminal approval](src/workbench/smoke/debug_terminal.rs), generated-source breakpoints, [task configuration](src/workbench/smoke/task_config.rs), [folder-open task approval](src/workbench/smoke/folder_tasks.rs), [Git merge review](src/workbench/smoke/git_merge.rs) and [test coverage](src/workbench/smoke/coverage.rs).
+Focused checks covered [panel moves](src/workbench/panel_position/probe.rs), [language settings](src/workbench/settings/probe.rs), [grammar injections](src/workbench/smoke/textmate.rs), [version selection](src/workbench/smoke/versions.rs), [bulk updates](src/workbench/smoke/bulk.rs), [Git merge review](src/workbench/smoke/git_merge.rs) and [test coverage](src/workbench/smoke/coverage.rs). Update failures and disabled extensions used local packages. The live checks verified a pack, a theme and an older clangd package without installing them.
 
 Two Windows tests for WebView2 and task termination were skipped. Git checks used isolated local repositories. Browser and port checks used local services. Sign-in and Kerberos checks used simulated providers or challenges. Speech checks used no audio devices. Live accounts, SSH and HTTPS Git transfers and Windows desktop behavior remain unverified.
 

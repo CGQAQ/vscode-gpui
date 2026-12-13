@@ -1,5 +1,6 @@
 //! Verified archives remain temporary until the user approves the whole set
 //! and the new host reports its loaded package IDs and versions.
+mod publish;
 use super::*;
 use crate::document::Stamp;
 use semver::Version;
@@ -93,7 +94,7 @@ pub struct Plan {
     packages: Vec<Package>,
     graph: BTreeMap<String, Vec<String>>,
     required: BTreeMap<String, String>,
-    pub previous: Option<String>,
+    previous: BTreeMap<String, String>,
     bytes: u64,
 }
 
@@ -106,11 +107,17 @@ impl Plan {
         source: String,
         selection: Option<(VersionTarget, String)>,
     ) -> Result<Self> {
+        let mut plan = Self::capture(dir, installed, session)?;
+        plan.add_root(package, source, selection)?;
+        Ok(plan)
+    }
+
+    fn capture(dir: &Path, installed: &[PathBuf], session: BTreeSet<String>) -> Result<Self> {
         let originals = installed
             .iter()
             .map(|path| Ok((path.clone(), stamp(path)?)))
             .collect::<Result<_>>()?;
-        let mut plan = Self {
+        let plan = Self {
             dir: dir.to_owned(),
             disabled: enablement::read(dir)?,
             originals,
@@ -118,19 +125,28 @@ impl Plan {
             packages: vec![],
             graph: Default::default(),
             required: Default::default(),
-            previous: None,
+            previous: Default::default(),
             bytes: 0,
         };
         plan.check()?;
-        let current = plan.current(&package.id)?;
+        Ok(plan)
+    }
+
+    fn add_root(
+        &mut self,
+        package: Staged,
+        source: String,
+        selection: Option<(VersionTarget, String)>,
+    ) -> Result<()> {
+        let current = self.current(&package.id)?;
         let selected = selection.is_some();
         if let Some((target, version)) = selection {
             ensure!(
-                target.path == plan.path(&package.id)
+                target.path == self.path(&package.id)
                     && version == package.version
                     && target.current() == current.as_ref().map(|m| m.version.as_str())
                     && target.current.map(|(_, stamp)| stamp)
-                        == plan.originals.get(&target.path).copied(),
+                        == self.originals.get(&target.path).copied(),
                 "Selected package or installation changed. Select the version again."
             );
         }
@@ -141,10 +157,82 @@ impl Plan {
                 "Select a different version of {} using Install Another Version.",
                 package.id
             );
-            plan.previous = Some(current.version);
+            self.previous.insert(package.id.clone(), current.version);
         }
-        plan.add(package, source)?;
-        Ok(plan)
+        self.add(package, source)
+    }
+
+    pub fn previous(&self) -> Option<&str> {
+        self.previous.get(&self.root().id).map(String::as_str)
+    }
+
+    pub fn update_count(&self) -> usize {
+        self.previous.len()
+    }
+
+    pub fn staged_version(&self, id: &str) -> Option<&str> {
+        self.packages
+            .iter()
+            .find(|p| p.staged.id.eq_ignore_ascii_case(id))
+            .map(|p| p.staged.version.as_str())
+    }
+
+    pub fn updates(
+        dir: &Path,
+        installed: &[PathBuf],
+        session: BTreeSet<String>,
+        disabled: &enablement::Disabled,
+    ) -> Result<Option<Self>> {
+        Self::updates_with(
+            dir,
+            installed,
+            session,
+            disabled,
+            crate::registry::versions::update,
+        )
+    }
+
+    fn updates_with(
+        dir: &Path,
+        installed: &[PathBuf],
+        session: BTreeSet<String>,
+        disabled: &enablement::Disabled,
+        mut fetch: impl FnMut(&str, &Version, &Path) -> Result<Option<(Staged, String)>>,
+    ) -> Result<Option<Self>> {
+        // Freeze the entire profile before resolving any updates. Use the
+        // approved file IDs, never a newly discovered package or publisher.
+        let mut plan = Self::capture(dir, installed, session)?;
+        ensure!(
+            &plan.disabled == disabled,
+            "Extension preferences changed. Reopen this workspace."
+        );
+        for path in installed {
+            let id = identity(
+                path.file_stem()
+                    .and_then(|s| s.to_str())
+                    .context("Invalid installed extension path")?,
+            )?;
+            ensure!(plan.path(&id) == *path, "Invalid extension path");
+            if plan.session.contains(&id) {
+                continue;
+            }
+            let current = plan.current(&id)?.context("Installed extension missing")?;
+            let version = Version::parse(&current.version)
+                .with_context(|| format!("Invalid installed version of {id}"))?;
+            if let Some((staged, source)) =
+                fetch(&id, &version, dir).with_context(|| format!("Cannot update {id}"))?
+            {
+                ensure!(
+                    staged.id == id && newer(&staged.version, &current.version),
+                    "Unexpected update for {id}"
+                );
+                plan.add_root(staged, source, None)?;
+            }
+        }
+        // All updated roots enter the graph together, before traversing
+        // their requirements or offering any optional pack members.
+        plan.check()?;
+        Ok((!plan.packages.is_empty()).then_some(plan))
     }
 
     fn path(&self, id: &str) -> PathBuf {
@@ -198,7 +286,10 @@ impl Plan {
             "Invalid version for {id}"
         );
         ensure!(
-            package.file.path().parent() == Some(&self.dir) && !self.graph.contains_key(&id),
+            package.file.path().parent() == Some(&self.dir)
+                && !self.graph.contains_key(&id)
+                && (!self.originals.contains_key(&self.path(&id))
+                    || self.previous.contains_key(&id)),
             "Invalid staged package"
         );
         self.bytes += package.file.as_file().metadata()?.len();
@@ -369,7 +460,22 @@ impl Plan {
     pub fn summary(&self) -> String {
         self.packages
             .iter()
-            .map(|p| format!("{} {} · {}", p.staged.id, p.staged.version, p.source))
+            .map(|p| {
+                let prior = self
+                    .previous
+                    .get(&p.staged.id)
+                    .map(|v| format!("{v} → "))
+                    .unwrap_or_default();
+                let state = if self.disabled.contains(&p.staged.id) {
+                    " · Disabled"
+                } else {
+                    ""
+                };
+                format!(
+                    "{} {prior}{} · {}{state}",
+                    p.staged.id, p.staged.version, p.source
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -378,7 +484,7 @@ impl Plan {
         ensure!(self.missing()?.is_empty(), "Unresolved dependencies");
         self.check()?;
         let mut paths = self.originals.keys().cloned().collect::<Vec<_>>();
-        paths.retain(|p| *p != self.path(&self.root().id));
+        paths.retain(|p| !self.previous.keys().any(|id| *p == self.path(id)));
         paths.extend(
             self.packages
                 .iter()
@@ -387,53 +493,19 @@ impl Plan {
         Ok(paths)
     }
 
-    pub fn commit(mut self, loaded: impl Fn(&str, &str) -> bool) -> Result<Vec<PathBuf>> {
-        let _lock = lock(&self.dir)?;
-        self.check()?;
-        ensure!(self.missing()?.is_empty(), "Unresolved dependencies");
-        for (id, version) in &self.required {
-            ensure!(
-                loaded(id, version),
-                "{id} {version} was rejected by the extension host. Check Output."
-            );
-        }
-        let mut paths = self.originals.keys().cloned().collect::<Vec<_>>();
-        let old_count = paths.len();
-        let root = self.packages.remove(0).staged;
-        let target = self.path(&root.id);
-        // The only overwrite is the root update. Publish it atomically last,
-        // so a failed commit never removes the previous working version.
-        let result = (|| -> Result<()> {
-            for package in self.packages {
-                paths.push(package.staged.install()?);
-            }
-            if self.previous.is_some() {
-                root.file
-                    .persist(target)
-                    .context("Cannot replace the installed VSIX")?;
-            } else {
-                paths.push(root.install()?);
-            }
+    pub fn commit(self, loaded: impl Fn(&str, &str) -> bool) -> Result<Vec<PathBuf>> {
+        self.commit_with(loaded, |file, target| {
+            file.persist(target)
+                .context("Cannot replace the installed VSIX")?;
             Ok(())
-        })();
-        if let Err(error) = result {
-            let mut failed = Vec::new();
-            for path in &paths[old_count..] {
-                if fs::remove_file(path).is_err() {
-                    failed.push(path);
-                }
-            }
-            ensure!(failed.is_empty(), "{error:#}. Could not remove {failed:?}");
-            return Err(error);
-        }
-        paths.sort();
-        Ok(paths)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod updates;
     use zip::{ZipWriter, write::SimpleFileOptions};
     fn stage(dir: &Path, name: &str, version: &str, deps: &[&str]) -> Result<Staged> {
         pack(dir, name, version, deps, &[])
@@ -519,7 +591,7 @@ mod tests {
         let stale = snapshot()?;
         let v = "1.2.3";
         let mut plan = prepare(snapshot()?, "root", v, v)?;
-        assert_eq!(plan.previous.as_deref(), Some("2.0.0"));
+        assert_eq!(plan.previous(), Some("2.0.0"));
         assert_eq!(plan.testing_paths()?.len(), 1);
         assert_eq!(details::manifest(&old)?.version, "2.0.0");
         assert_eq!(
@@ -587,7 +659,7 @@ mod tests {
         let existing = stage(dir, "existing", "1.0.0", &["local.shared"])?.install()?;
         let prior = list(dir)?;
         let mut plan = plan(dir, &["local.existing", "LOCAL.extra", "local.Shared"])?;
-        assert_eq!(plan.previous.as_deref(), Some("1.0.0"));
+        assert_eq!(plan.previous(), Some("1.0.0"));
         assert_eq!(plan.missing()?, ["local.extra", "local.shared"]);
         assert!(plan.testing_paths().is_err());
         plan.add(

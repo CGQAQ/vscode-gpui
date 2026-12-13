@@ -1305,6 +1305,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("load", "Extensions: Load Extension Directory…", ""),
     ("install", "Extensions: Install VSIX for Workspace…", ""),
+    (
+        installs::UPDATE_ALL,
+        "Extensions: Update All Extensions",
+        "",
+    ),
     ("vsix", "Extensions: Load from VSIX…", ""),
     (
         "workbench.action.showRuntimeExtensions",
@@ -2243,6 +2248,7 @@ impl Workbench {
             "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), cx),
             "open" | "openEncoding" | "folder" | "addFolder" | "openWorkspace" | "load"
             | "vsix" | "install" => self.prompt(cmd.0, window, cx),
+            installs::UPDATE_ALL => self.update_all_extensions(window, cx),
             "openWith" => self.choose_editor(cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),

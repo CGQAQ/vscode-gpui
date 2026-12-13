@@ -85,6 +85,14 @@ To roll back, select an older release and confirm **Downgrade for Workspace**. T
 
 This action does not pin a version. The regular update command and local VSIX replacement still require a newer version.
 
+### Update all extensions
+
+In a trusted workspace, run **Extensions: Update All Extensions** or use the circular arrow in Extensions. Review the installed IDs before sending them to Open VSX. The check skips session overrides and selects newer compatible stable releases. Approve any missing dependencies separately, then review the versions, package verification and disabled status together. Cancel before the final approval to keep every installed version.
+
+Code GPUI stages up to 12 packages and 1 GiB per transaction. It checks up to 16 pages per platform for a compatible release. If the scan cannot finish within these limits, update extensions individually. Multiple replacements require hard links on the profile filesystem.
+
+The host must accept the staged set before replacement. If a write fails, Code GPUI attempts to restore the previous files and remove newly added dependencies. If another process changes a file during recovery, Code GPUI leaves that change alone and reports the affected paths and any retained backups. An interruption such as a power loss can still leave a partial update.
+
 ### Extension language
 
 Extensions can display translated commands, views and messages. Code GPUI uses `CODE_GPUI_LOCALE` when set, then `LANG`, then the system locale. For example, use `CODE_GPUI_LOCALE=fr_CA cargo run --locked -- .` to try Canadian French. If a regional translation is missing, the host looks for the base language. An extension with no matching bundle uses its original strings. The native workbench menus remain in English.

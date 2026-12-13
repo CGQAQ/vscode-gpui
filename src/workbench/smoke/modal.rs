@@ -135,6 +135,36 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                 assert_eq!(buttons[1], PromptButton::new(action));
                 n % 2
             }
+            (None, n) if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() => {
+                let info = detail.unwrap();
+                let action = match n {
+                    0 | 1 | 2 | 5 => {
+                        assert_eq!(text, "Check for extension updates?");
+                        assert!(
+                            info.contains("code-gpui.workbench-extension")
+                                && info.contains("local.helper · Disabled")
+                        );
+                        "Check and Download for Review"
+                    }
+                    3 | 6 => {
+                        assert_eq!(text, "Download required extensions from Open VSX?");
+                        assert!(info.ends_with("\n\nlocal.shared"));
+                        "Download for Review"
+                    }
+                    4 | 7 => {
+                        assert_eq!(text, "Update 2 workspace extensions?");
+                        assert!(info.contains("code-gpui.workbench-extension 0.1.0 → 0.2.0"));
+                        assert!(info.contains("local.helper 1.0.0 → 2.0.0"));
+                        assert!(info.contains("local.shared 1.0.0"));
+                        assert_eq!(info.matches("Unsigned package.").count(), 3);
+                        "Update All for Workspace"
+                    }
+                    _ => panic!("Unexpected update prompt {text}"),
+                };
+                assert!(buttons[0].is_cancel());
+                assert_eq!(buttons[1], PromptButton::new(action));
+                usize::from(!matches!(n, 0 | 4))
+            }
             (None, n) if std::env::var_os("CODE_GPUI_EXTENSION_VERSIONS_PROBE").is_some() => {
                 assert_eq!(
                     text,

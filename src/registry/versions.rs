@@ -62,6 +62,69 @@ impl Choice {
     }
 }
 
+// Update All follows stable releases. A pre-release build or an older
+// compatible version can still be chosen explicitly in the version picker.
+pub fn update(
+    id: &str,
+    current: &Version,
+    dir: &Path,
+) -> Result<Option<(installed::Staged, String)>> {
+    let Some(choice) = find_update(id, current, |url| http::bytes(url, METADATA_LIMIT))? else {
+        return Ok(None);
+    };
+    let item = Listing {
+        id: id.to_owned(),
+        version: choice.version.to_string(),
+        display_name: String::new(),
+        description: String::new(),
+        downloads: 0,
+    };
+    choice.download(&item, dir).map(Some)
+}
+
+fn find_update(
+    id: &str,
+    current: &Version,
+    mut fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
+) -> Result<Option<Choice>> {
+    // The registry lists the most recent releases first. Search each
+    // platform independently so a run of native previews cannot hide
+    // a newer stable native build behind an old universal package.
+    let mut best: Option<Choice> = None;
+    for (target, offset) in Catalog::new().next {
+        let mut releases = Catalog {
+            items: Vec::new(),
+            next: vec![(target, offset)],
+        };
+        for page in 0..16 {
+            releases.load_with(id, &mut fetch)?;
+            if let Some(choice) = releases
+                .items
+                .iter()
+                .find(|choice| !choice.pre_release && choice.version.pre.is_empty())
+            {
+                if choice.version.cmp_precedence(current).is_gt()
+                    && best
+                        .as_ref()
+                        .is_none_or(|item| choice.version.cmp_precedence(&item.version).is_gt())
+                {
+                    best = Some(choice.clone());
+                }
+                break;
+            }
+            if !releases.more() {
+                break;
+            }
+            ensure!(
+                page < 15,
+                "Too many preview or incompatible releases of {id}. Check this extension separately."
+            );
+            releases.items.clear();
+        }
+    }
+    Ok(best)
+}
+
 pub struct Catalog {
     pub items: Vec<Choice>,
     // Each target has its own result count. Offset tracks raw server
@@ -231,6 +294,36 @@ mod tests {
             "targetPlatform": platform, "engines":{"vscode":"^1.80.0"},
             "files":{"download":"https://untrusted.invalid/demo","sha256":"hash"}
         })
+    }
+
+    #[test]
+    fn stable_updates_skip_incompatible_previews_and_use_native_tie_breaking() -> Result<()> {
+        let fetch = |url: &str| {
+            let url = Url::parse(url)?;
+            let params = url.query_pairs().collect::<BTreeMap<_, _>>();
+            let target = params["targetPlatform"].as_ref();
+            let batch = if params["offset"] == "0" {
+                let mut preview = entry("6.0.0", target);
+                preview["preRelease"] = json!(true);
+                let mut future = entry("5.0.0", target);
+                future["engines"]["vscode"] = json!("^2.0.0");
+                json!({"offset":0,"totalSize":4,"extensions":[preview,future,entry("4.0.0-beta.1",target)]})
+            } else {
+                assert_eq!(params["offset"], "3");
+                json!({"offset":3,"totalSize":4,"extensions":[entry("3.0.0",target)]})
+            };
+            Ok(Some(serde_json::to_vec(&batch)?))
+        };
+        let choice = find_update("pub.tool", &Version::parse("2.0.0")?, fetch)?.unwrap();
+        assert_eq!(choice.version.to_string(), "3.0.0");
+        assert_eq!(choice.target, platform());
+        for version in ["3.0.0", "3.0.0+local", "4.0.0-pre.1"] {
+            assert!(find_update("pub.tool", &Version::parse(version)?, fetch)?.is_none());
+        }
+        let old = Version::parse("1.0.0")?;
+        assert!(find_update("pub.tool", &old, |_| Ok(None))?.is_none());
+        assert!(find_update("pub.tool", &old, |_| anyhow::bail!("connection lost")).is_err());
+        Ok(())
     }
 
     #[test]
