@@ -106,3 +106,42 @@ test('Native symbols bound the number and length of entries', async t => {
   assert.equal(items[0].name.length, 256);
   await h.stop();
 });
+
+test('sticky outlines survive focus changes and remain separate from Go to Symbol', async t => {
+  const { h, doc, wait, result } = await setup(t);
+  const observe = { type: 'stickyOutline', path: doc.path, version: 1, session: 12 };
+  await wait(12);
+  h.send(observe);
+  const outline = await h.next('stickyOutline');
+  assert.deepEqual(outline, { ...observe, ranges: [[0, 2]] });
+  h.send({ type: 'blur' });
+  assert.equal(await h.message(), 'cancelled');
+  h.send({ ...observe, session: 13 });
+  assert.deepEqual((await h.next('stickyOutline')).ranges, [[0, 2]]);
+  h.send({ type: 'dismissStickyOutline', session: 12 });
+  h.command('test.removeSymbols');
+  const refreshed = await h.next('stickyOutline');
+  assert.deepEqual(refreshed, { ...observe, session: 13, ranges: [] });
+  h.send(doc);
+  h.send({ ...observe, type: 'documentSymbols' });
+  assert.deepEqual(await result(12), [answer]);
+  await h.stop();
+});
+
+test('sticky outlines cancel on dismissal, edit and provider removal', async t => {
+  const { h, doc } = await setup(t);
+  for (const [session, change] of [
+    [5, () => h.send({ type: 'dismissStickyOutline', session: 5 })],
+    [6, () => h.send(Object.assign(doc, { version: 2, text: sample + '\n' }))],
+    [7, () => h.command('test.removeSymbols')],
+  ]) {
+    h.command('test.pauseSymbols');
+    assert.equal(await h.message(), 'armed');
+    h.send({ type: 'stickyOutline', path: doc.path, version: doc.version, session });
+    assert.equal(await h.message(), 'waiting');
+    change();
+    assert.equal(await h.message(), 'cancelled');
+  }
+  assert.deepEqual((await h.next('stickyOutline')).ranges, []);
+  await h.stop();
+});

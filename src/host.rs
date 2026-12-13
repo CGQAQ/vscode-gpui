@@ -1379,6 +1379,16 @@ pub enum Event {
         request_id: u64,
         id: String,
     },
+    StickyCommand {
+        request_id: u64,
+        id: String,
+    },
+    StickyOutline {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        ranges: Vec<(usize, usize)>,
+    },
     EditorZoom {
         id: String,
     },

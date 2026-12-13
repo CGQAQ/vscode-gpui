@@ -18,6 +18,7 @@ mod secondary;
 mod source_control;
 mod source_editor;
 pub(super) mod status;
+mod sticky_scroll;
 mod suggestions;
 mod tab_drag;
 mod testing;
@@ -3098,6 +3099,7 @@ impl Render for Workbench {
         self.sync_output(window, cx);
         self.sync_gutters(cx);
         self.sync_folding(window, cx);
+        self.sync_sticky(cx);
         self.sync_lenses(cx);
         self.sync_editor_spacers(cx);
         self.sync_document_links(cx);
@@ -3250,7 +3252,8 @@ impl Render for Workbench {
                             .min_h_0()
                             .child(self.editor_view(window, cx))
                             .on_children_prepainted(cx.processor(
-                                |app, _: Vec<gpui::Bounds<gpui::Pixels>>, _, cx| {
+                                |app, _: Vec<gpui::Bounds<gpui::Pixels>>, window, cx| {
+                                    app.observe_sticky(window, cx);
                                     app.sync_editor_viewports(cx);
                                 },
                             ))

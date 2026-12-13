@@ -265,6 +265,7 @@ impl Workbench {
     }
 
     pub(super) fn clear_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sticky.clear();
         self.folder_changes.host_revision = 0;
         if self.session.is_some() {
             self.pending_webviews = self.webview_drafts();
@@ -1104,6 +1105,11 @@ impl Workbench {
                 Err(e) => self.reply(request_id,false,json!(format!("{e:#}"))),
             },
             Event::EditorZoom { id } => self.zoom_editor(&id, cx),
+            Event::StickyOutline { session, path, version, ranges } => self.receive_sticky_outline(session, &path, version, ranges, cx),
+            Event::StickyCommand { request_id, id } => match self.sticky_command(&id, window, cx) {
+                Ok(()) => self.reply(request_id, true, Value::Null),
+                Err(error) => self.reply(request_id, false, json!(error.to_string())),
+            },
             Event::EditorPicker { id } => {
                 self.editor_switch_command(&id, window, cx);
             }

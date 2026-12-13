@@ -456,6 +456,7 @@ fn main() -> Result<()> {
                     ),
                     item("Toggle Zen Mode", "workbench.action.toggleZenMode"),
                     item("Word Wrap", "wrap"),
+                    item("Editor Sticky Scroll", "editor.action.toggleStickyScroll"),
                     MenuItem::submenu(Menu::new("Render Whitespace").items([
                         item("None", "editor.action.renderWhitespace.none"),
                         item("Boundary", "editor.action.renderWhitespace.boundary"),

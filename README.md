@@ -503,6 +503,12 @@ Press **Cmd+/** on macOS or **Ctrl+/** on Windows and Linux to [toggle comments]
 
 Use the Selection menu or the Command Palette to [move, copy, sort and join lines, transform text or transpose characters](docs/line-commands.md).
 
+## Sticky Scroll
+
+When you scroll through a long block, the editor keeps the enclosing declarations at the top of the pane. Click one to jump to its start, Shift-click to visit its end or click the fold arrow to collapse it. Run **View: Focus Editor Sticky Scroll** and use Up and Down to select a header. Enter jumps to that line. Escape returns focus to the editor.
+
+**View: Toggle Editor Sticky Scroll** changes `editor.stickyScroll.enabled`. Local files use document symbols first, then folding ranges and indentation. You can set `editor.stickyScroll.defaultModel` to `foldingProviderModel` or `indentationModel` to start with a different source. Untitled and provider text editors use the available folding ranges or indentation. The default limit is five lines. Set `editor.stickyScroll.maxLineCount` from 1 to 20, subject to a quarter of the visible editor height. Set `editor.stickyScroll.scrollWithEditor` to false to keep the left edge fixed during horizontal scrolling.
+
 ## Adjust editor text and line numbers
 
 Open Settings and search for **Font Size**, **Line Height**, or **Line Numbers**. Text editors use 13 px type by default. A line height of 0 chooses automatic spacing. A value between 0 and 8 is a multiple of the font size, and 8 or more sets a pixel height. Font size and spacing also apply to notebook cell editors. Use **View → Increase Editor Font Size**, **Decrease Editor Font Size**, or **Reset Editor Font Size** for temporary zoom in this window.

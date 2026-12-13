@@ -130,6 +130,30 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.stickyScroll.enabled",
+        title: "Editor · Sticky Scroll",
+        help: "Keep enclosing source lines visible while scrolling.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.stickyScroll.maxLineCount",
+        title: "Editor · Sticky Scroll · Maximum Lines",
+        help: "Limit the number of pinned lines. Use settings.json for any value from 1 to 20.",
+        values: &["5", "1", "2", "3", "4", "6", "8", "10", "20"],
+    },
+    Setting {
+        key: "editor.stickyScroll.defaultModel",
+        title: "Editor · Sticky Scroll · Source",
+        help: "Choose document symbols, folding ranges or indentation for the enclosing lines.",
+        values: &["outlineModel", "foldingProviderModel", "indentationModel"],
+    },
+    Setting {
+        key: "editor.stickyScroll.scrollWithEditor",
+        title: "Editor · Sticky Scroll · Scroll With Editor",
+        help: "Move pinned text with the horizontal scrollbar.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "editor.guides.indentation",
         title: "Editor · Guides · Indentation",
         help: "Draw a vertical guide at each indentation level.",

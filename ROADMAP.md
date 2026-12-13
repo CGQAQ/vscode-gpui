@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.289.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.290.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Keep enclosing symbols visible while scrolling and verify click navigation, folded code and line wrapping.
+**Next up** · Select multiple files in Explorer, copy or move them between workspace folders and review name conflicts.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.289.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.290.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Editor navigation** — Keep enclosing symbols visible when scrolling. Test wrapped and folded code.
-2. **Explorer selection** — Move and copy multiple files across workspace roots and review name collisions before writing.
-3. **Desktop compatibility** — Check packaged startup, webviews, input, restoration and task termination on Windows.
+1. **Explorer selection** — Move and copy multiple files across workspace roots and review name collisions before writing.
+2. **Minimap** — Navigate wrapped and folded source in a split editor. Verify scrolling, resizing and keyboard toggling.
+3. **Git actions** — Fetch, pull, push and manage stashes against disposable local repositories.
 
 ## Recent milestones
 
+- [x] **0.290** · [Keep enclosing declarations visible](README.md#sticky-scroll) while scrolling. Navigate by mouse or keyboard and fold a block from its pinned header.
 - [x] **0.289** · [Group Problems by file](README.md#filter-problems), collapse and expand file groups with the keyboard, and step through visible matches without losing the selected diagnostic on refresh.
 - [x] **0.288** · [Restore local file history](README.md#restore-local-file-history) from a read-only comparison, recover a deleted file and clear the workspace history after confirmation.
 - [x] **0.287** · [Approve Kerberos proxy access](README.md#use-a-kerberos-proxy-on-macos) for one eligible macOS request. All 469 in-scope workbench methods now have handlers. Native and cross-platform verification continues.
@@ -124,7 +125,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | Area | Work remaining | How to verify |
 | --- | --- | --- |
 | [Layout and windows](src/workbench/view.rs) | Move views and panels, detach editors, persist layouts and reset them. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
-| [Editor and navigation](src/workbench) | Sticky scroll and minimap. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
+| [Editor and navigation](src/workbench) | Minimap. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Multi-select, move and copy, configurable excludes and per-file replacement previews. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Fetch, pull, push, stash, partial staging and three-way conflict resolution. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
 | [Debugging and testing](host/src/debug) | Debugger-launched terminals, generated-source breakpoints and detailed coverage. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |

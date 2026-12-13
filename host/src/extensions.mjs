@@ -289,6 +289,10 @@ export async function setup(workspace, roots, report) {
   defaults['editor.detectIndentation'] = true;
   defaults['editor.fontSize'] = 13;
   defaults['editor.guides.indentation'] = true;
+  defaults['editor.stickyScroll.enabled'] = true;
+  defaults['editor.stickyScroll.defaultModel'] = 'outlineModel';
+  defaults['editor.stickyScroll.maxLineCount'] = 5;
+  defaults['editor.stickyScroll.scrollWithEditor'] = true;
   defaults['editor.guides.highlightActiveIndentation'] = true;
   defaults['editor.lineHeight'] = 0;
   defaults['editor.lineNumbers'] = 'on';
@@ -308,6 +312,8 @@ export async function setup(workspace, roots, report) {
   defaults['debug.enableStatusBarColor'] = true;
   defaults['debug.console.closeOnEnd'] = false;
   const resourceKeys = new Set([
+    'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
+    'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',
     'editor.guides.indentation', 'editor.guides.highlightActiveIndentation', 'editor.wordSeparators',
     'editor.occurrencesHighlight', 'editor.occurrencesHighlightDelay', 'editor.occurrencesHighlightFromAllProviders',

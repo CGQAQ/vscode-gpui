@@ -76,6 +76,7 @@ mod smart_select;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
 mod source_control;
+mod sticky;
 mod symbols;
 mod syntax;
 mod syntax_tokens;
@@ -809,6 +810,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
+    (sticky::TOGGLE, "View: Toggle Editor Sticky Scroll", ""),
+    (sticky::FOCUS, "View: Focus Editor Sticky Scroll", ""),
     (
         "editor.action.toggleRenderWhitespace",
         "View: Toggle Render Whitespace",
@@ -1547,6 +1550,7 @@ pub struct Workbench {
     smart_select: smart_select::SmartSelect,
     layers: layers::Layers,
     folding: folding::Folding,
+    sticky: sticky::Sticky,
     lenses: lenses::Lenses,
     insets: insets::Insets,
     links: document_links::DocumentLinks,
@@ -1695,6 +1699,7 @@ impl Workbench {
             smart_select: Default::default(),
             layers: Default::default(),
             folding: Default::default(),
+            sticky: Default::default(),
             lenses: Default::default(),
             insets: Default::default(),
             links: Default::default(),
@@ -1922,6 +1927,16 @@ impl Workbench {
                 self.indent_command(id, window, cx);
             }
             id if folding::is_command(id) => self.fold_command(id, window, cx),
+            sticky::TOGGLE
+            | sticky::FOCUS
+            | sticky::NEXT
+            | sticky::PREV
+            | sticky::GOTO
+            | sticky::BACK => {
+                if let Err(error) = self.sticky_command(cmd.0, window, cx) {
+                    self.message("warn", error.to_string(), cx);
+                }
+            }
             id if hierarchy::command(id).is_some() => self.hierarchy_command(id, window, cx),
             id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
             "quit" => self.request_close(window, cx),

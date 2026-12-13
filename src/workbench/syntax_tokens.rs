@@ -186,7 +186,7 @@ impl Tokenizer {
     }
 }
 
-fn visit(
+pub(super) fn visit(
     language: &str,
     source: &str,
     window: Range<usize>,

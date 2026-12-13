@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.290.0
+
+Add per-pane Sticky Scroll for text editors. Follow document symbols, folding ranges and indentation, navigate by keyboard or mouse, and discard stale results when editors or providers change.
+
 ## 0.289.0
 
 Group filtered Problems by file with counts, keyboard expansion and collapse, and navigation between visible diagnostics. Preserve selection during diagnostic updates and reject stale actions.

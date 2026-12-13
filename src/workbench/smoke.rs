@@ -216,6 +216,10 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    if std::env::var_os("CODE_GPUI_STICKY_PROBE").is_some() {
+        let launch = sticky_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() {
         let launch = Launch::from_args([
             "--disable-extensions".into(),
@@ -1051,6 +1055,8 @@ mod review_comments_probe;
 mod saved_search_probe;
 #[path = "smoke/search_editor.rs"]
 mod search_editor_probe;
+#[path = "smoke/sticky.rs"]
+mod sticky_probe;
 #[path = "smoke/typography.rs"]
 mod typography_probe;
 #[path = "smoke/zen.rs"]
@@ -1359,6 +1365,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_STICKY_PROBE").is_some() {
+        sticky_probe::exercise(&view, cx, draw, key, click).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() {
         history_probe::exercise(&view, &file, cx, key).await;
         return;

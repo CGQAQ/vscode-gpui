@@ -130,6 +130,19 @@ impl Ranges {
 
 // Untitled buffers and windows without an extension host still have a local
 // indentation strategy. Empty lines at the end of a block remain visible.
+pub(super) fn indent_candidates(text: &str, size: usize) -> Vec<FoldRange> {
+    indentation(
+        text,
+        Options {
+            enabled: true,
+            indent: true,
+            size: size.max(1),
+            limit: 65535,
+        },
+    )
+    .folds
+}
+
 fn indentation(text: &str, options: Options) -> Ranges {
     let mut ranges = Ranges::default();
     let mut stack: Vec<(usize, usize)> = vec![];

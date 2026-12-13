@@ -58,6 +58,9 @@ function flatten(roots, text, includeBody = false) {
 export function createDocumentSymbols({ ext, docs, active, activate, providers, send }) {
   const registry = new Map();
   let pending;
+  // Visible editors observe outlines independently of the navigation picker.
+  // A split may continue to be visible after its sibling takes focus.
+  const outlines = new Map();
 
   async function query(doc, state) {
     await activate('onLanguage:' + doc.languageId);
@@ -124,17 +127,76 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
     }
   }
 
+  function removeOutline({ session }) {
+    const previous = outlines.get(session);
+    outlines.delete(session);
+    previous?.source.dispose(true);
+  }
+
+  async function observe({ session, path, version }) {
+    if (!Number.isSafeInteger(session)) return;
+    removeOutline({ session });
+    const doc = docs.get(path);
+    if (!doc || doc.version !== version) return;
+    const event = { session, path, version };
+    const state = {
+      event, languageId: doc.languageId, text: doc.text,
+      source: new CancellationTokenSource(), queries: new Map(),
+    };
+    outlines.set(session, state);
+    const valid = () => outlines.get(session) === state && freshOutline(state);
+    let ranges = [];
+    try {
+      const roots = await query(doc, state);
+      if (valid()) {
+        ranges = flatten(roots, state.text, true)
+          .filter(item => item.start.line < item.body[1].line)
+          .map(item => [item.start.line, item.body[1].line]);
+      }
+    } catch {
+      // Native folds and indentation remain available if activation fails.
+    } finally {
+      if (valid()) send({ type: 'stickyOutline', ...event, ranges });
+    }
+  }
+
+  function freshOutline({ event, languageId, text }) {
+    const doc = docs.get(event.path);
+    return doc?.version === event.version && doc.languageId === languageId && doc.text === text;
+  }
+
+  let scheduled = false;
+  function refreshOutlines() {
+    if (scheduled || !outlines.size) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      for (const { event } of [...outlines.values()]) {
+        send({ type: 'stickyOutline', ...event, ranges: [] });
+        void observe(event);
+      }
+    });
+  }
+
   return {
     services: {
-      $registerDocumentSymbolProvider(handle, selector) { registry.set(handle, selector); },
+      $registerDocumentSymbolProvider(handle, selector) {
+        registry.set(handle, selector);
+        refreshOutlines();
+      },
     },
     unregister(handle) {
-      registry.delete(handle);
+      if (registry.delete(handle)) refreshOutlines();
       pending?.queries.get(handle)?.cancel();
     },
-    request, cancel,
+    request, cancel, observe, removeOutline,
     dismiss({ session }) { if (session === pending?.event.session) cancel(); },
-    invalidate() { if (pending && !fresh(pending)) cancel(); },
+    invalidate() {
+      if (pending && !fresh(pending)) cancel();
+      for (const state of outlines.values()) {
+        if (!freshOutline(state)) removeOutline(state.event);
+      }
+    },
     async execute(resource) {
       const uri = URI.revive(resource);
       const doc = uri?.scheme === 'file' && docs.get(uri.fsPath);
