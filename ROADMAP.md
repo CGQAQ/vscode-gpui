@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.308.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.309.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Filter coverage by an individual test and check the editor when the selection changes.
+**Next up** · Move extension views between side bars, restore their positions and reset the layout.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.308.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
+At **0.309.0**, integration tests called **458/469 workbench methods** and 360/428 extension-host methods. That leaves 0 missing handlers and 11 registered workbench methods without a recorded test call.
 <!-- trace:end -->
 
 Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
@@ -37,12 +37,13 @@ The 11 untraced methods have separate service tests. Six use local state, shared
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Test filtering** — Filter coverage by an individual test and check the editor when the selection changes.
-2. **Side bar layout** — Move extension views between side bars, restore their positions and reset the layout.
-3. **Language grammars** — Load contributed TextMate grammars and injections. Verify removal and theme changes.
+1. **Side bar layout** — Move extension views between side bars, restore their positions and reset the layout.
+2. **Language grammars** — Load contributed TextMate grammars and injections. Verify removal and theme changes.
+3. **Merge decisions** — Keep or delete a conflicted file and choose an executable mode separately from its contents.
 
 ## Recent milestones
 
+- [x] **0.309** · [Filter coverage by test](README.md#filter-coverage-by-test) for a run or the active file. Show the selected test’s statement hits and restore aggregate coverage with **All Tests**.
 - [x] **0.308** · [Merge three local files](README.md#merge-files-from-the-shell) into a reviewed result. Return success to `--wait` only after writing the result and leave the Git index alone.
 - [x] **0.307** · [Move a live terminal](README.md#use-a-terminal-in-an-editor) between the editor and panel, open a shell beside the current group and preserve input and scrollback.
 - [x] **0.306** · [Break in generated code](README.md#break-in-generated-code) from the active debug session. Retain conditions and logpoints across tab closes, follow adapter relocations and remove bindings on unload or stop.
@@ -121,7 +122,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Ports](README.md#forward-a-local-port) | Forward, list, copy and stop temporary local ports. Review provider recommendations and [verify the HTTP status](README.md#verify-a-browser-connection). | Local loopback only. Automatic discovery and remote sessions remain open. |
 | [Workspace services](README.md#workspace-identity) | Live folder changes, edit session comparisons, canonical URI lookup, local and virtual file watchers and read-only Git events | Git events cover workspace roots. Cloud session transfer remains open. |
 | [Editing tools](host/README.md#compatibility) | Completions, [grouped and filtered Problems](README.md#filter-problems), navigation, rename, formatting, code actions, snippets and semantic highlighting | Provider combinations and cancellation during rapid editing need broader testing. |
-| [Run and debug](examples/counter-debug) | Launch configurations, breakpoints, stepping, watches, variable visualizers, [test profile selection](README.md#run-tests) and [tasks](docs/tasks.md) | Per-test coverage filters remain open. |
+| [Run and debug](examples/counter-debug) | Launch configurations, breakpoints, stepping, watches, variable visualizers, [test profile selection](README.md#run-tests) and [tasks](docs/tasks.md) | [Individual test coverage](README.md#filter-coverage-by-test) depends on the extension supplying per-test details. |
 | [Notebooks](docs/notebooks.md) | Create, open, edit, execute and save notebooks with extension serializers and controllers | Save As requires a new destination and a filesystem that supports hard links. |
 
 ## Remaining protocol work
@@ -146,7 +147,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Editor and navigation](src/workbench) | Check Sticky Scroll and the minimap with diagnostics and edits on both desktops. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
 | [Explorer and search](src/workbench/explorer.rs) | Verify transfers, excludes and replacement previews on Windows. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
 | [Git](src/workbench/source_control.rs) | Broaden merge support to delete, rename and file-mode conflicts. Verify SSH and HTTPS transfers. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
-| [Debugging and testing](host/src/debug) | Coverage filtering by test. Check debugger launches and session cleanup on Windows. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
+| [Debugging and testing](host/src/debug) | Verify debugger launches, session cleanup and individual coverage filters on Windows. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
 | [Settings](src/workbench/settings.rs) | Combined language overrides and complex schemas still use JSON. Check settings and shortcut review on Windows. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
 | [Languages](src/workbench/syntax_tokens.rs) | Contributed TextMate grammars and injections alongside semantic highlighting. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |

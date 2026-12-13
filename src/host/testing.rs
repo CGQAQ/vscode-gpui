@@ -54,6 +54,14 @@ pub struct CoverageFile {
     pub task: String,
     pub covered: u64,
     pub total: u64,
+    #[serde(default)]
+    pub tests: Vec<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CoverageTest {
+    pub label: String,
+    pub description: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,6 +78,7 @@ pub struct CoverageEntry {
 pub struct CoverageDetails {
     pub id: String,
     pub request: u64,
+    pub test: Option<usize>,
     pub entries: Vec<CoverageEntry>,
     pub error: Option<String>,
 }

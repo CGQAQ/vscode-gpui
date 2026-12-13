@@ -147,7 +147,13 @@ Choose **Start Continuous Run** in Testing for extensions that support it. Use t
 
 In a trusted workspace, run **Test: Run All Tests with Coverage** using an extension with a coverage profile. Open **Test: Open Coverage** and select a file and task. For a saved local file matching the run, the editor shows the extension’s statement coverage and line hit counts. Use **Test: Go to Next Uncovered Line** and **Test: Go to Previous Uncovered Line** to step through misses.
 
-**Test: Close Test Coverage** removes the overlay. Detailed coverage follows the latest retained, non-continuous run. Editing a covered file, rerunning or removing the provider invalidates old results. Rerun after saving. Filtering coverage to a single test remains open.
+**Test: Close Test Coverage** removes the overlay. Detailed coverage follows the latest retained, non-continuous run. Editing a covered file, rerunning or removing the provider invalidates old results. Rerun after saving.
+
+### Filter coverage by test
+
+Choose **Test: Filter Coverage by Test** to see the files covered by a specific test. **Test: Filter Coverage by Test in Active Editor** lists the tests covering the current file. Confirm a test to update the highlights or choose **All Tests** to return to the full report. Escape leaves the current filter in place.
+
+The test extension must report which tests covered each file. Individual highlights also require details for the selected test. The workbench keeps whole-run totals separate from the filtered report.
 
 ## Configure workspace tasks
 

@@ -5,6 +5,8 @@ pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewB
 pub(super) const RUN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 2v12l10-6z"/></svg>"#;
 pub(super) const STOP: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg>"#;
 
+pub(super) const FILTER: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.2" stroke-linejoin="round" d="M1.5 2h13L10 8v4l-4 2V8z"/></svg>"#;
+
 const WATCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><path d="M6 5v6l5-3z"/></svg>"#;
 const WATCHING: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><rect x="6" y="6" width="4" height="4"/></svg>"#;
 
@@ -145,6 +147,14 @@ impl Workbench {
                     .flex_shrink_0()
                     .child(label("TEST COVERAGE"))
                     .child(spacer())
+                    .when(self.coverage.can_filter(), |row| {
+                        row.child(tool(
+                            coverage::FILTER,
+                            FILTER,
+                            "Filter Coverage by Test",
+                            cx,
+                        ))
+                    })
                     .child(tool(
                         coverage::PREVIOUS,
                         icons::ARROW_LEFT,
@@ -164,6 +174,44 @@ impl Workbench {
                         cx,
                     )),
             )
+            .when_some(self.coverage.filtered_test(), |body, test| {
+                let title = format!("Showing coverage for {} · {}", test.label, test.description);
+                body.child(
+                    row()
+                        .h(px(24.))
+                        .px(px(9.))
+                        .flex_shrink_0()
+                        .gap(px(5.))
+                        .child(
+                            div()
+                                .id("coverage-selected-test")
+                                .min_w_0()
+                                .flex_1()
+                                .truncate()
+                                .text_color(rgb(colors.link))
+                                .cursor_pointer()
+                                .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                                .child(test.label.clone())
+                                .on_click(cx.listener(|app, _, w, cx| {
+                                    app.command(&Cmd(coverage::FILTER), w, cx)
+                                })),
+                        )
+                        .child(tool(
+                            coverage::CLEAR_FILTER,
+                            icons::CLOSE,
+                            "Show All Tests",
+                            cx,
+                        )),
+                )
+            })
+            .when(self.coverage.rows.is_empty(), |body| {
+                body.child(
+                    div()
+                        .px(px(10.))
+                        .text_color(rgb(colors.dim))
+                        .child("No matching files."),
+                )
+            })
             .when_some(self.coverage.message.clone(), |body, msg| {
                 body.child(
                     div()
@@ -177,9 +225,11 @@ impl Workbench {
             .child(
                 uniform_list(
                     "test-coverage",
-                    self.coverage.files.len(),
+                    self.coverage.rows.len(),
                     cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                        range.map(|i| app.coverage_row(i, cx)).collect()
+                        range
+                            .map(|i| app.coverage_row(app.coverage.rows[i], cx))
+                            .collect()
                     }),
                 )
                 .flex_1()
@@ -191,12 +241,18 @@ impl Workbench {
         let colors = theme::palette(cx);
         let file = &self.coverage.files[ix].file;
         let id = file.id.clone();
-        let title = format!(
-            "{} · {} of {} statements covered",
-            file.path.display(),
-            file.covered,
-            file.total
-        );
+        // Aggregate counts belong to the run, never to an individual test.
+        let filter = self.coverage.filtered_test();
+        let title = if let Some(test) = filter {
+            format!("{} · {}", file.path.display(), test.label)
+        } else {
+            format!(
+                "{} · {} of {} statements covered",
+                file.path.display(),
+                file.covered,
+                file.total
+            )
+        };
         row()
             .id(("test-coverage-file", ix))
             .h(px(24.))
@@ -218,11 +274,13 @@ impl Workbench {
                     .child(file.task.clone()),
             )
             .child(spacer())
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .child(format!("{}/{}", file.covered, file.total)),
-            )
+            .when(filter.is_none(), |row| {
+                row.child(
+                    div()
+                        .flex_shrink_0()
+                        .child(format!("{}/{}", file.covered, file.total)),
+                )
+            })
             .on_click(cx.listener(move |app, _, w, cx| app.open_coverage(&id, w, cx)))
     }
 

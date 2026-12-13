@@ -1414,6 +1414,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (coverage::OPEN, "Test: Open Coverage", ""),
+    (coverage::FILTER, "Test: Filter Coverage by Test", ""),
+    (
+        coverage::FILTER_EDITOR,
+        "Test: Filter Coverage by Test in Active Editor",
+        "",
+    ),
+    (coverage::CLEAR_FILTER, "Test: Clear Coverage Filter", ""),
     (coverage::CLOSE, "Test: Close Test Coverage", ""),
     (coverage::NEXT, "Test: Go to Next Uncovered Line", ""),
     (
@@ -2267,9 +2274,13 @@ impl Workbench {
                 };
                 self.test_action(op, None, cx);
             }
-            coverage::OPEN | coverage::CLOSE | coverage::NEXT | coverage::PREVIOUS => {
-                self.coverage_command(cmd.0, window, cx)
-            }
+            coverage::OPEN
+            | coverage::CLOSE
+            | coverage::NEXT
+            | coverage::PREVIOUS
+            | coverage::FILTER
+            | coverage::FILTER_EDITOR
+            | coverage::CLEAR_FILTER => self.coverage_command(cmd.0, window, cx),
             "testing.cancelRun" => self.test_action("cancel", None, cx),
             "testing.stopContinuousRun" => self.test_action("unwatch", None, cx),
             "extensions" => self.show_side(Sidebar::Extensions, window, cx),

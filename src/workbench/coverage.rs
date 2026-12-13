@@ -1,16 +1,21 @@
 //! File summaries are cheap. Resolve one matching task's details only while
 //! a clean native source editor is active. Tie every response to that exact
 //! run, document version and request, independently of Test Explorer history.
+mod filter;
 mod hits;
 use super::*;
 use document::Stamp;
+pub(super) use filter::Menu;
 use gpui::App;
 use gpui_kit::component::input::{LineDecorationCollection, TextDecorationCollection};
 use hits::Hits;
-use host::testing::{CoverageDetails, CoverageFile};
+use host::testing::{CoverageDetails, CoverageFile, CoverageTest};
 use std::rc::Rc;
 
 pub(super) const OPEN: &str = "testing.openCoverage";
+pub(super) const FILTER: &str = "testing.coverageFilterToTest";
+pub(super) const FILTER_EDITOR: &str = "testing.coverageFilterToTestInEditor";
+pub(super) const CLEAR_FILTER: &str = "testing.clearCoverageFilter";
 pub(super) const CLOSE: &str = "testing.coverage.close";
 pub(super) const NEXT: &str = "testing.coverage.goToNextMissedLine";
 pub(super) const PREVIOUS: &str = "testing.coverage.goToPreviousMissedLine";
@@ -23,6 +28,7 @@ pub(super) struct Report {
 struct Selection {
     id: String,
     request: u64,
+    test: Option<usize>,
     version: u64,
     path: PathBuf,
     editor: gpui::WeakEntity<EditorState>,
@@ -41,6 +47,9 @@ struct Overlay {
 #[derive(Default)]
 pub(super) struct Coverage {
     pub files: Vec<Report>,
+    pub rows: Vec<usize>,
+    tests: Rc<[CoverageTest]>,
+    filter: Option<usize>,
     pub message: Option<String>,
     preferred: Option<String>,
     selection: Option<Selection>,
@@ -97,11 +106,18 @@ impl Coverage {
     pub fn clear(&mut self, cx: &mut App) {
         self.hide(cx);
         self.files.clear();
+        self.rows.clear();
+        self.tests = Rc::default();
+        self.filter = None;
         self.preferred = None;
     }
 
     pub fn invalidate(&mut self, path: &Path, host: Option<&Host>, cx: &mut App) {
+        let before = self.files.len();
         self.files.retain(|r| r.file.path != path);
+        if before != self.files.len() {
+            self.update_rows();
+        }
         if self.selection.as_ref().is_some_and(|s| s.path == path) {
             self.hide(cx);
             if let Some(host) = host {
@@ -131,7 +147,12 @@ impl Coverage {
 }
 
 impl Workbench {
-    pub(super) fn coverage_files(&mut self, files: Vec<CoverageFile>, cx: &mut Context<Self>) {
+    pub(super) fn coverage_files(
+        &mut self,
+        files: Vec<CoverageFile>,
+        tests: Vec<CoverageTest>,
+        cx: &mut Context<Self>,
+    ) {
         self.coverage.clear(cx);
         if files.is_empty() || !self.require_trust(cx) {
             return;
@@ -156,6 +177,8 @@ impl Workbench {
                     return;
                 }
                 app.coverage.files = reports;
+                app.coverage.tests = tests.into();
+                app.coverage.update_rows();
                 app.sync_coverage(cx);
                 cx.notify();
             });
@@ -170,8 +193,7 @@ impl Workbench {
             Some(Tab::Doc(doc)) if !doc.dirty() && !doc.disk_warning && self.trust.trusted => {
                 let path = doc.path.as_deref();
                 self.coverage
-                    .files
-                    .iter()
+                    .visible()
                     .filter(|r| {
                         Some(r.file.path.as_path()) == path
                             && Some(r.stamp) == doc.saved.stamp
@@ -191,11 +213,12 @@ impl Workbench {
             _ => None,
         };
         if let Some((id, _, _, version, editor)) = &target
-            && self
-                .coverage
-                .selection
-                .as_ref()
-                .is_some_and(|s| &s.id == id && &s.version == version && &s.editor == editor)
+            && self.coverage.selection.as_ref().is_some_and(|s| {
+                &s.id == id
+                    && &s.version == version
+                    && &s.editor == editor
+                    && s.test == self.coverage.filter
+            })
         {
             return;
         }
@@ -208,9 +231,13 @@ impl Workbench {
         };
         self.coverage.sequence += 1;
         let request = self.coverage.sequence;
-        self.send(json!({"type":"testing","op":"coverageDetails","id":id,"request":request}));
+        let test = self.coverage.filter;
+        self.send(
+            json!({"type":"testing","op":"coverageDetails","id":id,"request":request,"test":test}),
+        );
         self.coverage.selection = Some(Selection {
             id,
+            test,
             path,
             stamp,
             editor,
@@ -224,7 +251,10 @@ impl Workbench {
         let Some(current) = &self.coverage.selection else {
             return;
         };
-        if current.id != details.id || current.request != details.request {
+        if current.id != details.id
+            || current.request != details.request
+            || current.test != details.test
+        {
             return;
         }
         let Some(Tab::Doc(doc)) = self.tabs.get(self.active) else {
@@ -277,7 +307,11 @@ impl Workbench {
                 let hits = match hits {
                     Ok(h) if !h.lines.is_empty() => Rc::new(h),
                     Ok(_) => {
-                        app.coverage.message = Some("No detailed coverage for this file.".into());
+                        app.coverage.message = Some(if current.test.is_some() {
+                            "No coverage details for this test.".into()
+                        } else {
+                            "No detailed coverage for this file.".into()
+                        });
                         return;
                     }
                     Err(e) => {
@@ -311,7 +345,7 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
-        let Some(report) = self.coverage.files.iter().find(|r| r.file.id == id) else {
+        let Some(report) = self.coverage.visible().find(|r| r.file.id == id) else {
             return;
         };
         let path = report.file.path.clone();
@@ -341,6 +375,12 @@ impl Workbench {
     }
 
     pub(super) fn coverage_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if matches!(id, FILTER | FILTER_EDITOR) {
+            return self.pick_coverage_test(id == FILTER_EDITOR, w, cx);
+        }
+        if id == CLEAR_FILTER {
+            return self.set_coverage_test(None, cx);
+        }
         if id == CLOSE {
             self.coverage.clear(cx);
             self.test_action("closeCoverage", None, cx);
@@ -348,8 +388,15 @@ impl Workbench {
         }
         if id == OPEN {
             self.show_side(Sidebar::Testing, w, cx);
-            if let Some(file) = self.coverage.files.first() {
-                self.open_coverage(&file.file.id.clone(), w, cx);
+            let first = self.coverage.visible().next().map(|r| r.file.id.clone());
+            if let Some(id) = first {
+                self.open_coverage(&id, w, cx);
+            } else if self.coverage.filter.is_some() {
+                self.message(
+                    "info",
+                    "No files remain for this test. Clear the coverage filter.",
+                    cx,
+                );
             } else {
                 self.message("info", "Run tests with coverage first.", cx);
             }

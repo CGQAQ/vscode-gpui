@@ -72,11 +72,90 @@ pub(super) async fn exercise(
             })
             .unwrap();
     };
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.show_commands_filtered(coverage::FILTER, w, cx);
+            assert_eq!(
+                COMMANDS[app.choices[app.selected].index].0,
+                coverage::FILTER
+            );
+        })
+        .unwrap();
+    key(cx, "enter");
+    view.read_with(cx, |app, _| {
+        assert!(matches!(app.picker, Some(Picker::Coverage(_))));
+        assert_eq!(app.choices.len(), 4);
+        assert_eq!(app.choices[0].title, "All Tests");
+    });
+    for ch in ["s", "i", "n", "g", "enter"] {
+        key(cx, ch);
+    }
+    let precise = |app: &Workbench, cx: &App| {
+        app.coverage.rows == [0]
+            && app
+                .coverage
+                .filtered_test()
+                .is_some_and(|test| test.label == "Single file")
+            && app.coverage.probe(cx) == Some((vec![(0, 3, false), (1, 0, true)], 2))
+    };
+    wait_until!(view, cx, precise);
+    draw(cx, "test-coverage-filtered");
+    command(cx, coverage::FILTER_EDITOR);
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.choices[app.selected].title, "Single file")
+    });
+    key(cx, "escape");
+    view.read_with(cx, |app, cx| assert!(precise(app, cx)));
+    command(cx, coverage::FILTER);
+    for ch in ["d", "e", "l", "a", "enter"] {
+        key(cx, ch);
+    }
+    wait_until!(view, cx, |app: &Workbench, cx: &App| app
+        .coverage
+        .probe(cx)
+        .is_none()
+        && app
+            .output
+            .iter()
+            .any(|s| s.contains("\"testWaiting\":true")));
+    command(cx, coverage::FILTER);
+    for ch in ["b", "o", "t", "h", "enter"] {
+        key(cx, ch);
+    }
+    wait_until!(view, cx, |app: &Workbench, cx: &App| app.coverage.rows
+        == [0, 1]
+        && app.coverage.probe(cx) == Some((vec![(2, 4, false)], 0))
+        && app
+            .output
+            .iter()
+            .any(|s| s.contains("\"testCancelled\":true")));
+    select(cx, "Unit", &file.with_file_name("other.js"));
+    wait_until!(view, cx, |app: &Workbench, cx: &App| app.coverage.probe(cx)
+        == Some((vec![(0, 6, false)], 0)));
+    command(cx, coverage::FILTER_EDITOR);
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.choices.len(), 2);
+        assert_eq!(app.choices[1].title, "Exercises both files");
+    });
+    key(cx, "escape");
+    select(cx, "Unit", file);
+    wait_until!(view, cx, |app: &Workbench, cx: &App| app.coverage.probe(cx)
+        == Some((vec![(2, 4, false)], 0)));
+    command(cx, coverage::FILTER);
+    for ch in ["a", "l", "l", "enter"] {
+        key(cx, ch);
+    }
+    wait_until!(view, cx, unit);
     select(cx, "Integration", file);
     wait_until!(view, cx, |app: &Workbench, cx: &App| app.coverage.probe(cx)
         == Some((vec![(1, 0, true)], 0)));
     select(cx, "Unit", file);
     wait_until!(view, cx, unit);
+    command(cx, coverage::FILTER);
+    for ch in ["s", "i", "n", "g", "enter"] {
+        key(cx, ch);
+    }
+    wait_until!(view, cx, precise);
     let old = view.read_with(cx, |app, _| app.coverage.probe_text());
     command(cx, "testing.runAll");
     wait_until!(view, cx, |app: &Workbench, cx: &App| app
@@ -84,6 +163,7 @@ pub(super) async fn exercise(
         .history_size
         == 2
         && app.coverage.files.is_empty()
+        && app.coverage.filtered_test().is_none()
         && old.get_ranges(cx).is_empty()
         && app.coverage.probe(cx).is_none());
     command(cx, "testing.coverageAll");
@@ -117,6 +197,6 @@ pub(super) async fn exercise(
         "😀test();\nmissed();\nbranch();\nexample();\n"
     );
     println!(
-        "Verified per-task UTF-16 coverage, hit counts, missed-line navigation, rerun and edit invalidation and profile disposal."
+        "Verified per-test and per-task UTF-16 coverage, filter cancellation, hit counts, missed-line navigation, rerun and edit invalidation and profile disposal."
     );
 }

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.309.0
+
+Filter test coverage by a single test across the report or from the active editor. Request details from the owning provider and clear stale filters on rerun or disposal.
+
 ## 0.308.0
 
 Add --merge and -m for local three-way comparisons. Review and confirm the result before saving, reject stale or aliased paths and return success to --wait only after writing the merged file.

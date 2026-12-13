@@ -167,6 +167,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
 
   const commands = new Map([
     ['testing.runAll', 'run'], ['testing.debugAll', 'debug'], ['testing.coverageAll', 'coverage'],
+    ['testing.coverageFilterToTest', 'filterCoverage'], ['testing.coverageFilterToTestInEditor', 'filterCoverageEditor'],
     ['testing.startContinuousRun', 'watch'], ['testing.stopContinuousRun', 'unwatch'],
     ['testing.startContinuousRunFromExtension', 'apiStart'], ['testing.stopContinuousRunFromExtension', 'apiStop'],
     ['testing.showHistory', 'history'], ['testing.showMostRecentOutput', 'live'],
@@ -177,8 +178,11 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
   ]);
   const groups = new Map([['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]]);
 
-  async function action({ op, id, args, request: sequence }) {
-    if (op === 'coverageDetails') return editor.load(id, sequence);
+  async function action({ op, id, args, request: sequence, test }) {
+    if (op === 'coverageDetails') return editor.load(id, sequence, test);
+    if (op === 'filterCoverage' || op === 'filterCoverageEditor') {
+      return send({ type: 'testCoverageFilter', inEditor: op === 'filterCoverageEditor' });
+    }
     if (op === 'cancelCoverage') return editor.cancel();
     if (op === 'closeCoverage') return editor.clear();
     if (op === 'apiStart' || op === 'apiStop') return continuous.fromExtension(op, args);

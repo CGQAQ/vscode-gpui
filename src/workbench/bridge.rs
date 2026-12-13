@@ -523,7 +523,8 @@ impl Workbench {
                 }
             }
             Event::Testing { snapshot } => self.testing = snapshot,
-            Event::TestCoverage { files } => self.coverage_files(files, cx),
+            Event::TestCoverage { files, tests } => self.coverage_files(files, tests, cx),
+            Event::TestCoverageFilter { in_editor } => self.pick_coverage_test(in_editor, window, cx),
             Event::TestCoverageDetails(details) => self.coverage_details(details, cx),
             Event::Debug { update } => self.handle_debug(update, window, cx),
             Event::Tree { tree, show, reveal } => {

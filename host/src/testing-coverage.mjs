@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
+import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
 import { DetailType } from 'vs/workbench/contrib/testing/common/testTypes.js';
 
 function hits(count) {
@@ -42,6 +43,37 @@ function entries(details) {
   return result;
 }
 
+// TestIds refer to the completed run (including its original hierarchy).
+// Keep them out of the UI and use small per-run indices on the wire.
+function testIndex(result) {
+  const indices = new Map();
+  const tests = [];
+  const ids = [];
+  let bytes = 0;
+  const labelOf = id => result.nodes.get(id)?.item.label?.slice(0, 128)
+    .replace(/[\x00-\x1f]/g, ' ').trim().toWellFormed();
+  function index(id) {
+    if (indices.has(id)) return indices.get(id);
+    const label = labelOf(id);
+    if (!label || tests.length >= 8192 || bytes >= 512_000) return;
+    const parents = [];
+    let parent = TestId.parentId(id);
+    for (let depth = 0; parent && depth < 8; depth++) {
+      const name = labelOf(parent);
+      if (name) parents.unshift(name);
+      parent = TestId.parentId(parent);
+    }
+    const description = parents.join(' › ').slice(-192).toWellFormed();
+    bytes += label.length + description.length;
+    const key = tests.length;
+    indices.set(id, key);
+    ids.push(id);
+    tests.push({ label, description });
+    return key;
+  }
+  return { tests, ids, index };
+}
+
 export function editorCoverage({ api, send, controllers, history }) {
   let run;
   let pending;
@@ -64,7 +96,7 @@ export function editorCoverage({ api, send, controllers, history }) {
       const controller = controllers.get(controllerId);
       return { controllerId, profileId, controller, profile: controller?.profiles.get(profileId) };
     });
-    run = { id, owners, reports: new Map(), files: new Map(), bytes: 0 };
+    run = { id, owners, reports: new Map(), files: new Map(), bytes: 0, links: 0, linkBytes: 0 };
   }
   function reconcile() {
     if (run?.owners.some(({ controllerId, profileId, controller, profile }) =>
@@ -83,7 +115,24 @@ export function editorCoverage({ api, send, controllers, history }) {
     const previous = run.reports.get(key);
     if (!previous && (run.reports.size >= 4096 || run.bytes + path.length > 512_000)) return;
     if (!previous) run.bytes += path.length;
-    run.reports.set(key, { coverageId: coverage.id, file: {
+    // On duplicate reports only the final set of included tests applies.
+    // Preserve file totals even when a provider exceeds the filter budget.
+    run.links -= previous?.testIds.size ?? 0;
+    run.linkBytes -= previous?.linkBytes ?? 0;
+    const testIds = new Set();
+    let linkBytes = 0;
+    if (Array.isArray(coverage.testIds)) {
+      for (const id of coverage.testIds.slice(0, 8192)) {
+        if (run.links + testIds.size >= 100_000) break;
+        if (typeof id !== 'string' || id.length > 4096 || testIds.has(id)) continue;
+        if (run.linkBytes + linkBytes + id.length > 4_000_000) break;
+        testIds.add(id);
+        linkBytes += id.length;
+      }
+    }
+    run.links += testIds.size;
+    run.linkBytes += linkBytes;
+    run.reports.set(key, { coverageId: coverage.id, testIds, linkBytes, file: {
       id: randomUUID(), path, task: String(name ?? '').slice(0, 128).toWellFormed(),
       covered: Number(covered), total: Number(total),
     } });
@@ -91,20 +140,26 @@ export function editorCoverage({ api, send, controllers, history }) {
   function finish(id, cancelled) {
     reconcile();
     if (run?.id !== id) return;
-    if (cancelled || !history.byId(id) || !run.reports.size) return clear();
+    const result = history.byId(id);
+    if (cancelled || !result || !run.reports.size) return clear();
     const files = [];
-    for (const { coverageId, file } of run.reports.values()) {
-      run.files.set(file.id, coverageId);
-      files.push(file);
+    const { index, tests, ids } = testIndex(result);
+    for (const { coverageId, testIds, file } of run.reports.values()) {
+      const included = [...testIds].map(index).filter(Number.isInteger);
+      run.files.set(file.id, { coverageId, included: new Set(included) });
+      files.push({ ...file, tests: included });
     }
     run.reports.clear();
     run.published = true;
-    send({ type: 'testCoverage', files });
+    run.testIds = ids;
+    send({ type: 'testCoverage', files, tests });
   }
-  async function load(id, request) {
+  async function load(id, request, test) {
     reconcile();
-    const coverageId = run?.files.get(id);
-    if (!coverageId || !Number.isSafeInteger(request) || request < 0) return;
+    const file = run?.files.get(id);
+    if (!file || !Number.isSafeInteger(request) || request < 0) return;
+    if (test != null && !file.included.has(test)) return;
+    const testId = test == null ? undefined : run.testIds[test];
     cancel();
     const source = new CancellationTokenSource();
     const current = pending = { source };
@@ -113,11 +168,11 @@ export function editorCoverage({ api, send, controllers, history }) {
       pending = undefined;
       clearTimeout(current.timer);
       source.dispose(Boolean(error));
-      send({ type: 'testCoverageDetails', id, request, entries: items ?? [], error });
+      send({ type: 'testCoverageDetails', id, request, test, entries: items ?? [], error });
     };
     current.timer = setTimeout(() => reply(undefined, 'Coverage provider timed out.'), 30000);
     try {
-      const details = await api.$getCoverageDetails(coverageId, undefined, source.token);
+      const details = await api.$getCoverageDetails(file.coverageId, testId, source.token);
       if (pending !== current) return;
       const items = entries(details ?? []);
       reply(items, items ? undefined : 'Coverage details exceed the editor limit.');

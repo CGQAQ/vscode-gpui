@@ -951,6 +951,11 @@ pub enum Event {
     },
     TestCoverage {
         files: Vec<testing::CoverageFile>,
+        #[serde(default)]
+        tests: Vec<testing::CoverageTest>,
+    },
+    TestCoverageFilter {
+        in_editor: bool,
     },
     TestCoverageDetails(testing::CoverageDetails),
     Debug {

@@ -16,6 +16,7 @@ pub(super) enum Picker {
     NewBranch(source_control::Branches),
     Breakpoint(debug::BreakpointEdit),
     Debug(debug::DebugInput),
+    Coverage(coverage::Menu),
     Modes(Vec<String>),
     Encoding(encoding::Menu),
     Eol(eol::Menu),
@@ -96,6 +97,7 @@ impl Picker {
         match self {
             Self::Breakpoint(edit) => edit.prompt(),
             Self::Debug(input) => input.prompt(),
+            Self::Coverage(_) => "Filter Coverage by Test",
             Self::Encoding(menu) => menu.prompt(),
             Self::Eol(_) => "Select End of Line Sequence",
             Self::Indent(menu) => menu.prompt(),
@@ -500,6 +502,19 @@ impl Workbench {
                         "navigate.next" if diff => "Go to Next Change",
                         "navigate.prev" if diff => "Go to Previous Change",
                         "highlight.trigger" if diff => continue,
+                        coverage::FILTER if !self.coverage.can_filter() => continue,
+                        coverage::FILTER_EDITOR
+                            if !self
+                                .tabs
+                                .get(self.active)
+                                .and_then(Tab::doc)
+                                .is_some_and(|doc| self.coverage.editor_filter(doc)) =>
+                        {
+                            continue;
+                        }
+                        coverage::CLEAR_FILTER if self.coverage.filtered_test().is_none() => {
+                            continue;
+                        }
                         "git.selectRepository" if self.workspace.project.folders.len() <= 1 => {
                             continue;
                         }
@@ -543,6 +558,7 @@ impl Workbench {
                     add(index, name, detail);
                 }
             }
+            Picker::Coverage(menu) => menu.choices(add),
             Picker::DebugConsoles(items) => {
                 for (index, (_, label, detail)) in items.iter().enumerate() {
                     add(index, label, detail);
@@ -639,7 +655,7 @@ impl Workbench {
         }
         if !matches!(
             picker,
-            Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. }
+            Picker::DocumentSymbols { .. } | Picker::WorkspaceSymbols { .. } | Picker::Coverage(_)
         ) {
             list.sort_by_key(|c| c.score);
             if !matches!(
@@ -654,6 +670,7 @@ impl Workbench {
         }
         self.choices = list;
         let active = match picker {
+            Picker::Coverage(_) if query.is_empty() => Some(self.coverage.active_choice()),
             Picker::TerminalProfile(menu) if query.is_empty() => menu.current(),
             Picker::Encoding(menu) if query.is_empty() => menu.current(),
             Picker::Eol(menu) if query.is_empty() => Some(menu.current()),
@@ -831,6 +848,11 @@ impl Workbench {
             Picker::TaskRuns(menu) => {
                 if let Some((key, _, _)) = item.and_then(|i| menu.items.get(i)) {
                     self.choose_task_run(menu.action, *key, window, cx);
+                }
+            }
+            Picker::Coverage(menu) => {
+                if let Some(index) = item {
+                    self.choose_coverage_test(menu, index, cx);
                 }
             }
             Picker::DebugConsoles(items) => {

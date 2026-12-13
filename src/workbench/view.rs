@@ -2026,6 +2026,23 @@ impl Workbench {
                     }
                     crumbs = crumbs.child(self.file_icons.file(path, doc.language(), cx));
                 }
+                if !linked && self.coverage.editor_filter(doc) {
+                    crumbs = crumbs.child(tool(
+                        coverage::FILTER_EDITOR,
+                        testing::FILTER,
+                        "Filter Coverage by Test in This Editor",
+                        cx,
+                    ));
+                    if let Some(test) = self.coverage.filtered_test() {
+                        crumbs = crumbs.child(
+                            div()
+                                .max_w(px(150.))
+                                .truncate()
+                                .text_color(rgb(colors.link))
+                                .child(test.label.clone()),
+                        );
+                    }
+                }
                 if !linked && let Some(hit) = self.coverage.label(doc, cx) {
                     crumbs = crumbs.child(div().text_color(rgb(colors.link)).child(hit));
                 }
