@@ -307,7 +307,7 @@ impl Workbench {
                 // A placeholder represents a view in another window. Keep its
                 // slot when groups join, even during an IME composition. The
                 // ordinary deduplication runs on return to the main window.
-                if self.detached_tab(ix) {
+                if self.detaching_tab(ix) {
                     continue;
                 }
                 let Some(model) = self.model_index(ix) else {
@@ -327,7 +327,7 @@ impl Workbench {
             }
             for (&model, &keep) in &kept {
                 if keep != model
-                    && !self.detached_tab(model)
+                    && !self.detaching_tab(model)
                     && self.groups.group_of(model) == Some(group)
                 {
                     self.promote_linked(keep, w, cx);

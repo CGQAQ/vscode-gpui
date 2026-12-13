@@ -5,9 +5,11 @@ use super::*;
 use gpui::{AnyWindowHandle, App, Bounds, Subscription, WindowBounds, WindowOptions, px, size};
 use linked::Position;
 
+mod placement;
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
 mod window;
+pub(super) use placement::Placement;
 
 pub(super) const MOVE: &str = "workbench.action.moveEditorToNewWindow";
 pub(super) const FOCUS: &str = "codeGPUI.action.focusDetachedEditor";
@@ -22,6 +24,7 @@ pub(super) struct State {
     next: u64,
     opening: Option<u64>,
     live: Option<Link>,
+    pub(super) restoring: Option<(String, Placement)>,
 }
 
 struct Link {
@@ -34,6 +37,7 @@ struct Link {
     input: Entity<EditorState>,
     window: AnyWindowHandle,
     active: bool,
+    placement: Placement,
     // Last text known to be identical on both sides. Only one side may
     // advance independently. Never overwrite a pending IME or editor edit.
     shared: SharedString,
@@ -58,7 +62,7 @@ impl Link {
 
 impl State {
     pub(super) fn busy(&self) -> bool {
-        self.opening.is_some() || self.live.is_some()
+        self.opening.is_some() || self.live.is_some() || self.restoring.is_some()
     }
 
     pub(super) fn active(&self) -> bool {
@@ -71,6 +75,7 @@ impl State {
 
     pub(super) fn release(&mut self, cx: &mut App) {
         self.opening = None;
+        self.restoring = None;
         if let Some(link) = self.live.take() {
             // The peer may currently be handling the Close/Return action.
             cx.defer(move |cx| {
@@ -112,7 +117,10 @@ impl Workbench {
     }
 
     pub(super) fn detaching_tab(&self, ix: usize) -> bool {
-        (self.detached.opening.is_some() && ix == self.active) || self.detached_tab(ix)
+        self.detached.restoring.as_ref().map_or_else(
+            || (self.detached.opening.is_some() && ix == self.active) || self.detached_tab(ix),
+            |(id, _)| self.tabs.get(ix).is_some_and(|t| t.tab_id() == *id),
+        )
     }
 
     pub(super) fn detached_tab(&self, ix: usize) -> bool {
@@ -177,6 +185,16 @@ impl Workbench {
         if id != MOVE || self.detached.busy() {
             return;
         }
+        self.open_detached_window(ix, None, w, cx);
+    }
+
+    fn open_detached_window(
+        &mut self,
+        ix: usize,
+        restore: Option<Placement>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.detachable_file(ix) {
             self.message(
                 "info",
@@ -185,12 +203,17 @@ impl Workbench {
             );
             return;
         }
-        if self.active != ix {
+        let ix = if self.active != ix && restore.is_none() {
             self.activate(ix, true, w, cx);
-        }
-        let ix = self.active;
+            self.active
+        } else {
+            ix
+        };
         let revision = self.folder_changes.revision;
-        if !self.can_detach(ix, cx) {
+        let Some(model) = self.model_index(ix) else {
+            return;
+        };
+        if !self.can_detach(model, cx) {
             self.message(
                 "info",
                 "Finish editing or saving before moving this file.",
@@ -199,21 +222,29 @@ impl Workbench {
             return;
         }
 
-        let doc = self.tabs[ix].doc().unwrap();
-        let source = doc.editor.clone();
-        let view_id = doc.view_id;
+        let source = self.tabs[model].doc().unwrap().editor.clone();
+        let view_id = match &self.tabs[ix] {
+            Tab::Doc(doc) => doc.view_id,
+            Tab::Linked(view) => view.view_id,
+            _ => return,
+        };
+        let restored = restore.is_some();
         self.detached.next += 1;
         let id = self.detached.next;
         self.detached.opening = Some(id);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(880.), px(620.)),
-                cx,
-            ))),
-            window_min_size: Some(size(px(380.), px(240.))),
-            ..Default::default()
-        };
+        let mut options = restore
+            .as_ref()
+            .map(|saved| saved.options(w, cx))
+            .unwrap_or_else(|| WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(880.), px(620.)),
+                    cx,
+                ))),
+                ..Default::default()
+            });
+        options.window_min_size = Some(size(px(380.), px(240.)));
+        let take_focus = options.focus;
         let owner = cx.weak_entity();
         let open = gpui_kit::open_window(options, cx, move |w, cx| {
             cx.new(|cx| window::EditorWindow::new(owner, id, w, cx))
@@ -225,25 +256,41 @@ impl Workbench {
                     return false;
                 }
                 app.detached.opening = None;
+                app.detached.restoring = None;
                 let Ok((handle, view)) = &outcome else {
                     app.message("error", "Could not open the editor window.", cx);
                     return false;
                 };
                 // Resolve the original editor by lifetime, never by path or
                 // tab slot, and capture the latest text after window creation.
-                let Some(ix) = app.editor_index(&source).filter(|&ix| {
-                    revision == app.folder_changes.revision
-                        && app.active == ix
-                        && app.tabs[ix].doc().is_some_and(|doc| doc.view_id == view_id)
-                        && app.can_detach(ix, cx)
+                let Some(model) = app.editor_index(&source).filter(|&model| {
+                    revision == app.folder_changes.revision && app.can_detach(model, cx)
                 }) else {
                     return false;
                 };
-                let doc = app.tabs[ix].doc().unwrap();
+                let Some(ix) = app.tabs.iter().position(|tab| match tab {
+                    Tab::Doc(doc) => doc.view_id == view_id && doc.editor == source,
+                    Tab::Linked(view) => view.view_id == view_id && view.owner == source,
+                    _ => false,
+                }) else {
+                    return false;
+                };
+                if !restored && app.active != ix {
+                    return false;
+                }
+                let doc = app.tabs[model].doc().unwrap();
                 let shared = doc.text.clone();
-                let Ok((input, active)) = handle.update(cx, |_, child, cx| {
-                    let input = view.update(cx, |view, cx| view.attach(doc, app, child, cx));
-                    (input, child.is_window_active())
+                let pos = Position::capture(app.tabs[ix].editor().unwrap().read(cx));
+                let Ok((input, placement, active)) = handle.update(cx, |_, child, cx| {
+                    let input = view.update(cx, |view, cx| view.attach(doc, app, pos, child, cx));
+                    if take_focus {
+                        child.activate_window();
+                    }
+                    (
+                        input,
+                        Placement::capture(child, cx),
+                        child.is_window_active(),
+                    )
                 }) else {
                     return false;
                 };
@@ -286,6 +333,7 @@ impl Workbench {
                     revision,
                     view_id,
                     window: *handle,
+                    placement,
                     source,
                     input,
                     shared,
@@ -296,10 +344,12 @@ impl Workbench {
                 });
                 app.send(json!({"type":"windowState","focused":w.is_window_active() || active}));
                 app.keep_preview(ix, cx);
-                app.cancel_inline(false, cx);
-                app.cancel_completion(cx);
-                app.dismiss_signature(cx);
-                app.focus_editor(w, cx);
+                if app.active == ix {
+                    app.cancel_inline(false, cx);
+                    app.cancel_completion(cx);
+                    app.dismiss_signature(cx);
+                    app.focus_editor(w, cx);
+                }
                 app.sync_tabs();
                 cx.notify();
                 true
@@ -460,6 +510,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         self.detached.opening = None;
+        self.detached.restoring = None;
         let Some(link) = &self.detached.live else {
             return true;
         };

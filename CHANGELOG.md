@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.331.0
+
+Restore a detached editor from its saved session entry, including a split view, display, window position, text selection and focus. Reopen dirty text from the existing recovery draft. Keep the window attached during quit confirmation and skip invalid or stale layouts.
+
 ## 0.330.0
 
 Move one split of a local file into a separate native window. Keep edits, saves and recovery on a single document. Preserve separate selections, guard every split during composition and handle a group join while the detached editor is open.

@@ -35,6 +35,12 @@ struct Entry {
     // to its (pane, slot), including for untitled editors without a path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     linked: Option<(usize, usize)>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "detached::Placement::read"
+    )]
+    detached: Option<detached::Placement>,
     draft: Option<Draft>,
     // Only needed when the backing bytes contain no line break.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -442,6 +448,7 @@ impl Workbench {
                             search: false,
                             path: doc.path.clone(),
                             linked,
+                            detached: self.detached_placement(ix),
                             fallback: linked
                                 .is_none()
                                 .then(|| doc.saved.format().fallback())
@@ -639,10 +646,15 @@ impl Workbench {
                     let Some(&owner) = models.get(&source) else {
                         continue;
                     };
-                    if source.0 >= group
-                        || entry.draft.is_some()
+                    // A joined group can contain a local view and the
+                    // placeholder for the same file in a separate window.
+                    let detached = entry.detached.is_some()
+                        && self.detached.restoring.is_none()
+                        && entry.path.is_some()
+                        && self.tabs[owner].doc().is_some_and(|doc| !doc.disk_warning);
+                    if entry.draft.is_some()
                         || self.tabs[owner].path() != entry.path.as_deref()
-                        || !linked.insert(owner)
+                        || (!detached && linked.contains(&owner))
                     {
                         continue;
                     }
@@ -662,6 +674,16 @@ impl Workbench {
                     models.insert((group, slot), ix);
                     (ix, ix)
                 };
+                if self.detached.restoring.is_none()
+                    && !entry.search
+                    && entry.path.is_some()
+                    && self.tabs[model].doc().is_some_and(|doc| !doc.disk_warning)
+                    && let Some(placement) = entry.detached
+                {
+                    self.detached.restoring = Some((self.tabs[ix].tab_id(), placement));
+                } else {
+                    linked.insert(model);
+                }
                 self.groups.restore_tab(group, ix);
                 if entry.pinned {
                     self.groups.set_pinned(ix, true);
@@ -726,6 +748,9 @@ impl Workbench {
         }
         self.groups
             .set_maximized(state.maximized && self.groups.len() == count);
+        if self.detached.restoring.is_some() {
+            self.restore_detached(w, cx);
+        }
         if conflicts > 0 {
             self.message("warn", format!("Recovered {conflicts} drafts with changed or missing files. Use Save As to keep both versions."), cx);
         } else if recovered > 0 {
@@ -843,6 +868,10 @@ impl Workbench {
     }
 
     pub(super) fn finish_session(&self, discard: bool) -> Result<()> {
+        self.finish_session_with_focus(discard, self.detached.active())
+    }
+
+    pub(super) fn finish_session_with_focus(&self, discard: bool, focused: bool) -> Result<()> {
         if let Some(store) = &self.session {
             let paths: Vec<_> = self
                 .tabs
@@ -851,7 +880,16 @@ impl Workbench {
                 .filter(|editor| discard && editor.dirty)
                 .map(|editor| editor.path.as_path())
                 .collect();
-            store.write_final(&self.snapshot_session(discard), true, &paths)?;
+            let mut snapshot = self.snapshot_session(discard);
+            if let Some(window) = snapshot
+                .panes
+                .iter_mut()
+                .flatten()
+                .find_map(|e| e.detached.as_mut())
+            {
+                window.focused = focused;
+            }
+            store.write_final(&snapshot, true, &paths)?;
             if !paths.is_empty() {
                 for (ix, tab) in self.tabs.iter().enumerate() {
                     if tab.binary().is_some_and(|editor| editor.dirty) {
@@ -877,7 +915,7 @@ impl Workbench {
     }
 
     pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.finish_detached(false, w, cx) {
+        if !self.prepare_detached_quit(w, cx) {
             return false;
         }
         if self
@@ -904,6 +942,9 @@ impl Workbench {
         {
             self.routes.closing = true;
         }
+        let detached = self.detached_quit_token();
+        // Opening the owner's modal can deactivate the detached window.
+        let focused = self.detached.active();
         let can_keep = self.can_keep_drafts();
         let ask = if can_keep {
             w.prompt(PromptLevel::Warning, "Keep unsaved changes for the next session?",
@@ -926,10 +967,14 @@ impl Workbench {
             let discard = answer == if can_keep { 2 } else { 1 };
             if discard || (can_keep && answer == 0) {
                 let _ = this.update_in(cx, |app, w, cx| {
-                    if app.detached.busy() || (!discard && !app.can_keep_drafts()) {
+                    if app.detached_quit_token() != detached
+                        || !app.prepare_detached_quit(w, cx)
+                        || app.detached_quit_token() != detached
+                        || (!discard && !app.can_keep_drafts())
+                    {
                         return;
                     }
-                    match app.finish_session(discard) {
+                    match app.finish_session_with_focus(discard, focused) {
                         Ok(()) => {
                             app.finish_cli_wait();
                             w.remove_window();
@@ -1306,6 +1351,7 @@ mod tests {
             search: false,
             path,
             linked: None,
+            detached: None,
             fallback: None,
             saved_crlf: None,
             draft: Some(Draft {
@@ -1321,6 +1367,21 @@ mod tests {
             selected: true,
             pinned: true,
             preview: false,
+        }
+    }
+
+    #[test]
+    fn invalid_detached_geometry_leaves_the_draft_in_the_main_window() {
+        let entry = draft(Some(PathBuf::from("/workspace/file.txt")));
+        let mut value = serde_json::to_value(&entry).unwrap();
+        for geometry in [
+            json!(0),
+            json!({"frame":[0,3]}),
+            json!({"display":"x".repeat(80),"frame":[0,1,2,3],"focused":true}),
+        ] {
+            value["detached"] = geometry;
+            let read: Entry = serde_json::from_value(value.clone()).unwrap();
+            assert!(read == entry);
         }
     }
 

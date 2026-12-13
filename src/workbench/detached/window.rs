@@ -27,6 +27,15 @@ impl EditorWindow {
             weak.update(cx, |view, cx| view.close(false, cx))
                 .unwrap_or(true)
         });
+        cx.observe_window_bounds(w, |view, w, cx| {
+            let placement = Placement::capture(w, cx);
+            let _ = view.owner.update(cx, |app, _| {
+                if let Some(link) = app.detached.live.as_mut().filter(|link| link.id == view.id) {
+                    link.placement = placement;
+                }
+            });
+        })
+        .detach();
         cx.observe_window_activation(w, |view, w, cx| {
             let _ = view.owner.update_in(cx, |app, main, cx| {
                 if let Some(link) = app.detached.live.as_mut().filter(|link| link.id == view.id) {
@@ -92,10 +101,10 @@ impl EditorWindow {
         &mut self,
         doc: &Document,
         app: &Workbench,
+        pos: Position,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<EditorState> {
-        let pos = Position::capture(doc.editor.read(cx));
         let input = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
                 .language(document::grammar(doc.language()))
@@ -112,7 +121,6 @@ impl EditorWindow {
         self.language = doc.language().to_owned();
         self.indent = Some(doc.indent);
         self.title(doc, w);
-        w.activate_window();
         w.focus(&input.focus_handle(cx), cx);
         cx.notify();
         input
@@ -195,13 +203,13 @@ impl EditorWindow {
                 if app.detached.get(self.id).is_none() {
                     return true;
                 }
-                if !app.reattach(true, false, w, cx) {
+                if quit {
+                    // The owner may still be awaiting a Keep/Discard decision.
+                    // Its release callback closes this window after success.
+                    app.request_close(w, cx);
                     return false;
                 }
-                if quit {
-                    app.request_close(w, cx);
-                }
-                true
+                app.reattach(true, false, w, cx)
             })
             .unwrap_or_else(|_| self.owner.upgrade().is_none())
     }

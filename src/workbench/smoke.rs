@@ -221,7 +221,9 @@ pub(crate) fn run(cx: &mut App) {
         let launch = routing::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
-    if std::env::var_os("CODE_GPUI_DETACH_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_DETACH_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DETACH_RESTORE_PROBE").is_some()
+    {
         let launch = Launch::from_args([
             "--disable-extensions".into(),
             root.as_os_str().into(),
@@ -1529,6 +1531,10 @@ async fn exercise(
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if std::env::var_os("CODE_GPUI_ROUTING_PROBE").is_some() {
         routing::probe::exercise(&view, &root, &file, cx).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DETACH_RESTORE_PROBE").is_some() {
+        detached::probe::restore(&view, &file, cx).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DETACH_PROBE").is_some() {

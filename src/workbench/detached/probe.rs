@@ -210,6 +210,154 @@ pub(in crate::workbench) async fn exercise(
     );
 }
 
+pub(in crate::workbench) async fn restore(
+    view: &Entity<Workbench>,
+    file: &Path,
+    cx: &mut AsyncApp,
+) {
+    let original = std::fs::read_to_string(file).unwrap();
+    let owner = view.downgrade();
+    owner
+        .update_in(cx, |app, w, cx| {
+            app.split_editor("workbench.action.splitEditorRight", w, cx);
+            assert_eq!(app.groups.focused(), 1);
+        })
+        .unwrap();
+    let (_, child, input) = open(view, cx).await;
+    child
+        .update(cx, |_, w, cx| {
+            w.resize(size(px(650.), px(440.)));
+            input.update(cx, |state, cx| {
+                state.replace_all("recovered 🌿 text", w, cx);
+                state.set_selected_range(0..9, cx);
+            });
+        })
+        .unwrap();
+    for _ in 0..100 {
+        if child
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                (f32::from(w.viewport_size().width) - 650.).abs() < 3.
+            })
+            .unwrap()
+        {
+            break;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(20))
+            .await;
+    }
+    let expected = child.update(cx, |_, w, _| w.viewport_size()).unwrap();
+    assert!((f32::from(expected.width) - 650.).abs() < 3.);
+    let project = owner
+        .update_in(cx, |app, w, cx| {
+            app.focus_group_at(0, w, cx);
+            app.assert_recovery_draft(file, Some("recovered 🌿 text"));
+            assert!(app.detached_tab(app.groups.selected(1).unwrap()));
+            assert!(app.prepare_detached_quit(w, cx));
+            app.finish_session(false).unwrap();
+            app.session.take();
+            app.detached.release(cx);
+            app.workspace.project.clone()
+        })
+        .unwrap();
+    assert!(child.update(cx, |_, _, _| ()).is_err());
+    let reopen = |cx: &mut AsyncApp| {
+        let launch = Launch {
+            project: project.clone(),
+            files: vec![],
+            extensions: vec![],
+            disable_extensions: true,
+        };
+        cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    show: cfg!(windows),
+                    focus: false,
+                    ..Default::default()
+                },
+                cx,
+                move |w, cx| cx.new(|cx| Workbench::new(launch, w, cx)),
+            )
+        })
+    };
+    let (second, recovered) = reopen(cx).await.unwrap();
+    let (_, restored, editor) = attached(&recovered, cx).await;
+    assert_ne!(restored.window_id(), child.window_id());
+    restored
+        .update(cx, |_, w, cx| {
+            assert_eq!(editor.read(cx).value().as_ref(), "recovered 🌿 text");
+            assert_eq!(editor.read(cx).selected_range(), 0..9);
+            let actual = w.viewport_size();
+            assert!(
+                (f32::from(expected.width - actual.width)).abs() < 3.,
+                "{expected:?} {actual:?}"
+            );
+            assert!(
+                (f32::from(expected.height - actual.height)).abs() < 3.,
+                "{expected:?} {actual:?}"
+            );
+        })
+        .unwrap();
+    recovered
+        .downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert_eq!(app.groups.focused(), 0);
+            assert!(!app.detached_tab(app.active));
+            assert!(app.detached_tab(app.groups.selected(1).unwrap()));
+            app.assert_recovery_draft(file, Some("recovered 🌿 text"));
+            app.editor_layout_command("workbench.action.editorLayoutSingle", &Value::Null, w, cx)
+                .unwrap();
+            assert_eq!(app.groups.len(), 1);
+            assert_eq!(app.tabs.len(), 2);
+            assert!(app.prepare_detached_quit(w, cx));
+            // A dirty prompt in the owner can take focus from the child.
+            let prior = app.detached.active();
+            app.detached.live.as_mut().unwrap().active = false;
+            app.finish_session_with_focus(false, prior).unwrap();
+            app.session.take();
+            app.detached.release(cx);
+        })
+        .unwrap();
+    second.update(cx, |_, w, _| w.remove_window()).unwrap();
+    let (joined_window, joined) = reopen(cx).await.unwrap();
+    let (_, _, joined_editor) = attached(&joined, cx).await;
+    joined
+        .downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert_eq!(app.groups.len(), 1);
+            assert_eq!(app.tabs.len(), 2);
+            assert_eq!(
+                (0..app.tabs.len()).filter(|&i| app.detached_tab(i)).count(),
+                1
+            );
+            assert!(!app.detached_tab(app.active));
+            assert_eq!(joined_editor.read(cx).selected_range(), 0..9);
+            app.assert_recovery_draft(file, Some("recovered 🌿 text"));
+            app.command(&Cmd(RETURN), w, cx);
+            assert!(!app.detached.busy());
+            assert_eq!(app.tabs.len(), 1);
+            app.finish_session(false).unwrap();
+            app.session.take();
+        })
+        .unwrap();
+    joined_window
+        .update(cx, |_, w, _| w.remove_window())
+        .unwrap();
+    let (third, returned) = reopen(cx).await.unwrap();
+    returned.read_with(cx, |app, _| {
+        assert!(!app.detached.busy());
+        assert_eq!(app.groups.focused(), 0);
+        app.assert_recovery_draft(file, Some("recovered 🌿 text"));
+        app.finish_session(true).unwrap();
+    });
+    third.update(cx, |_, w, _| w.remove_window()).unwrap();
+    assert_eq!(std::fs::read_to_string(file).unwrap(), original);
+    println!(
+        "Verified separate window restoration, saved size, split focus, dirty text, selection and explicit return across native workbenches."
+    );
+}
+
 async fn exercise_splits(
     view: &Entity<Workbench>,
     file: &Path,
