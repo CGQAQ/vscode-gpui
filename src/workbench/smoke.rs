@@ -729,7 +729,14 @@ pub(crate) fn run(cx: &mut App) {
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/mcp-fixture")];
         modal::install(cx);
     }
-    if std::env::var_os("CODE_GPUI_DEVICE_PROBE").is_some() {
+    let enterprise = std::env::var_os("CODE_GPUI_ENTERPRISE_AUTH_PROBE").is_some();
+    if enterprise {
+        let state = root.with_file_name("enterprise-smoke-state");
+        fs::create_dir_all(&state).unwrap();
+        fs::write(state.join("settings.json"),
+            r#"{"mcp.enterpriseManagedAuth.idp":{"issuer":"https://login.invalid","clientId":"organization"}}"#).unwrap();
+    }
+    if enterprise || std::env::var_os("CODE_GPUI_DEVICE_PROBE").is_some() {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/device-fixture")];
         modal::install(cx);
@@ -4270,7 +4277,8 @@ async fn exercise(
         println!("Verified extension suggestions open a filtered native Settings editor.");
         return;
     }
-    if std::env::var_os("CODE_GPUI_DEVICE_PROBE").is_some() {
+    let enterprise = std::env::var_os("CODE_GPUI_ENTERPRISE_AUTH_PROBE").is_some();
+    if enterprise || std::env::var_os("CODE_GPUI_DEVICE_PROBE").is_some() {
         const LIST: &str = "workbench.mcp.listServer";
         wait_for!(|app: &Workbench, cx: &App| app
             .palette_entries(cx)
@@ -4286,16 +4294,21 @@ async fn exercise(
             && app.choices.len() == 2
             && app.choices[1].title == "device.authorized");
         view.read_with(cx, |app, _| {
-            assert!(
-                app.output
-                    .iter()
-                    .all(|line| !line.contains("private-") && !line.contains("SAMPLE-123"))
-            );
+            assert!(app.output.iter().all(|line| !line.contains("private-")
+                && !line.contains("SAMPLE-123")
+                && !line.contains("EXAMPLE")
+                && !line.contains("eyJhbG")));
         });
         key(cx, "escape");
-        println!(
-            "Verified device provider discovery, registration, sign-in approval and scoped MCP inspection."
-        );
+        if enterprise {
+            println!(
+                "Verified enterprise device sign-in, signed assertion, public resource client approval and MCP inspection."
+            );
+        } else {
+            println!(
+                "Verified device provider discovery, registration, sign-in approval and scoped MCP inspection."
+            );
+        }
         return;
     }
     if std::env::var_os("CODE_GPUI_MCP_PROBE").is_some() {

@@ -46,6 +46,7 @@ export function mcpAdapters(context) {
         }`],
       ['async $resolveMcpLaunch(collectionId: string, label: string)', 'async $resolveMcpLaunch(collectionId: string, label: string, token = CancellationToken.None)'],
       ['rec.provider.resolveMcpServerDefinition(server, CancellationToken.None)', 'rec.provider.resolveMcpServerDefinition(server, token)'],
+      ['enterpriseManaged: this._launch.oauth?.enterpriseManaged,', 'enterpriseManaged: this._authMetadata.enterpriseManaged,'],
       // Do not send server headers to discovery endpoints, follow discovery
       // redirects, log auth telemetry or retry an old Authorization header.
       [/let res = await doFetch\(\);[\s\S]*?\n\s*return res;/, `const response = await doFetch();
@@ -58,14 +59,28 @@ export function mcpAdapters(context) {
       ['return fetch(url, init);', 'return fetchMcp(this._id, url, init);'],
     ]);
   });
+  // Keep Code - OSS's XAA session, ID-JAG claim selection, resource secret
+  // prompt and session cache. Limit login to the one approved OpenID grant
+  // and substitute reviewed exchanges for unbounded network calls.
+  context.onLoad({ filter: /[\\/]common[\\/]extHostXaaAuthProvider\.ts$/ }, ({ path }) => {
+    return patch(path, 'enterpriseFlow', [
+      ["['openid', 'offline_access']", "['openid']"],
+      [/this\.id = .xaa:.*;/, '/* Retain the private ID provided to super(). */'],
+      ['await this._exchangeForIdJag(', 'await enterpriseFlow(this.id).exchangeIdentity('],
+      ['await this._discoverResourceTokenEndpoint(', 'enterpriseFlow(this.id).tokenEndpoint('],
+      ['await this._redeemAtResource(', 'await enterpriseFlow(this.id).redeem('],
+      ['this._resourceClientSecrets.set(secretCacheKey, promptedSecret);', '/* Do not cache a one-time secret. */'],
+    ]);
+  });
   context.onLoad({ filter: /[\\/]common[\\/]extHostAuthentication\.ts$/ }, ({ path }) => {
     // Each inspection uses a fresh provider ID. Release its logger with it.
     const create = 'this._logger = loggerService.createLogger(this.id,';
     const dispose = 'this._disposable.add(this._onDidChangeClientId);';
-    const src = readFileSync(path, 'utf8');
-    if (![create, dispose].every(s => src.split(s).length === 2)) throw new Error('Review dynamic client logging');
-    return { loader: 'ts', contents: src.replace(dispose, dispose +
-      '\nif (this.id.startsWith("__mcp_")) this._disposable.add({dispose: () => loggerService.deregisterLogger(this.id)});') };
+    return patch(path, 'enterpriseProviderId', [
+      [create, create],
+      [/initialTokens \|\| \[\]\n\t\t\);/, 'initialTokens || [], enterpriseProviderId(issuer));'],
+      [dispose, dispose + '\nif (this.id.startsWith("__mcp_")) this._disposable.add({dispose: () => loggerService.deregisterLogger(this.id)});'],
+    ]);
   });
   context.onLoad({ filter: /[\\/]node[\\/]extHostAuthentication\.ts$/ }, ({ path }) => {
     return patch(path, 'deviceGrant', [

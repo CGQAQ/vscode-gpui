@@ -207,6 +207,8 @@ The `resolvers` proposal supports [managed connection checks](src/managed-socket
 
 Node HTTPS and fetch requests can answer a CONNECT 407 Basic challenge after explicit approval for the proxy and target. The adapter rebuilds the pinned credential lookup for each challenge. It declines redirects to a different origin, nested MCP authentication, and requests with an unverified transport. [Offline tests](test/proxy-auth.test.mjs) use a synthetic transport with the pinned agent and check abort, revocation, repeat challenges, redaction and disposal.
 
+[Enterprise MCP sign-in](src/mcp/enterprise.mjs) uses the pinned XAA provider for one approved inspection. It accepts signed RS256 or ES256 identity tokens and assertions with issuer, audience, time, client, scope and resource checks. It supports public resource clients or one-time `client_secret_post`. The issuer is read from user settings. No managed policy loader or callback handler is included. [Offline tests](test/enterprise-auth.test.mjs) cover both client types, rejection, redaction, issuer changes and cancellation.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

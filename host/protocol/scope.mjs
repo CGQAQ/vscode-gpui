@@ -29,5 +29,6 @@ export function traceSummary(entries, release) {
   const untraced = main.filter(e => e.registered && !e.reached).length;
   return 'At **' + release + '**, integration tests called **' + calls(main) +
     ' workbench methods** and ' + calls(host) + ' extension-host methods. That leaves ' +
-    missing + ' missing handlers and ' + untraced + ' registered workbench methods without a recorded test call.';
+    missing + ' missing handler' + (missing === 1 ? '' : 's') + ' and ' +
+    untraced + ' registered workbench method' + (untraced === 1 ? '' : 's') + ' without a recorded test call.';
 }

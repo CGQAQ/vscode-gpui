@@ -41,5 +41,6 @@ test('model, provider, proxy, MCP and remote transport gaps remain measurable', 
   assert.equal(baseline(entries).length, 7);
   const trace = traceSummary(entries, '1.2.3');
   assert.match(trace, /1\.2\.3.*1\/6 workbench methods.*1\/2 extension-host methods/);
-  assert.match(trace, /4 missing handlers and 1 registered workbench method/);
+  assert.match(trace, /4 missing handlers and 1 registered workbench method without/);
+  assert.match(traceSummary(entries.slice(0, 1), '1.2.3'), /1 missing handler and 0 registered workbench methods without/);
 });

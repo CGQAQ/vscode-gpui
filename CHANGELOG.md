@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.286.0
+
+Review enterprise device sign-in for an MCP resource with explicit scopes. Verify the signed identity and assertion, confirm the resource client separately and avoid retaining credentials after the inspection. Add an offline desktop probe and rejection tests.
+
 ## 0.285.0
 
 Verify an active HTTP forward through the pinned browser tunnel proxy. Review the exact destination, show its HTTP status and clean up on cancellation, loss of trust or disposal. Test the five stream methods and check that invalidated port suggestions are discarded.

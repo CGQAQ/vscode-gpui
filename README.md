@@ -180,6 +180,23 @@ A headerless HTTPS server can request device sign-in during inspection. Review t
 
 Enter the displayed code on the verified provider page, then confirm **Allow Once** to share the access token with the selected server. You can decline at each step. An expired code or rejected client ID offers one retry. Stop the inspection to cancel pending requests. The provider and tokens are discarded when the inspection ends. No account is added to the workbench.
 
+### Use enterprise device sign-in
+
+If your organization provides a public device client for cross-app access, add its issuer and client ID to **User Settings (JSON)**. Use values from your administrator in place of the examples.
+
+```json
+{
+  "mcp.enterpriseManagedAuth.idp": {
+    "issuer": "https://login.example.org",
+    "clientId": "organization-public-client"
+  }
+}
+```
+
+When a server requests sign-in, choose **Enterprise Device Sign-In**. Check the issuer, resource server and permissions before continuing. The identity provider must support device sign-in and signed assertions for the resource. Review the separate resource client. Choose **Use Public Client** when offered. Enter a client secret only in the masked prompt for a resource endpoint you recognize and trust. The workbench asks before sending it and does not save it. A final **Allow Once** shares the resource token for this inspection.
+
+This flow runs in the shared extension host. Use it only with trusted extensions. Workspace settings are ignored. The server must specify scopes and one HTTPS authorization server. Standard device sign-in remains available.
+
 ## Extension accounts
 
 When an installed extension declares an authentication provider, **Accounts: Sign Out...** lists the available providers and accounts. Review the selected account, number of sessions and extensions granted access in this window. Confirming asks the provider to end the listed sessions. Removing several sessions can partially succeed if the provider fails during sign-out.
@@ -827,8 +844,8 @@ CODE_GPUI_DATA_DIR="$PWD/target/smoke/icon-data" CODE_GPUI_PANEL_ICON_PROBE=1 ca
 # Review comments with a temporary project and the local test extension
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/review-data" CODE_GPUI_REVIEW_COMMENTS_PROBE=1 cargo run --locked --features smoke -- --smoke-test
 
-# Connection checks, MCP inspection, Search Editor and filtered Problems
-for probe in MANAGED MCP SEARCH_EDITOR PROBLEMS; do
+# Connection checks, offline sign-in fixtures, Search Editors and Problems
+for probe in MANAGED PORTS PROXY_AUTH MCP DEVICE ENTERPRISE_AUTH SEARCH_EDITOR SAVED_SEARCH PROBLEMS; do
   env CODE_GPUI_DATA_DIR="$PWD/target/smoke/$probe" "CODE_GPUI_${probe}_PROBE=1" \
     cargo run --locked --features smoke -- --smoke-test || break
 done

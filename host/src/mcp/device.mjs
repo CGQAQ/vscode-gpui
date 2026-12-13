@@ -4,6 +4,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { authorize, clientId, metadata, registerClient } from './authorization.mjs';
 import { check } from './review.mjs';
+import { chooseEnterprise } from './enterprise.mjs';
 
 // A local inspection and the pinned HTTP transport share the same host
 // process. Bind their private state to a numeric transport handle. The
@@ -13,10 +14,25 @@ const providers = new Map();
 const cancel = { handle: 0, title: 'Cancel', isCloseAffordance: true };
 const yes = title => ({ handle: 1, title });
 const address = components => URI.revive(components).toString(true);
+// URI adds a slash to a bare HTTPS authority during RPC. Compare URI forms
+// only here. Discovery and signed claims must still match the issuer verbatim.
+const sameIssuer = (components, raw) => address(components) === address(URI.parse(raw));
 
 // Three pinned authentication prompts do not carry a provider ID. Serialize
 // the registration and device grant that can generate these prompts.
 let signingIn;
+
+// The default xaa:<issuer> identifier would collide with another request
+// for that issuer. Use the same private, random inspection ID as device auth.
+export function enterpriseProviderId(issuer) {
+  check(signingIn?.enterprise && sameIssuer(issuer, signingIn.enterprise.login.issuer));
+  return signingIn.providerId;
+}
+
+export function enterpriseFlow(id) {
+  check(signingIn?.enterprise && signingIn.providerId === id && providers.get(id) === signingIn);
+  return signingIn.enterprise;
+}
 
 export function canChallenge(id, url, init) {
   const flow = inspections.get(id);
@@ -42,12 +58,12 @@ export async function discoverDevice(id, url, headers) {
 export async function deviceGrant(provider, scopes, token) {
   const flow = providers.get(provider.id);
   check(flow && signingIn === flow && provider.clientId === flow.clientId &&
-    flow.metadata.scopes.join(' ') === scopes.join(' '));
+    (flow.enterprise?.login ?? flow.metadata).scopes.join(' ') === scopes.join(' '));
   try { return await authorize(flow, provider, token); }
   catch { throw new Error('Device authorization did not complete.'); }
 }
 
-export function createDeviceAuth({ ext, ui, request, verify }) {
+export function createDeviceAuth({ ext, ui, request, verify, configuration }) {
   const auth = ext.ExtHostAuthentication;
   function start(id, job) {
     const { endpoint, launch } = job.review;
@@ -58,6 +74,7 @@ export function createDeviceAuth({ ext, ui, request, verify }) {
       url: endpoint, owner: 'Extension ' + job.provider.owner, job,
       providerId: '__mcp_' + randomUUID(), abort: new AbortController(),
       cancel: () => job.source.cancel(), deadline: ms => job.deadline?.(ms),
+      enterpriseOption: (resource, scopes) => chooseEnterprise(flow, configuration, resource, scopes, request),
       async verify() {
         check(inspections.get(id) === flow && !flow.abort.signal.aborted);
         await verify(job);
@@ -110,15 +127,19 @@ export function createDeviceAuth({ ext, ui, request, verify }) {
     providers.set(flow.providerId, flow);
     const { authorizationServer, serverMetadata, resourceMetadata, scopes } = flow.metadata;
     try {
-      const providerId = await auth.$registerDynamicAuthProvider(authorizationServer, serverMetadata,
-        resourceMetadata, undefined, undefined, [], flow.providerId);
+      const login = flow.enterprise?.login;
+      const providerId = login
+        ? await auth.$registerXaaAuthProvider(URI.parse(login.issuer), login.serverMetadata, flow.pendingId, undefined, [])
+        : await auth.$registerDynamicAuthProvider(authorizationServer, serverMetadata,
+          resourceMetadata, undefined, undefined, [], flow.providerId);
       await flow.verify();
       check(flow.registered && providerId === flow.providerId);
-      const created = await auth.$createSession(providerId, scopes, {});
+      const options = login ? { resource: flow.url, audience: serverMetadata.issuer } : {};
+      const created = await auth.$createSession(providerId, scopes, options);
       await flow.verify();
       // Do not trigger silent refresh. We only accept the exact session from
       // this grant, observed both by the provider and the token-store event.
-      const sessions = await auth.$getSessions(providerId, undefined, {});
+      const sessions = await auth.$getSessions(providerId, login ? scopes : undefined, options);
       await flow.verify();
       check(sessions.length === 1 && sessions[0].accessToken === created.accessToken &&
         sessions[0].id === created.id && created.scopes.join(' ') === scopes.join(' ') &&
@@ -135,10 +156,13 @@ export function createDeviceAuth({ ext, ui, request, verify }) {
   async function getToken(id, details, options) {
     const flow = inspections.get(id);
     try {
-      check(flow?.metadata && !details.enterpriseManaged && !details.clientId && !options?.forceNewRegistration);
+      check(flow?.metadata && !!details.enterpriseManaged === !!flow.enterprise &&
+        !details.clientId && !options?.forceNewRegistration);
       const { authorizationServer, serverMetadata, scopes } = flow.metadata;
       check(address(details.authorizationServer) === address(authorizationServer) &&
         details.resourceMetadata?.resource === flow.url &&
+        (!flow.enterprise || (details.resourceMetadata.authorization_servers?.[0] === serverMetadata.issuer &&
+          details.authorizationServerMetadata.token_endpoint === serverMetadata.token_endpoint)) &&
         details.authorizationServerMetadata?.issuer === serverMetadata.issuer &&
         details.scopes?.join(' ') === scopes.join(' '));
       await flow.verify();
@@ -160,9 +184,14 @@ export function createDeviceAuth({ ext, ui, request, verify }) {
   }
 
   const service = {
+    async $promptForResourceClientSecret(client, resource) {
+      const flow = signingIn;
+      check(flow?.registered && flow.enterprise);
+      return flow.enterprise.prompt(client, resource);
+    },
     async $promptForClientRegistration(server) {
       const flow = signingIn;
-      check(flow && address(flow.metadata.authorizationServer) === address(URI.parse(server)) &&
+      check(flow && !flow.enterprise && address(flow.metadata.authorizationServer) === address(URI.parse(server)) &&
         (!flow.registered || flow.replacing));
       const buttons = [yes('Enter Client ID')];
       if (flow.registration && !flow.replacing) buttons.push({ handle: 2, title: 'Register Public Client' });
@@ -188,8 +217,9 @@ export function createDeviceAuth({ ext, ui, request, verify }) {
       const flow = providers.get(details.id);
       check(flow && signingIn === flow && !flow.registered && !details.clientSecret &&
         details.clientId === flow.pendingId &&
-        address(details.authorizationServer) === address(flow.metadata.authorizationServer) &&
-        address(details.resourceServer) === address(URI.parse(flow.url)));
+        (flow.enterprise ? sameIssuer(details.authorizationServer, flow.enterprise.login.issuer) && !details.resourceServer :
+          address(details.authorizationServer) === address(flow.metadata.authorizationServer) &&
+          address(details.resourceServer) === address(URI.parse(flow.url))));
       await flow.verify();
       flow.clientId = flow.pendingId;
       flow.pendingId = undefined;
@@ -209,6 +239,12 @@ export function createDeviceAuth({ ext, ui, request, verify }) {
       const flow = providers.get(id);
       if (!flow) return;
       const token = tokens?.[0];
+      if (flow.enterprise) {
+        if (!flow.registered || client !== flow.clientId || tokens?.length !== 1 || !token || signingIn !== flow) {
+          return flow.cancel();
+        }
+        return flow.enterprise.stored(token);
+      }
       if (!flow.registered || client !== flow.clientId || tokens?.length !== 1 || !token?.access_token ||
           flow.session || signingIn !== flow || token.scope !== flow.metadata.scopes.join(' ') ||
           token.refresh_token || token.id_token || Date.now() >= flow.expires) {

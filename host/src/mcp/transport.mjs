@@ -1,7 +1,7 @@
 import { Transform } from 'node:stream';
 import { withoutProxyAuthorization } from '../proxy-auth.mjs';
 import { canChallenge } from './device.mjs';
-export { discoverDevice, deviceGrant } from './device.mjs';
+export { discoverDevice, deviceGrant, enterpriseProviderId, enterpriseFlow } from './device.mjs';
 
 const cap = 4 * 1024 * 1024;
 

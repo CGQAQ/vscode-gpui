@@ -13,7 +13,7 @@ const cancelButton = { handle: 0, title: 'Cancel', isCloseAffordance: true };
 
 export function createMcp({ ext, workspace, extensions, configuration, activate, request, send, ui, accounts, enabled, trusted }) {
   const api = ext.ExtHostMcp;
-  const device = createDeviceAuth({ ext, ui, request, verify });
+  const device = createDeviceAuth({ ext, ui, request, verify, configuration });
   const stops = trackStops(id => api.$stopMcp(id));
   const progress = ui.services.MainThreadProgress;
   const owners = new Map(), providers = new Map(), sessions = new Map();
@@ -70,9 +70,10 @@ export function createMcp({ ext, workspace, extensions, configuration, activate,
       (!job.auth || job.auth.valid());
   }
   async function verify(job) {
-    check(current(job) && await trusted());
+    const approved = () => current(job) && (!job.enterpriseCurrent || job.enterpriseCurrent());
+    check(approved() && await trusted());
     if (job.review) await job.review.verify();
-    check(current(job));
+    check(approved());
   }
   async function bounded(job, title, operation) {
     const id = job.progress = localProgressId();

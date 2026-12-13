@@ -1527,16 +1527,24 @@ impl Host {
         if env::args_os()
             .nth(1)
             .is_some_and(|arg| arg == "--smoke-test")
-            && env::var_os("CODE_GPUI_DEVICE_PROBE").is_some()
+            && (env::var_os("CODE_GPUI_DEVICE_PROBE").is_some()
+                || env::var_os("CODE_GPUI_ENTERPRISE_AUTH_PROBE").is_some())
         {
-            let mock =
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("host/test/device-fixture/mock.mjs");
+            let enterprise = env::var_os("CODE_GPUI_ENTERPRISE_AUTH_PROBE").is_some();
+            let mock = Path::new(env!("CARGO_MANIFEST_DIR")).join(if enterprise {
+                "host/test/enterprise-fixture/mock.mjs"
+            } else {
+                "host/test/device-fixture/mock.mjs"
+            });
             let url = url::Url::from_file_path(mock).expect("absolute device test path");
             command
                 .arg("--import")
                 .arg(url.as_str())
                 .env_remove("DEVICE_CASE")
                 .env_remove("DEVICE_LOG");
+            if enterprise {
+                command.env("DEVICE_CASE", "root");
+            }
         }
         command.env("CODE_GPUI_TASK_TERMINALS", "1");
         command.env(
@@ -1622,6 +1630,11 @@ impl Host {
                 ] {
                     command.env_remove(key);
                 }
+            } else if env::var_os("CODE_GPUI_ENTERPRISE_AUTH_PROBE").is_some() {
+                command.env(
+                    "CODE_GPUI_DATA_DIR",
+                    root.with_file_name("enterprise-smoke-state"),
+                );
             } else if env::var_os("CODE_GPUI_DATA_DIR").is_none() {
                 command.env("CODE_GPUI_DATA_DIR", root.with_file_name("smoke-state"));
             }

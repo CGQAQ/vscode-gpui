@@ -9,7 +9,7 @@ import { withoutProxyAuthorization } from '../proxy-auth.mjs';
 const grant = 'urn:ietf:params:oauth:grant-type:device_code';
 const maxJson = 64 * 1024;
 
-function endpoint(raw, origin) {
+export function endpoint(raw, origin) {
   check(printable(raw, 512) && /^https:\/\/[^\s\\?#]+$/.test(raw));
   const url = new URL(raw);
   check(!url.username && !url.password && !url.host.includes('@') &&
@@ -19,7 +19,7 @@ function endpoint(raw, origin) {
 
 // Only these calls may talk to the authorization server. Check the lease
 // immediately before each request and after consuming the bounded response.
-async function exchange(flow, url, body, allowErrors = false) {
+export async function exchange(flow, url, body, allowErrors = false) {
   await flow.verify();
   const signal = AbortSignal.any([flow.abort.signal, AbortSignal.timeout(15000)]);
   const headers = { Accept: 'application/json' };
@@ -54,7 +54,7 @@ async function exchange(flow, url, body, allowErrors = false) {
   } finally { reader.cancel().catch(() => {}); }
 }
 
-function scopesOf(value) {
+export function scopesOf(value) {
   check(printable(value, 512));
   const scopes = value.split(' ').filter(Boolean);
   check(scopes.length <= 12 && scopes.every(scope => /^[\x21\x23-\x5b\x5d-\x7e]{1,96}$/.test(scope)
@@ -80,6 +80,8 @@ export async function metadata(flow, headers) {
   const issuer = info.authorization_servers[0];
   const authority = endpoint(issuer);
   const scopes = scopesOf(scope ?? '');
+  const enterprise = await flow.enterpriseOption(info, scopes);
+  if (enterprise) return enterprise;
   const issuerPath = authority.pathname === '/' ? '' : authority.pathname;
   const discovery = authority.origin + '/.well-known/oauth-authorization-server' + issuerPath;
   await flow.confirm('Check this sign-in provider?', 'Server ' + flow.url + '\nIssuer ' + issuer +
@@ -120,8 +122,10 @@ export async function registerClient(flow) {
 // Keep the approved resource and scopes identical across requests. A device
 // code and any refresh token returned by the server never enter the UI or logs.
 async function attempt(flow, provider) {
-  const { serverMetadata: server, scopes } = flow.metadata;
-  const base = { client_id: flow.clientId, resource: flow.url };
+  // The IdP issues only the login identity. Resource and audience belong
+  // to the later ID-JAG exchange, never the OpenID device grant.
+  const { serverMetadata: server, scopes } = flow.enterprise?.login ?? flow.metadata;
+  const base = { client_id: flow.clientId, ...(flow.enterprise ? {} : { resource: flow.url }) };
   const scope = scopes.join(' ');
   const code = await exchange(flow, server.device_authorization_endpoint,
     new URLSearchParams(scope ? { ...base, scope } : base), true);
@@ -159,7 +163,9 @@ async function attempt(flow, provider) {
     const seconds = data.expires_in ?? 900;
     check(Number.isSafeInteger(seconds) && seconds > 0);
     flow.expires = Date.now() + Math.min(900, seconds) * 1000;
-    return { access_token: data.access_token, token_type: 'Bearer', scope, expires_in: seconds };
+    const session = { access_token: data.access_token, token_type: 'Bearer', scope, expires_in: seconds };
+    if (flow.enterprise) session.id_token = flow.enterprise.identity(data);
+    return session;
   }
   return 'expired_token';
 }
@@ -171,6 +177,7 @@ export async function authorize(flow, provider, token) {
     const first = await attempt(flow, provider);
     if (typeof first !== 'string') return first;
     const change = first === 'invalid_client';
+    check(!change || !flow.enterprise); // Never replace the configured enterprise client.
     flow.retry = change ? 'The provider rejected this client ID. Enter another public client ID?' :
       'The device code expired. Request a new code?';
     check(await provider._proxy.$showContinueNotification(flow.retry));

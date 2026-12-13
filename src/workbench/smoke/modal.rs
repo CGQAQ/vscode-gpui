@@ -108,39 +108,89 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                     .position(|b| *b == PromptButton::new("Start Once"))
                     .unwrap()
             }
-            (None, n) if std::env::var_os("CODE_GPUI_DEVICE_PROBE").is_some() => {
-                let (title, expected, label) = [
-                    (
-                        "Start this MCP server once?",
-                        "Extension local.device",
-                        "Start Once",
-                    ),
-                    (
-                        "Review device sign-in?",
-                        "https://tools.invalid/metadata",
-                        "Review",
-                    ),
-                    (
-                        "Check this sign-in provider?",
-                        "https://id.invalid/tenant",
-                        "Check Provider",
-                    ),
-                    (
-                        "Choose a public device client",
-                        "https://id.invalid/register",
-                        "Register Public Client",
-                    ),
-                    (
-                        "Sign in on the provider’s site",
-                        "SAMPLE-123",
-                        "I Entered the Code",
-                    ),
-                    (
-                        "Share account access with this MCP server?",
-                        "Scopes tools.read",
-                        "Allow Once",
-                    ),
-                ][n];
+            (None, n)
+                if std::env::var_os("CODE_GPUI_DEVICE_PROBE").is_some()
+                    || std::env::var_os("CODE_GPUI_ENTERPRISE_AUTH_PROBE").is_some() =>
+            {
+                let (title, expected, label) =
+                    if std::env::var_os("CODE_GPUI_ENTERPRISE_AUTH_PROBE").is_some() {
+                        [
+                            (
+                                "Start this MCP server once?",
+                                "Extension local.device",
+                                "Start Once",
+                            ),
+                            (
+                                "Review device sign-in?",
+                                "https://tools.invalid/metadata",
+                                "Review",
+                            ),
+                            (
+                                "Choose device sign-in",
+                                "https://login.invalid",
+                                "Enterprise Device Sign-In",
+                            ),
+                            (
+                                "Check enterprise sign-in settings?",
+                                "https://id.invalid/tenant",
+                                "Check Providers",
+                            ),
+                            ("Start enterprise device sign-in?", "tools.read", "Sign In"),
+                            (
+                                "Sign in on the provider’s site",
+                                "EXAMPLE",
+                                "I Entered the Code",
+                            ),
+                            (
+                                "Request access for this resource?",
+                                "https://tools.invalid/mcp",
+                                "Request Assertion",
+                            ),
+                            (
+                                "Approve this resource client?",
+                                "tool-client",
+                                "Use Public Client",
+                            ),
+                            (
+                                "Share account access with this MCP server?",
+                                "tools.read",
+                                "Allow Once",
+                            ),
+                        ][n]
+                    } else {
+                        [
+                            (
+                                "Start this MCP server once?",
+                                "Extension local.device",
+                                "Start Once",
+                            ),
+                            (
+                                "Review device sign-in?",
+                                "https://tools.invalid/metadata",
+                                "Review",
+                            ),
+                            (
+                                "Check this sign-in provider?",
+                                "https://id.invalid/tenant",
+                                "Check Provider",
+                            ),
+                            (
+                                "Choose a public device client",
+                                "https://id.invalid/register",
+                                "Register Public Client",
+                            ),
+                            (
+                                "Sign in on the provider’s site",
+                                "SAMPLE-123",
+                                "I Entered the Code",
+                            ),
+                            (
+                                "Share account access with this MCP server?",
+                                "Scopes tools.read",
+                                "Allow Once",
+                            ),
+                        ][n]
+                    };
                 assert_eq!(text, title);
                 assert!(detail.is_some_and(|d| d.contains(expected) && !d.contains("private-")));
                 buttons
