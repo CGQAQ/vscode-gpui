@@ -148,6 +148,7 @@ pub(super) struct Keys {
     can_watch: bool,
     debug_state: Option<&'static str>,
     step_back: bool,
+    debug_console: bool,
 }
 
 impl Keys {
@@ -197,13 +198,14 @@ impl Keys {
                 host::debug::Status::Paused => Some("stopped"),
             },
             step_back: wb.debug.supports_step_back,
+            debug_console: wb.console_focused(window, cx),
         }
     }
 
     fn get(&self, key: &str) -> Option<&str> {
         let yes = match key {
             "editorFocus" | "editorTextFocus" => self.focus == 0,
-            "inputFocus" | "textInputFocus" => self.focus <= 1,
+            "inputFocus" | "textInputFocus" => self.focus <= 1 || self.debug_console,
             "searchInputBoxFocus" => self.focus == 1,
             "terminalFocus" => self.focus == 2,
             "editorHasSelection" => self.selection,
@@ -226,6 +228,7 @@ impl Keys {
             "testing.isContinuousModeOn" => self.watching,
             "testing.supportsContinuousRun" => self.can_watch,
             "inDebugMode" => self.debug_state.is_some(),
+            "inDebugRepl" => self.debug_console,
             "debugState" => return Some(self.debug_state.unwrap_or("inactive")),
             "stepBackSupported" => self.step_back,
             "isMac" => cfg!(target_os = "macos"),
@@ -449,6 +452,9 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.view.scm" => "scm",
         "workbench.view.extensions" => "extensions",
         "workbench.view.debug" => "debug.view",
+        "workbench.action.debug.selectDebugConsole" => "debug.selectConsole",
+        "workbench.action.debug.nextConsole" => "debug.nextConsole",
+        "workbench.action.debug.prevConsole" => "debug.prevConsole",
         "workbench.debug.action.focusRepl" => "debug.console",
         "workbench.debug.action.toggleRepl" => "debug.toggleConsole",
         "workbench.debug.panel.action.clearReplAction" => "debug.clearConsole",
@@ -655,6 +661,37 @@ mod tests {
         assert_eq!(
             alias("workbench.action.debug.selectDebugSession"),
             Some("debug.selectSession")
+        );
+    }
+
+    #[test]
+    fn console_shortcuts_only_match_the_focused_input() {
+        let rule = Rule::parse(
+            &json!({
+                "key":"cmd+f10", "command":"workbench.action.debug.nextConsole",
+                "when":"inDebugRepl && inputFocus && !editorFocus",
+            }),
+            MAC,
+        )
+        .unwrap();
+        let mut ctx = Keys {
+            focus: 3,
+            ..Keys::default()
+        };
+        assert!(!rule.applies(&ctx));
+        ctx.debug_console = true;
+        assert!(rule.applies(&ctx));
+        assert_eq!(
+            alias("workbench.action.debug.nextConsole"),
+            Some("debug.nextConsole")
+        );
+        assert_eq!(
+            alias("workbench.action.debug.prevConsole"),
+            Some("debug.prevConsole")
+        );
+        assert_eq!(
+            alias("workbench.action.debug.selectDebugConsole"),
+            Some("debug.selectConsole")
         );
     }
 

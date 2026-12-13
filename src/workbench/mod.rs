@@ -796,6 +796,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("debug.callStackUp", "Debug: Navigate Up Call Stack", ""),
     ("debug.callStackDown", "Debug: Navigate Down Call Stack", ""),
     ("debug.console", "View: Debug Console", "cmd-shift-y"),
+    ("debug.selectConsole", "Debug: Select Debug Console", ""),
+    ("debug.nextConsole", "Debug: Focus Next Debug Console", ""),
+    (
+        "debug.prevConsole",
+        "Debug: Focus Previous Debug Console",
+        "",
+    ),
     ("debug.clearConsole", "Debug Console: Clear Console", ""),
     ("debug.copyConsole", "Debug Console: Copy All", ""),
     ("debug.watchAdd", "Debug: Add Watch Expression…", ""),
@@ -1273,7 +1280,7 @@ impl Workbench {
                 return self.new_shell(window, cx);
             };
             window.focus(&terminal.focus_handle(cx), cx);
-        } else if tab == Bottom::Debug && self.repl.context.is_some() {
+        } else if tab == Bottom::Debug && self.repl.enabled() {
             window.focus(&self.repl.input.focus_handle(cx), cx);
         } else {
             self.focus_editor(window, cx)

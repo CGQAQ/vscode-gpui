@@ -18,6 +18,7 @@ pub(super) enum Picker {
     Eol(eol::Menu),
     Indent(indentation::Menu),
     TerminalFolder,
+    DebugConsoles(Vec<(String, String, String)>),
     OutputChannels(Vec<Option<String>>),
     LogLevel(String),
     Themes,
@@ -93,6 +94,7 @@ impl Picker {
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalFolder => "Select the working directory for the new terminal",
             Self::Themes => "Select Color Theme",
+            Self::DebugConsoles(_) => "Select Debug Console",
             Self::OutputChannels(_) => "Show Output Channel",
             Self::LogLevel(_) => "Set Log Level",
             Self::IconThemes {
@@ -436,6 +438,12 @@ impl Workbench {
                     add(i, &item.label, &format!("{mark}{}", item.detail));
                 }
             }
+            Picker::DebugConsoles(items) => {
+                for (index, (_, label, detail)) in items.iter().enumerate() {
+                    add(index, label, detail);
+                }
+                add(items.len(), "Start a New Debug Session", "");
+            }
             Picker::OutputChannels(items) => {
                 for (i, id) in items.iter().enumerate() {
                     let mark = if *id == self.channels.selected {
@@ -687,6 +695,13 @@ impl Workbench {
             Picker::IconThemes { kind, items, .. } => {
                 if let Some(choice) = item.and_then(|i| items.get(i)) {
                     self.select_icon_theme(kind, choice, cx);
+                }
+            }
+            Picker::DebugConsoles(items) => {
+                if item == Some(items.len()) {
+                    self.command(&Cmd("debug.selectAndStart"), window, cx)
+                } else if let Some((id, _, _)) = item.and_then(|i| items.get(i)) {
+                    self.choose_debug_console(id, window, cx);
                 }
             }
             Picker::OutputChannels(items) => {

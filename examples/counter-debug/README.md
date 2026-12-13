@@ -34,6 +34,8 @@ With the program paused at line 3, choose **Run → Step Back**. The debugger re
 
 Start **Debug Counter** with **F5** and step once with **F10**. With `count` at 2, click **+** in the Run and Debug toolbar and select **Counter from ten**. This second program starts at 10. Click the session name above the toolbar and select **Debug Counter**. Its value is still 2. Press **Shift+F5** to close it and return to **Counter from ten**. Press **Shift+F5** again to finish.
 
+To compare their consoles, start both programs again. Evaluate `count` in **Counter from ten**, then type a draft and leave it in the input. Select **Debug Counter** in the Debug Console header and evaluate `count` there. The second console shows 0. Switch back to see 10 and your unfinished draft. Stop **Counter from ten** and select its ended console to review the output. **Clear Console** removes the ended transcript while **Debug Counter** keeps running.
+
 To start both programs as one group, press **F5** and select **Compare counters**. Both sessions pause at the start of the same program. The first starts at 0 and the second at 10. Step once with **F10**, then select the other session in Run and Debug or choose **Debug: Focus Next Session**. Check that only the first value advanced to 2. Stepping the second session now changes its value to 12.
 
 The sample compound sets `stopAll` to `true`, so **⇧F5** ends both members and leaves other launches running. With `stopAll` set to `false`, **⇧F5** ends only the selected member. Use **Debug: Stop Launch Group** to finish the compound or **Debug: Stop All Sessions** to end every group.

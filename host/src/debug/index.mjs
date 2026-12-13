@@ -10,7 +10,7 @@ import { cursorLocation } from './cursor.mjs';
 import { Session } from './session.mjs';
 import { debugSources } from './source.mjs';
 
-export function createDebug({ ext, init, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask, menus }) {
+export function createDebug({ ext, init, configuration, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask, menus }) {
   const api = ext.ExtHostDebugService;
   const providers = new Map();
   const breakpoints = new Map();
@@ -23,7 +23,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
   const publish = update => send({ type: 'debug', update });
   const reviews = launchReviews({ pick, runDebugTask, dispatch, report, sessions });
   const groups = new Map();
-  let active, counter = 0;
+  let active, counter = 0, firstSession = true;
 
   // Each DAP request replaces its own set. Data and function breakpoints
   // have no source path, but must never be sent or invalidated together.
@@ -82,7 +82,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
           // A rejected breakpoint must not tear down an otherwise valid
           // launch. Some adapters reject the whole list instead of one row.
           for (const point of enabled) results.set(point.id, { verified: false, message: error.message });
-          publish({ kind: 'output', text: (data ? 'Data' : 'Function') + ' breakpoints rejected: ' + error.message });
+          session.publish({ kind: 'output', text: (data ? 'Data' : 'Function') + ' breakpoints rejected: ' + error.message });
           notifyPoints();
           return;
         }
@@ -96,7 +96,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         const binding = result?.breakpoints?.[cursorIndex];
         // During launch an adapter may resolve pending breakpoints only
         // after configurationDone. A paused run requires verification.
-        if (!session.cursor.installing && !binding?.verified) publish({ kind: 'output',
+        if (!session.cursor.installing && !binding?.verified) session.publish({ kind: 'output',
           text: 'Run to Cursor: ' + (binding?.message || 'The cursor breakpoint has not been verified.') });
         return binding;
       }
@@ -156,6 +156,18 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     menus.setDebugContext(state, active?.supportsStepBack ?? false);
   }
 
+  // Only an explicit DebugConsoleMode.MergeWithParent shares output.
+  // Resolve the nearest live owner on each event. A surviving child gets
+  // its own console when the parent ends, including in nested session trees.
+  function consoleOwner(session) {
+    while (groups.get(session)?.mergeConsole) {
+      const parent = sessions.get(session.dto.parent);
+      if (!parent) break;
+      session = parent;
+    }
+    return session.id;
+  }
+
   function notifySessions() {
     updateContext();
     publish({
@@ -163,7 +175,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       sessions: [...sessions.values()].map(session => {
         const { id, label, status, reason, loaded } = session;
         const group = groups.get(session);
-        return { id, name: label, status, reason, loadedSources: loaded.available(),
+        return { id, name: label, status, reason, loadedSources: loaded.available(), console: consoleOwner(session),
           group: group.id, groupName: group.name, stopAll: group.stopAll,
           parent: group.parent, managed: group.managed };
       }),
@@ -175,9 +187,9 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     if (update.kind === 'sourceRemoved') return publish(update);
     if (update.kind === 'state') notifySessions();
     if (update.kind === 'threads' && session === active) updateContext();
-    if (update.kind === 'output' && sessions.size > 1) {
-      publish({ ...update, text: '[' + session.label + '] ' + update.text });
-    } else if (session === active || update.kind === 'output') {
+    if (update.kind === 'output') {
+      if (sessions.has(session.id)) publish({ ...update, session: session.id, console: consoleOwner(session) });
+    } else if (session === active) {
       publish(update);
     }
   }
@@ -197,6 +209,16 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     if (!session || session === active || session.stopping) return;
     select(session);
     return session.focus();
+  }
+
+  function focusConsole(id) {
+    // A wrapper may have no running code itself. Prefer a paused child
+    // sharing its console, but never cross into a separate child console.
+    const owner = sessions.get(id);
+    if (!owner || consoleOwner(owner) !== id || (active && consoleOwner(active) === id)) return;
+    const children = [...sessions.values()].filter(session =>
+      session !== owner && !session.stopping && consoleOwner(session) === id);
+    return focus(children.find(session => session.status === 'paused') ?? children[0] ?? owner);
   }
 
   async function selectSession(event) {
@@ -290,6 +312,10 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     }
     notifySessions();
     if (!sessions.size) {
+      const { defaults, userLocal, workspace } = configuration;
+      if (defaults.merge(userLocal, workspace).getValue('debug.console.closeOnEnd') === true) {
+        publish({ kind: 'hideConsole' });
+      }
       publish({ kind: 'state', name: session.dto.name, status: 'idle' });
       notifyPoints();
     }
@@ -346,7 +372,17 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         // for a peer to start. Register every handle before invoking them.
         const results = await Promise.all(members.map(async session => {
           try {
-            return await session.start();
+            if (!await session.start()) return false;
+            // A declined review or failed launch cannot consume the first
+            // session. Showing the panel must not move keyboard focus.
+            const { defaults, userLocal, workspace } = configuration;
+            const mode = session.dto.configuration.internalConsoleOptions ||
+              defaults.merge(userLocal, workspace).getValue('debug.internalConsoleOptions');
+            if (mode === 'openOnSessionStart' || (firstSession && mode === 'openOnFirstSessionStart')) {
+              publish({ kind: 'revealConsole' });
+            }
+            firstSession = false;
+            return true;
           } catch (error) {
             if (session.stopping) return false;
             throw error;
@@ -428,6 +464,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       case 'selectSession': return selectSession(event);
       case 'stopGroup': return active && stop(active.id, true);
       case 'focus': return focus(sessions.get(event.id));
+      case 'focusConsole': return focusConsole(event.id);
       case 'stop': return stop(active?.id);
       case 'stopAll': return stop();
       case 'thread':
@@ -511,9 +548,13 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     if (active?.context) publish({ kind: 'showHover' });
   });
   commands.set('workbench.action.debug.showLoadedScripts', () => action({ action: 'loadedSources' }));
+  for (const [name, kind] of [['selectDebugConsole', 'selectConsole'], ['nextConsole', 'nextConsole'], ['prevConsole', 'prevConsole']]) {
+    commands.set('workbench.action.debug.' + name, () => publish({ kind }));
+  }
   commands.set('workbench.debug.action.focusRepl', () => publish({ kind: 'focusConsole' }));
   commands.set('workbench.debug.action.toggleRepl', () => publish({ kind: 'toggleConsole' }));
   commands.set('workbench.debug.panel.action.clearReplAction', () => publish({ kind: 'clearConsole' }));
+  commands.set('repl.action.copyAll', () => publish({ kind: 'copyConsole' }));
 
   return {
     action, commands,
@@ -542,7 +583,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         if (!session) throw new Error('Debug session ended');
         return session.request(command, args);
       },
-      $appendDebugConsole(text) { publish({ kind: 'output', text }); },
+      $appendDebugConsole(text) { active?.publish({ kind: 'output', text }); },
       $getDebugProtocolBreakpoint: (id, bp) => sessions.get(id)?.results.get(bp),
       $registerBreakpoints(groups) {
         return change(groups.flatMap(group => {

@@ -166,6 +166,7 @@ pub struct Thread {
 
 #[derive(Debug, Deserialize)]
 pub struct Session {
+    pub console: Option<String>,
     pub group: Option<String>,
     #[serde(rename = "groupName")]
     pub group_name: Option<String>,
@@ -201,8 +202,14 @@ pub enum Update {
     ShowHover,
     ClearHover,
     FocusConsole,
+    RevealConsole,
+    HideConsole,
     ToggleConsole,
+    SelectConsole,
+    NextConsole,
+    PrevConsole,
     ClearConsole,
+    CopyConsole,
     Console {
         session: String,
         context: String,
@@ -283,6 +290,8 @@ pub enum Update {
         items: Vec<Variable>,
     },
     Output {
+        session: String,
+        console: String,
         text: String,
     },
 }

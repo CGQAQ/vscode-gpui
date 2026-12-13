@@ -23,10 +23,10 @@ impl Workbench {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&self.repl.scroll)
+            .when_some(self.repl.scroll(), |s, scroll| s.track_scroll(scroll))
             .children(
-                self.debug
-                    .output
+                self.repl
+                    .output()
                     .iter()
                     .map(|line| div().child(line.clone())),
             );
@@ -35,7 +35,7 @@ impl Workbench {
             .font_family("Menlo")
             .text_size(px(12.))
             .child(output);
-        if self.repl.context.is_none() {
+        if !self.repl.enabled() {
             return panel;
         }
         if let Some(menu) = self.repl.menu.as_ref().filter(|m| !m.items.is_empty()) {

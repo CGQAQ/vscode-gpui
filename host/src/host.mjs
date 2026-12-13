@@ -135,7 +135,7 @@ const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposa
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request, watchEditors });
 const testing = createTesting({ ext, activate, send, dispatch, request, menus });
 const debug = createDebug({
-  ext, init, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
+  ext, init, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
   resolveInputs: inputs.resolve, runDebugTask: tasks.runDebugTask,
 });
 const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send });

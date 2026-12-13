@@ -67,7 +67,6 @@ pub(super) struct Debugger {
     pub supports_jump: bool,
     pub selected: Option<i64>,
     pub variables: BTreeMap<i64, Vec<Variable>>,
-    pub output: VecDeque<String>,
 }
 
 // An open native menu can outlive the selected thread or pause.
@@ -284,9 +283,32 @@ impl Workbench {
         match event {
             Update::ShowHover => return self.debug_action("showHover", window, cx),
             Update::ClearHover => return self.clear_debug_hover(cx),
+            Update::HideConsole => {
+                if self.bottom == Bottom::Debug && self.bottom_visible {
+                    // A different launch may already have an approval open.
+                    self.bottom_visible = false;
+                    self.sync_terminal_selection();
+                    if self.picker.is_none() && window.focused(cx).is_none() {
+                        self.focus_editor(window, cx);
+                    }
+                    cx.notify();
+                }
+                return;
+            }
+            Update::RevealConsole => {
+                self.bottom = Bottom::Debug;
+                self.bottom_visible = true;
+                self.sync_terminal_selection();
+                cx.notify();
+                return;
+            }
             Update::FocusConsole => return self.debug_action("console", window, cx),
             Update::ToggleConsole => return self.debug_action("toggleConsole", window, cx),
             Update::ClearConsole => return self.debug_action("clearConsole", window, cx),
+            Update::CopyConsole => return self.debug_action("copyConsole", window, cx),
+            Update::SelectConsole => return self.debug_action("selectConsole", window, cx),
+            Update::NextConsole => return self.debug_action("nextConsole", window, cx),
+            Update::PrevConsole => return self.debug_action("prevConsole", window, cx),
             Update::Console {
                 session,
                 context,
@@ -294,6 +316,7 @@ impl Workbench {
             } => {
                 if self.debug.session_id.as_ref() == Some(&session) {
                     self.repl.configure(Some(context), triggers);
+                    self.restore_console_focus(window, cx);
                 }
                 return;
             }
@@ -305,10 +328,12 @@ impl Workbench {
                 if let Some(current) = sessions.iter().find(|s| selected.as_ref() == Some(&s.id)) {
                     self.debug.name.clone_from(&current.name);
                 }
+                let changed = self.debug.session_id != selected;
+                self.repl
+                    .sync(&sessions, selected.as_deref(), changed, window, cx);
                 self.debug.sessions = sessions;
-                if self.debug.session_id != selected {
+                if changed {
                     self.clear_debug_hover(cx);
-                    self.repl.reset(window, cx);
                     self.debug.clear_threads();
                     self.debug.clear_stack();
                     self.debug.supports_data = false;
@@ -415,10 +440,6 @@ impl Workbench {
                 }
                 if status == Status::Starting {
                     self.show_side(Sidebar::Debug, window, cx);
-                    if self.debug.status == Status::Idle {
-                        self.debug.output.clear();
-                        self.show_bottom(Bottom::Debug, window, cx);
-                    }
                 }
                 self.debug.exception_stop = exception;
                 self.debug.status = status;
@@ -446,6 +467,7 @@ impl Workbench {
                 context,
             } => {
                 self.clear_debug_hover(cx);
+                self.preserve_console_focus(window, cx);
                 if let Some(frame) = frames.iter().find(|frame| frame.id == selected)
                     && frame.uri.is_none()
                     && let Some(path) = &frame.path
@@ -489,16 +511,12 @@ impl Workbench {
                 self.debug.variables.insert(parent, items);
                 return;
             }
-            Update::Output { text } => {
-                if self.repl.scroll.offset().y + self.repl.scroll.max_offset().y <= gpui::px(1.) {
-                    self.repl.scroll.scroll_to_bottom();
-                }
-                for line in text.lines() {
-                    if self.debug.output.len() == 1000 {
-                        self.debug.output.pop_front();
-                    }
-                    self.debug.output.push_back(line.to_owned());
-                }
+            Update::Output {
+                session,
+                console,
+                text,
+            } => {
+                self.repl.append(&session, &console, &text);
                 return;
             }
         }
@@ -620,22 +638,9 @@ impl Workbench {
             "toggleConsole" if self.bottom == Bottom::Debug && self.bottom_visible => {
                 self.command(&Cmd("panel"), window, cx);
             }
-            "console" | "toggleConsole" | "evaluate" => self.show_bottom(Bottom::Debug, window, cx),
-            "clearConsole" => {
-                self.debug.output.clear();
-                cx.notify();
-            }
-            "copyConsole" => {
-                if !self.debug.output.is_empty() {
-                    let lines = self
-                        .debug
-                        .output
-                        .iter()
-                        .map(String::as_str)
-                        .collect::<Vec<_>>();
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(lines.join("\n")));
-                }
-            }
+            "console" | "toggleConsole" => self.show_bottom(Bottom::Debug, window, cx),
+            "evaluate" | "clearConsole" | "copyConsole" | "selectConsole" | "nextConsole"
+            | "prevConsole" => self.debug_console_command(action, window, cx),
             "toggle" | "condition" | "hitCondition" | "logMessage" => {
                 if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
                     && let Some(path) = doc.path.clone()

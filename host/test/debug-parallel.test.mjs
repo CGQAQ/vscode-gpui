@@ -15,6 +15,7 @@ async function setup(t, options = {}) {
     configurations: options.configs ?? ['Server', 'Front', 'Back'].map(name => config(name)),
     compounds: options.compounds ?? [pair],
   }));
+  if (options.settings) writeFileSync(join(folder, 'settings.json'), JSON.stringify(options.settings));
   if (options.tasks) writeFileSync(join(folder, 'tasks.json'), JSON.stringify({ tasks: options.tasks }));
   if (options.counter) {
     copyFileSync('../examples/counter-debug/.vscode/launch.json', join(folder, 'launch.json'));
@@ -396,5 +397,118 @@ test('a launching DAP adapter can wait for child approval without holding the pi
   const { sessions: [parent, child] } = await running(2, 'Worker');
   assert.equal(child.parent, parent.id);
   assert.equal((await inspect()).find(s => s.active).id, child.id);
+  await h.stop();
+});
+
+test('separate consoles route delayed evaluations, adapter and extension output by session', async t => {
+  const { h, action, command, start, running, until } = await setup(t);
+  const output = async (session, text) => {
+    const update = await until('output');
+    assert.deepEqual(update, { kind: 'output', session, console: session, text });
+  };
+  await start('Server');
+  const { selected: a } = await running(1);
+  const first = await until('console', u => u.session === a);
+  action('repl', { sessionId: a, context: first.context, expression: 'delay-console' });
+  await output(a, '> delay-console');
+  await output(a, 'Evaluation pending');
+  await start('Front');
+  const { selected: b, sessions } = await running(2);
+  assert.deepEqual(sessions.map(s => s.console), [a, b]);
+  const second = await until('console', u => u.session === b);
+  command('inline.consoleOutput', a, 'Server listening');
+  await output(a, 'Server listening');
+  await output(a, 'delayed answer');
+  command('inline.appendConsole', 'Extension message');
+  await output(b, 'Extension message\n');
+  action('repl', { sessionId: a, context: first.context, expression: 'stale' });
+  action('repl', { sessionId: b, context: second.context, expression: 'current' });
+  await output(b, '> current');
+  await output(b, 'repl:original');
+  await h.stop();
+});
+
+test('MergeWithParent shares a console across generations until the parent ends', async t => {
+  const { h, action, command, start, running, pick, until } = await setup(t);
+  await start('Server');
+  const { selected: root } = await running(1);
+  const child = async (name, count, merge) => {
+    command('inline.startChild', name, false, merge);
+    await pick(name);
+    assert.deepEqual(await h.message(), { started: true });
+    return running(count, name);
+  };
+  const { selected: worker } = await child('Worker', 2, true);
+  const { selected: inner, sessions } = await child('Inner', 3, true);
+  assert.deepEqual(sessions.map(s => s.console), [root, root, root]);
+  const log = async (session, owner) => {
+    command('inline.consoleOutput', session, 'Test');
+    assert.deepEqual(await until('output'), { kind: 'output', session, console: owner, text: 'Test' });
+  };
+  await log(inner, root);
+  await log(worker, root);
+  command('inline.stopSession', root);
+  const survivors = await until('sessions', u => u.sessions.length === 2);
+  assert.deepEqual(survivors.sessions.map(s => s.console), [worker, worker]);
+  await log(inner, worker);
+  const separate = await child('Separate', 3, false);
+  assert.deepEqual(separate.sessions.map(s => s.console), [worker, worker, separate.selected]);
+  await log(separate.selected, separate.selected);
+  action('focusConsole', { id: worker });
+  assert.equal((await running(3, 'Inner')).selected, inner);
+  action('repl', { sessionId: inner, context: (await until('console')).context, expression: 'test' });
+  assert.deepEqual(await until('output'), { kind: 'output', session: inner, console: worker, text: '> test' });
+  await h.stop();
+});
+
+for (const mode of [undefined, 'neverOpen', 'openOnSessionStart']) {
+  test('debug.internalConsoleOptions and per-launch overrides, mode=' + mode, async t => {
+    const { h, command, pick, action, idle } = await setup(t, { settings: { 'debug.internalConsoleOptions': mode } });
+    const run = async (expected, override) => {
+      command('inline.parallelStart', config('Client', { internalConsoleOptions: override }));
+      await pick('Client');
+      assert.deepEqual(await h.message(), [true]);
+      command('workbench.debug.action.focusRepl');
+      let reveals = 0;
+      for (;;) {
+        const { update } = await h.next('debug');
+        if (update.kind === 'revealConsole') reveals++;
+        if (update.kind === 'focusConsole') break;
+      }
+      assert.equal(reveals, Number(expected));
+      action('stopAll');
+      await idle();
+    };
+    await run(mode !== 'neverOpen');
+    await run(mode === 'openOnSessionStart');
+    await run(true, 'openOnSessionStart');
+    await run(false, 'neverOpen');
+    await h.stop();
+  });
+}
+
+test('debug.console.closeOnEnd hides the panel only after the final session', async t => {
+  const { h, action, start, running } = await setup(t, { settings: { 'debug.console.closeOnEnd': true } });
+  await start('Front');
+  await running(1);
+  await start('Back');
+  await running(2);
+  action('stop');
+  let hides = 0;
+  for (;;) {
+    const { update } = await h.next('debug');
+    if (update.kind === 'hideConsole') hides++;
+    if (update.kind === 'sessions' && update.sessions.length === 1) {
+      assert.equal(hides, 0);
+      action('stopAll');
+      break;
+    }
+  }
+  for (;;) {
+    const { update } = await h.next('debug');
+    if (update.kind === 'hideConsole') hides++;
+    if (update.kind === 'state' && update.status === 'idle') break;
+  }
+  assert.equal(hides, 1);
   await h.stop();
 });

@@ -62,7 +62,7 @@ pub(super) async fn exercise(
                     ($condition)(app),
                     "{}: {:?} {:?} points={:?}, status={:?}, doc={:?}",
                     stringify!($condition),
-                    app.debug.output,
+                    app.repl.output(),
                     app.output,
                     app.debug.points,
                     app.debug.status,
@@ -182,7 +182,7 @@ pub(super) async fn exercise(
         assert!(app.repl.menu.is_none());
     });
     key(cx, "enter");
-    wait!(|app: &Workbench| app.debug.output.back().is_some_and(|v| v == "7"));
+    wait!(|app: &Workbench| app.repl.output().back().is_some_and(|v| v == "7"));
     key(cx, "up");
     view.read_with(cx, |app, cx| {
         assert_eq!(app.repl.input.read(cx).value().as_ref(), "count")

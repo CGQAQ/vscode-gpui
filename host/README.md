@@ -169,15 +169,21 @@ Each launch creates a group containing one session or the selected compound. The
 
 `vscode.debug.startDebugging` preserves `parentSession`. For `lifecycleManagedByParent` children, an explicit stop delegates to the parent, and parent shutdown ends managed descendants. `vscode.debug.stopDebugging(session)` targets that session. Omitting the argument cancels pending launches and stops every group. DAP `startDebugging` requests inherit the parent debugger type and require configuration and task approval. Adapter `runInTerminal` requests remain unsupported.
 
-The Debug Console combines output with session labels while multiple adapters are live. Separate console modes, compact child presentation and per-session toolbar suppression remain unavailable. There is one task runner. A second pre-launch task cannot start while a watcher owns it.
+Compact child presentation and per-session toolbar suppression remain unavailable. There is one task runner. A second pre-launch task cannot start while a watcher owns it.
 
 ### Debug Console
 
-The console sends `evaluate` with `context: "repl"` and the selected frame ID when available. The same input is available while running. Some adapters only evaluate when paused. History keeps the last 100 unique expressions up to 32 KiB each in memory until the user switches sessions or debugging stops.
+Each session has a separate Debug Console by default. Extensions can pass `consoleMode: vscode.DebugConsoleMode.MergeWithParent` with a `parentSession` to `vscode.debug.startDebugging`. Nested children can share the same transcript and input. A surviving child inherits a copy of the shared output when its parent ends. Both DAP output and evaluation replies carry the originating session ID and console owner ID. `debug.activeDebugConsole` writes to the focused session’s console.
+
+Selecting a live console focuses its debugger. Ended consoles are read-only and leave the active debugger unchanged. The workbench retains up to 16 nonempty ended consoles in memory. Each transcript keeps up to 1,000 lines and 1 MiB of UTF-8 text. Clearing an ended console removes it.
+
+The console sends `evaluate` with `context: "repl"` and the selected frame ID when available. The same input is available while running. Some adapters only evaluate when paused. Each live console has its own draft and history of up to 100 unique expressions of at most 32 KiB each. Ending the console discards its draft and history.
 
 An adapter advertising `supportsCompletionsRequest` receives the complete input, one-based line and UTF-16 column and the selected frame ID. The console uses `completionTriggerCharacters` (default `.`), word characters and **Ctrl+Space**. A request accepts up to 8,192 UTF-16 units. The menu shows up to 100 single-line edits including replacement ranges and post-insertion selections. Changes of input, caret, frame, session or capability invalidate suggestions. Adapters supporting `supportsCancelRequest` receive `cancel` for superseded requests.
 
-Extensions can invoke `workbench.debug.action.focusRepl`, `workbench.debug.action.toggleRepl` and `workbench.debug.panel.action.clearReplAction`. **Copy All** is a local workbench action.
+Extensions can invoke `workbench.action.debug.selectDebugConsole`, `workbench.action.debug.nextConsole`, `workbench.action.debug.prevConsole`, `workbench.debug.action.focusRepl`, `workbench.debug.action.toggleRepl`, `workbench.debug.panel.action.clearReplAction` and `repl.action.copyAll`. Native user keybindings can use `inDebugRepl` when the input has focus.
+
+Launch configuration `internalConsoleOptions` overrides `debug.internalConsoleOptions`. The default `openOnFirstSessionStart` reveals the panel after the first successful launch in the host. `openOnSessionStart` reveals it after each launch. `neverOpen` leaves the panel as it was. `debug.console.closeOnEnd` hides a visible Debug Console after the last session ends. It defaults to `false`.
 
 ### Debug hover
 
@@ -337,7 +343,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `languageStatus` | `revision, items` for the current editor from `languages.createLanguageStatusItem`. Match selectors, order by severity, show busy states and Codicons. The workbench can send `languageStatusAction` with `id, revision` to run a current action. Arguments stay in the host. |
 | `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
 | `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |
-| `debug` | `update.kind` is `sessions` with `selected?, sessions` (IDs, names, status, group and parent relationships), `state` with `name, status, reason?`, `points` with all source breakpoints, `threads` with `session, revision, rows, selected?, singleThread, stepBack`, `stack` with `frames, selected, context, more, reveal`, `frameSupport` with `context, restart, targets, jump`, `variables` with `parent, items`, `console` with `session, context, triggers?`, `consoleItems` with `context, id, items` (UTF-8 byte ranges), or `output` with `text` |
+| `debug` | `update.kind` is `sessions` with `selected?, sessions` (IDs, names, status, `console` owner ID, group and parent relationships), `state` with `name, status, reason?`, `points` with all source breakpoints, `threads` with `session, revision, rows, selected?, singleThread, stepBack`, `stack` with `frames, selected, context, more, reveal`, `frameSupport` with `context, restart, targets, jump`, `variables` with `parent, items`, `console` with `session, context, triggers?`, `consoleItems` with `context, id, items` (UTF-8 byte ranges), or `output` with `session, console, text`. Panel commands include `revealConsole`, `hideConsole`, `focusConsole`, `toggleConsole`, `selectConsole`, `nextConsole`, `prevConsole`, `clearConsole` and `copyConsole` |
 | `showAllSymbols` | Open workspace symbol search |
 | `workspaceSymbols`, `workspaceSymbol` | `session, items` returns up to 500 ranked local file results from the first 5,000 candidates per provider. Selection returns `session, item` with a resolved range or null. `vscode.executeWorkspaceSymbolProvider` also returns non-file symbols without these limits |
 | `highlightProviders`, `documentHighlights` | Refresh provider availability (`enabled`) and return `session, path, version, position, items` with up to 5,000 occurrences. Native kinds use LSP values 1, 2 and 3. `vscode.executeDocumentHighlights` preserves the original enum values |

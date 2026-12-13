@@ -61,6 +61,7 @@ export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }
         members: new Set(), cleanups: [], posts: [], starting: true,
         name: plan.name, stopAll: plan.stopAll, parent,
         managed: !!parent && event.options.lifecycleManagedByParent === true,
+        mergeConsole: !!parent && event.options.repl === 'mergeWithParent',
       };
       let committed = false;
       try {

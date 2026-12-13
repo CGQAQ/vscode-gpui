@@ -373,6 +373,7 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_PARALLEL_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_CONSOLES_PROBE").is_some()
     {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/counter-debug")];
@@ -3168,6 +3169,7 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_PARALLEL_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_CONSOLES_PROBE").is_some()
     {
         use lsp_types::{HoverContents, MarkedString};
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
@@ -3194,6 +3196,116 @@ async fn exercise(
             .iter()
             .any(|item| item.title == "Debug Counter"));
         key(cx, "enter");
+        if std::env::var_os("CODE_GPUI_DEBUG_CONSOLES_PROBE").is_some() {
+            let command = |cx: &mut gpui::AsyncApp, id: &'static str| {
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+                    .unwrap();
+            };
+            let ready = |app: &Workbench, name: &str| {
+                app.debug.name == name
+                    && app.debug.context.is_some()
+                    && app.debug.variables.contains_key(&1)
+                    && app.repl.enabled()
+            };
+            let evaluate = |cx: &mut gpui::AsyncApp| {
+                command(cx, "debug.evaluate");
+                for letter in ["c", "o", "u", "n", "t", "enter"] {
+                    key(cx, letter);
+                }
+            };
+            wait_for!(|app: &Workbench, _: &App| ready(app, "Debug Counter")
+                && app.bottom_visible
+                && app.bottom == Bottom::Debug);
+            evaluate(cx);
+            wait_for!(|app: &Workbench, _: &App| app
+                .repl
+                .output()
+                .back()
+                .is_some_and(|v| v == "0"));
+            key(cx, "x");
+            command(cx, "debug.selectAndStart");
+            wait_for!(|app: &Workbench, _: &App| app.picker.is_some()
+                && app
+                    .choices
+                    .get(1)
+                    .is_some_and(|c| c.title == "Counter from ten"));
+            key(cx, "down");
+            key(cx, "enter");
+            wait_for!(|app: &Workbench, _: &App| ready(app, "Counter from ten"));
+            view.read_with(cx, |app, cx| {
+                assert!(app.repl.input.read(cx).value().is_empty());
+                assert!(!app.repl.output().iter().any(|v| v == "0"));
+            });
+            evaluate(cx);
+            wait_for!(|app: &Workbench, _: &App| app
+                .repl
+                .output()
+                .back()
+                .is_some_and(|v| v == "10"));
+            key(cx, "y");
+            command(cx, "debug.selectConsole");
+            wait_for!(|app: &Workbench, _: &App| matches!(
+                app.picker,
+                Some(Picker::DebugConsoles(_))
+            ) && app
+                .choices
+                .first()
+                .is_some_and(|c| c.title == "Debug Counter"));
+            draw(cx, "debug-console-selector");
+            key(cx, "enter");
+            wait_for!(|app: &Workbench, _: &App| ready(app, "Debug Counter"));
+            view.read_with(cx, |app, cx| {
+                assert_eq!(app.repl.input.read(cx).value().as_ref(), "x");
+                assert_eq!(app.repl.output().back().unwrap(), "0");
+            });
+            key(cx, "up");
+            view.read_with(cx, |app, cx| {
+                assert_eq!(app.repl.input.read(cx).value().as_ref(), "count");
+            });
+            key(cx, "down");
+            command(cx, "debug.clearConsole");
+            view.read_with(cx, |app, cx| {
+                assert!(app.repl.output().is_empty());
+                assert_eq!(app.repl.input.read(cx).value().as_ref(), "x");
+            });
+            key(
+                cx,
+                if cfg!(target_os = "macos") {
+                    "cmd-shift-]"
+                } else {
+                    "ctrl-pagedown"
+                },
+            );
+            wait_for!(|app: &Workbench, _: &App| ready(app, "Counter from ten"));
+            view.read_with(cx, |app, cx| {
+                assert_eq!(app.repl.input.read(cx).value().as_ref(), "y");
+                assert_eq!(app.repl.output().back().unwrap(), "10");
+            });
+            draw(cx, "debug-consoles");
+            command(cx, "debug.stop");
+            wait_for!(|app: &Workbench, _: &App| app.debug.sessions.len() == 1
+                && ready(app, "Debug Counter"));
+            command(cx, "debug.nextConsole");
+            view.read_with(cx, |app, _| {
+                assert_eq!(app.debug.name, "Debug Counter");
+                assert!(!app.repl.enabled());
+                assert!(app.repl.output().iter().any(|v| v == "10"));
+            });
+            draw(cx, "debug-console-ended");
+            command(cx, "debug.clearConsole");
+            view.read_with(cx, |app, cx| {
+                assert!(ready(app, "Debug Counter"));
+                assert_eq!(app.repl.input.read(cx).value().as_ref(), "x");
+                assert!(app.repl.output().is_empty());
+            });
+            command(cx, "debug.stopAll");
+            wait_for!(|app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle);
+            println!(
+                "Verified independent debug consoles, input, history, navigation and ended output."
+            );
+            return;
+        }
         if std::env::var_os("CODE_GPUI_DEBUG_PARALLEL_PROBE").is_some() {
             let command = |cx: &mut gpui::AsyncApp, id: &'static str| {
                 view.downgrade()
@@ -3500,8 +3612,8 @@ async fn exercise(
             }))
         });
         wait_for!(|app: &Workbench, _: &App| app
-            .debug
-            .output
+            .repl
+            .output()
             .iter()
             .any(|s| s == "Exception requests drained"));
         view.read_with(cx, |app, _| {
@@ -3677,8 +3789,8 @@ async fn exercise(
                 wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker")
                     && app.debug.reason.as_deref() == Some("step")
                     && app
-                        .debug
-                        .output
+                        .repl
+                        .output()
                         .iter()
                         .any(|line| line == "Stepped back on 7")
                     && app.debug.threads.iter().all(|t| t.paused));
@@ -3716,8 +3828,8 @@ async fn exercise(
                 wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker")
                     && app.debug.reason.as_deref() == Some("goto")
                     && app
-                        .debug
-                        .output
+                        .repl
+                        .output()
                         .iter()
                         .any(|line| line == "Jumped to target 0"));
                 view.update(cx, |app, cx| {
@@ -3732,10 +3844,14 @@ async fn exercise(
                 wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker")
                     && app.debug.reason.as_deref() == Some("cursor")
                     && app.debug.frames[0].line == 2
-                    && app.debug.output.iter().any(|line| line == "Breakpoints: 2")
                     && app
-                        .debug
-                        .output
+                        .repl
+                        .output()
+                        .iter()
+                        .any(|line| line == "Breakpoints: 2")
+                    && app
+                        .repl
+                        .output()
                         .iter()
                         .any(|line| line.trim_end() == "Breakpoints:")
                     && app.debug.points.is_empty());
@@ -3769,8 +3885,8 @@ async fn exercise(
             wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker")
                 && app.debug.reason.as_deref() == Some("step")
                 && app
-                    .debug
-                    .output
+                    .repl
+                    .output()
                     .iter()
                     .any(|line| line == "Stepped into target 0"));
             view.downgrade()
@@ -3783,8 +3899,8 @@ async fn exercise(
             wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker")
                 && app.debug.reason.as_deref() == Some("restart")
                 && app
-                    .debug
-                    .output
+                    .repl
+                    .output()
                     .iter()
                     .any(|line| line == "Restarted frame 0"));
             draw(cx, "debug-frame-control");

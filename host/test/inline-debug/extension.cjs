@@ -14,7 +14,7 @@ function adapter({ configuration }) {
   const exceptionRequests = [];
   let delayedFilter, configured = false;
   const infoRequests = [], deferredInfo = [];
-  let exception, heldContinue;
+  let exception, heldContinue, delayedConsole;
   let delayedSource, delayedList, listRequests = 0;
   const runtime = { name: 'runtime.js', sourceReference: 51, origin: 'inline', adapterData: { version: 1 } };
   let seq = 0, launch, delayedWatch, delayedFunctions, value = 'original';
@@ -273,7 +273,18 @@ function adapter({ configuration }) {
             { name: 'constant', evaluateName: 'obj.constant', value: '1', presentationHint: { attributes: ['readOnly'] } },
             { name: 'metadata', value: 'other' },
           ] });
+        case 'consoleOutput':
+          send({ type: 'event', event: 'output', body: { output: message.arguments.text } });
+          if (delayedConsole) {
+            respond(delayedConsole, { result: 'delayed answer', variablesReference: 0 });
+            delayedConsole = undefined;
+          }
+          return respond(message, {});
         case 'evaluate':
+          if (message.arguments.expression === 'delay-console') {
+            delayedConsole = message;
+            return send({ type: 'event', event: 'output', body: { output: 'Evaluation pending' } });
+          }
           if (message.arguments.frameId === 0) { delayedWatch = message; return; }
           if (delayedWatch) {
             respond(delayedWatch, { result: 'stale', variablesReference: 0 });
@@ -340,10 +351,14 @@ exports.activate = context => {
         debug.startDebugging(vscode.workspace.workspaceFolders[0], config)));
       return window.showInformationMessage(JSON.stringify(result));
     }),
-    commands.registerCommand('inline.startChild', async (name, managed) => {
+    commands.registerCommand('inline.consoleOutput', (id, text) =>
+      [...sessions].find(s => s.id === id).customRequest('consoleOutput', { text })),
+    commands.registerCommand('inline.appendConsole', text => debug.activeDebugConsole.appendLine(text)),
+    commands.registerCommand('inline.startChild', async (name, managed, merge) => {
       const started = await debug.startDebugging(vscode.workspace.workspaceFolders[0],
         { name, request: 'launch', type: 'inline' },
-        { parentSession: debug.activeDebugSession, lifecycleManagedByParent: managed });
+        { parentSession: debug.activeDebugSession, lifecycleManagedByParent: managed,
+          consoleMode: merge ? vscode.DebugConsoleMode.MergeWithParent : vscode.DebugConsoleMode.Separate });
       return window.showInformationMessage(JSON.stringify({ started }));
     }),
     commands.registerCommand('inline.inspectSessions', () => window.showInformationMessage(JSON.stringify(

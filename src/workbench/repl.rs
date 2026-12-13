@@ -1,18 +1,20 @@
 //! The console input has its own history and completion lifetime. It must
 //! never edit a source buffer or apply a suggestion from a different pause.
+mod consoles;
 use super::*;
+use consoles::Consoles;
 use gpui::{App, Keystroke, ScrollHandle};
 use gpui_kit::component::input::TextareaState;
 use host::debug::ConsoleItem;
 
 pub(super) struct Repl {
     pub input: Entity<TextareaState>,
-    pub scroll: ScrollHandle,
+    consoles: Consoles,
+    focus_requested: Option<String>,
     pub context: Option<String>,
     pub menu: Option<Request>,
     triggers: Option<Vec<String>>,
     generation: u64,
-    history: History,
     accepted: Option<SharedString>,
 }
 
@@ -73,7 +75,7 @@ impl History {
 }
 
 impl Repl {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
+    fn new_input(window: &mut Window, cx: &mut Context<Workbench>) -> Entity<TextareaState> {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 4)
@@ -82,53 +84,125 @@ impl Repl {
         cx.subscribe_in(
             &input,
             window,
-            |app, _, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => {
-                    app.repl.history.browsing = None;
-                    // Programmatic replace emits Change as well. Don't open
-                    // the same completion menu over a newly accepted edit.
-                    if app
-                        .repl
-                        .accepted
-                        .take()
-                        .is_none_or(|t| t != app.repl.input.read(cx).value())
-                    {
-                        app.request_console_items(false, window, cx);
-                    }
+            |app, input, event: &InputEvent, window, cx| {
+                // A blur or programmatic edit queued by a previous console
+                // cannot cancel suggestions or history in the current one.
+                if *input != app.repl.input || !app.repl.enabled() {
+                    return;
                 }
-                InputEvent::Blur => app.dismiss_console_items(cx),
-                _ => {}
+                match event {
+                    InputEvent::Change => {
+                        if let Some(current) = app.repl.consoles.current_mut() {
+                            current.history.browsing = None;
+                        }
+                        // Programmatic replace emits Change as well. Don't open
+                        // the same completion menu over a newly accepted edit.
+                        if app
+                            .repl
+                            .accepted
+                            .take()
+                            .is_none_or(|t| t != app.repl.input.read(cx).value())
+                        {
+                            app.request_console_items(false, window, cx);
+                        }
+                    }
+                    InputEvent::Blur => app.dismiss_console_items(cx),
+                    _ => {}
+                }
             },
         )
         .detach();
         cx.observe_in(&input, window, |app, input, _, cx| {
-            if app
-                .repl
-                .menu
-                .as_ref()
-                .is_some_and(|menu| !menu.valid(input.read(cx)))
+            if input == app.repl.input
+                && app
+                    .repl
+                    .menu
+                    .as_ref()
+                    .is_some_and(|menu| !menu.valid(input.read(cx)))
             {
                 app.dismiss_console_items(cx);
             }
         })
         .detach();
+        input
+    }
+
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
         Self {
-            input,
-            scroll: ScrollHandle::new(),
+            input: Self::new_input(window, cx),
+            consoles: Consoles::default(),
+            focus_requested: None,
             menu: None,
             triggers: None,
             context: None,
             generation: 0,
-            history: History::default(),
             accepted: None,
         }
     }
 
     pub(super) fn reset(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
-        self.configure(None, None);
-        self.history = History::default();
+        self.sync(&[], None, true, window, cx);
+        self.focus_requested = None;
+    }
+
+    pub(super) fn enabled(&self) -> bool {
+        self.context.is_some()
+            && self.consoles.selected == self.consoles.focused
+            && self.consoles.current().is_some_and(|entry| entry.live)
+    }
+
+    pub(super) fn output(&self) -> &VecDeque<String> {
+        self.consoles.output()
+    }
+
+    pub(super) fn append(&mut self, session: &str, owner: &str, text: &str) {
+        self.consoles.append(session, owner, text);
+    }
+
+    pub(super) fn scroll(&self) -> Option<&ScrollHandle> {
+        self.consoles.current().map(|c| &c.scroll)
+    }
+
+    pub(super) fn label(&self) -> Option<String> {
+        self.consoles.label()
+    }
+
+    // Keep separate editor states so drafts, selection, undo and IME state
+    // cannot move between unrelated programs when selecting a new console.
+    fn bind_input(&mut self, window: &mut Window, cx: &mut Context<Workbench>) {
+        self.menu = None;
         self.accepted = None;
-        self.input.update(cx, |q, cx| q.set_value("", window, cx));
+        self.input = if let Some(item) = self.consoles.current_mut().filter(|c| c.live) {
+            item.input
+                .get_or_insert_with(|| Self::new_input(window, cx))
+                .clone()
+        } else {
+            Self::new_input(window, cx)
+        };
+    }
+
+    pub(super) fn sync(
+        &mut self,
+        sessions: &[host::debug::Session],
+        selected: Option<&str>,
+        focus_changed: bool,
+        window: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) {
+        let previous = self.consoles.selected.clone();
+        let was_live = self.consoles.current().is_some_and(|c| c.live);
+        self.consoles.sync(sessions, selected, focus_changed);
+        if focus_changed {
+            self.configure(None, None);
+        }
+        if previous != self.consoles.selected
+            || (was_live && !self.consoles.current().is_some_and(|c| c.live))
+        {
+            self.bind_input(window, cx);
+        }
+        if self.focus_requested != self.consoles.selected {
+            self.focus_requested = None;
+        }
     }
 
     pub(super) fn configure(&mut self, context: Option<String>, triggers: Option<Vec<String>>) {
@@ -151,11 +225,106 @@ impl Repl {
 }
 
 impl Workbench {
-    fn console_focused(&self, window: &Window, cx: &App) -> bool {
+    pub(super) fn choose_debug_console(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(item) = self.repl.consoles.get(id) else {
+            return;
+        };
+        let live = item.live;
+        self.dismiss_console_items(cx);
+        if self.repl.consoles.selected.as_deref() != Some(id) {
+            self.repl.consoles.selected = Some(id.to_owned());
+            self.repl.bind_input(window, cx);
+        }
+        self.repl.focus_requested = None;
+        if live && self.repl.consoles.focused.as_deref() != Some(id) {
+            self.repl.focus_requested = Some(id.to_owned());
+            self.send(json!({"type":"debug","action":"focusConsole","id":id}));
+        }
+        self.show_bottom(Bottom::Debug, window, cx);
+    }
+
+    pub(super) fn debug_console_command(
+        &mut self,
+        action: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            "evaluate" => {
+                // The user may be reading a finished program's output.
+                if let Some(id) = self.repl.consoles.focused.clone() {
+                    self.choose_debug_console(&id, window, cx);
+                } else {
+                    self.show_bottom(Bottom::Debug, window, cx);
+                }
+            }
+            "selectConsole" => self.pick(
+                Picker::DebugConsoles(self.repl.consoles.choices()),
+                window,
+                cx,
+            ),
+            "clearConsole" => {
+                let previous = self.repl.consoles.selected.clone();
+                self.repl.consoles.clear();
+                if self.repl.consoles.selected != previous {
+                    self.repl.bind_input(window, cx);
+                }
+                if self.bottom_visible && self.bottom == Bottom::Debug && self.repl.enabled() {
+                    window.focus(&self.repl.input.focus_handle(cx), cx);
+                }
+                cx.notify();
+            }
+            "copyConsole" => {
+                let lines = self.repl.output();
+                if !lines.is_empty() {
+                    let text = lines
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                }
+            }
+            _ => {
+                if let Some(id) = self.repl.consoles.neighbor(action == "nextConsole") {
+                    self.choose_debug_console(&id, window, cx);
+                }
+            }
+        }
+    }
+
+    pub(super) fn restore_console_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.repl.focus_requested.take().is_some()
+            && self.repl.enabled()
+            && self.bottom_visible
+            && self.bottom == Bottom::Debug
+            && self.picker.is_none()
+        {
+            window.focus(&self.repl.input.focus_handle(cx), cx);
+        }
+    }
+
+    pub(super) fn preserve_console_focus(&mut self, window: &Window, cx: &App) {
+        if self.bottom_visible
+            && self.bottom == Bottom::Debug
+            && self.repl.input.focus_handle(cx).is_focused(window)
+        {
+            self.repl
+                .focus_requested
+                .clone_from(&self.repl.consoles.selected);
+        }
+    }
+
+    pub(super) fn console_focused(&self, window: &Window, cx: &App) -> bool {
         self.bottom_visible
             && self.bottom == Bottom::Debug
             && self.picker.is_none()
-            && self.repl.context.is_some()
+            && self.repl.enabled()
             && self.repl.input.focus_handle(cx).is_focused(window)
     }
 
@@ -254,13 +423,44 @@ impl Workbench {
         {
             return;
         }
-        self.repl.history.browsing = None;
+        if let Some(item) = self.repl.consoles.current_mut() {
+            item.history.browsing = None;
+        }
         self.repl.accepted = Some(self.repl.input.update(cx, |q, cx| {
             q.set_selected_range(item.start..item.end, cx);
             q.replace(item.insert.clone(), window, cx);
             q.set_selected_range(item.start + item.anchor..item.start + item.head, cx);
             q.value()
         }));
+    }
+
+    pub(super) fn console_cycle_key(
+        &mut self,
+        key: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use gpui::Modifiers;
+        if !self.console_focused(window, cx) || self.repl.input.read(cx).is_composing() {
+            return false;
+        }
+        let (modifiers, previous, next) = if cfg!(target_os = "macos") {
+            (Modifiers::command() | Modifiers::shift(), "[", "]")
+        } else {
+            (Modifiers::control(), "pageup", "pagedown")
+        };
+        if key.modifiers != modifiers {
+            return false;
+        }
+        let action = if key.key == previous {
+            "prevConsole"
+        } else if key.key == next {
+            "nextConsole"
+        } else {
+            return false;
+        };
+        self.debug_console_command(action, window, cx);
+        true
     }
 
     pub(super) fn console_key(
@@ -315,7 +515,9 @@ impl Workbench {
                     return false;
                 }
                 self.dismiss_console_items(cx);
-                if let Some(value) = self.repl.history.step(key.key == "up", &expression) {
+                if let Some(item) = self.repl.consoles.current_mut()
+                    && let Some(value) = item.history.step(key.key == "up", &expression)
+                {
                     self.repl.input.update(cx, |q, cx| {
                         let end = value.len();
                         q.set_value(value, window, cx);
@@ -330,11 +532,13 @@ impl Workbench {
                         json!({"type":"debug","action":"repl","sessionId":self.debug.session_id,
                         "context":self.repl.context,"expression":expression.as_ref()}),
                     );
-                    self.repl.history.record(&expression);
+                    if let Some(item) = self.repl.consoles.current_mut() {
+                        item.history.record(&expression);
+                        item.scroll.scroll_to_bottom();
+                    }
                     self.repl
                         .input
                         .update(cx, |q, cx| q.set_value("", window, cx));
-                    self.repl.scroll.scroll_to_bottom();
                 }
             }
             _ => return false,

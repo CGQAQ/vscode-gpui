@@ -124,6 +124,18 @@ const SETTINGS: &[Setting] = &[
         values: &["on", "off"],
     },
     Setting {
+        key: "debug.internalConsoleOptions",
+        title: "Debug · Internal Console Options",
+        help: "Choose when to open the Debug Console. A launch configuration can override this setting.",
+        values: &["openOnFirstSessionStart", "openOnSessionStart", "neverOpen"],
+    },
+    Setting {
+        key: "debug.console.closeOnEnd",
+        title: "Debug · Console · Close on End",
+        help: "Hide the Debug Console when the last session ends. Its output remains available.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "debug.inlineValues",
         title: "Debug · Inline Values",
         help: "Show values beside source lines while paused. Auto uses language providers. On also matches local variable names.",

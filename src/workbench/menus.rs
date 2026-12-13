@@ -125,6 +125,7 @@ impl Contributions {
                     || wb.signature_key(&event.keystroke, window, cx)
                     || wb.snippet_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
+                    || wb.console_cycle_key(&event.keystroke, window, cx)
                     || wb.terminal_key(&event.keystroke, window, cx)
                 {
                     window.prevent_default();
