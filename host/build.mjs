@@ -181,6 +181,34 @@ await build({
               if (token.isCancellationRequested || this._quickFixProviders.get(id) !== provider) return;`)
             .replace(save, 'this._quickFixCommands.set(handle, store);')) };
       });
+      // countTokens invokes the current provider directly in the host.
+      // Guard its local table before a different extension can replace it.
+      context.onLoad({ filter: /[\\/]common[\\/]extHostLanguageModels\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const register = 'this._languageModelProviders.set(vendor, { extension: extension, provider });';
+        const allocate = 'const requestId = (Math.random() * 1e6) | 0;';
+        const cancel = 'this._pendingCancelCTS.get(requestId)?.cancel();';
+        const start = 'const modelInformation: vscode.LanguageModelChatInformation[] =';
+        const end = 'return modelMetadataAndIdentifier;';
+        if (![register, allocate, cancel, start, end].every(part => source.split(part).length === 2)) {
+          throw new Error('Review Code - OSS language model registration and request lifecycle');
+        }
+        const adapter = JSON.stringify(resolve('src/model-vendors.mjs'));
+        return { loader: 'ts', contents: 'import { ownsModelVendor } from ' + adapter + ';\n' +
+          source.replace(register, 'if (!ownsModelVendor(vendor, extension.identifier.value) || this._languageModelProviders.has(vendor)) return toDisposable(() => {});\n' + register)
+            // Invalidate the local handles used by countTokens on failed discovery too.
+            .replace(start, 'try { ' + start)
+            .replace(end, end + `} catch (error) {
+              if (this._languageModelProviders.get(vendor) === data) {
+                for (const [key, value] of this._localModels) {
+                  if (value.metadata.vendor === vendor && value.group === options.group) this._localModels.delete(key);
+                }
+              }
+              throw error;
+            }`)
+            .replace(allocate, 'const requestId = ExtHostLanguageModels._idPool++;')
+            .replace(cancel, cancel + '\nthis._pendingCancelCTS.deleteAndDispose(requestId);') };
+      });
       // Persist an opaque backup ID before Code - OSS retires its predecessor.
       // An abandoned connection is ambiguous: leave both provider copies intact.
       context.onLoad({ filter: /[\\/]common[\\/]extHostCustomEditors\.ts$/ }, ({ path }) => {

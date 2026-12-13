@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.199.0
+
+Support language model providers and clients in trusted extensions. Discover models by vendor, count tokens, stream text, binary data and tool calls, and cancel requests independently.
+
 ## 0.198.0
 
 Add a Changelog tab to extension previews. Read versioned Open VSX release notes or package files on demand and follow links between the README and changelog.

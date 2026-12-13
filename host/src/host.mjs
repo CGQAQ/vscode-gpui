@@ -16,6 +16,7 @@ import { createSearch } from './search/index.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
+import { createLanguageModels } from './language-models.mjs';
 import { createAccounts } from './accounts.mjs';
 import { foldingCommands } from './folding.mjs';
 import { hierarchyCommands } from './hierarchies.mjs';
@@ -99,6 +100,7 @@ const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send);
 const docs = createDocuments({ comments: syntax, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits), workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, log, workspace, execute, dispatch });
+const languageModels = createLanguageModels({ ext, activate, extensions: init.extensions.allExtensions, report });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 const diff = createDiff({ docs, request });
@@ -371,6 +373,7 @@ const services = {
   MainThreadErrors: { $onUnexpectedError: report },
   MainThreadTelemetry: { $publicLog() {}, $publicLog2() {} },
   // Registration notifications sent by the host at startup.
+  MainThreadLanguageModels: languageModels.service,
   MainThreadLanguageModelTools: { $getTools: () => [] },
   MainThreadSCM: scm.service,
   MainThreadQuickDiff: scm.quick.service,
@@ -552,6 +555,7 @@ for await (const line of input) {
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
 docs.cancelQueries();
+languageModels.shutdown();
 tasks.shutdown();
 scm.quick.shutdown();
 testing.shutdown();
