@@ -47,6 +47,10 @@ The settings `html.validate.styles` and `html.validate.scripts` control embedded
 
 Only single-character editor input triggers automatic HTML tags and attribute quotes. Both the host and native editor check the active document, version and selection before applying the result. Use `CODE_GPUI_HTML_PROBE=1` with the desktop smoke test to check activation, completion, automatic tag closing, linked editing and symbols.
 
+The [Markdown built-in](builtin/markdown) uses markdown-it and vscode-markdown-languageservice. Open a Markdown file to start it. Use Ctrl+Space for path, reference and heading links, F12 for definitions and F2 on a heading to update references throughout the workspace. The outline, workspace symbols, folding, selection, highlights and quick fixes use the same unsaved buffers. Set `markdown.validate.enabled` to check links and definitions. Set `codeGPUI.markdown.enabled` to false and restart the host to disable it.
+
+The local Markdown worker reads up to 512 Markdown documents, 8 MiB of disk content and 20,000 directory entries per workspace query. It skips hidden entries, dependencies, build directories and symlinks. It rejects a rename when its scan exceeds the budget. It never executes embedded markup or loads remote resources. File moves use Explorer. Run `CODE_GPUI_MARKDOWN_PROBE=1` with the native smoke build to check completion and outline selection.
+
 The [shared provider adapter](builtin/language.cjs) runs a separate worker for each of the JSON, stylesheet and HTML extensions. All three use version-checked UTF-16 snapshots and the same three-second and 2,097,152-code-unit limits. Use `CODE_GPUI_CSS_PROBE=1` with the desktop smoke test to check automatic SCSS activation, completion, formatting and symbol navigation.
 
 ## Compatibility

@@ -1,0 +1,29 @@
+{
+  "name": "markdown-language-features",
+  "publisher": "gpui",
+  "displayName": "Markdown Language Features",
+  "description": "Heading and file links, navigation, folding, validation and rename for local Markdown files.",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onLanguage:markdown", "onCommand:workbench.action.showAllSymbols"],
+  "contributes": {
+    "languages": [{"id":"markdown","extensions":[".md",".mdx",".markdown",".mdown",".mkd",".mkdn",".mdwn",".mdtxt",".mdtext"]}],
+    "configuration": {
+      "scope": "resource",
+      "properties": {
+        "markdown.suggest.paths.enabled": {"type": "boolean", "default": true},
+        "markdown.suggest.paths.includeWorkspaceHeaderCompletions": {"type":"string","default":"onDoubleHash","enum":["never","onDoubleHash","onSingleOrDoubleHash"]},
+        "markdown.suggest.paths.markdownFileExtensionStyle": {"type":"string","default":"auto","enum":["auto","includeExtension","removeExtension"]},
+        "markdown.validate.enabled": {"type":"boolean","default":false},
+        "markdown.validate.referenceLinks.enabled": {"type":"string","default":"warning"},
+        "markdown.validate.fragmentLinks.enabled": {"type":"string","default":"warning"},
+        "markdown.validate.fileLinks.enabled": {"type":"string","default":"warning"},
+        "markdown.validate.fileLinks.markdownFragmentLinks": {"type":"string","default":"inherit"},
+        "markdown.validate.unusedLinkDefinitions.enabled": {"type":"string","default":"hint"},
+        "markdown.validate.duplicateLinkDefinitions.enabled": {"type":"string","default":"warning"},
+        "markdown.validate.ignoredLinks": {"type":"array","default":[]}
+      }
+    }
+  }
+}

@@ -191,7 +191,7 @@ async function checkBuiltIn(languageId, filename, text, expected, triggerCharact
   ], {
     cwd: folder, env: { HOME: folder, PATH: '', CODE_GPUI_BUILTIN_TYPESCRIPT: '1', CODE_GPUI_BUILTIN_JSON: '1',
       CODE_GPUI_BUILTIN_CSS: '1',
-      CODE_GPUI_BUILTIN_HTML: '1',
+      CODE_GPUI_BUILTIN_HTML: '1', CODE_GPUI_BUILTIN_MARKDOWN: '1',
       CODE_GPUI_DATA_DIR: join(folder, 'state') },
     stdio: ['pipe', 'pipe', 'inherit'], timeout: 20000,
   });
@@ -224,6 +224,7 @@ async function checkBuiltIn(languageId, filename, text, expected, triggerCharact
 await checkBuiltIn('typescript', 'example.ts', 'const api = { enabled: true }; api.', 'enabled', '.');
 await checkBuiltIn('json', 'config.json', '{"$schema":"./local.json", "en', 'enabled');
 await checkBuiltIn('css', 'style.css', '.card { display: gri', 'grid');
+await checkBuiltIn('markdown', 'notes.md', '[home](', 'notes.md');
 await checkBuiltIn('html', 'page.html', '<arti', 'article');
 await checkBuiltIn('html', 'style.html', '<style>.card { display: gri', 'grid');
 await checkBuiltIn('html', 'script.html', '<script>document.', 'getElementById', '.');

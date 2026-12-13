@@ -245,12 +245,16 @@ module.exports = function registerLanguage(v, context, options) {
         return (await query(doc, 'symbols', {}, token))?.map(symbol);
       },
     }),
+  );
+  if (options.format) context.subscriptions.push(
     v.languages.registerDocumentFormattingEditProvider(selector, {
       provideDocumentFormattingEdits: (doc, options, token) => format(doc, undefined, options, token),
     }),
     v.languages.registerDocumentRangeFormattingEditProvider(selector, {
       provideDocumentRangeFormattingEdits: format,
     }),
+  );
+  context.subscriptions.push(
     v.languages.registerFoldingRangeProvider(selector, {
       async provideFoldingRanges(doc, _context, token) {
         const items = await query(doc, 'fold', {}, token);

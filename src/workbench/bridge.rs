@@ -90,6 +90,7 @@ impl Workbench {
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE"),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE"),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE"),
+            markdown: enabled("codeGPUI.markdown.enabled", "CODE_GPUI_MARKDOWN_PROBE"),
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE"),
         }
@@ -106,6 +107,7 @@ impl Workbench {
                     "json" | "jsonc" => builtins.json,
                     "css" | "scss" | "less" => builtins.css,
                     "html" => builtins.html,
+                    "markdown" => builtins.markdown,
                     _ => false,
                 }
         })

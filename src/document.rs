@@ -344,7 +344,9 @@ pub fn language(path: &Path) -> &'static str {
         "json" => "json",
         "jsonc" | "code-workspace" => "jsonc",
         "toml" => "toml",
-        "md" | "mdx" => "markdown",
+        "md" | "mdx" | "markdown" | "mdown" | "mkd" | "mkdn" | "mdwn" | "mdtxt" | "mdtext" => {
+            "markdown"
+        }
         "py" | "pyi" => "python",
         "ts" | "mts" | "cts" => "typescript",
         "tsx" => "typescriptreact",

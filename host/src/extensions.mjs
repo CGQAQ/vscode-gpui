@@ -170,6 +170,7 @@ export function setup(workspace, roots, report) {
   if (process.env.CODE_GPUI_BUILTIN_JSON === '1') builtins.push(resolve(import.meta.dirname, '../builtin/json'));
   if (process.env.CODE_GPUI_BUILTIN_CSS === '1') builtins.push(resolve(import.meta.dirname, '../builtin/css'));
   if (process.env.CODE_GPUI_BUILTIN_HTML === '1') builtins.push(resolve(import.meta.dirname, '../builtin/html'));
+  if (process.env.CODE_GPUI_BUILTIN_MARKDOWN === '1') builtins.push(resolve(import.meta.dirname, '../builtin/markdown'));
   roots = [...builtins, ...roots];
   const candidates = [];
   const activationEvents = Object.create(null);

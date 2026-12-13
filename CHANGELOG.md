@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.187.0
+
+Bundle Markdown path and heading completions, outline and workspace symbols, link validation, folding, navigation, quick fixes and cross-file heading rename.
+
 ## 0.186.0
 
 Add Change File Encoding, Open File with Encoding and files.encoding defaults. Support 37 choices, strict conversion checks, draft recovery and extension-requested local decoding.

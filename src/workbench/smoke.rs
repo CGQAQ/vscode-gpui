@@ -212,6 +212,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_JSON_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_CSS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_HTML_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_MARKDOWN_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_HTML_EMBEDDED_PROBE").is_some();
     if !builtin {
         let vsix = project.path().join("inspector.vsix");
@@ -5739,6 +5740,63 @@ async fn exercise(
         return;
     }
 
+    if std::env::var_os("CODE_GPUI_MARKDOWN_PROBE").is_some() {
+        let path = root.join("guide.md");
+        let source = "# Introduction\n\n## Setup Guide\n\n[See](#set)";
+        fs::write(&path, source).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.host.is_none());
+                assert!(app.open_file(
+                    &path,
+                    Some(Pos {
+                        line: 4,
+                        character: 10
+                    }),
+                    w,
+                    cx
+                ));
+                assert!(app.host.is_some());
+            })
+            .unwrap();
+        wait_for!(|app: &Workbench, _: &App| app
+            .output
+            .iter()
+            .any(|line| line.contains("Extension host started")));
+        key(cx, "ctrl-space");
+        wait_for!(
+            |app: &Workbench, _: &App| app.completion.menu().is_some_and(|m| m
+                .items
+                .first()
+                .is_some_and(|item| item.label == "#setup-guide"))
+        );
+        draw(cx, "markdown-completion");
+        key(cx, "enter");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|d| d.text.ends_with("[See](#setup-guide)") && d.dirty()));
+        key(cx, "cmd-shift-o");
+        wait_for!(|app: &Workbench, _: &App| matches!(
+            app.picker,
+            Some(Picker::DocumentSymbols { .. })
+        ) && app.choices.len() == 2);
+        draw(cx, "markdown-outline");
+        key(cx, "down");
+        key(cx, "enter");
+        wait_for!(
+            |app: &Workbench, _: &App| app.tabs[app.active].doc().is_some_and(|d| d
+                .selection
+                .0
+                .line
+                == 2
+                && d.selection.1.line == 2)
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        println!(
+            "Verified Markdown activation, heading completion and outline navigation in an unsaved document."
+        );
+        return;
+    }
     if std::env::var_os("CODE_GPUI_HTML_PROBE").is_some() {
         let path = root.join("page.html");
         let source = "<arti";
