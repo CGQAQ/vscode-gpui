@@ -352,3 +352,132 @@ test('failed restart, picker cancellation and out-of-range choices keep the fram
   ]);
   await h.stop('Error: Cannot restart native frame');
 });
+
+test('reverse controls require a capable focused stop and a current native snapshot', async t => {
+  const { h, action, emit, until, inspect, pause, row, locals, threads } = await setup(t);
+  async function shortcutEnabled() {
+    const { bindings } = await h.next('menus');
+    return bindings.find(b => b.id === 'workbench.action.debug.stepBack').enabled;
+  }
+  const reverse = (snapshot = threads(), data) => action('stepBack', {
+    sessionId: snapshot.session, threadId: snapshot.selected, revision: snapshot.revision, ...data,
+  });
+  pause(0, { allThreadsStopped: true });
+  await locals('Main');
+  const old = threads();
+  assert.equal(old.stepBack, false);
+  assert.equal(await shortcutEnabled(), 0);
+  reverse();
+  action('reverseContinue');
+  row(7, 'reverseContinueThread');
+  emit('capabilities', { capabilities: { supportsStepBack: true } });
+  await until('threads', u => u.stepBack);
+  while (!await shortcutEnabled()) { /* advance through starting, running and paused */ }
+  reverse(old);
+  reverse(threads(), { sessionId: 'another' });
+  reverse(threads(), { threadId: 7 });
+  assert.deepEqual((await inspect()).controls, []);
+  reverse();
+  await locals('Worker');
+  assert.equal(threads().rows.find(r => r.id === 0).paused, false);
+  emit('capabilities', { capabilities: { supportsStepBack: false } });
+  await until('threads', u => !u.stepBack);
+  assert.equal(await shortcutEnabled(), 0);
+  reverse();
+  action('reverseContinue');
+  assert.deepEqual((await inspect()).controls, [{ command: 'stepBack', threadId: 0, singleThread: true }]);
+  await h.stop();
+});
+
+test('reverse commands preserve an early step stop and resume all threads from the selected worker', async t => {
+  const { h, until, inspect, pause, row, locals, threads } = await setup(t, { reverse: true, reverseEvents: true });
+  const command = name => h.send({ type: 'command', id: 'threaded.frameCommand', args: [name] });
+  assert.equal(threads().stepBack, true);
+  command('reverseContinue');
+  assert.deepEqual((await inspect()).controls, []);
+  pause(0, { allThreadsStopped: true });
+  await locals('Main');
+  row(7);
+  const first = await until('stack');
+  await locals('Worker');
+  command('stepBack');
+  await until('state', u => u.reason === 'step');
+  assert.notEqual((await until('stack')).context, first.context);
+  await locals('Worker');
+  assert.equal(threads().rows.every(r => r.paused), true);
+  command('reverseContinue');
+  await until('state', u => u.status === 'running');
+  await until('threads', u => !u.rows.some(r => r.paused));
+  assert.deepEqual((await inspect()).controls, [
+    { command: 'stepBack', threadId: 7, singleThread: true },
+    { command: 'reverseContinue', threadId: 7 },
+  ]);
+  await h.stop();
+});
+
+test('thread-only reverse continue leaves another selected thread and frame intact', async t => {
+  const { h, inspect, pause, row, locals, until, threads } = await setup(t, { reverse: true });
+  pause(7, { allThreadsStopped: true });
+  await locals('Worker');
+  row(0, 'reverseContinueThread');
+  await until('threads', u => !u.rows.find(r => r.id === 0).paused);
+  assert.equal(threads().selected, 7);
+  assert.deepEqual((await inspect()).controls, [{ command: 'reverseContinue', threadId: 0, singleThread: true }]);
+  assert.equal((await inspect()).active.frame, 0);
+  await h.stop();
+});
+
+test('reverse debugging works without frames and respects partial replies on legacy adapters', async t => {
+  const { h, action, pause, until, inspect, row } = await setup(t, {
+    reverse: true, legacy: true, partial: true, emptyStack: true,
+  });
+  pause(7, { allThreadsStopped: true });
+  await until('threads', u => u.selected === 7);
+  row(0, 'reverseContinueThread');
+  action('reverseContinue');
+  await until('threads', u => u.selected === 0);
+  action('stepBack');
+  await until('state', u => u.status === 'running');
+  assert.deepEqual((await inspect()).controls, [
+    { command: 'reverseContinue', threadId: 7 }, { command: 'stepBack', threadId: 0 },
+  ]);
+  await h.stop();
+});
+
+test('reverse cancels open target pickers and duplicate requests cannot clear a newer stop', async t => {
+  const { h, action, until, inspect, pause, locals } = await setup(t, {
+    frameControl: true, reverse: true, delayResume: true,
+  });
+  pause(7);
+  const { context } = await until('stack');
+  await locals('Worker');
+  action('stepIntoTarget', { context });
+  const pick = await h.next('pick');
+  action('reverseContinue');
+  assert.equal((await h.next('dismissPick')).requestId, pick.requestId);
+  h.result(pick, 0);
+  await until('output', u => u.text === 'Resume pending');
+  action('stepBack');
+  pause(7);
+  assert.notEqual((await until('stack')).context, context);
+  await locals('Worker');
+  h.command('threaded.flush');
+  await until('output', u => u.text === 'Requests flushed');
+  assert.deepEqual((await inspect()).controls, [
+    { command: 'stepInTargets', frameId: 0 }, { command: 'reverseContinue', threadId: 7 },
+  ]);
+  assert.equal((await inspect()).active.thread, 7);
+  await h.stop();
+});
+
+test('a rejected step back keeps the frame available for a different resume command', async t => {
+  const { h, action, pause, until, locals, inspect } = await setup(t, { reverse: true, rejectReverse: true });
+  pause(0);
+  await locals('Main');
+  action('stepBack');
+  assert.equal((await h.next('error')).text, 'No execution history');
+  assert.equal((await inspect()).active.thread, 0);
+  action('continue');
+  await until('state', u => u.status === 'running');
+  await h.stop('Error: No execution history');
+});

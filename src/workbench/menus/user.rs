@@ -146,6 +146,8 @@ pub(super) struct Keys {
     panel: bool,
     watching: bool,
     can_watch: bool,
+    debug_state: Option<&'static str>,
+    step_back: bool,
 }
 
 impl Keys {
@@ -188,6 +190,13 @@ impl Keys {
             panel: wb.bottom_visible,
             watching: wb.testing.watching,
             can_watch: wb.testing.can_watch,
+            debug_state: match wb.debug.status {
+                host::debug::Status::Idle => None,
+                host::debug::Status::Starting => Some("initializing"),
+                host::debug::Status::Running => Some("running"),
+                host::debug::Status::Paused => Some("stopped"),
+            },
+            step_back: wb.debug.supports_step_back,
         }
     }
 
@@ -216,6 +225,9 @@ impl Keys {
             "panelVisible" => self.panel,
             "testing.isContinuousModeOn" => self.watching,
             "testing.supportsContinuousRun" => self.can_watch,
+            "inDebugMode" => self.debug_state.is_some(),
+            "debugState" => return Some(self.debug_state.unwrap_or("inactive")),
+            "stepBackSupported" => self.step_back,
             "isMac" => cfg!(target_os = "macos"),
             "isLinux" => cfg!(target_os = "linux"),
             "isWindows" => cfg!(target_os = "windows"),
@@ -458,6 +470,8 @@ pub(super) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.debug.stepOver" => "debug.next",
         "workbench.action.debug.stepInto" => "debug.stepIn",
         "workbench.action.debug.stepOut" => "debug.stepOut",
+        "workbench.action.debug.stepBack" => "debug.stepBack",
+        "workbench.action.debug.reverseContinue" => "debug.reverseContinue",
         "workbench.action.debug.stepIntoTarget" => "debug.stepIntoTarget",
         "editor.debug.action.runToCursor" => "debug.runToCursor",
         "debug.jumpToCursor" => "debug.jumpToCursor",
@@ -617,6 +631,34 @@ mod tests {
         assert!(!matches("!unknownProvider"));
         assert!(!matches("editorTextFocus ||"));
         assert!(!matches("!unsupported =~ /something/"));
+    }
+
+    #[test]
+    fn reverse_shortcuts_follow_debug_context() {
+        assert_eq!(
+            alias("workbench.action.debug.stepBack"),
+            Some("debug.stepBack")
+        );
+        assert_eq!(
+            alias("workbench.action.debug.reverseContinue"),
+            Some("debug.reverseContinue")
+        );
+        let rule = Rule::parse(
+            &json!({
+                "key":"cmd+f10", "command":"workbench.action.debug.stepBack",
+                "when":"inDebugMode && debugState == stopped && stepBackSupported",
+            }),
+            MAC,
+        )
+        .unwrap();
+        let mut ctx = Keys::default();
+        assert!(!rule.applies(&ctx));
+        ctx.debug_state = Some("stopped");
+        assert!(!rule.applies(&ctx));
+        ctx.step_back = true;
+        assert!(rule.applies(&ctx));
+        ctx.debug_state = Some("running");
+        assert!(!rule.applies(&ctx));
     }
 
     #[test]

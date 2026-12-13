@@ -30,6 +30,7 @@ function createDebugAdapterDescriptor({ configuration }) {
             supportsGotoTargetsRequest: !!configuration.jump,
             supportsCompletionsRequest: !!configuration.console,
             supportsCancelRequest: !!configuration.cancel,
+            supportsStepBack: !!configuration.reverse,
             supportsRestartFrame: !!configuration.frameControl,
             supportsDelayedStackTraceLoading: !!configuration.paged,
             supportsStepInTargetsRequest: !!configuration.frameControl,
@@ -135,9 +136,18 @@ function createDebugAdapterDescriptor({ configuration }) {
           }
           return reply({ targets });
         }
+        case 'stepBack': case 'reverseContinue':
         case 'restartFrame':
         case 'stepIn': case 'next': case 'stepOut': case 'continue':
           controls.push({ command, ...args });
+          if (command === 'stepBack' && configuration.rejectReverse) return send({
+            type: 'response', request_seq: request.seq, command, success: false, message: 'No execution history',
+          });
+          if (command === 'stepBack' && configuration.reverseEvents) {
+            output('Stepped back on ' + args.threadId);
+            emit('stopped', { reason: 'step', threadId: args.threadId });
+            return reply();
+          }
           if (command === 'continue' && configuration.rejectContinue) return send({
             type: 'response', request_seq: request.seq, command, success: false, message: 'Continue rejected',
           });
@@ -159,7 +169,7 @@ function createDebugAdapterDescriptor({ configuration }) {
             pendingResume = () => reply({ allThreadsContinued: true });
             return output('Resume pending');
           }
-          return reply(command === 'continue' ? { allThreadsContinued: !args.singleThread && !configuration.partial } : {});
+          return reply(['continue', 'reverseContinue'].includes(command) ? { allThreadsContinued: !args.singleThread && !configuration.partial } : {});
         case 'inspect': return reply({ controls });
         case 'event':
           if (args.event === 'thread') {

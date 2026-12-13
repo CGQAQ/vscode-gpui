@@ -575,6 +575,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("debug.next", "Debug: Step Over", "f10"),
     ("debug.stepIn", "Debug: Step Into", "f11"),
     ("debug.stepOut", "Debug: Step Out", "shift-f11"),
+    ("debug.stepBack", "Debug: Step Back", ""),
+    ("debug.reverseContinue", "Debug: Reverse Continue", ""),
     ("debug.stepIntoTarget", "Debug: Step Into Target…", ""),
     ("debug.runToCursor", "Debug: Run to Cursor", ""),
     ("debug.jumpToCursor", "Debug: Jump to Cursor", ""),

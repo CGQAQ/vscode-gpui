@@ -217,6 +217,8 @@ pub enum Update {
         selected: Option<i64>,
         #[serde(rename = "singleThread")]
         single_thread: bool,
+        #[serde(default, rename = "stepBack")]
+        step_back: bool,
         rows: Vec<Thread>,
     },
     Points {

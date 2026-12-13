@@ -350,6 +350,8 @@ fn main() -> Result<()> {
                     item("Step Over", "debug.next"),
                     item("Step Into", "debug.stepIn"),
                     item("Step Out", "debug.stepOut"),
+                    item("Step Back", "debug.stepBack"),
+                    item("Reverse Continue", "debug.reverseContinue"),
                     item("Step Into Target…", "debug.stepIntoTarget"),
                     item("Run to Cursor", "debug.runToCursor"),
                     item("Jump to Cursor", "debug.jumpToCursor"),

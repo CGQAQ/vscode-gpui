@@ -79,6 +79,7 @@ function setting(configuration, key, language, folder) {
 
 export function createMenus({ info, init, configuration, send, activeDocument, activeNotebook, activeDiff = () => undefined, views, viewActions, scmChanged, treeChanged }) {
   const custom = new Map();
+  let debug = { inDebugMode: false, debugState: 'inactive', stepBackSupported: false };
   const expressions = new Map();
   const commands = new Map(info.flatMap(ext => ext.commands.map(c => [c.id, c.title])));
   const enablement = new Map();
@@ -146,6 +147,7 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
       const editor = !explorer && !book && !!(diff || editorPath) && focus === 0;
       const dirty = !readonly && !!editorPath && !!(i & 2);
       const values = {
+        ...debug,
         editorFocus: editor, editorTextFocus: editor, textInputFocus: editor || focus === 1,
         inputFocus: editor || focus === 1, terminalFocus: focus === 2,
         editorHasSelection: !book && !!editorPath && !!(i & 1), editorHasMultipleSelections: !book && !!editorPath && !!(i & 16),
@@ -341,6 +343,11 @@ export function createMenus({ info, init, configuration, send, activeDocument, a
     scm: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     changed() {
       if (changed(active())) refresh();
+    },
+    setDebugContext(debugState, stepBackSupported) {
+      if (debugState === debug.debugState && stepBackSupported === debug.stepBackSupported) return;
+      debug = { inDebugMode: debugState !== 'inactive', debugState, stepBackSupported };
+      refresh();
     },
     setContext(key, value) {
       if (typeof key !== 'string') return;

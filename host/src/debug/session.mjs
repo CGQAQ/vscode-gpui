@@ -41,6 +41,7 @@ export class Session {
   #frame;
   #dataSource;
   #pendingTarget;
+  #resuming = new WeakSet();
   #completion;
   #frames = [];
   #more = false;
@@ -59,6 +60,7 @@ export class Session {
 
   get frameId() { return this.#frame; }
   get dataToken() { return this.#dataSource?.token; }
+  get supportsStepBack() { return this.#capabilities.supportsStepBack === true; }
   get supportsData() { return !!this.#capabilities.supportsDataBreakpoints; }
   get supportsFunctions() { return !!this.#capabilities.supportsFunctionBreakpoints; }
 
@@ -288,7 +290,8 @@ export class Session {
           if (this.#pendingTarget && !this.#capabilities[this.#pendingTarget.capability]) this.#pendingTarget.source.cancel();
           this.#publishFrameSupport();
         }
-        if (body.capabilities?.supportsSingleThreadExecutionRequests !== undefined) this.#publishThreads();
+        if (body.capabilities?.supportsSingleThreadExecutionRequests !== undefined ||
+            body.capabilities?.supportsStepBack !== undefined) this.#publishThreads();
         if (this.#exception && hadInfo !== (this.#capabilities.supportsExceptionInfoRequest === true)) {
           if (hadInfo) {
             this.#exception.generation++;
@@ -645,7 +648,10 @@ export class Session {
     const paused = this.#threads.stops.has(id);
     if (action === 'thread' && paused && (id !== this.#thread || !this.context)) return this.#showThread(id);
     if (action === 'pauseThread' && !paused) return this.request('pause', { threadId: id });
-    if (action === 'continueThread' && paused && this.#singleThread) return this.#resume('continue', id, true);
+    if (paused && this.#singleThread) {
+      if (action === 'continueThread') return this.#resume('continue', id, true);
+      if (action === 'reverseContinueThread') return this.#resume('reverseContinue', id, true, {}, revision);
+    }
   }
 
   #publishFrameSupport() {
@@ -697,7 +703,7 @@ export class Session {
     await this.#resume('stepIn', this.#thread, this.#singleThread && this.#threads.multiple, { targetId });
   }
 
-  async #resume(action, threadId, singleThread, extra = {}) {
+  async #resume(action, threadId, singleThread, extra = {}, revision) {
     // A later stop on another thread cannot be consumed by this reply.
     // Selecting another frame during the request does not retire a stop.
     if (this.cursor.restoring) {
@@ -705,24 +711,47 @@ export class Session {
       await this.cursor.restoring;
       if (epoch !== this.#epoch || this.#stopping) return;
     }
-    if (this.cursor.installing) return;
+    if (this.cursor.installing || this.#stopping) return;
+    if (action === 'stepBack' || action === 'reverseContinue') {
+      if (!this.focused() || !this.supportsStepBack || (singleThread && !this.#singleThread)) return;
+      if (revision !== undefined && !this.#threads.accepts(threadId, revision)) return;
+    }
+    // Key in-flight controls by the actual stop, not by the reusable
+    // thread ID. A second step can start as soon as a new stop arrives.
+    const stop = this.#threads.stops.get(threadId);
+    if (!stop || this.#resuming.has(stop)) return;
     const before = new Map(this.#threads.stops);
-    if (threadId === this.#thread) this.#pendingTarget?.source.cancel();
+    this.#resuming.add(stop);
+    if (threadId === this.#thread || !singleThread) {
+      this.#pendingTarget?.source.cancel();
+      this.#dataSource?.cancel();
+      this.cancelCompletions();
+    }
     const args = action === 'restartFrame' ? extra : { threadId, ...extra };
     if (singleThread && action !== 'restartFrame' && action !== 'goto') args.singleThread = true;
-    const reply = await this.request(action, args);
-    if (this.#stopping || this.#threads.stops.get(threadId) !== before.get(threadId)) return;
+    let reply;
+    try {
+      reply = await this.request(action, args);
+    } catch (error) {
+      if (this.#stopping || this.#threads.stops.get(threadId) !== stop) return;
+      throw error;
+    } finally {
+      this.#resuming.delete(stop);
+    }
+    if (this.#stopping || this.#threads.stops.get(threadId) !== stop) return;
     await this.#continued({ threadId, allThreadsContinued: reply?.allThreadsContinued ?? !singleThread }, before);
   }
 
-  async control(action, target) {
+  async control(action, target, revision) {
     if (action === 'pause') {
       if (this.#threads.firstRunning == null) await this.#refreshThreads();
       const threadId = this.#threads.firstRunning;
       if (threadId != null) await this.request('pause', { threadId });
-    } else if (this.#pauseId && this.#thread != null && ['continue', 'next', 'stepIn', 'stepOut'].includes(action)) {
+    } else if (this.#pauseId && this.#thread != null &&
+        ['continue', 'reverseContinue', 'next', 'stepIn', 'stepOut', 'stepBack'].includes(action)) {
       if (target != null && target !== this.#thread) return;
-      await this.#resume(action, this.#thread, action !== 'continue' && this.#singleThread && this.#threads.multiple);
+      const step = action !== 'continue' && action !== 'reverseContinue';
+      await this.#resume(action, this.#thread, step && this.#singleThread && this.#threads.multiple, {}, revision);
     }
   }
 

@@ -6,6 +6,8 @@ use crate::workbench::debug::{
 use std::sync::LazyLock;
 static DATA: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eaa9}').unwrap());
 static RESTART_FRAME: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb90}').unwrap());
+static STEP_BACK: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb8f}').unwrap());
+static REVERSE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb8e}').unwrap());
 static TARGET: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ebf8}').unwrap());
 use host::debug::Status;
 
@@ -139,6 +141,27 @@ impl Workbench {
                     .text_color(rgb(if thread.paused { 0xcca700 } else { colors.dim }))
                     .child(thread.reason.as_deref().unwrap_or("Running").to_owned()),
             )
+            .when(
+                thread.paused && self.debug.single_thread && self.debug.supports_step_back,
+                |s| {
+                    let session = session.clone();
+                    s.child(
+                        tool_button("reverseContinueThread", "Reverse Continue This Thread", cx)
+                            .size(px(19.))
+                            .child(icon(
+                                self.product_icons.get("debug-reverse-continue", &REVERSE),
+                                14.,
+                                colors.link,
+                            ))
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                cx.stop_propagation();
+                                if app.debug.session_id == session {
+                                    app.debug_thread_action("reverseContinueThread", id, revision);
+                                }
+                            })),
+                    )
+                },
+            )
             .when(!thread.paused || self.debug.single_thread, |s| {
                 let (action, glyph, title) = if thread.paused {
                     ("continueThread", RESUME, "Continue This Thread")
@@ -257,11 +280,26 @@ impl Workbench {
             } else {
                 "Running"
             };
+            let reverse = self.debug.can_reverse();
             let toolbar = [
                 (paused, "debug.start", RESUME, "Continue (F5)", 0x89d185),
                 (paused, "debug.next", OVER, "Step Over (F10)", colors.link),
                 (paused, "debug.stepIn", INTO, "Step Into (F11)", colors.link),
                 (paused, "debug.stepOut", OUT, "Step Out (⇧F11)", colors.link),
+                (
+                    reverse,
+                    "debug.stepBack",
+                    self.product_icons.get("debug-step-back", &STEP_BACK),
+                    "Step Back",
+                    colors.link,
+                ),
+                (
+                    reverse,
+                    "debug.reverseContinue",
+                    self.product_icons.get("debug-reverse-continue", &REVERSE),
+                    "Reverse Continue",
+                    colors.link,
+                ),
                 (
                     paused && self.debug.supports_targets,
                     "debug.stepIntoTarget",
@@ -286,10 +324,11 @@ impl Workbench {
                         .truncate()
                         .child(format!("{} · {}", self.debug.name, state)),
                 )
-                .child(row().px(px(7.)).my(px(3.)).children(
+                .child(row().flex_wrap().px(px(7.)).my(px(3.)).children(
                     toolbar.into_iter().filter(|item| item.0).map(
                         |(_, id, glyph, title, color)| {
                             control(id, icon(glyph, 16., color), title, cx)
+                                .when(reverse, |s| s.px(px(4.)))
                         },
                     ),
                 ));

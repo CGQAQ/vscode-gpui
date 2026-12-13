@@ -346,6 +346,7 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_FRAME_CONTROL_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_DEBUG_REVERSE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_CURSOR_PROBE").is_some()
     {
         launch.extensions =
@@ -2763,7 +2764,12 @@ async fn exercise(
     }
     let frame_control = std::env::var_os("CODE_GPUI_FRAME_CONTROL_PROBE").is_some();
     let cursor_control = std::env::var_os("CODE_GPUI_DEBUG_CURSOR_PROBE").is_some();
-    if frame_control || cursor_control || std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some() {
+    let reverse_control = std::env::var_os("CODE_GPUI_DEBUG_REVERSE_PROBE").is_some();
+    if frame_control
+        || cursor_control
+        || reverse_control
+        || std::env::var_os("CODE_GPUI_THREADS_PROBE").is_some()
+    {
         use host::debug::Status;
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
         fs::create_dir_all(root.join(".vscode")).unwrap();
@@ -2773,6 +2779,7 @@ async fn exercise(
                 "configurations":[{"name":"Thread demo","type":"threaded","request":"launch",
                     "frameControl":frame_control,"frameEvents":frame_control,"paged":frame_control,
                     "jump":cursor_control, "cursorEvents":cursor_control,
+                    "reverse":reverse_control, "reverseEvents":reverse_control,
                     "cursor":cursor_control.then(||root.join("notes.txt"))}]
             })
             .to_string(),
@@ -2817,12 +2824,44 @@ async fn exercise(
             })
             .unwrap();
         wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker"));
-        if frame_control || cursor_control {
+        if frame_control || cursor_control || reverse_control {
             let command = |cx: &mut gpui::AsyncApp, id| {
                 view.downgrade()
                     .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
                     .unwrap();
             };
+            if reverse_control {
+                wait_for!(|app: &Workbench, _: &App| app.debug.can_reverse());
+                draw(cx, "debug-reverse");
+                command(cx, "debug.stepBack");
+                wait_for!(|app: &Workbench, _: &App| paused(app, 7, "Worker")
+                    && app.debug.reason.as_deref() == Some("step")
+                    && app
+                        .debug
+                        .output
+                        .iter()
+                        .any(|line| line == "Stepped back on 7")
+                    && app.debug.threads.iter().all(|t| t.paused));
+                command(cx, "debug.reverseContinue");
+                wait_for!(
+                    |app: &Workbench, _: &App| app.debug.status == Status::Running
+                        && !app.debug.can_reverse()
+                        && !app.debug.threads.iter().any(|t| t.paused)
+                );
+                view.read_with(cx, |app, _| {
+                    app.send(json!({
+                        "type":"command", "id":"threaded.event",
+                        "args":["capabilities",{"capabilities":{"supportsStepBack":false}}]
+                    }))
+                });
+                wait_for!(|app: &Workbench, _: &App| !app.debug.supports_step_back);
+                key(cx, "shift-f5");
+                wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);
+                println!(
+                    "Verified Step Back on the focused worker, Reverse Continue and capability changes."
+                );
+                return;
+            }
             if cursor_control {
                 wait_for!(|app: &Workbench, _: &App| app.debug.supports_jump);
                 command(cx, "debug.jumpToCursor");

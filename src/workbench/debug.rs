@@ -44,6 +44,7 @@ pub(super) struct Debugger {
     pub thread_id: Option<i64>,
     pub thread_revision: u64,
     pub single_thread: bool,
+    pub supports_step_back: bool,
     pub collapsed: [bool; 5],
     exception_stop: Option<u64>,
     pub exception_info: Option<host::debug::ExceptionInfo>,
@@ -99,6 +100,16 @@ impl LineDecorationProvider for Markers {
 }
 
 impl Debugger {
+    pub(super) fn can_reverse(&self) -> bool {
+        self.supports_step_back
+            && self.status == Status::Paused
+            && self.session_id.is_some()
+            && self
+                .threads
+                .iter()
+                .any(|t| t.paused && Some(t.id) == self.thread_id)
+    }
+
     pub(super) fn restart_target(&self, frame: &Frame) -> Option<RestartFrame> {
         if self.status != Status::Paused || !self.supports_restart || !frame.can_restart {
             return None;
@@ -184,6 +195,7 @@ impl Debugger {
         self.thread_id = None;
         self.thread_revision = 0;
         self.single_thread = false;
+        self.supports_step_back = false;
     }
 
     pub(super) fn reset(&mut self) {
@@ -284,6 +296,7 @@ impl Workbench {
                 revision,
                 selected,
                 single_thread,
+                step_back,
                 rows,
             } => {
                 if self.debug.session_id.as_ref() == Some(&session)
@@ -293,6 +306,7 @@ impl Workbench {
                     self.debug.thread_id = selected;
                     self.debug.thread_revision = revision;
                     self.debug.single_thread = single_thread;
+                    self.debug.supports_step_back = step_back;
                 }
                 return;
             }
@@ -623,6 +637,20 @@ impl Workbench {
                     );
                 }
             }
+            "stepBack" | "reverseContinue" => {
+                if self.debug.can_reverse() {
+                    self.send(
+                        json!({"type":"debug","action":action,"sessionId":self.debug.session_id,
+                        "threadId":self.debug.thread_id,"revision":self.debug.thread_revision}),
+                    );
+                } else {
+                    self.message(
+                        "info",
+                        "Select a paused thread in a debugger that supports stepping back.",
+                        cx,
+                    );
+                }
+            }
             "stepIntoTarget" => {
                 if self.debug.supports_targets && self.debug.context.is_some() {
                     self.send(
@@ -675,5 +703,37 @@ impl Workbench {
                 self.send(json!({"type":"debug","action":action,"sessionId":session_id,"threadId":self.debug.thread_id,"file":self.active_path()}));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reverse_requires_a_selected_stop_but_not_a_stack_frame() {
+        let mut debug = Debugger {
+            status: Status::Paused,
+            session_id: Some("debug".into()),
+            threads: vec![host::debug::Thread {
+                id: 0,
+                name: "Main".into(),
+                paused: true,
+                reason: None,
+            }],
+            thread_id: Some(0),
+            ..Debugger::default()
+        };
+        assert!(!debug.can_reverse());
+        debug.supports_step_back = true;
+        assert!(debug.can_reverse());
+        debug.threads[0].paused = false;
+        assert!(!debug.can_reverse());
+        debug.threads[0].paused = true;
+        debug.thread_id = Some(7);
+        assert!(!debug.can_reverse());
+        debug.clear_threads();
+        assert!(!debug.supports_step_back);
+        assert!(!debug.can_reverse());
     }
 }

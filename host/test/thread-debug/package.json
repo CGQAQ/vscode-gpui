@@ -6,6 +6,11 @@
   "activationEvents": ["onDebugInitialConfigurations"],
   "main": "./extension.cjs",
   "contributes": {
+    "keybindings": [{
+      "command": "workbench.action.debug.stepBack",
+      "key": "ctrl+alt+f10",
+      "when": "inDebugMode && debugState == stopped && stepBackSupported"
+    }],
     "debuggers": [{ "type": "threaded", "label": "Threaded" }]
   }
 }

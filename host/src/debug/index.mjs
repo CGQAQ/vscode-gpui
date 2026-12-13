@@ -10,7 +10,7 @@ import { cursorLocation } from './cursor.mjs';
 import { Session } from './session.mjs';
 import { debugSources } from './source.mjs';
 
-export function createDebug({ ext, init, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask }) {
+export function createDebug({ ext, init, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask, menus }) {
   const api = ext.ExtHostDebugService;
   const providers = new Map();
   const breakpoints = new Map();
@@ -153,7 +153,14 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     source.dispose();
   }
 
+  function updateContext() {
+    const status = active?.status;
+    const state = status === 'paused' ? 'stopped' : status === 'starting' ? 'initializing' : status ?? 'inactive';
+    menus.setDebugContext(state, active?.supportsStepBack ?? false);
+  }
+
   function notifySessions() {
+    updateContext();
     publish({
       kind: 'sessions', selected: active?.id,
       sessions: [...sessions.values()].map(({ id, label, status, reason, loaded }) =>
@@ -165,6 +172,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
     if (update.kind === 'sourceSupport') return notifySessions();
     if (update.kind === 'sourceRemoved') return publish(update);
     if (update.kind === 'state') notifySessions();
+    if (update.kind === 'threads' && session === active) updateContext();
     if (update.kind === 'output' && sessions.size > 1) {
       publish({ ...update, text: '[' + session.label + '] ' + update.text });
     } else if (session === active || update.kind === 'output') {
@@ -374,6 +382,7 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
       case 'stopAll': return stop();
       case 'thread':
       case 'pauseThread':
+      case 'reverseContinueThread':
       case 'continueThread': return active?.threadAction(event);
       case 'frame': return active?.selectFrame(event.id, event.context);
       case 'callStackUp':
@@ -411,13 +420,13 @@ export function createDebug({ ext, init, docs, request, resolveInputs, send, rep
         if (answer.ok && session === active) await session.evaluate(answer.value, context);
         return;
       }
-      default: return active?.control(event.action, event.threadId);
+      default: return active?.control(event.action, event.threadId, event.revision);
     }
   }
 
   // Command execution targets the frame focused at invocation. Native
   // actions carry their original context instead, including open menus.
-  const commands = new Map(['restartFrame', 'stepIntoTarget', 'callStackTop', 'callStackBottom',
+  const commands = new Map(['stepBack', 'reverseContinue', 'restartFrame', 'stepIntoTarget', 'callStackTop', 'callStackBottom',
     'callStackUp', 'callStackDown'].map(name => [
     'workbench.action.debug.' + name,
     () => action({ action: name, context: active?.context, id: active?.frameId }),

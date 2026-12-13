@@ -61,6 +61,35 @@ test('stdio debug adapter, launch.json, source breakpoints, stack, variables and
   await h.stop();
 });
 
+test('Counter steps back and replays a hit-count breakpoint with restored locals', async t => {
+  const { h, path, action, until } = await setup(t);
+  action('edit', { path, line: 3, field: 'hitCondition', value: '1' });
+  action('start');
+  h.result(await h.next('pick'), 0);
+  await until('threads', u => u.stepBack);
+  const stopped = async (reason, line, count) => {
+    await until('state', u => u.reason === reason);
+    assert.equal((await until('stack')).frames[0].line, line);
+    assert.equal((await until('variables', u => u.parent === 1)).items[0].value, String(count));
+  };
+  await stopped('entry', 1, 0);
+  action('continue');
+  await stopped('breakpoint', 3, 7);
+  action('next');
+  await stopped('step', 4, 7);
+  action('next');
+  await stopped('step', 5, 4);
+  action('reverseContinue');
+  await stopped('breakpoint', 3, 7);
+  action('stepBack');
+  await stopped('step', 2, 2);
+  action('reverseContinue');
+  await stopped('entry', 1, 0);
+  action('continue');
+  await stopped('breakpoint', 3, 7);
+  await h.stop();
+});
+
 test('extension-initiated debugging always waits for a picker and respects cancellation', async t => {
   const { h, path, action, until } = await setup(t);
   h.send({ type: 'document', path, text: 'add 2', version: 1, languageId: 'counter', active: true, dirty: false });

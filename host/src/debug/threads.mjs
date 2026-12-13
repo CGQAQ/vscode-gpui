@@ -27,7 +27,8 @@ export class Threads {
       rows.push({ id, name, paused: !!stop, reason: stop?.reason });
     }
     this.#session.publish({
-      kind: 'threads', session: this.#session.id, revision: ++this.#revision, selected, singleThread, rows,
+      kind: 'threads', session: this.#session.id, revision: ++this.#revision, selected, singleThread,
+      stepBack: this.#session.supportsStepBack, rows,
     });
   }
 

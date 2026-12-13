@@ -9,6 +9,10 @@ function send(message) {
 const event = (event, body) => send({ type: 'event', event, body });
 
 let config, lines, line = 1, count = 0, timer;
+// Store the pre-instruction count, any actual breakpoint stop, and only
+// the hit counters changed since the previous instruction.
+const history = [];
+let checkpoint, hits = [];
 const points = new Map();
 const functions = [];
 const data = [];
@@ -20,13 +24,17 @@ const comparisons = {
 function checkPoint(point) {
   if (!point) return false;
   if (point.test && !point.test()) return false;
-  if (point.hitCondition && ++point.hits !== Number(point.hitCondition)) return false;
+  if (point.hitCondition) {
+    hits.push(point);
+    if (++point.hits !== Number(point.hitCondition)) return false;
+  }
   if (!point.logMessage) return true;
   event('output', { category: 'console', output: point.logMessage.replaceAll('{count}', String(count)) + '\n' });
   return false;
 }
 function stop(reason) {
   clearTimeout(timer);
+  if (reason.endsWith('breakpoint')) checkpoint = reason;
   event('stopped', { reason, threadId: 1, allThreadsStopped: true });
 }
 function run(step, skipCurrent = false) {
@@ -46,6 +54,9 @@ function run(step, skipCurrent = false) {
     }
     if (sourceStop || functionStop) return stop(sourceStop ? 'breakpoint' : 'function breakpoint');
   }
+  history.push({ count, checkpoint, hits });
+  hits = [];
+  checkpoint = undefined;
   line++;
   if (op) count += (op[1] === 'sub' ? -1 : 1) * Number(op[2]);
   if (instruction === 'print') {
@@ -64,6 +75,15 @@ function run(step, skipCurrent = false) {
   timer = setTimeout(run, 40, false);
 }
 
+function rewind(step) {
+  do {
+    for (const point of hits) point.hits--;
+    ({ count, checkpoint, hits } = history.pop());
+    line--;
+  } while (!step && history.length && !checkpoint);
+  stop(step ? 'step' : checkpoint ?? 'entry');
+}
+
 function handle({ seq: request_seq, command, arguments: args }) {
   const respond = (body = {}, message) => send({
     type: 'response', request_seq, command, success: !message, body, message,
@@ -73,7 +93,7 @@ function handle({ seq: request_seq, command, arguments: args }) {
       case 'initialize': return respond({
         supportsCompletionsRequest: true, supportsConfigurationDoneRequest: true, supportsConditionalBreakpoints: true,
         supportsHitConditionalBreakpoints: true, supportsLogPoints: true, supportsFunctionBreakpoints: true,
-        supportsDataBreakpoints: true, supportsSetVariable: true, supportsSetExpression: true,
+        supportsStepBack: true, supportsDataBreakpoints: true, supportsSetVariable: true, supportsSetExpression: true,
       });
       case 'launch':
         config = args;
@@ -142,6 +162,10 @@ function handle({ seq: request_seq, command, arguments: args }) {
       }
       case 'evaluate': return args.expression === 'count'
         ? respond({ result: String(count), variablesReference: 0 }) : respond({}, 'Only count is available');
+      case 'stepBack': case 'reverseContinue':
+        if (!history.length) return respond({}, 'Already at the start of the program');
+        respond();
+        return rewind(command === 'stepBack');
       case 'next': case 'stepIn': case 'stepOut': case 'continue':
         respond({ allThreadsContinued: true });
         return run(command !== 'continue', true);

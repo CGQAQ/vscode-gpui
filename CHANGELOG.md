@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.166.0
+
+Support Step Back and Reverse Continue on capable debug adapters, including per-thread controls, keybinding contexts and replay in the Counter sample.
+
 ## 0.165.0
 
 Add session-approved automatic extension paste for local editors, provider matching, ordered kind preferences and a plain-text fallback when providers time out.

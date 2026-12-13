@@ -20,6 +20,10 @@ cargo run --locked -- examples/counter-debug examples/counter-debug/demo.counter
 
 **Counter: Debug Active File** exercises `vscode.debug.startDebugging`. A native picker appears even when an extension proposes a single launch. Press **Escape** to cancel. Opening a folder alone never starts a debug configuration.
 
+## Step backward
+
+With the program paused at line 3, choose **Run → Step Back**. The debugger returns to line 2 with `count` at 2. **Run → Reverse Continue** goes back to the previous recorded breakpoint or, if there is none, the start of the program. Press **F5** to run forward to line 3 again. Counter restores values and hit counters as it rewinds. Previously printed output stays in the console. Breakpoint edits apply to future execution.
+
 ## Run two sessions
 
 Press **F5** and select **Compare counters**. Both sessions pause at the start of the same program. The first starts at 0 and the second at 10. Step once with **F10**, then select the other session in Run and Debug or choose **Debug: Focus Next Session**. Check that only the first value advanced to 2. Stepping the second session now changes its value to 12.
