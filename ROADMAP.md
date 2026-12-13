@@ -1,10 +1,10 @@
 # Code GPUI roadmap
 
-**Current release** [0.322.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.323.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Goal · 100% workbench coverage.** First, implement and test every in-scope workbench method in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Then verify the [native workflows](#native-workbench-checklist) users depend on, including features that have no extension API.
 
-**Next up** · Open files in an existing workspace or a new window and verify wait ownership.
+**Next up** · Move whole side bar containers and restore workbench focus and layout.
 
 ## Where we stand
 
@@ -19,7 +19,7 @@
 Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
 
 <!-- trace:start -->
-At **0.322.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.323.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
@@ -42,12 +42,13 @@ The [direct client](host/test/protocol-client.test.mjs) uses the bundled extensi
 
 The order below reflects current priorities. Each item includes a result we can test.
 
-1. **Window routing** — Open files in an existing workspace or a new window and verify wait ownership.
-2. **Built-in views** — Move whole side bar containers and restore workbench focus and layout.
-3. **Language injections** — Apply contributed injection rules in built-in languages with no contributed base grammar.
+1. **Built-in views** — Move whole side bar containers and restore workbench focus and layout.
+2. **Language injections** — Apply contributed injection rules in built-in languages with no contributed base grammar.
+3. **Git rename conflicts** — Group related paths in a merge, review both destinations and reject stale changes.
 
 ## Recent milestones
 
+- [x] **0.323** · [Route local text files to an existing window](README.md#choose-a-window-from-the-shell) on macOS and Linux. Keep independent wait targets and reject stale workspace trust or profile selections.
 - [x] **0.322** · [Exercise the remaining workbench methods over RPC](host/test/protocol-client.test.mjs). Check blocker state, account removal, individual test updates and the candidate port picker. Report the direct client and ordinary integration suite separately.
 - [x] **0.321** · [Stage a portable Windows build](scripts/README.md#windows) with its own Node runtime and verify its files before replacing an existing bundle. Native Windows testing remains open.
 - [x] **0.320** · [Move an editor into its own window](README.md#move-a-file-into-another-window) with unsaved changes. Keep one recovery draft and preserve both versions if edits conflict.
@@ -170,7 +171,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Languages](src/workbench/syntax_tokens.rs) | Broaden theme selector support and handle injections targeting built-in languages without a contributed grammar. Verify on Windows. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
 | [Tasks and terminals](docs/tasks.md) | Check editor and panel focus, task termination and shell profiles on Windows. Terminal sessions end on application exit. | Verify the selected folder, environment and shell. A declined task must never start. |
 | [Extensions and webviews](src/webview.rs) | Broaden browser-worker compatibility. Verify profile switches, grouped updates and offline restores on Windows. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
-| [Launch and recovery](src/main.rs) | Window routing and history across external renames and bulk edits. Verify CLI merge and Explorer history on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
+| [Launch and recovery](src/main.rs) | Implement Windows window reuse. Track history across external renames and bulk edits. Verify CLI merge and Explorer history on Windows. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
 
 For each native area, check keyboard-only operation and accessible labels. Test the packaged app on both supported desktop platforms. The [Windows package checks](scripts/package-windows.test.mjs) use fixtures. Native Windows verification remains open.
 

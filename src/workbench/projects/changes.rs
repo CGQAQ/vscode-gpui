@@ -283,6 +283,8 @@ impl Workbench {
         self.remap_git_folders(&plan.project, w, cx);
         self.workspace.replace_project(plan.project);
         self.apply_session_move(next, cx);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        self.start_routing(cx);
 
         // Send the committed snapshot before any result, menu or tab events.
         if self.host.is_some() {

@@ -1,4 +1,6 @@
 //! Resolve local paths before opening a window or starting any extensions.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) mod routing;
 pub(crate) mod wait;
 use crate::{document::Pos, workspace};
 use anyhow::{Context as _, Result, ensure};
@@ -11,6 +13,8 @@ use std::{
 const HELP: &str = "code-gpui [folders... | project.code-workspace] [files...] [options]
 
   -g, --goto FILE[:LINE[:CHARACTER]]...   Open files at one-based lines and UTF-16 columns
+  -n, --new-window                         Open a separate window
+  -r, --reuse-window                       Reuse a matching local text window (macOS and Linux)
   -w, --wait                              Wait for requested editors (or a folder window) to close
   -d, --diff LEFT RIGHT                   Compare two local files in a read-only editor
   -m, --merge CURRENT INCOMING BASE RESULT
@@ -23,6 +27,16 @@ const HELP: &str = "code-gpui [folders... | project.code-workspace] [files...] [
       --                                   Treat remaining arguments as paths
 
 Extensions run as your user. Only load trusted code in trusted workspaces.";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum WindowMode {
+    #[default]
+    Default,
+    New,
+    Reuse {
+        explicit: bool,
+    },
+}
 
 pub(crate) struct Launch {
     pub project: workspace::Project,
@@ -132,8 +146,16 @@ impl Launch {
         Self::parse(args).map(|(launch, _)| launch)
     }
 
+    #[cfg(any(test, feature = "smoke"))]
     pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<(Self, bool)> {
+        Self::parse_window(args).map(|(launch, wait, _)| (launch, wait))
+    }
+
+    pub fn parse_window(
+        args: impl IntoIterator<Item = OsString>,
+    ) -> Result<(Self, bool, WindowMode)> {
         let mut wait = false;
+        let (mut new, mut reuse) = (false, false);
         let mut merge = false;
         let mut args = args.into_iter();
         let mut paths = Vec::new();
@@ -156,6 +178,8 @@ impl Launch {
                 }
                 Some("--goto" | "-g") => goto = true,
                 Some("--wait" | "-w") => wait = true,
+                Some("--new-window" | "-n") => new = true,
+                Some("--reuse-window" | "-r") => reuse = true,
                 Some("--diff" | "-d") => diff = true,
                 Some("--merge" | "-m") => merge = true,
                 Some("--") => {
@@ -168,6 +192,14 @@ impl Launch {
                 _ => paths.push(PathBuf::from(arg)),
             }
         }
+        ensure!(
+            !new || !reuse,
+            "Choose either --new-window or --reuse-window"
+        );
+        ensure!(
+            !reuse || (!diff && !merge && extensions.is_empty()),
+            "--reuse-window accepts local file opens only, without --extension, --merge or --diff"
+        );
         ensure!(!goto || !diff, "Choose either --goto or --diff");
         ensure!(
             !merge || !(goto || diff),
@@ -219,6 +251,19 @@ impl Launch {
                 "--goto requires FILE[:LINE[:CHARACTER]]"
             );
         }
+        let mode = if reuse {
+            ensure!(
+                !files.is_empty(),
+                "--reuse-window requires at least one local file"
+            );
+            WindowMode::Reuse {
+                explicit: !roots.is_empty(),
+            }
+        } else if new {
+            WindowMode::New
+        } else {
+            WindowMode::Default
+        };
         if roots.is_empty() {
             roots.push(match files.first().and_then(|file| file.path().parent()) {
                 Some(parent) => parent.to_owned(),
@@ -233,6 +278,7 @@ impl Launch {
                 disable_extensions,
             },
             wait,
+            mode,
         ))
     }
 }

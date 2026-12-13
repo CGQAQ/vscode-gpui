@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.323.0
+
+Add --new-window and local --reuse-window routing for macOS and Linux. Recheck workspace trust and extension profiles before opening files, and track each --wait caller through splits and renames.
+
 ## 0.322.0
 
 Trace the remaining workbench methods through the bundled RPC transport and verify results. Report normal integration coverage separately from additional protocol client coverage.

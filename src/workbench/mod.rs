@@ -67,6 +67,8 @@ pub(crate) mod reopen;
 mod repl;
 mod replacement;
 mod review;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod routing;
 mod saving;
 mod scm_gutter;
 mod search;
@@ -1708,6 +1710,8 @@ pub struct Workbench {
     folder_changes: projects::FolderChanges,
     tabs: Vec<Tab>,
     cli_wait: Option<wait::Wait>,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    routes: routing::State,
     last_tabs: Option<Value>,
     viewports: BTreeMap<String, view::viewport::Measurement>,
     saves: saving::Saves,
@@ -1878,6 +1882,8 @@ impl Workbench {
             folder_changes: Default::default(),
             tabs: vec![],
             cli_wait: None,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            routes: Default::default(),
             last_tabs: None,
             viewports: Default::default(),
             saves: Default::default(),
@@ -2042,6 +2048,8 @@ impl Workbench {
             }
         }
         this.await_cli_providers(cx);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        this.start_routing(cx);
         this
     }
 

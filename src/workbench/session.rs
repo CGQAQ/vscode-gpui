@@ -889,6 +889,10 @@ impl Workbench {
             self.finish_cli_wait();
             return true;
         }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            self.routes.closing = true;
+        }
         let can_keep = self.can_keep_drafts();
         let ask = if can_keep {
             w.prompt(PromptLevel::Warning, "Keep unsaved changes for the next session?",
@@ -904,7 +908,10 @@ impl Workbench {
             )
         };
         cx.spawn_in(w, async move |this, cx| {
-            let Ok(answer) = ask.await else { return };
+            let answer = ask.await;
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            let _ = this.update(cx, |app, _| app.routes.closing = false);
+            let Ok(answer) = answer else { return };
             let discard = answer == if can_keep { 2 } else { 1 };
             if discard || (can_keep && answer == 0) {
                 let _ = this.update_in(cx, |app, w, cx| {

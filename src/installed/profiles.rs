@@ -319,6 +319,25 @@ impl Selection {
         }
     }
 
+    // Routing reuses an already loaded host. Compare its recorded approval,
+    // inventory and disabled set without extracting or launching any packages.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(crate) fn check_window(
+        &self,
+        workspace: &Path,
+        installed: &[PathBuf],
+        disabled: &Disabled,
+    ) -> Result<()> {
+        let dir = self.directory(workspace)?;
+        let mut expected = installed.to_vec();
+        expected.sort();
+        ensure!(
+            list(&dir)? == expected && &enablement::read(&dir)? == disabled,
+            "{CHANGED}"
+        );
+        Ok(())
+    }
+
     pub fn checked_dir(&self, workspace: &Path) -> Result<PathBuf> {
         let dir = self.directory(workspace)?;
         if let Some(snapshot) = self.approved() {

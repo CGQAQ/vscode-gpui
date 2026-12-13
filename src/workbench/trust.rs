@@ -42,6 +42,22 @@ pub(super) struct State {
     prompting: bool,
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+impl State {
+    // External CLI requests must not inherit elevated capabilities from an
+    // older window after revocation, or a session-only folder decision.
+    pub(super) fn can_receive_files(&self) -> Result<bool> {
+        if !self.trusted {
+            return Ok(true);
+        }
+        let marker = self
+            .marker
+            .as_deref()
+            .context("Missing workspace identity")?;
+        Ok(decision(marker)? == Some(true))
+    }
+}
+
 impl Workbench {
     pub(super) fn check_folder_change(&self) -> Result<()> {
         ensure!(
@@ -343,6 +359,26 @@ mod tests {
         fs::rename(&root, dir.path().join("old"))?;
         fs::create_dir(&root)?;
         assert_ne!(key, marker(&root)?);
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn external_files_cannot_inherit_revoked_or_session_only_trust() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let marker = dir.path().join("trust");
+        let mut state = State {
+            marker: Some(marker.clone()),
+            trusted: true,
+            ..Default::default()
+        };
+        assert!(!state.can_receive_files()?);
+        record(&marker, true)?;
+        assert!(state.can_receive_files()?);
+        record(&marker, false)?;
+        assert!(!state.can_receive_files()?);
+        state.trusted = false;
+        assert!(state.can_receive_files()?);
         Ok(())
     }
 

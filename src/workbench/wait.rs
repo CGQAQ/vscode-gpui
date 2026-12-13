@@ -5,27 +5,40 @@ use crate::cli::{StartupEditor, wait::Reply};
 use std::collections::BTreeSet;
 
 #[derive(Default)]
-struct Files {
+pub(super) struct Files {
     pending: BTreeSet<PathBuf>,
     open: BTreeSet<PathBuf>,
-    ids: BTreeSet<String>,
+    ids: BTreeMap<String, PathBuf>,
 }
 
 impl Files {
     fn update<'a>(&mut self, tabs: impl Iterator<Item = (String, &'a Path)>) -> bool {
-        let mut open = BTreeSet::new();
-        let mut ids = BTreeSet::new();
+        let tabs: Vec<_> = tabs.collect();
+        // A workspace edit may rename the target and reuse its old path
+        // within the same snapshot. Resolve stable IDs before paths. Keep a
+        // path fallback for editor-type changes where the ID disappears.
+        let moved: BTreeSet<_> = tabs
+            .iter()
+            .filter_map(|(id, path)| {
+                let old = self.ids.get(id)?.as_path();
+                (old != *path).then_some(old)
+            })
+            .collect();
+        let open: BTreeSet<_> = tabs
+            .iter()
+            .filter(|(id, path)| {
+                self.pending.contains(*path)
+                    || self.ids.contains_key(id)
+                    || (self.open.contains(*path) && !moved.contains(path))
+            })
+            .map(|(_, path)| path.to_path_buf())
+            .collect();
+        // Include every sibling, even one preceding the renamed editor.
+        let mut ids = BTreeMap::new();
         for (id, path) in tabs {
-            // Paths cover linked splits and switching editor types. A stable
-            // view ID follows a rename or Save As without watching a new file
-            // that later reuses the old name.
-            if self.pending.remove(path)
-                || self.open.contains(path)
-                || self.ids.contains(&id)
-                || open.contains(path)
-            {
-                open.insert(path.to_owned());
-                ids.insert(id);
+            if open.contains(path) {
+                self.pending.remove(path);
+                ids.insert(id, path.to_owned());
             }
         }
         self.open = open;
@@ -34,7 +47,7 @@ impl Files {
     }
 }
 
-enum Target {
+pub(super) enum Target {
     Window,
     Files(Files),
     Diff(Option<String>),
@@ -45,7 +58,7 @@ enum Target {
 }
 
 impl Target {
-    fn new(editors: &[StartupEditor]) -> Self {
+    pub(super) fn new(editors: &[StartupEditor]) -> Self {
         match editors {
             [] => Self::Window,
             [StartupEditor::Diff(..)] => Self::Diff(None),
@@ -60,7 +73,7 @@ impl Target {
         }
     }
 
-    fn ready(&self) -> bool {
+    pub(super) fn ready(&self) -> bool {
         match self {
             Self::Window => true,
             Self::Files(files) => files.pending.is_empty(),
@@ -69,7 +82,7 @@ impl Target {
         }
     }
 
-    fn closed(&mut self, tabs: &[Tab]) -> bool {
+    pub(super) fn closed(&mut self, tabs: &[Tab]) -> bool {
         match self {
             Self::Window | Self::Diff(None) | Self::Merge { .. } => false,
             Self::Diff(Some(id)) => !tabs.iter().any(|tab| tab.tab_id() == *id),
@@ -132,6 +145,8 @@ impl Workbench {
     }
 
     pub(super) fn sync_cli_wait(&mut self) {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        self.routes.sync(&self.tabs);
         if let Some(Wait {
             target: Target::Merge {
                 editor: Some(id), ..
@@ -140,7 +155,7 @@ impl Workbench {
         }) = &self.cli_wait
             && !self.git_merges.contains_key(id)
         {
-            self.finish_cli_wait();
+            self.finish_launch_wait();
             return;
         }
         if self
@@ -148,11 +163,17 @@ impl Workbench {
             .as_mut()
             .is_some_and(|w| w.target.closed(&self.tabs))
         {
-            self.finish_cli_wait();
+            self.finish_launch_wait();
         }
     }
 
     pub(super) fn finish_cli_wait(&mut self) {
+        self.finish_launch_wait();
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        self.routes.finish();
+    }
+
+    fn finish_launch_wait(&mut self) {
         if let Some(wait) = self.cli_wait.take() {
             if wait.target.ready() {
                 wait.reply.complete();
@@ -212,6 +233,32 @@ mod tests {
         assert!(!step(&[("second", b)]));
         assert!(!step(&[("reopened", a), ("second", c)]));
         assert!(step(&[("reopened", a), ("different", b)]));
+    }
+
+    #[test]
+    fn rename_and_reuse_in_one_snapshot_tracks_only_the_renamed_model() {
+        let old = Path::new("old");
+        let new = Path::new("new");
+        for reversed in [false, true] {
+            let mut files = Files {
+                pending: BTreeSet::from([old.to_owned()]),
+                ..Default::default()
+            };
+            assert!(!files.update([("owner".into(), old)].into_iter()));
+            let mut moved = [
+                ("replacement".into(), old),
+                ("sibling".into(), new),
+                ("owner".into(), new),
+            ];
+            if reversed {
+                moved.reverse();
+            }
+            assert!(!files.update(moved.into_iter()));
+            assert!(
+                !files.update([("replacement".into(), old), ("sibling".into(), new)].into_iter())
+            );
+            assert!(files.update([("replacement".into(), old)].into_iter()));
+        }
     }
 
     #[test]

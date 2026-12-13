@@ -32,7 +32,15 @@ code-gpui --goto src/main.rs:42:5 "src/other file.rs:9"
 code-gpui --diff before.txt after.txt
 ```
 
-Without an explicit folder, the window opens in the first file’s parent directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for all supported flags.
+Without an explicit folder, a new window opens in the first file’s parent directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for all supported flags.
+
+### Choose a window from the shell
+
+Use `code-gpui --new-window .` (`-n`) to request a separate workbench. On macOS and Linux, `code-gpui --reuse-window --goto src/main.rs:42` (`-r -g`) looks for the closest open single-folder workspace containing the file. Supply an explicit folder or `.code-workspace` file for an exact match. With `--wait`, each caller waits only for its requested editors.
+
+Reuse accepts 1–16 existing local text files of up to 16 MiB each and 32 MiB together. The receiving window must belong to the same user and data profile, with matching extension mode. Changes to trust or the selected profile can prevent reuse. Detached editors, custom editors, merge inputs, `--diff`, `--merge` and `--extension` are unsupported for reuse.
+
+If no matching window exists, Code GPUI starts a new one. If a recipient rejects an operation or the connection fails after sending it, the command reports an error without repeating the request.
 
 ### Merge files from the shell
 
@@ -46,7 +54,7 @@ With `--wait`, saving the reviewed result returns success. Aborting or closing w
 
 Use `--wait` or `-w` to keep the calling command open until the requested files or comparison close. For example, `code-gpui --wait --goto notes.txt:12` opens line 12. Use `code-gpui -w --diff before.txt after.txt` to wait for a comparison.
 
-Each invocation starts a new workbench. Closing one split of a requested file keeps the caller waiting while another linked view remains. Unrelated tabs can stay open. A folder-only invocation waits for the window. Saving alone does not release the caller. A failed launch returns a nonzero status. Asynchronous custom editors have 60 seconds to open initially. There is no timeout for editing.
+By default each invocation starts a new workbench. Closing one split of a requested file keeps the caller waiting while another linked view remains. Unrelated tabs can stay open. A folder-only invocation waits for the window. Saving alone does not release the caller. A failed launch returns a nonzero status. Asynchronous custom editors have 60 seconds to open initially. There is no timeout for editing.
 
 ## Load or install an extension
 

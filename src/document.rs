@@ -239,10 +239,35 @@ pub fn read_as(path: &Path, forced: Option<Encoding>, fallback: Encoding) -> Res
         meta.len() <= 16 * 1024 * 1024,
         "File exceeds the 16 MiB editor limit"
     );
+    read_opened(path, fs::File::open(path)?, meta, forced, fallback)
+}
+
+// A file may have been replaced while a launch waited in the routing queue.
+// Refuse links and never block the UI opening a substituted pipe.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn read_routed(path: &Path, fallback: Encoding) -> Result<FileContents> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    ensure!(
+        meta.is_file() && meta.len() <= 16 * 1024 * 1024,
+        "Expected a regular text file"
+    );
+    read_opened(path, file, meta, None, fallback)
+}
+
+fn read_opened(
+    path: &Path,
+    file: fs::File,
+    meta: fs::Metadata,
+    forced: Option<Encoding>,
+    fallback: Encoding,
+) -> Result<FileContents> {
     let mut bytes = Vec::with_capacity(meta.len() as usize);
-    fs::File::open(path)?
-        .take(16 * 1024 * 1024 + 1)
-        .read_to_end(&mut bytes)?;
+    file.take(16 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
     ensure!(
         bytes.len() <= 16 * 1024 * 1024,
         "File exceeds the 16 MiB editor limit"

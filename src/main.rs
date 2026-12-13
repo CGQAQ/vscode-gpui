@@ -23,10 +23,15 @@ use std::env;
 use workbench::{COMMANDS, Cmd, Workbench};
 
 fn open(launch: Launch, cx: &mut App) {
-    open_startup(launch, None, cx);
+    open_startup(launch, None, None, cx);
 }
 
-fn open_startup(launch: Launch, reply: Option<cli::wait::Reply>, cx: &mut App) {
+fn open_startup(
+    launch: Launch,
+    reply: Option<cli::wait::Reply>,
+    startup: Option<std::fs::File>,
+    cx: &mut App,
+) {
     let bounds = Bounds::centered(None, size(px(1260.), px(820.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -39,7 +44,11 @@ fn open_startup(launch: Launch, reply: Option<cli::wait::Reply>, cx: &mut App) {
         ..Default::default()
     };
     gpui_kit::open_window(options, cx, move |window, cx| {
-        cx.new(|cx| Workbench::new_with_wait(launch, reply, window, cx))
+        let view = cx.new(|cx| Workbench::new_with_wait(launch, reply, window, cx));
+        // Publish the first recipient before another --reuse-window launch
+        // may decide that it, too, should open a workbench.
+        drop(startup);
+        view
     })
     .detach_and_log_err(cx);
 }
@@ -63,19 +72,51 @@ fn main() -> Result<()> {
         return workbench::smoke::wait_probe::client();
     }
 
-    let launch = if smoke {
-        None
+    let (launch, startup, reply) = if smoke {
+        (
+            None,
+            None,
+            worker.then(cli::wait::Reply::connect).transpose()?,
+        )
     } else {
-        let (launch, wait) = Launch::parse(args.iter().cloned())?;
+        let (launch, wait, mode) = Launch::parse_window(args.iter().cloned())?;
         anyhow::ensure!(!worker || wait, "Invalid --wait launch");
+        let reply = worker.then(cli::wait::Reply::connect).transpose()?;
+        let startup = if let cli::WindowMode::Reuse { explicit } = mode {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            match cli::routing::forward(&launch, explicit, wait)? {
+                cli::routing::Forward::Handled => {
+                    if let Some(reply) = reply {
+                        reply.complete();
+                    }
+                    return Ok(());
+                }
+                cli::routing::Forward::Start(lock) => {
+                    #[cfg(feature = "smoke")]
+                    anyhow::ensure!(
+                        env::var_os("CODE_GPUI_ROUTING_PROBE").is_none(),
+                        "No routing fixture is listening"
+                    );
+                    Some(lock)
+                }
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+            {
+                let _ = explicit;
+                anyhow::bail!("--reuse-window requires local user-verified IPC on macOS or Linux")
+            }
+        } else {
+            None
+        };
         if wait && !worker {
+            // The --wait worker repeats discovery while holding its own lock.
+            drop(startup);
             let mut client = cli::wait::Client::spawn(&args)?;
             drop(client.child.stdin.take());
             return client.receive();
         }
-        Some(launch)
+        (Some(launch), startup, reply)
     };
-    let reply = worker.then(cli::wait::Reply::connect).transpose()?;
     gpui_kit::application()
         .with_assets(workbench::EditorAssets)
         .run(move |cx| {
@@ -604,7 +645,7 @@ fn main() -> Result<()> {
                 })
                 .detach();
             } else {
-                open_startup(launch, reply, cx);
+                open_startup(launch, reply, startup, cx);
             }
         });
     #[cfg(windows)]

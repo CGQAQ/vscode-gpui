@@ -216,6 +216,11 @@ pub(crate) fn run(cx: &mut App) {
     fs::write(&file, "abc 😀  \n").unwrap();
     fs::write(root.join("src/main.rs"), include_str!("../main.rs")).unwrap();
     fs::write(root.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if std::env::var_os("CODE_GPUI_ROUTING_PROBE").is_some() {
+        let launch = routing::probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DETACH_PROBE").is_some() {
         let launch = Launch::from_args([
             "--disable-extensions".into(),
@@ -1075,7 +1080,9 @@ fn open_probe(
     };
     let history = project.path().join("history");
     let opened = gpui_kit::open_window(options, cx, move |w, cx| {
-        if std::env::var_os("CODE_GPUI_CLI_PROBE").is_none() {
+        if std::env::var_os("CODE_GPUI_CLI_PROBE").is_none()
+            && std::env::var_os("CODE_GPUI_ROUTING_PROBE").is_none()
+        {
             super::session::exercise_restore(w, cx);
             super::trust::exercise(w, cx);
             super::source_control::exercise_selection(w, cx);
@@ -1508,6 +1515,11 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if std::env::var_os("CODE_GPUI_ROUTING_PROBE").is_some() {
+        routing::probe::exercise(&view, &root, &file, cx).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_DETACH_PROBE").is_some() {
         detached::probe::exercise(&view, &file, cx, draw).await;
         return;

@@ -224,3 +224,22 @@ fn invalid_names_corrupt_selection_and_links_fail_closed() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn routing_rejects_a_window_with_an_outdated_selection_or_enablement() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("workspace");
+    let original = install(&root, "demo", "1.0.0", "fixture")?;
+    let local = Selection::read(&root)?;
+    let disabled = Disabled::new();
+    local.check_window(&root, std::slice::from_ref(&original), &disabled)?;
+    let named = choose(&root, create(true))?;
+    assert!(local.check_window(&root, &[original], &disabled).is_err());
+    let dir = named.checked_dir(&root)?;
+    let paths = list(&dir)?;
+    named.check_window(&root, &paths, &disabled)?;
+    enablement::change(&dir, &disabled, "local.demo", false)?;
+    assert!(named.check_window(&root, &paths, &disabled).is_err());
+    Ok(())
+}
