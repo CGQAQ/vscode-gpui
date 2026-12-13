@@ -463,6 +463,11 @@ impl Workbench {
             Event::FileDialog(dialog) => self.file_dialog(dialog, window, cx),
             Event::ModalMessage(message) => self.modal_message(message, window, cx),
             Event::WorkspaceFolders(edit) => self.edit_folders(edit, window, cx),
+            Event::Power(request) => {
+                if let Some(host) = self.host.as_mut() {
+                    host.power.submit(request, &host.sender);
+                }
+            }
             Event::Progress(progress) => {
                 if progress.done {
                     self.progress.remove(&progress.id);

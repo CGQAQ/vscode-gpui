@@ -163,6 +163,8 @@ Local Node extensions use the pinned proxy agent with user-level HTTP preference
 
 The `canonicalUriProvider` and `editSessionIdentityProvider` proposals support local files and named workspace roots. Commands activate matching providers on demand and prompt before invoking them. Identity creation waits for extension participants. The workbench distinguishes `None` from a missing comparison result, drops private IDs after use and cancels requests on timeout, provider removal or workspace changes. Copying a URI requires preview and clipboard approval. Cloud session transfer remains unavailable.
 
+The `environmentPower` proposal connects local extensions to a per-host native worker on macOS and Windows. It reads idle time, lock and battery status and relays suspend and resume notifications. Thermal state and shutdown notifications are available on macOS. Battery, lock, thermal and available speed limits are sampled every two seconds. A stronger display-sleep blocker takes priority over application blockers. Releasing the last handle or exiting the host releases the temporary assertion. Unsupported queries return browser-compatible defaults.
+
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
 Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.

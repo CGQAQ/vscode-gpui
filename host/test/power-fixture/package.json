@@ -1,0 +1,9 @@
+{
+  "name": "power-test",
+  "publisher": "local",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "activationEvents": ["onCommand:demo.start", "onCommand:demo.state"],
+  "enabledApiProposals": ["environmentPower"],
+  "main": "extension.cjs"
+}

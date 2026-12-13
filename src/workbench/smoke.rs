@@ -678,6 +678,10 @@ pub(crate) fn run(cx: &mut App) {
             .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/scm-fixture"));
     }
     let identity_probe = std::env::var_os("CODE_GPUI_IDENTITY_PROBE").is_some();
+    if std::env::var_os("CODE_GPUI_POWER_PROBE").is_some() {
+        launch.extensions =
+            vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/power-fixture")];
+    }
     if identity_probe || std::env::var_os("CODE_GPUI_ROOTS_PROBE").is_some() {
         let second = root.with_file_name("second");
         fs::create_dir(&second).unwrap();
@@ -1040,6 +1044,28 @@ async fn exercise(
         ($predicate:expr) => {
             wait_until!(view, cx, $predicate)
         };
+    }
+    if std::env::var_os("CODE_GPUI_POWER_PROBE").is_some() {
+        wait_for!(|app: &Workbench, _: &App| app.is_loaded("local.power-test"));
+        view.read_with(cx, |app, _| app.execute("demo.state"));
+        wait_for!(|app: &Workbench, _: &App| app.output.iter().any(|line| {
+            let Some(pos) = line.find("[\"") else {
+                return false;
+            };
+            let Ok((state, _, _, thermal)) =
+                serde_json::from_str::<(String, u32, bool, String)>(&line[pos..])
+            else {
+                return false;
+            };
+            matches!(state.as_str(), "idle" | "active" | "locked")
+                && (!cfg!(target_os = "macos")
+                    || matches!(
+                        thermal.as_str(),
+                        "nominal" | "fair" | "serious" | "critical"
+                    ))
+        }));
+        println!("Verified read-only native power queries through the extension host.");
+        return;
     }
     if std::env::var_os("CODE_GPUI_MODAL_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());

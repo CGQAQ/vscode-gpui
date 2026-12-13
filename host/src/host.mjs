@@ -36,6 +36,7 @@ import { setup } from './extensions.mjs';
 import { createExtensionRuntime } from './extension-runtime.mjs';
 import { createLocalization } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
+import { createPower } from './power.mjs';
 import { createWorkspaceIdentity } from './workspace-identity.mjs';
 import { workspaceTrust } from './workspace-trust.mjs';
 import { workspaceNetwork } from './network.mjs';
@@ -161,6 +162,10 @@ const menus = createMenus({
   commentsChanged: () => reviews.refresh(),
 });
 const share = createShare({ ext, menus, request, send, ui, docs, notebooks, diff, custom, workspace: init.workspace, configuration });
+const power = createPower({
+  ext, send, request, enabled: process.env.CODE_GPUI_NATIVE_POWER === '1'
+    && init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('environmentPower')),
+});
 const openers = createUriOpeners({ ext, activate, request, configuration, ui, docs, execute, log });
 const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
@@ -487,6 +492,7 @@ const folderChanges = createWorkspaceFolders({
 const services = {
   ...docs.services, ...ui.services,
   MainThreadShare: share.service,
+  MainThreadPower: power.service,
   MainThreadUriOpeners: openers.service,
   MainThreadWindow: { ...ui.services.MainThreadWindow, $openUri: openers.open },
   MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
@@ -596,6 +602,7 @@ await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 await ext.ExtHostWorkspace.$initializeWorkspace(init.workspace, 1, true);
 workspaceReady.resolve();
+power.start();
 send({ type: 'ready', extensions: info, inactive, builtinCommands, icons, languages: [...languages],
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets') });
 menus.refresh();
@@ -619,6 +626,7 @@ function menuCommand(resolve) {
 }
 
 const events = {
+  power: power.changed,
   workspaceChanged: folderChanges.accept,
   ...docs.events, ...ui.events, ...dataChannels.events,
   languageStatusAction: languageStatus.click,
@@ -739,6 +747,7 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
+power.shutdown();
 watchers.shutdown();
 settings.stop();
 custom.shutdown();

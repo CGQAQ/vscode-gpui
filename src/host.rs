@@ -1,6 +1,7 @@
 //! The native side of the Code - OSS bridge. Never block GPUI on an extension.
 pub mod debug;
 pub mod notebook;
+pub mod power;
 mod queue;
 pub mod review_comments;
 pub mod scm;
@@ -771,6 +772,7 @@ pub struct FolderEdit {
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    Power(power::Request),
     WorkspaceFolders(FolderEdit),
     ReviewComments(Box<review_comments::Snapshot>),
     FocusComments,
@@ -1437,6 +1439,7 @@ pub struct BuiltinLanguages {
 }
 
 pub struct Host {
+    pub power: power::Service,
     child: Arc<Mutex<Child>>,
     pub sender: queue::Sender,
     launch_roots: Vec<PathBuf>,
@@ -1475,6 +1478,14 @@ impl Host {
         };
         let mut command = Command::new(node);
         command.env("CODE_GPUI_TASK_TERMINALS", "1");
+        command.env(
+            "CODE_GPUI_NATIVE_POWER",
+            if cfg!(any(windows, target_os = "macos")) {
+                "1"
+            } else {
+                "0"
+            },
+        );
         command.env("CODE_GPUI_WINDOW_FOCUSED", if focused { "1" } else { "0" });
         command.env("CODE_GPUI_WINDOW_ACTIVE", if active { "1" } else { "0" });
         command.env(
@@ -1596,6 +1607,7 @@ impl Host {
         Ok((
             Self {
                 child,
+                power: power::Service::default(),
                 sender,
                 launch_roots: extension_roots,
                 extension_roots: vec![],

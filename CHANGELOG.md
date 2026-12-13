@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.262.0
+
+Connect extension power queries and events to native macOS and Windows workers. Track temporary sleep blockers per host, preserve the strongest active request and release assertions when the host exits.
+
 ## 0.261.0
 
 Request canonical URIs for trusted workspace resources and compare edit session identities through extension providers. Review clipboard writes, wait for identity participants and discard stale or cancelled requests.
