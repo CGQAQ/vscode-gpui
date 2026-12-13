@@ -87,8 +87,74 @@ impl MergeEditor {
         controls = controls
             .child(inputs)
             .child(button(ABORT, "Abort…", false, cx));
+        let options = self.review.git().and_then(|git| {
+            if let Some(side) = git.deleted() {
+                let keep = if git.stamp().is_some() {
+                    "Keep Result"
+                } else {
+                    "Create File"
+                };
+                Some(
+                    bar()
+                        .child(match side {
+                            Side::Current => "Deleted in Current",
+                            Side::Incoming => "Deleted in Incoming",
+                        })
+                        .child(button(
+                            KEEP,
+                            keep,
+                            self.choice.is_some() && !self.deleting(),
+                            cx,
+                        ))
+                        .child(button(DELETE, "Delete File", self.deleting(), cx)),
+                )
+            } else if git.needs_choice() {
+                let executable = git.side(Side::Current) == Resolution::Keep { executable: true };
+                Some(
+                    bar()
+                        .child("File Mode")
+                        .child(button(
+                            CURRENT_MODE,
+                            if executable {
+                                "Current · Executable"
+                            } else {
+                                "Current · Regular"
+                            },
+                            self.choice == Some(Side::Current),
+                            cx,
+                        ))
+                        .child(button(
+                            INCOMING_MODE,
+                            if executable {
+                                "Incoming · Regular"
+                            } else {
+                                "Incoming · Executable"
+                            },
+                            self.choice == Some(Side::Incoming),
+                            cx,
+                        )),
+                )
+            } else {
+                None
+            }
+        });
         let mut result = bar().child("Result");
         match &self.conflicts {
+            _ if self.deleting() => {
+                result = result
+                    .child("File will be deleted")
+                    .child(div().flex_1())
+                    .child(button(ACCEPT, "Confirm Deletion…", true, cx))
+            }
+            Ok(v) if v.is_empty() && !self.ready() => {
+                result = result.child(
+                    if self.review.git().is_some_and(|git| git.deleted().is_some()) {
+                        "Choose whether to keep this file"
+                    } else {
+                        "Choose a file mode"
+                    },
+                )
+            }
             Err(_) => result = result.child("Incomplete markers · Edit the result manually"),
             Ok(v) if v.is_empty() => {
                 result = result
@@ -120,6 +186,7 @@ impl MergeEditor {
             .overflow_hidden()
             .child(controls)
             .child(self.panes[self.pane].render(hide_numbers, cx))
+            .children(options)
             .child(result)
     }
 }

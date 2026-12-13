@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.312.0
+
+Resolve modify/delete and executable-mode conflicts in the Git merge editor. Require an explicit decision, revalidate prepared files and publish the selected path without disturbing unrelated index changes.
+
 ## 0.311.0
 
 Load contributed TextMate grammars, embedded scopes and injections through an isolated worker using vscode-textmate and Oniguruma. Merge syntax roles with semantic highlights, preserve UTF-16 ranges in extension queries and apply native theme styles.

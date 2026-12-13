@@ -6,18 +6,19 @@ enum Update {
 }
 type Saved = (Option<document::FileContents>, document::FileContents);
 impl Review {
-    fn prepare(&self, text: &str) -> anyhow::Result<Update> {
+    fn prepare(&self, text: &str, choice: Option<Side>) -> anyhow::Result<Update> {
         Ok(match self {
-            Self::Git(review) => Update::Git(Box::new(review.prepare(text)?)),
-            Self::Local(review) => Update::Local(review.prepare(text)?),
+            Self::Git(review) => Update::Git(Box::new(review.prepare_choice(text, choice)?)),
+            Self::Local(review) if choice.is_none() => Update::Local(review.prepare(text)?),
+            Self::Local(_) => anyhow::bail!("A local merge has no Git sides to stage."),
         })
     }
 
     fn publish(&self, update: Update) -> anyhow::Result<Option<Saved>> {
         match (self, update) {
-            (Self::Git(_), Update::Git(git)) => {
-                Ok(git.publish()?.map(|(old, new)| (Some(old), new)))
-            }
+            (Self::Git(review), Update::Git(git)) => Ok(git
+                .publish()?
+                .map(|(old, new)| (review.stamp().map(|_| old), new))),
             (Self::Local(review), Update::Local(local)) => review.publish(local).map(Some),
             _ => anyhow::bail!("The merge target changed."),
         }
@@ -54,8 +55,10 @@ impl Workbench {
                                                 && doc.text == editor.value()
                                                 && match review {
                                                     Review::Git(git) => {
-                                                        doc.saved.original.as_ref()
-                                                            == git.original()
+                                                        git.stamp().is_some()
+                                                            && doc.saved.stamp == git.stamp()
+                                                            && doc.saved.original.as_ref()
+                                                                == git.original()
                                                     }
                                                     Review::Local(local) if p == path => {
                                                         local.original().is_some_and(|raw| {
@@ -96,9 +99,15 @@ impl Workbench {
         true
     }
 
-    fn same_result(&self, review: &Arc<Review>, version: u64, cx: &gpui::App) -> bool {
+    fn same_result(
+        &self,
+        review: &Arc<Review>,
+        choice: Option<Side>,
+        version: u64,
+        cx: &gpui::App,
+    ) -> bool {
         self.active_merge()
-            .is_some_and(|m| Arc::ptr_eq(&m.review, review))
+            .is_some_and(|m| Arc::ptr_eq(&m.review, review) && m.choice == choice)
             && self.sibling_view(self.active).is_none()
             && self.tabs[self.active].doc().is_some_and(|d| {
                 let state = d.editor.read(cx);
@@ -118,14 +127,31 @@ impl Workbench {
         let key = doc.editor.entity_id().as_u64();
         let review = editor.review.clone();
         let text = doc.text.clone();
-        if !abort && !editor.conflicts.as_ref().is_ok_and(Vec::is_empty) {
+        let choice = editor.choice;
+        let resolution = review.git().and_then(|git| git.resolve(choice));
+        if !abort && review.git().is_some() && resolution.is_none() {
+            return self.message(
+                "warn",
+                "Choose whether to keep this file or which file mode to use.",
+                cx,
+            );
+        }
+        let delete = resolution == Some(Resolution::Delete);
+        if !abort && delete && doc.dirty() {
+            return self.message(
+                "warn",
+                "Undo or save the draft elsewhere before choosing deletion.",
+                cx,
+            );
+        }
+        if !abort && !editor.ready() {
             return self.message(
                 "warn",
                 "Resolve all conflict markers in the result first.",
                 cx,
             );
         }
-        if !self.same_result(&review, version, cx)
+        if !self.same_result(&review, choice, version, cx)
             || (!abort && (doc.saved.format() != doc.format() || doc.saved.crlf != doc.crlf))
         {
             return self.message(
@@ -153,15 +179,39 @@ impl Workbench {
                 },
                 "Save Result",
             )
+        } else if delete {
+            (
+                "Resolve this conflict by deleting the file?",
+                if review.git().is_some_and(|git| git.stamp().is_some()) {
+                    "Permanently remove the working file and resolve only this path as deleted in the index. No commit will be created."
+                } else {
+                    "The working file is already missing. Resolve only this path as deleted in the index. No commit will be created."
+                },
+                "Delete and Stage",
+            )
         } else {
             (
                 "Complete this file's merge?",
-                "Replace the working file with the editable result and stage only this file. No commit will be created.",
+                if review.git().is_some_and(|git| git.stamp().is_some()) {
+                    "Save the editable result and stage only this file. No commit will be created."
+                } else {
+                    "Create the missing working file from the editable result and stage only this file. No commit will be created."
+                },
                 "Save and Stage",
             )
         };
         let path = review.path().to_owned();
         let mut detail = format!("{}\n{body}", path.to_string_lossy().escape_debug());
+        if !abort && let Some(Resolution::Keep { executable }) = resolution {
+            detail.push_str(if executable {
+                "\nGit mode 100755 (executable)."
+            } else {
+                "\nGit mode 100644 (regular, non-executable)."
+            });
+            if cfg!(unix) {
+                detail.push_str(" Apply the executable setting to the working file too.");
+            }
+        }
         if let Review::Local(local) = review.as_ref() {
             for (label, input) in ["Current", "Incoming", "Base"]
                 .into_iter()
@@ -187,7 +237,7 @@ impl Workbench {
             let ready = this.update_in(cx, |app, w, cx| {
                 app.git_update = None;
                 cx.notify();
-                if !approved || !app.same_result(&review, version, cx) {
+                if !approved || !app.same_result(&review, choice, version, cx) {
                     return false;
                 }
                 if abort {
@@ -205,12 +255,12 @@ impl Workbench {
             }
             let worker = review.clone();
             let result = cx
-                .background_spawn(async move { worker.prepare(&text) })
+                .background_spawn(async move { worker.prepare(&text, choice) })
                 .await;
             let _ = this.update_in(cx, |app, w, cx| {
                 app.git_update = None;
                 cx.notify();
-                if !app.same_result(&review, version, cx) || !app.merge_target_ready(&review, cx) {
+                if !app.same_result(&review, choice, version, cx) || !app.merge_target_ready(&review, cx) {
                     app.message(
                         "warn",
                         "The result or editor changed. Review the draft again.",
@@ -218,6 +268,8 @@ impl Workbench {
                     );
                     return;
                 }
+                let deleted = review.git().and_then(MergeReview::stamp).filter(|_| delete)
+                    .and_then(|stamp| app.deleted_snapshot(&path, stamp));
                 let saved = match result.and_then(|update| review.publish(update)) {
                     Ok(saved) => saved,
                     Err(err) => {
@@ -241,6 +293,13 @@ impl Workbench {
                     app.complete_cli_merge(key);
                 }
                 app.remove(app.active, w, cx);
+                if delete {
+                    app.history_deleted(&path, deleted);
+                    app.remap_entry(&path, None, w, cx);
+                    if review.git().is_some_and(|git| git.stamp().is_some()) {
+                        app.send(json!({"type":"fileOperation","operation":"delete","path":path,"folder":false}));
+                    }
+                }
                 app.sync_cli_wait();
                 app.workspace.refresh();
                 app.refresh_git(cx);
@@ -249,6 +308,8 @@ impl Workbench {
                 app.sync_blame(true, cx);
                 let action = if matches!(review.as_ref(), Review::Local(_)) {
                     "Saved merge result"
+                } else if delete {
+                    "Resolved as deleted"
                 } else {
                     "Resolved and staged"
                 };

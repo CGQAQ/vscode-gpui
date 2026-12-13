@@ -87,6 +87,35 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
                 assert_eq!(buttons[1], PromptButton::new(action));
                 usize::from(n > 0)
             }
+            (None, n) if std::env::var_os("CODE_GPUI_GIT_MERGE_DELETE_PROBE").is_some() => {
+                let detail = detail.unwrap();
+                let path = detail.lines().next().unwrap();
+                assert!(buttons[0].is_cancel());
+                match n {
+                    0 | 1 => {
+                        assert!(path.ends_with("notes.txt"));
+                        assert_eq!(text, "Resolve this conflict by deleting the file?");
+                        assert!(detail.contains("Permanently remove the working file"));
+                        assert_eq!(buttons[1], PromptButton::new("Delete and Stage"));
+                    }
+                    2 | 3 => {
+                        assert_eq!(text, "Complete this file's merge?");
+                        if n == 2 {
+                            assert!(
+                                path.ends_with("take.txt")
+                                    && detail.contains("100755 (executable)")
+                            );
+                        } else {
+                            assert!(
+                                path.ends_with("mode.sh") && detail.contains("100644 (regular")
+                            );
+                        }
+                        assert_eq!(buttons[1], PromptButton::new("Save and Stage"));
+                    }
+                    _ => panic!("Unexpected merge question"),
+                }
+                usize::from(n != 0)
+            }
             (None, n) if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some() => {
                 let (question, action) = match n {
                     0 | 1 => ("Discard this merge draft?", "Discard Draft"),

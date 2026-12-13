@@ -767,7 +767,13 @@ Open a conflicted text file in Source Control or run **Git: Open Merge Editor**.
 
 **Complete Merge** or **⌘S** on macOS and **Ctrl+S** on Windows opens a confirmation to save and stage this file. Resolve any remaining markers first. **Abort** discards this file’s draft after confirmation. It leaves the repository merge in progress and preserves unrelated staged and unstaged changes.
 
-The editor handles regular UTF-8 text with consistent line endings, matching file modes and both current and incoming versions. Each side can contain up to 4 MiB and 100,000 lines. Use Git directly for binary files, custom filters, missing sides, rename and file-mode conflicts or to abort the entire repository merge.
+The editor handles regular UTF-8 text with consistent line endings. Each side can contain up to 4 MiB and 100,000 lines. Use Git directly for binary files, custom filters, symlinks, grouped rename conflicts or to abort the entire repository merge.
+
+### Resolve a deletion or file mode change
+
+When one side deleted the file, select **Keep Result** or **Delete File**. If the file is already missing, **Create File** restores it from the editable result. When the two sides disagree about the executable bit, choose **Current** or **Incoming** for the mode separately from any text changes. Git tracks the mode on both desktops. Working file permissions follow the choice on Unix.
+
+Review the selected action in **Complete Merge**. Saving rechecks the working file and index. You can still abort before confirming.
 
 ### Sync a branch or save work in a stash
 

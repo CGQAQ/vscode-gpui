@@ -224,6 +224,22 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
                             .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
                             .unwrap();
                     };
+                    for action in [
+                        merge::OPEN,
+                        merge::DELETE,
+                        merge::KEEP,
+                        merge::CURRENT_MODE,
+                        merge::INCOMING_MODE,
+                    ] {
+                        view.read_with(cx, |app, _| assert!(!app.merge_available(action)));
+                        command(cx, action);
+                        view.read_with(cx, |app, _| {
+                            assert!(app.active_merge().is_some_and(|m| m.is_local()));
+                            assert!(
+                                app.git_update.is_none() && !app.merge_available(merge::ACCEPT)
+                            );
+                        });
+                    }
                     command(cx, merge::BASE_CURRENT);
                     command(cx, merge::BASE_INCOMING);
                     command(cx, merge::INPUTS);

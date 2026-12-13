@@ -2,7 +2,11 @@ use super::*;
 use source_control::{git_fixture::run, merge, merge_fixture};
 
 pub(super) fn launch(root: &Path, file: &Path) -> Launch {
-    merge_fixture::seed(root, file, "diff3");
+    if std::env::var_os("CODE_GPUI_GIT_MERGE_DELETE_PROBE").is_some() {
+        merge_fixture::seed_file_choices(root, file);
+    } else {
+        merge_fixture::seed(root, file, "diff3");
+    }
     Launch::from_args([
         "--disable-extensions".into(),
         root.as_os_str().into(),
@@ -109,5 +113,88 @@ pub(super) async fn exercise(
     assert!(root.join(".git/MERGE_HEAD").exists());
     println!(
         "Verified three-way conflict review, acceptance, abort, manual editing and confirmed single-file completion."
+    );
+}
+
+pub(super) async fn file_choices(
+    view: &Entity<Workbench>,
+    root: &Path,
+    file: &Path,
+    cx: &mut gpui::AsyncApp,
+    key: impl Fn(&mut gpui::AsyncApp, &'static str),
+) {
+    cx.update(modal::install);
+    let before = run(root, &["ls-files", "-u"]);
+    let original = fs::read_to_string(file).unwrap();
+    view.update(cx, |app, cx| app.refresh_git(cx));
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .git
+        .changes
+        .iter()
+        .filter(|c| c.conflict)
+        .count()
+        == 3);
+    let command = |cx: &mut gpui::AsyncApp, id: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.show_commands_filtered(id, w, cx);
+                assert_eq!(COMMANDS[app.choices[app.selected].index].0, id);
+            })
+            .unwrap();
+        key(cx, "enter");
+    };
+    let needs_choice = |app: &Workbench, _: &App| {
+        app.active_merge().is_some() && !app.merge_available(merge::ACCEPT)
+    };
+    command(cx, merge::OPEN);
+    wait_until!(view, cx, needs_choice);
+    command(cx, merge::KEEP);
+    command(cx, merge::DELETE);
+    command(cx, merge::ACCEPT);
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .git_update
+        .is_none()
+        && app.active_merge().is_some());
+    assert_eq!(run(root, &["ls-files", "-u"]), before);
+    assert_eq!(fs::read_to_string(file).unwrap(), original);
+    command(cx, merge::ACCEPT);
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .git_update
+        .is_none()
+        && app.active_merge().is_none()
+        && app.index(file).is_none()
+        && app.git.changes.iter().filter(|c| c.conflict).count() == 2);
+    assert!(!file.exists());
+    for (name, mode, left) in [("take.txt", "100755", 1), ("mode.sh", "100644", 0)] {
+        let path = root.join(name);
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&path, None, w, cx));
+            })
+            .unwrap();
+        command(cx, merge::OPEN);
+        wait_until!(view, cx, needs_choice);
+        if name == "mode.sh" {
+            command(cx, merge::CURRENT);
+            view.read_with(cx, |app, _| assert!(!app.merge_available(merge::ACCEPT)));
+            command(cx, merge::INCOMING_MODE);
+        } else {
+            command(cx, merge::KEEP);
+        }
+        key(cx, "cmd-s");
+        wait_until!(view, cx, |app: &Workbench, _: &App| app
+            .git_update
+            .is_none()
+            && app.active_merge().is_none()
+            && app.git.changes.iter().filter(|c| c.conflict).count() == left);
+        assert!(run(root, &["ls-files", "--stage", "--", name]).starts_with(mode));
+        assert_eq!(fs::read_to_string(path).unwrap(), format!("main {name}\n"));
+    }
+    assert!(run(root, &["ls-files", "-u"]).is_empty());
+    assert_eq!(run(root, &["show", ":keep"]), "staged");
+    assert_eq!(fs::read_to_string(root.join("keep")).unwrap(), "unstaged\n");
+    assert!(root.join(".git/MERGE_HEAD").exists());
+    println!(
+        "Verified explicit delete approval, keeping the surviving file, independent mode and text choices and unrelated changes."
     );
 }

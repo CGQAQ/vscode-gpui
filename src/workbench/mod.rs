@@ -574,6 +574,22 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("git.viewCommit", "Git: View Commit for Current Line", ""),
     ("git.open", "Git: Open Changes", ""),
     (source_control::merge::OPEN, "Git: Open Merge Editor", ""),
+    (source_control::merge::KEEP, "Merge Editor: Keep File", ""),
+    (
+        source_control::merge::DELETE,
+        "Merge Editor: Accept File Deletion",
+        "",
+    ),
+    (
+        source_control::merge::CURRENT_MODE,
+        "Merge Editor: Use Current File Mode",
+        "",
+    ),
+    (
+        source_control::merge::INCOMING_MODE,
+        "Merge Editor: Use Incoming File Mode",
+        "",
+    ),
     (
         source_control::merge::CURRENT,
         "Merge Conflict: Accept Current Change",

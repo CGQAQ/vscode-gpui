@@ -5,12 +5,16 @@ mod complete;
 mod local;
 mod view;
 use super::*;
-use repository::partial::merge::{MergeReview, markers};
+use repository::partial::merge::{MergeReview, Resolution, Side, markers};
 use std::sync::Arc;
 
 pub(in crate::workbench) const OPEN: &str = "git.openMergeEditor";
 pub(in crate::workbench) const ACCEPT: &str = "mergeEditor.acceptMerge";
 pub(in crate::workbench) const ABORT: &str = "mergeEditor.abort";
+pub(in crate::workbench) const KEEP: &str = "mergeEditor.keepFile";
+pub(in crate::workbench) const DELETE: &str = "mergeEditor.acceptDeletion";
+pub(in crate::workbench) const CURRENT_MODE: &str = "mergeEditor.useCurrentMode";
+pub(in crate::workbench) const INCOMING_MODE: &str = "mergeEditor.useIncomingMode";
 pub(in crate::workbench) const CURRENT: &str = "merge-conflict.accept.current";
 pub(in crate::workbench) const INCOMING: &str = "merge-conflict.accept.incoming";
 pub(in crate::workbench) const BOTH: &str = "merge-conflict.accept.both";
@@ -25,6 +29,10 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
         id,
         OPEN | ACCEPT
             | ABORT
+            | KEEP
+            | DELETE
+            | CURRENT_MODE
+            | INCOMING_MODE
             | CURRENT
             | INCOMING
             | BOTH
@@ -39,18 +47,24 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 type Pane = (&'static str, &'static str, diff::Prepared);
 
 fn panes(base: Option<String>, current: String, incoming: String) -> Vec<Pane> {
+    named_panes(base, current, incoming, "Current", "Incoming")
+}
+
+fn named_panes(
+    base: Option<String>,
+    current: String,
+    incoming: String,
+    left: &'static str,
+    right: &'static str,
+) -> Vec<Pane> {
     let mut views = vec![(
-        "Current",
-        "Incoming",
+        left,
+        right,
         diff::Prepared::new(current.clone(), incoming.clone()),
     )];
     if let Some(base) = base {
-        views.push((
-            "Base",
-            "Current",
-            diff::Prepared::new(base.clone(), current),
-        ));
-        views.push(("Base", "Incoming", diff::Prepared::new(base, incoming)));
+        views.push(("Base", left, diff::Prepared::new(base.clone(), current)));
+        views.push(("Base", right, diff::Prepared::new(base, incoming)));
     }
     views
 }
@@ -61,6 +75,13 @@ enum Review {
 }
 
 impl Review {
+    fn git(&self) -> Option<&MergeReview> {
+        match self {
+            Self::Git(review) => Some(review),
+            Self::Local(_) => None,
+        }
+    }
+
     fn path(&self) -> &Path {
         match self {
             Self::Git(review) => review.path(),
@@ -77,6 +98,7 @@ impl Review {
 
 pub(in crate::workbench) struct MergeEditor {
     review: Arc<Review>,
+    choice: Option<Side>,
     panes: Vec<diff::DiffEditor>,
     pane: usize,
     conflicts: anyhow::Result<Vec<markers::Conflict>>,
@@ -99,6 +121,24 @@ impl MergeEditor {
 
     pub(in crate::workbench) fn changed(&mut self, text: &str) {
         self.conflicts = markers::parse(text, self.review.marker_size());
+        if self.deleting() {
+            self.choice = None;
+        }
+    }
+
+    fn deleting(&self) -> bool {
+        self.review
+            .git()
+            .is_some_and(|git| git.resolve(self.choice) == Some(Resolution::Delete))
+    }
+
+    fn ready(&self) -> bool {
+        self.deleting()
+            || (self
+                .review
+                .git()
+                .is_none_or(|git| git.resolve(self.choice).is_some())
+                && self.conflicts.as_ref().is_ok_and(Vec::is_empty))
     }
 
     fn at(&self, cursor: usize) -> Option<&markers::Conflict> {
@@ -127,11 +167,17 @@ impl Workbench {
             return true;
         }
         if id == OPEN {
-            return self.git.changes.iter().any(|c| c.conflict);
+            return !self.active_merge().is_some_and(MergeEditor::is_local)
+                && self.git.changes.iter().any(|c| c.conflict);
         }
         self.active_merge().is_some_and(|m| match id {
             BASE_CURRENT | BASE_INCOMING => m.panes.len() == 3,
-            ACCEPT => m.conflicts.as_ref().is_ok_and(Vec::is_empty),
+            ACCEPT => m.ready(),
+            KEEP | DELETE => m.review.git().is_some_and(|git| git.deleted().is_some()),
+            CURRENT_MODE | INCOMING_MODE => m
+                .review
+                .git()
+                .is_some_and(|git| git.deleted().is_none() && git.needs_choice()),
             CURRENT | INCOMING | BOTH | NEXT | PREVIOUS => {
                 m.conflicts.as_ref().is_ok_and(|v| !v.is_empty())
             }
@@ -159,10 +205,24 @@ impl Workbench {
         let root = self.git_root().to_owned();
         let load = cx.background_spawn(async move {
             let review = MergeReview::open(&change, &root)?;
-            let [base, Some(current), Some(incoming)] = review.inputs()? else {
-                anyhow::bail!("Both input files are required.");
+            let [base, current, incoming] = review.inputs()?;
+            let label = |side| match (side, review.side(side)) {
+                (Side::Current, Resolution::Delete) => "Current · Deleted",
+                (Side::Incoming, Resolution::Delete) => "Incoming · Deleted",
+                (Side::Current, Resolution::Keep { executable: true }) => "Current · 100755",
+                (Side::Incoming, Resolution::Keep { executable: true }) => "Incoming · 100755",
+                (Side::Current, _) => "Current · 100644",
+                (Side::Incoming, _) => "Incoming · 100644",
             };
-            anyhow::Ok((review, panes(base, current, incoming)))
+            let (current, incoming) = (current.unwrap_or_default(), incoming.unwrap_or_default());
+            let views = named_panes(
+                base,
+                current,
+                incoming,
+                label(Side::Current),
+                label(Side::Incoming),
+            );
+            anyhow::Ok((review, views))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = load.await;
@@ -256,6 +316,7 @@ impl Workbench {
             editor.entity_id().as_u64(),
             MergeEditor {
                 review: Arc::new(review),
+                choice: None,
                 panes,
                 pane: 0,
                 conflicts,
@@ -278,6 +339,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if id == OPEN {
+            if self.active_merge().is_some_and(MergeEditor::is_local) {
+                return;
+            }
             let mut conflicts = self.git.changes.iter().filter(|c| c.conflict);
             let active = self
                 .active_path()
@@ -304,6 +368,30 @@ impl Workbench {
         let doc = self.tabs[ix].doc().unwrap();
         let editor = doc.editor.clone();
         let key = editor.entity_id().as_u64();
+        if matches!(id, KEEP | DELETE | CURRENT_MODE | INCOMING_MODE) {
+            let Some(git) = merge.review.git() else {
+                return;
+            };
+            if self.git_update.is_some() || !self.merge_available(id) {
+                return;
+            }
+            if id == DELETE && doc.dirty() {
+                return self.message(
+                    "warn",
+                    "Undo or save the draft elsewhere before choosing deletion.",
+                    cx,
+                );
+            }
+            let choice = match id {
+                DELETE => git.deleted(),
+                KEEP if git.deleted() == Some(Side::Current) => Some(Side::Incoming),
+                KEEP | CURRENT_MODE => Some(Side::Current),
+                _ => Some(Side::Incoming),
+            };
+            self.git_merges.get_mut(&key).unwrap().choice = choice;
+            cx.notify();
+            return;
+        }
         if matches!(id, ACCEPT | ABORT) {
             return self.finish_merge(id == ABORT, w, cx);
         }

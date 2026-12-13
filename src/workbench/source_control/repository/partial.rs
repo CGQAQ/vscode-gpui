@@ -85,7 +85,7 @@ impl Change {
             crate::installed::for_workspace(root)?,
             crate::installed::for_workspace(&git_dir)?,
         ];
-        let disk = if self.staged {
+        let disk = if self.staged || (self.conflict && !self.path.try_exists()?) {
             None
         } else {
             Some(stamp(self.open_path()?)?)
@@ -115,6 +115,7 @@ pub(in crate::workbench) struct Update {
     disk_before: Option<String>,
     replacement: Option<(NamedTempFile, String)>,
     rollback: Option<NamedTempFile>,
+    merge: Option<merge::DiskPlan>,
 }
 
 impl PartialReview {
@@ -252,6 +253,7 @@ impl PartialReview {
             disk_before: None,
             replacement: None,
             rollback: None,
+            merge: None,
         })
     }
 }
@@ -266,8 +268,6 @@ impl Update {
     fn write_index(&mut self, entry: &Blob, result: &str, input: IndexInput) -> Result<()> {
         let repo = &self.review.change.repo;
         let path = self.review.change.relative()?;
-        let index = &self.index;
-        let lock = &self.lock;
         let mut data = tempfile::tempfile()?;
         data.write_all(result.as_bytes())?;
         data.rewind()?;
@@ -301,21 +301,29 @@ impl Update {
                 "Git would convert the line endings. Stage the whole file."
             );
         }
+        let mut update = OsString::from(format!("{},{},", entry.mode, oid));
+        update.push(path);
+        self.edit_index(Some(update))
+    }
+
+    fn edit_index(&mut self, entry: Option<OsString>) -> Result<()> {
+        let index = &self.index;
+        let lock = &self.lock;
         ensure!(
             fs::metadata(index)?.len() <= 128 * 1024 * 1024,
             "Git index too large for partial staging."
         );
         fs::copy(index, lock)?;
-        let mut update = OsString::from(format!("{},{},", entry.mode, oid));
-        update.push(path);
-        output(
-            local_git(repo)?
-                .env("GIT_INDEX_FILE", lock.as_os_str())
-                .args(["update-index", "--cacheinfo"])
-                .arg(update),
-            4096,
-        )
-        .context("Unable to prepare the new Git index")?;
+        let mut cmd = local_git(&self.review.change.repo)?;
+        cmd.env("GIT_INDEX_FILE", lock.as_os_str())
+            .arg("update-index");
+        if let Some(entry) = entry {
+            cmd.arg("--cacheinfo").arg(entry);
+        } else {
+            cmd.args(["--force-remove", "--"])
+                .arg(self.review.change.relative()?);
+        }
+        output(&mut cmd, 4096).context("Unable to prepare the new Git index")?;
         fs::set_permissions(lock, fs::metadata(index)?.permissions())?;
         self.locked = stamp(lock)?;
         Ok(())
@@ -339,13 +347,23 @@ impl Update {
         if let Some(old) = &self.disk_before {
             ensure!(&self.review.read_disk()? == old, STALE);
         }
+        if let Some(plan) = &self.merge {
+            plan.validate(&self)?;
+            if plan.delete {
+                return merge::publish_delete(self, commit);
+            }
+            if self.review.disk.is_none() {
+                return merge::publish_creation(self, commit);
+            }
+        }
         if let Some((temp, new)) = self.replacement {
             let old = self.disk_before.context(STALE)?;
             let meta = fs::symlink_metadata(path)?;
             #[cfg(unix)]
             ensure!(std::os::unix::fs::MetadataExt::nlink(&meta) == 1, STALE);
             ensure!(
-                meta.permissions() == temp.as_file().metadata()?.permissions(),
+                self.merge.is_some()
+                    || meta.permissions() == temp.as_file().metadata()?.permissions(),
                 STALE
             );
             let new_stamp = Stamp::new(&temp.as_file().metadata()?);

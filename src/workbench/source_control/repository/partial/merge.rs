@@ -1,16 +1,31 @@
 //! Conflict stages are not ordinary index entries. Bind completion to all
 //! three object ids, the branch, worktree, file and original working bytes.
 use super::*;
+mod disk;
+pub(super) use disk::{DiskPlan, publish_creation, publish_delete};
 #[cfg(any(test, feature = "smoke"))]
 pub(in crate::workbench) mod fixture;
 pub(in crate::workbench) mod markers;
 #[cfg(test)]
 mod tests;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::workbench) enum Side {
+    Current,
+    Incoming,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::workbench) enum Resolution {
+    Delete,
+    Keep { executable: bool },
+}
+
 pub(in crate::workbench) struct MergeReview {
     snapshot: PartialReview,
     stages: [Option<Blob>; 3],
     disk: String,
+    original: disk::Original,
     pub marker_size: usize,
 }
 
@@ -38,11 +53,19 @@ fn unmerged(change: &Change) -> Result<([Option<Blob>; 3], usize)> {
         ensure!(stages[stage].is_none(), STALE);
         stages[stage] = blob(fields[0], fields[1])?;
     }
+    let shape = stages.each_ref().map(Option::is_some);
     ensure!(
-        stages[1].is_some()
-            && stages[2].is_some()
-            && stages[1].as_ref().map(|b| &b.mode) == stages[2].as_ref().map(|b| &b.mode),
-        "Use Git directly for delete, rename or file mode conflicts."
+        matches!(
+            (change.status.as_str(), shape),
+            ("UU", [true, true, true])
+                | ("AA", [false, true, true])
+                | ("DU", [true, false, true])
+                | ("UD", [true, true, false])
+        ) && stages
+            .iter()
+            .flatten()
+            .all(|entry| matches!(entry.mode.as_str(), "100644" | "100755")),
+        "Use Git directly for renames, symbolic links or non-file conflicts."
     );
     let attr = output(
         git(repo)
@@ -75,9 +98,22 @@ fn check_text(text: &str) -> Result<()> {
 impl MergeReview {
     pub(in crate::workbench) fn open(change: &Change, root: &Path) -> Result<Self> {
         ensure!(change.conflict, "Open a conflicted file first.");
+        ensure!(
+            change.path.to_str().is_some(),
+            "Review requires a UTF-8 path."
+        );
         let snapshot = change.checked_review(root)?;
         let (stages, marker_size) = unmerged(change)?;
-        let disk = snapshot.read_disk()?;
+        let original = disk::Original::read(&snapshot)?;
+        let disk = if snapshot.disk.is_some() {
+            snapshot.read_disk()?
+        } else {
+            // A user may have already removed the surviving copy in a
+            // modify/delete conflict. Keep the editable fallback distinct
+            // from a zero-byte file and never recreate it without consent.
+            ensure!(matches!(change.status.as_str(), "DU" | "UD"), STALE);
+            snapshot.read_blob(stages[1].as_ref().or(stages[2].as_ref()).context(STALE)?)?
+        };
         check_text(&disk)?;
         if disk.contains('\r') {
             ensure!(
@@ -89,6 +125,7 @@ impl MergeReview {
             snapshot,
             stages,
             disk,
+            original,
             marker_size,
         })
     }
@@ -101,6 +138,44 @@ impl MergeReview {
     }
     pub fn original(&self) -> &str {
         &self.disk
+    }
+
+    pub fn stamp(&self) -> Option<Stamp> {
+        self.snapshot.disk
+    }
+
+    pub fn deleted(&self) -> Option<Side> {
+        if self.stages[1].is_none() {
+            Some(Side::Current)
+        } else if self.stages[2].is_none() {
+            Some(Side::Incoming)
+        } else {
+            None
+        }
+    }
+
+    fn entry(&self, side: Side) -> Option<&Blob> {
+        self.stages[if side == Side::Current { 1 } else { 2 }].as_ref()
+    }
+
+    pub fn side(&self, side: Side) -> Resolution {
+        match self.entry(side) {
+            Some(blob) => Resolution::Keep {
+                executable: blob.mode == "100755",
+            },
+            None => Resolution::Delete,
+        }
+    }
+
+    pub fn needs_choice(&self) -> bool {
+        self.side(Side::Current) != self.side(Side::Incoming)
+    }
+
+    pub fn resolve(&self, side: Option<Side>) -> Option<Resolution> {
+        match side {
+            None if self.needs_choice() => None,
+            _ => Some(self.side(side.unwrap_or(Side::Current))),
+        }
     }
 
     pub fn inputs(&self) -> Result<[Option<String>; 3]> {
@@ -122,22 +197,27 @@ impl MergeReview {
             self.stages == live
                 && self.marker_size == size
                 && snap == &snap.change.checked_review(self.root())?
-                && self.disk == snap.read_disk()?,
+                && self.original == disk::Original::read(snap)?
+                && (snap.disk.is_none() || self.disk == snap.read_disk()?),
             STALE
         );
         Ok(())
     }
 
-    pub fn prepare(&self, text: &str) -> Result<Update> {
+    #[cfg(test)]
+    fn prepare(&self, text: &str) -> Result<Update> {
+        self.prepare_choice(text, None)
+    }
+
+    pub fn prepare_choice(&self, text: &str, side: Option<Side>) -> Result<Update> {
+        let choice = self
+            .resolve(side)
+            .context("Choose how to resolve this file first.")?;
         ensure!(
             !text.contains('\r'),
             "Use normalized text in the editable result."
         );
         check_text(text)?;
-        ensure!(
-            markers::parse(text, self.marker_size)?.is_empty(),
-            "Resolve all remaining conflict markers before completing the merge."
-        );
         let mut result = if self.disk.contains("\r\n") {
             text.replace('\n', "\r\n")
         } else {
@@ -147,11 +227,31 @@ impl MergeReview {
             result.insert(0, '\u{feff}');
         }
         check_text(&result)?;
+        if choice == Resolution::Delete {
+            ensure!(
+                result == self.disk,
+                "Undo or save the edited draft before deleting this file."
+            );
+        } else {
+            ensure!(
+                markers::parse(text, self.marker_size)?.is_empty(),
+                "Resolve all remaining conflict markers before completing the merge."
+            );
+        }
         self.validate()?;
         let mut update = self.snapshot.lock()?;
         self.validate()?;
-        let current = self.stages[1].as_ref().context(STALE)?;
-        update.write_index(current, &result, IndexInput::MergeResult)?;
+        let mode = match choice {
+            Resolution::Delete => {
+                update.edit_index(None)?;
+                None
+            }
+            Resolution::Keep { .. } => {
+                let entry = self.entry(side.unwrap_or(Side::Current)).context(STALE)?;
+                update.write_index(entry, &result, IndexInput::MergeResult)?;
+                Some(entry.mode.as_bytes())
+            }
+        };
         let change = &self.snapshot.change;
         let check = output(
             git(&change.repo)
@@ -160,18 +260,19 @@ impl MergeReview {
                 .arg(change.relative()?),
             65536,
         )?;
-        let record = check.strip_suffix(b"\0").context(STALE)?;
-        let tab = record.iter().position(|&b| b == b'\t').context(STALE)?;
-        ensure!(
-            record[..tab].ends_with(b" 0")
-                && file_path(&record[tab + 1..])? == change.relative()?,
-            "Could not resolve this index entry."
-        );
-        if self.disk != result {
-            update.rollback = Some(self.snapshot.temp_file(&self.disk)?);
-            update.replacement = Some((self.snapshot.temp_file(&result)?, result));
+        if let Some(mode) = mode {
+            let record = check.strip_suffix(b"\0").context(STALE)?;
+            let tab = record.iter().position(|&b| b == b'\t').context(STALE)?;
+            ensure!(
+                record[..tab].starts_with(mode)
+                    && record[..tab].ends_with(b" 0")
+                    && file_path(&record[tab + 1..])? == change.relative()?,
+                "Could not resolve this index entry."
+            );
+        } else {
+            ensure!(check.is_empty(), "Could not stage the deletion.");
         }
-        update.disk_before = Some(self.disk.clone());
+        self.plan_disk(&mut update, result, choice)?;
         self.validate()?;
         Ok(update)
     }

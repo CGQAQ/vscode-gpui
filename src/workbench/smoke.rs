@@ -232,7 +232,9 @@ pub(crate) fn run(cx: &mut App) {
         let launch = settings::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
-    if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_GIT_MERGE_DELETE_PROBE").is_some()
+    {
         let launch = git_merge_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
@@ -1507,6 +1509,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SHORTCUTS_PROBE").is_some() {
         menus::shortcuts::probe::exercise(&view, cx, draw, key);
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_GIT_MERGE_DELETE_PROBE").is_some() {
+        git_merge_probe::file_choices(&view, &root, &file, cx, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_MERGE_PROBE").is_some() {
