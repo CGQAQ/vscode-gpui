@@ -62,12 +62,17 @@ impl Document {
         cx.notify();
     }
 
-    pub(super) fn configure_indent(
+    pub(super) fn configure_editor(
         &mut self,
         settings: &settings::Settings,
         host: Option<&Host>,
         cx: &mut Context<Workbench>,
     ) {
+        let numbers = settings.line_numbers(self.path.as_deref(), self.language());
+        if numbers != self.default_line_numbers {
+            self.default_line_numbers = numbers;
+            self.apply_line_numbers(numbers, host, cx);
+        }
         let defaults = settings.indentation(self.path.as_deref(), self.language());
         if self.indent_defaults != defaults {
             self.indent_defaults = defaults;
@@ -306,6 +311,9 @@ impl Workbench {
         };
         if doc.version != version {
             return;
+        }
+        if let Some(numbers) = typography::line_number_option(&options["lineNumbers"]) {
+            doc.apply_line_numbers(numbers, self.host.as_ref(), cx);
         }
         let mut style = doc.indent;
         if options["tabSize"] == "auto" || options["insertSpaces"] == "auto" {

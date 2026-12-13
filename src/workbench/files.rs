@@ -277,6 +277,7 @@ impl Workbench {
             saved.crlf = self.settings.default_crlf(path.as_deref(), lang);
         }
         let text = saved.text.clone();
+        let line_numbers = self.settings.line_numbers(path.as_deref(), lang);
         let indent_defaults = self.settings.indentation(path.as_deref(), lang);
         let indent = indent_defaults.resolve(&text);
         let editor = cx.new(|cx| {
@@ -398,6 +399,8 @@ impl Workbench {
             version: self.version,
             indent,
             indent_defaults,
+            line_numbers,
+            default_line_numbers: line_numbers,
             output_encoding: None,
             crlf: saved.crlf,
             eol_history: Default::default(),
@@ -565,7 +568,7 @@ impl Workbench {
                 .set_provider(self.debug.markers(Some(&path)), cx);
             doc.title = name(&path);
             doc.mode = None;
-            doc.configure_indent(&self.settings, None, cx);
+            doc.configure_editor(&self.settings, None, cx);
             let lang = document::grammar(doc.language()).to_owned();
             doc.editor.update(cx, |s, cx| s.set_highlighter(lang, cx));
             self.workspace.refresh();

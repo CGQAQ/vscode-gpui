@@ -64,6 +64,7 @@ mod tasks;
 mod terminals;
 mod timeline;
 mod trust;
+mod typography;
 mod view;
 mod virtual_editor;
 
@@ -561,6 +562,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("terminal", "View: Toggle Terminal", "ctrl-\u{60}"),
     ("panel", "View: Toggle Panel", "cmd-j"),
     ("wrap", "View: Toggle Word Wrap", "alt-z"),
+    ("editor.action.fontZoomIn", "Increase Editor Font Size", ""),
+    ("editor.action.fontZoomOut", "Decrease Editor Font Size", ""),
+    ("editor.action.fontZoomReset", "Reset Editor Font Size", ""),
     ("back", "Go Back", "ctrl--"),
     ("forward", "Go Forward", "ctrl-shift--"),
     ("split", "View: Split Editor Right", "cmd-\\"),
@@ -989,6 +993,7 @@ pub struct Workbench {
     active: usize,
     untitled: usize,
     wrap: bool,
+    editor_zoom: i8,
     closed_editors: reopen::History,
     history: Vec<PathBuf>,
     history_index: usize,
@@ -1125,6 +1130,7 @@ impl Workbench {
             active: 0,
             untitled: 0,
             wrap: false,
+            editor_zoom: 0,
             closed_editors: Default::default(),
             history: vec![],
             history_index: 0,
@@ -1564,6 +1570,9 @@ impl Workbench {
             | "output.level"
             | "output.lock" => self.output_command(cmd.0, window, cx),
             "problems" => self.show_bottom(Bottom::Problems, window, cx),
+            "editor.action.fontZoomIn"
+            | "editor.action.fontZoomOut"
+            | "editor.action.fontZoomReset" => self.zoom_editor(cmd.0, cx),
             "wrap" => {
                 self.wrap = !self.wrap;
                 for editor in self.tabs.iter().filter_map(Tab::editor) {

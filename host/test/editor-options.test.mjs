@@ -1,7 +1,117 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
+
+function run(t, p, activate) {
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'typography', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), "const v = require('vscode'); exports.activate = " + activate.toString());
+  return launch(t, p, p.dir);
+}
+
+test('extensions discover and execute font zoom commands without modifying configured defaults', async t => {
+  const h = await run(t, project(t), async () => {
+    const names = ['fontSize', 'lineHeight', 'lineNumbers'];
+    const settings = () => v.workspace.getConfiguration('editor');
+    const defaults = names.map(name => settings().inspect(name).defaultValue);
+    const commands = (await v.commands.getCommands(true)).filter(id => id.startsWith('editor.action.fontZoom')).sort();
+    await v.window.showInformationMessage(JSON.stringify({ defaults, commands }));
+    for (const id of commands) await v.commands.executeCommand(id);
+    await v.window.showInformationMessage(JSON.stringify(names.map(name => settings().get(name))));
+  });
+  const commands = ['editor.action.fontZoomIn', 'editor.action.fontZoomOut', 'editor.action.fontZoomReset'];
+  const defaults = [13, 0, 'on'];
+  assert.deepEqual(await h.message(), { defaults, commands });
+  for (const id of commands) assert.deepEqual(await h.next('editorZoom'), { type: 'editorZoom', id });
+  assert.deepEqual(await h.message(), defaults);
+  await h.stop();
+});
+
+test('editor typography updates honor resource and language scopes in a multi-root workspace', async t => {
+  const p = project(t);
+  const second = join(p.dir, 'other');
+  const file = join(p.dir, 'Team.code-workspace');
+  const folders = [{ name: 'Root', path: p.root }, { name: 'Other', path: second }];
+  const workspace = { folders, settings: { 'editor.fontSize': 14, 'editor.lineHeight': 20, 'editor.lineNumbers': 'off' } };
+  mkdirSync(second);
+  writeFileSync(file, JSON.stringify(workspace));
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders), CODE_GPUI_WORKSPACE_FILE: file };
+  const h = await run(t, p, async () => {
+    const [root, other] = v.workspace.workspaceFolders;
+    const uri = v.Uri.joinPath(other.uri, 'app.js');
+    const language = { uri, languageId: 'javascript' };
+    const config = scope => v.workspace.getConfiguration('editor', scope);
+    await config(uri).update('fontSize', 16);
+    await config(language).update('lineHeight', 1.5, undefined, true);
+    await config(language).update('lineNumbers', 'relative', undefined, true);
+    const read = scope => ['fontSize', 'lineHeight', 'lineNumbers'].map(name => config(scope).get(name));
+    await v.window.showInformationMessage(JSON.stringify([read(root.uri), read(uri), read(language)]));
+  });
+  assert.deepEqual(await h.message(), [[14, 20, 'off'], [16, 20, 'off'], [16, 1.5, 'relative']]);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), workspace);
+  assert.deepEqual(JSON.parse(readFileSync(join(second, '.vscode', 'settings.json'), 'utf8')), {
+    'editor.fontSize': 16, '[javascript]': { 'editor.lineHeight': 1.5, 'editor.lineNumbers': 'relative' },
+  });
+  await h.stop();
+});
+
+test('native line-number modes round-trip through editor options without resetting indentation', async t => {
+  const p = project(t);
+  const h = await run(t, p, context => {
+    const events = [];
+    const styles = v.TextEditorLineNumbersStyle;
+    const read = options => [styles[options.lineNumbers], options.tabSize, options.indentSize, options.insertSpaces];
+    context.subscriptions.push(
+      v.window.onDidChangeTextEditorOptions(event => events.push(read(event.options))),
+      v.commands.registerCommand('test.numbers', (name, tabSize) => {
+        const editor = v.window.activeTextEditor;
+        if (tabSize) editor.options = { lineNumbers: styles[name], tabSize };
+        else if (name) editor.options.lineNumbers = styles[name];
+        return v.window.showInformationMessage(JSON.stringify({ current: read(editor.options), events: events.splice(0) }));
+      }),
+    );
+    return v.window.showInformationMessage('"ready"');
+  });
+  assert.equal(await h.message(), 'ready');
+  const ask = (...args) => h.send({ type: 'command', id: 'test.numbers', args });
+  const path = p.path;
+  const doc = { type: 'document', path, version: 1, active: true, text: 'a', languageId: 'plaintext', dirty: false };
+  const options = { type: 'editorOptions', path, version: 1 };
+  const indentation = { tabSize: 6, indentSize: 3, insertSpaces: false };
+  h.send({ ...doc, lineNumbers: 3 });
+  ask();
+  assert.deepEqual(await h.message(), { current: ['Interval', 4, 4, true], events: [] });
+  h.send({ ...options, indentation });
+  h.send({ ...options, lineNumbers: 0 });
+  h.send({ ...options, lineNumbers: 0 });
+  h.send({ ...options, lineNumbers: 1, version: 0 });
+  h.send({ ...options, lineNumbers: 42 });
+  ask();
+  assert.deepEqual(await h.message(), {
+    current: ['Off', 6, 3, false], events: [['Interval', 6, 3, false], ['Off', 6, 3, false]],
+  });
+  h.send({ ...doc, version: 2, lineNumbers: 2 });
+  h.send({ ...doc, version: 3, text: 'ab' });
+  ask();
+  const relative = ['Relative', 6, 3, false];
+  assert.deepEqual(await h.message(), { current: relative, events: [relative] });
+  ask('On');
+  assert.deepEqual(await h.next('editorOptions'), { ...options, version: 3, options: { lineNumbers: 1 } });
+  assert.deepEqual(await h.message(), { current: ['On', 6, 3, false], events: [] });
+  h.send({ ...options, version: 3, lineNumbers: 1 });
+  ask('Interval', 5);
+  assert.deepEqual(await h.next('editorOptions'), { ...options, version: 3, options: { lineNumbers: 3, tabSize: 5 } });
+  assert.deepEqual(await h.message(), { current: ['Interval', 5, 3, false], events: [['On', 6, 3, false]] });
+  h.send({ ...options, version: 3, lineNumbers: 3, indentation: { ...indentation, tabSize: 5 } });
+  ask();
+  const interval = ['Interval', 5, 3, false];
+  assert.deepEqual(await h.message(), { current: interval, events: [interval] });
+  await h.stop();
+});
 
 test('per-file indentation stays in sync with VS Code, formatter options and native commands', async t => {
   const p = project(t);

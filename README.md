@@ -314,6 +314,22 @@ Press **Cmd+/** on macOS or **Ctrl+/** on Windows and Linux to [toggle comments]
 
 Use the Selection menu or the Command Palette to [move, copy, sort and join lines, transform text or transpose characters](docs/line-commands.md).
 
+## Adjust editor text and line numbers
+
+Open Settings and search for **Font Size**, **Line Height**, or **Line Numbers**. Text editors use 13 px type by default. A line height of 0 chooses automatic spacing. A value between 0 and 8 is a multiple of the font size, and 8 or more sets a pixel height. Font size and spacing also apply to notebook cell editors. Use **View → Increase Editor Font Size**, **Decrease Editor Font Size**, or **Reset Editor Font Size** for temporary zoom in this window.
+
+Set `editor.lineNumbers` to `on`, `off`, `relative`, or `interval`. Relative mode counts lines from the cursor and keeps the current line’s absolute number. Interval mode labels every tenth line, the current line and the last line. The breakpoint column stays available in every mode. User, workspace, folder and language settings apply to local files. For example, put this in settings.json to change only Rust files.
+
+```json
+{
+  "[rust]": {
+    "editor.fontSize": 16,
+    "editor.lineHeight": 1.5,
+    "editor.lineNumbers": "relative"
+  }
+}
+```
+
 ## Change indentation
 
 Click **Spaces** or **Tab Size** in the status bar to change how the current file is indented. Choose **Indent Using Spaces** or **Indent Using Tabs** and select a width. These options apply to the open document. **Convert Indentation to Spaces** and **Convert Indentation to Tabs** rewrite only leading whitespace as an undoable edit.

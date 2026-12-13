@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.206.0
+
+Configure editor font size, line height and absolute, relative, interval or hidden line numbers. Zoom text editors and notebook cells from View, the Command Palette or extensions. Synchronize local line-number changes through TextEditor.options and keep breakpoint clicks available when labels are hidden.
+
 ## 0.205.0
 
 Reference extension tools in participant chats using #name completions or the Add Context picker. Validate eligibility, ownership and UTF-16 prompt offsets, keep tool references distinct from files in typed history and resolve duplicate names through explicit choices. The offline Text Stats participant can invoke the marker scanner on typed text.

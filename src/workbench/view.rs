@@ -12,6 +12,7 @@ mod repl;
 mod search;
 mod secondary;
 mod source_control;
+mod source_editor;
 pub(super) mod status;
 mod suggestions;
 mod tab_drag;
@@ -1548,7 +1549,6 @@ impl Workbench {
             );
         };
         area = area.child(self.tabs_view(group, width, focus, cx));
-        let owner = cx.weak_entity();
         match tab {
             Tab::Diff(editor, _) => area.child(editor.render(cx)),
             Tab::Virtual(doc) => area
@@ -1593,28 +1593,14 @@ impl Workbench {
                         .pl(px(10.))
                         .overflow_hidden()
                         .key_context("CodeTextEditor")
-                        .child(
-                            Editor::new(&doc.editor)
-                                .readonly(!doc.writable)
-                                .context_menu(move |menu, _, cx| {
-                                    owner
-                                        .upgrade()
-                                        .map(|wb| wb.read(cx).editor_menu(false, cx))
-                                        .unwrap_or(menu)
-                                })
-                                .appearance(false)
-                                .bordered(false)
-                                .size_full()
-                                .text_color(rgb(colors.editor_text))
-                                .text_size(px(13.))
-                                .line_height(px(20.))
-                                .gutter_style(
-                                    GutterStyle::default()
-                                        .with_gap(px(10.))
-                                        .with_line_number_color(rgb(colors.line_number).into())
-                                        .with_active_line_number_color(rgb(colors.text).into()),
-                                ),
-                        ),
+                        .child(self.source_editor(
+                            &doc.editor,
+                            self.metrics(None, &doc.language),
+                            self.settings.line_numbers(None, &doc.language),
+                            true,
+                            !doc.writable,
+                            cx,
+                        )),
                 ),
             Tab::Settings(page) => area.child(self.preferences_view(page, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
@@ -1700,25 +1686,18 @@ impl Workbench {
                         .capture_any_mouse_down(cx.listener(Self::editor_mouse_down))
                         .overflow_hidden()
                         .child(
-                            Editor::new(&doc.editor)
-                                .context_menu(move |menu, _, cx| {
-                                    owner
-                                        .upgrade()
-                                        .map(|wb| wb.read(cx).editor_menu(false, cx))
-                                        .unwrap_or(menu)
-                                })
-                                .appearance(false)
-                                .bordered(false)
-                                .size_full()
-                                .text_color(rgb(colors.editor_text))
-                                .text_size(px(13.))
-                                .line_height(px(20.))
-                                .gutter_style(
-                                    GutterStyle::default()
-                                        .with_gap(px(10.))
-                                        .with_line_number_color(rgb(colors.line_number).into())
-                                        .with_active_line_number_color(rgb(colors.text).into()),
-                                ),
+                            self.source_editor(
+                                &doc.editor,
+                                self.metrics(doc.path.as_deref(), doc.language()),
+                                doc.line_numbers,
+                                self.settings.at(
+                                    doc.path.as_deref(),
+                                    "editor.folding",
+                                    doc.language(),
+                                ) != false,
+                                false,
+                                cx,
+                            ),
                         )
                         .children(self.lens_layer(doc, cx)),
                 )

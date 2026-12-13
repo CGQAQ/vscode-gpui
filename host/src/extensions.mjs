@@ -259,6 +259,9 @@ export function setup(workspace, roots, report) {
   defaults['editor.comments.insertSpace'] = true;
   defaults['editor.comments.ignoreEmptyLines'] = true;
   defaults['editor.detectIndentation'] = true;
+  defaults['editor.fontSize'] = 13;
+  defaults['editor.lineHeight'] = 0;
+  defaults['editor.lineNumbers'] = 'on';
   defaults['editor.tabSize'] = 4;
   defaults['editor.insertSpaces'] = true;
   defaults['debug.inlineValues'] = 'auto';
@@ -268,7 +271,10 @@ export function setup(workspace, roots, report) {
   defaults['debug.showInStatusBar'] = 'onFirstSessionStart';
   defaults['debug.enableStatusBarColor'] = true;
   defaults['debug.console.closeOnEnd'] = false;
-  const resourceKeys = new Set(['editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines']);
+  const resourceKeys = new Set([
+    'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers',
+    'editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines',
+  ]);
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',
     'javascriptreact', 'typescriptreact', 'jsonc', 'toml', 'css', 'html', 'yaml', 'c', 'cpp', 'go', 'shellscript',
     'sql', 'java', 'ruby', 'swift', 'xml']);

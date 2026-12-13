@@ -14,6 +14,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
+// Numeric values are the Code - OSS RenderLineNumbersType wire format.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum LineNumbers {
+    Off = 0,
+    #[default]
+    On = 1,
+    Relative = 2,
+    Interval = 3,
+}
+
 pub struct Document {
     pub path: Option<PathBuf>,
     // A model loaded by openTextDocument has no show options until first reveal.
@@ -31,6 +42,8 @@ pub struct Document {
     pub eol_history: EolHistory,
     pub indent: indentation::Indent,
     pub indent_defaults: indentation::Defaults,
+    pub line_numbers: LineNumbers,
+    pub default_line_numbers: LineNumbers,
     pub disk_warning: bool,
     pub mode: Option<String>,
     pub text: SharedString,
@@ -63,7 +76,7 @@ impl Document {
         serde_json::json!({
             "type":"document","path":self.path,"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
             "dirty":self.dirty(),"crlf":self.crlf,"text":self.wire_text(),"active":active,
-            "encoding":self.format().id(), "indentation":self.indent,
+            "encoding":self.format().id(), "indentation":self.indent,"lineNumbers":self.line_numbers as u8,
             "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
         })
     }

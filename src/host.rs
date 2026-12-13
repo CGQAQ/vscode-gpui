@@ -1163,6 +1163,9 @@ pub enum Event {
     },
     ShowAllSymbols,
     ReopenClosedEditor,
+    EditorZoom {
+        id: String,
+    },
     EditorPicker {
         id: String,
     },

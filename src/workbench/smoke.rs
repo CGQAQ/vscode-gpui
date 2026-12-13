@@ -600,6 +600,19 @@ pub(crate) fn run(cx: &mut App) {
         ];
         modal::install(cx);
     }
+    if std::env::var_os("CODE_GPUI_TYPOGRAPHY_PROBE").is_some() {
+        fs::write(
+            &file,
+            (1..=24)
+                .map(|n| format!("Example line {n:02}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .unwrap();
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/editor-options-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_CHAT_PROBE").is_some() {
         let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
         launch.extensions = vec![
@@ -680,6 +693,8 @@ macro_rules! wait_until {
 
 #[path = "smoke/chat.rs"]
 mod chat_probe;
+#[path = "smoke/typography.rs"]
+mod typography_probe;
 
 async fn exercise_renderer(
     handle: gpui::AnyWindowHandle,
@@ -924,6 +939,10 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_TYPOGRAPHY_PROBE").is_some() {
+        typography_probe::run(&view, cx, draw, click, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_CHAT_PROBE").is_some() {
         chat_probe::run(&view, cx, draw, click, key).await;
         return;

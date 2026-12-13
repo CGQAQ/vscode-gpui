@@ -139,7 +139,7 @@ impl Workbench {
         self.saves.auto_override = None;
         self.saves.delays.clear();
         for doc in self.tabs.iter_mut().filter_map(Tab::doc_mut) {
-            doc.configure_indent(&self.settings, self.host.as_ref(), cx);
+            doc.configure_editor(&self.settings, self.host.as_ref(), cx);
         }
         cx.notify();
     }

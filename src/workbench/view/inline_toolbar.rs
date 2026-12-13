@@ -102,9 +102,12 @@ impl Workbench {
         }
         let system = cx.text_system();
         let font = system.resolve_font(&gpui::font(cx.theme().mono_font_family.clone()));
-        let cell = system
-            .ch_advance(font, cx.theme().mono_font_size)
-            .unwrap_or(px(8.));
+        let font_size = self
+            .editor_index(&editor)
+            .and_then(|ix| self.tabs[ix].doc())
+            .map(|doc| px(self.metrics(doc.path.as_deref(), doc.language()).font))
+            .unwrap_or(cx.theme().mono_font_size);
+        let cell = system.ch_advance(font, font_size).unwrap_or(px(8.));
         !text.is_empty() && (x..=x + cell * text.chars().count() as f32).contains(&pointer.x)
     }
 

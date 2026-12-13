@@ -46,6 +46,24 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.fontSize",
+        title: "Editor · Font Size",
+        help: "Text size in pixels before applying editor zoom.",
+        values: &["13", "12", "14", "16", "18", "20", "24"],
+    },
+    Setting {
+        key: "editor.lineHeight",
+        title: "Editor · Line Height",
+        help: "Use 0 for automatic spacing, a multiplier below 8, or a height in pixels.",
+        values: &["0", "1.25", "1.5", "18", "20", "24", "28", "32"],
+    },
+    Setting {
+        key: "editor.lineNumbers",
+        title: "Editor · Line Numbers",
+        help: "Show absolute numbers, distance from the cursor, every tenth line, or hide the numbers.",
+        values: &["on", "relative", "interval", "off"],
+    },
+    Setting {
         key: "editor.comments.insertSpace",
         title: "Editor · Comments · Insert Space",
         help: "Add a space between the comment marker and the text.",

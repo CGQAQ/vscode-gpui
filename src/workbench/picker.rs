@@ -919,7 +919,7 @@ impl Workbench {
                 state.refresh(cx);
             });
             doc.mode = Some(id);
-            doc.configure_indent(&self.settings, self.host.as_ref(), cx);
+            doc.configure_editor(&self.settings, self.host.as_ref(), cx);
             if publish
                 && doc.path.is_some()
                 && let Some(host) = &self.host

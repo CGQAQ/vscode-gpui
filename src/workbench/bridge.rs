@@ -961,6 +961,7 @@ impl Workbench {
             }
             Event::HierarchyCommand { id } => self.hierarchy_command(&id, window, cx),
             Event::ReopenClosedEditor => self.reopen_closed(window, cx),
+            Event::EditorZoom { id } => self.zoom_editor(&id, cx),
             Event::EditorPicker { id } => {
                 self.editor_switch_command(&id, window, cx);
             }

@@ -464,6 +464,7 @@ impl Workbench {
                         s.set_highlighter(document::grammar(&mode).to_owned(), cx)
                     });
                     doc.mode = Some(mode);
+                    doc.configure_editor(&self.settings, None, cx);
                 }
                 super::multi_cursor::set(&doc.editor, entry.selection, &entry.secondary, cx);
                 let doc = self.tabs[ix].doc_mut().unwrap();

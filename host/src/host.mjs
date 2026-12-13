@@ -212,6 +212,7 @@ const editorPickers = new Set([
   'workbench.action.quickOpenLeastRecentlyUsedEditor', 'workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup',
   'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup',
 ]);
+const editorZoom = new Set(['editor.action.fontZoomIn', 'editor.action.fontZoomOut', 'editor.action.fontZoomReset']);
 
 const terminalFind = new Set(['focusFind', 'findNext', 'findPrevious', 'hideFind',
   'toggleFindCaseSensitive', 'toggleFindWholeWord', 'toggleFindRegex'].map(op => 'workbench.action.terminal.' + op));
@@ -282,6 +283,7 @@ async function execute(id, args = [], current) {
     return send({ type: 'quickOpen', query: typeof args[0] === 'string' ? args[0] : '' });
   }
   if (editorPickers.has(id)) return send({ type: 'editorPicker', id });
+  if (editorZoom.has(id)) return send({ type: 'editorZoom', id });
   if (id === 'workbench.action.reopenClosedEditor') return send({ type: 'reopenClosedEditor' });
   if (debug.commands.has(id)) return debug.commands.get(id)(...args);
   if (timelineCommands.has(id)) {
@@ -356,7 +358,8 @@ const services = {
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatSelection', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
-      ...indentationCommands, ...cursorCommands, ...editorPickers, ...foldingCommands, ...hierarchyCommands, 'editor.action.linkedEditing', 'editor.action.openLink',
+      ...indentationCommands, ...cursorCommands, ...editorPickers, ...editorZoom, ...foldingCommands, ...hierarchyCommands,
+      'editor.action.linkedEditing', 'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
       ...lineCommands, 'tab', 'workbench.action.quickOpen',
       ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',

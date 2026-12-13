@@ -35,10 +35,13 @@ const start = { line: 0, character: 0 };
 const options = {
   tabSize: 4, indentSize: 4, originalIndentSize: 'tabSize', insertSpaces: true, cursorStyle: 1, lineNumbers: 1,
 };
-function editorOptions(doc) {
-  const style = doc.indentation;
-  if (!style) return options;
-  return { ...options, tabSize: style.tabSize, insertSpaces: style.insertSpaces,
+// Code - OSS RenderLineNumbersType: Off, On, Relative, Interval.
+function lineNumberStyle(value, previous = options.lineNumbers) {
+  return Number.isInteger(value) && value >= 0 && value <= 3 ? value : previous;
+}
+function editorOptions({ indentation: style, lineNumbers = options.lineNumbers }) {
+  if (!style) return { ...options, lineNumbers };
+  return { ...options, lineNumbers, tabSize: style.tabSize, insertSpaces: style.insertSpaces,
     indentSize: style.indentSize ?? style.tabSize, originalIndentSize: style.indentSize ?? 'tabSize' };
 }
 
@@ -286,11 +289,11 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     }
   }
 
-  async function updateIndentation(doc, prev) {
+  async function updateEditorOptions(doc, prev) {
     const next = editorOptions(doc);
     const old = editorOptions(prev);
     if (next.tabSize === old.tabSize && next.insertSpaces === old.insertSpaces
-      && next.originalIndentSize === old.originalIndentSize) return;
+      && next.originalIndentSize === old.originalIndentSize && next.lineNumbers === old.lineNumbers) return;
     for (const id of visible.keys()) {
       if (editorDocument(id)?.path === doc.path) {
         await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, { options: next, selections: null, visibleRanges: null });
@@ -305,6 +308,8 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     if (prev && prev.version > version) return;
     event.encoding ??= 'utf8';
     event.crlf ??= text.includes('\r\n');
+    event.indentation ??= prev?.indentation;
+    event.lineNumbers = lineNumberStyle(event.lineNumbers, prev?.lineNumbers);
     const languageId = event.explicitLanguage ? event.languageId
       : prev?.languageId ?? detectMode(path, text) ?? event.languageId;
     if (languageId !== event.languageId) {
@@ -334,7 +339,7 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
       } else if (prev.dirty !== dirty) {
         await ext.ExtHostDocuments.$acceptDirtyStateChanged(uri, dirty);
       }
-      await updateIndentation(event, prev);
+      await updateEditorOptions(event, prev);
       await acceptSelection(event, prev);
       if (event.active) await focus(path);
     }
@@ -585,12 +590,13 @@ export function createDocuments({ comments, languageStatus, applyNotebookEdits, 
     activeFile: () => docs.get(active)?.path,
     events: {
       document, selection: acceptSelection,
-      async editorOptions({path, version, indentation}) {
+      async editorOptions({ path, version, indentation, lineNumbers }) {
         const doc = docs.get(path);
         if (!doc || doc.version !== version) return;
         const previous = { ...doc };
-        doc.indentation = indentation;
-        await updateIndentation(doc, previous);
+        doc.indentation = indentation ?? doc.indentation;
+        doc.lineNumbers = lineNumberStyle(lineNumbers, doc.lineNumbers);
+        await updateEditorOptions(doc, previous);
       },
       virtualChanged: virtual.changed,
       virtualSelection: event => acceptSelection({ ...event, path: 'virtual:' + event.uri }),

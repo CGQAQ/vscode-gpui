@@ -135,6 +135,7 @@ impl Notebook {
                 };
                 let stop = if multiple { running } else { cell.running };
                 let handle = cell.handle;
+                let metrics = app.metrics(Some(&self.path), &cell.language);
                 let lines = cell.editor.read(cx).text().lines_len().clamp(2, 18);
                 let caption = if cell.markup {
                     "Markdown"
@@ -224,7 +225,7 @@ impl Notebook {
                     .child(tools)
                     .child(
                         div()
-                            .h(px(20. * lines as f32 + 14.))
+                            .h(px(metrics.height * lines as f32 + 14.))
                             .border_1()
                             .rounded(px(4.))
                             .border_color(rgb(color))
@@ -236,8 +237,8 @@ impl Notebook {
                                     .appearance(false)
                                     .bordered(false)
                                     .size_full()
-                                    .text_size(px(13.))
-                                    .line_height(px(20.))
+                                    .text_size(px(metrics.font))
+                                    .line_height(px(metrics.height))
                                     .text_color(rgb(colors.text)),
                             ),
                     )
