@@ -9,6 +9,7 @@ import { filePath } from './documents.mjs';
 import { placement } from './panels.mjs';
 import { containingFolder } from './workspace.mjs';
 import { localBackup, registerBackupWriter, retireRestored } from './custom-backups.mjs';
+import { createCustomNavigation } from './custom-navigation.mjs';
 
 function fileStamp(path) {
   const info = statSync(path, { bigint: true });
@@ -157,6 +158,7 @@ function customDocument({ api, uri, viewType, id, send, editable, recovery, requ
 
 export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage }) {
   const api = ext.ExtHostCustomEditors;
+  const navigation = createCustomNavigation({ api, docs, panels, send });
   const providers = new Map();
   const editors = new Map(); // one editor per local path
   const opening = new Set();
@@ -257,8 +259,11 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
         title, viewType, placement: target, options: {}, custom: { path, binary: provider.binary, restored: !!restored, auto: !!auto, reopen },
         iconOwner: provider.owner.toLowerCase(),
         dirty: entry.model?.dirty,
-        dispose() {
+        willDispose() {
           source.dispose(true);
+          navigation.dispose(id);
+        },
+        dispose() {
           if (editors.get(path) === entry) editors.delete(path);
           return entry.model?.dispose();
         },
@@ -267,6 +272,9 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
         await api.$resolveCustomEditor(uri, id, viewType, {
           title, contentOptions: {}, options: provider.options, active: !target?.preserveFocus,
         }, target?.column >= 0 ? target.column : 0, source.token);
+        if (provider.navigation && providers.get(viewType) === provider && editors.get(path) === entry) {
+          await navigation.resolve(entry, source.token);
+        }
         if (restored && fileStamp(path) !== restored.stamp) {
           send({ type: 'message', level: 'warn', text: 'Restored ' + basename(path) + ' with a changed file on disk. Saving is blocked to protect both versions.' });
         }
@@ -330,6 +338,8 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
   }
   return {
     open, restore, saveTarget,
+    navigation: navigation.navigate, invalidate: navigation.invalidate,
+    symbolTarget: navigation.symbolTarget, shutdown: navigation.shutdown,
     dirtyTargets: () => [...editors.values()].filter(e => e.model?.dirty()).map(e => saveTarget(e.path)),
     focused,
     run(event) {
@@ -338,13 +348,17 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
         ? (editable, revision) => saveAs(editor, event, editable, revision) : undefined);
     },
     service: {
-      $registerTextEditorProvider(extension, viewType, options) {
-        providers.set(viewType, { binary: false, options, owner: extension.id.value });
+      $registerTextEditorProvider(extension, viewType, options, capabilities) {
+        providers.set(viewType, { binary: false, options, owner: extension.id.value, navigation: !!capabilities?.supportsNavigation });
       },
       $registerCustomEditorProvider(extension, viewType, options) {
         providers.set(viewType, { binary: true, options, owner: extension.id.value });
       },
-      $unregisterEditorProvider(viewType) { providers.delete(viewType); },
+      $unregisterEditorProvider(viewType) {
+        providers.delete(viewType);
+        navigation.unregister(viewType);
+      },
+      $onDidChangeCustomTextEditorSelection: navigation.selection,
       $onDidEdit: change,
       $onContentChange: (uri, viewType) => change(uri, viewType),
     },

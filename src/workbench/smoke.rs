@@ -393,6 +393,12 @@ pub(crate) fn run(cx: &mut App) {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/custom-editors")];
     }
+    if std::env::var_os("CODE_GPUI_CUSTOM_NAVIGATION_PROBE").is_some() {
+        launch.files.clear();
+        launch.extensions = vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/custom-navigation-fixture"),
+        ];
+    }
     if std::env::var_os("CODE_GPUI_DEBUG_HOVER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_INLINE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_PARALLEL_PROBE").is_some()
@@ -811,6 +817,8 @@ macro_rules! wait_until {
     }};
 }
 
+#[path = "smoke/custom_navigation.rs"]
+mod custom_navigation_probe;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
 #[path = "smoke/layout.rs"]
@@ -1094,6 +1102,10 @@ async fn exercise(
         println!(
             "Verified localized command discovery, activation and translated runtime messages."
         );
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CUSTOM_NAVIGATION_PROBE").is_some() {
+        custom_navigation_probe::run(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_MULTI_HIGHLIGHT_PROBE").is_some() {

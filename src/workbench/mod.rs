@@ -4,6 +4,7 @@ mod centered;
 mod completions;
 mod cursor_motion;
 mod custom;
+mod custom_navigation;
 mod debug;
 #[cfg(feature = "smoke")]
 mod debug_smoke;

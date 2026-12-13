@@ -122,7 +122,14 @@ impl Workbench {
             }
         }
         if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) {
-            let pos = doc.selection.1;
+            let position = match &self.tabs[self.active] {
+                Tab::Custom(editor) if editor.navigation.is_some() => editor
+                    .navigation
+                    .as_ref()
+                    .and_then(|nav| nav.selection)
+                    .map(|(_, at)| at),
+                _ => Some(doc.selection.1),
+            };
             let lang = picker::mode_name(doc.language());
             let tab = doc.indent;
             let indent = if tab.insert_spaces {
@@ -131,15 +138,17 @@ impl Workbench {
                 format!("Tab Size: {}", tab.tab_size)
             };
             // Editor indicators occupy the same priority range as in Code - OSS.
-            right.push((
-                100.5,
-                div()
-                    .id("cursor")
-                    .cursor_pointer()
-                    .child(format!("Ln {}, Col {}", pos.line + 1, pos.character + 1))
-                    .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("line"), w, cx)))
-                    .into_any_element(),
-            ));
+            if let Some(pos) = position {
+                right.push((
+                    100.5,
+                    div()
+                        .id("cursor")
+                        .cursor_pointer()
+                        .child(format!("Ln {}, Col {}", pos.line + 1, pos.character + 1))
+                        .on_click(cx.listener(|this, _, w, cx| this.command(&Cmd("line"), w, cx)))
+                        .into_any_element(),
+                ));
+            }
             right.push((
                 100.4,
                 div()

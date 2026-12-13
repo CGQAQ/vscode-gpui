@@ -14,7 +14,7 @@ function documentOrder({ range: a }, { range: b }) {
     b.endLineNumber - a.endLineNumber || b.endColumn - a.endColumn;
 }
 
-function flatten(roots, text) {
+function flatten(roots, text, includeBody = false) {
   const positions = new EditPositions(text);
   const items = [];
   let remaining = 10000;
@@ -28,9 +28,18 @@ function flatten(roots, text) {
           Range.isIRange(selection) && Range.containsRange(range, selection)) {
         const { startLineNumber: sl, startColumn: sc, endLineNumber: el, endColumn: ec } = selection;
         try {
+          if (includeBody) {
+            positions.offset(range.startLineNumber, range.startColumn);
+            positions.offset(range.endLineNumber, range.endColumn);
+          }
           if (positions.offset(sl, sc) <= positions.offset(el, ec)) {
             items.push({
-              range, kind, name, detail: display(symbol.detail, 512) || undefined, container: container || undefined,
+              range, kind, name,
+              body: includeBody ? [
+                { line: range.startLineNumber - 1, character: range.startColumn - 1 },
+                { line: range.endLineNumber - 1, character: range.endColumn - 1 },
+              ] : undefined,
+              detail: display(symbol.detail, 512) || undefined, container: container || undefined,
               start: { line: sl - 1, character: sc - 1 }, end: { line: el - 1, character: ec - 1 },
             });
           }
@@ -80,32 +89,37 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
     pending = undefined;
   }
 
-  function fresh({ event, text, languageId }) {
+  function current(event, customTarget) {
+    return event.id === undefined ? active() === event.path : customTarget?.();
+  }
+
+  function fresh({ event, text, languageId, customTarget }) {
     const doc = docs.get(event.path);
-    return doc && event.path === active() && doc.version === event.version &&
+    return doc && current(event, customTarget) && doc.version === event.version &&
       doc.languageId === languageId && doc.text === text;
   }
 
-  async function request(event) {
+  async function request(event, customTarget) {
     cancel();
-    const { session, path, version } = event;
+    const { session, path, version, id } = event;
+    const reply = { type: 'documentSymbols', session, path, version, id };
     const doc = docs.get(path);
-    if (!doc || active() !== path || doc.version !== version) {
-      return send({ type: 'documentSymbols', session, path, version, items: [] });
+    if (!doc || !current(event, customTarget) || doc.version !== version) {
+      return send({ ...reply, items: [] });
     }
     const state = pending = {
-      event, text: doc.text, languageId: doc.languageId, source: new CancellationTokenSource(), queries: new Map(),
+      event, customTarget, text: doc.text, languageId: doc.languageId, source: new CancellationTokenSource(), queries: new Map(),
     };
     let items = [];
     try {
       const roots = await query(doc, state);
-      if (pending === state && fresh(state)) items = flatten(roots, doc.text);
+      if (pending === state && fresh(state)) items = flatten(roots, doc.text, id !== undefined);
     } finally {
       state.source.dispose();
       // End the loading state even when activation failed.
       if (pending === state) {
         pending = undefined;
-        send({ type: 'documentSymbols', session, path, version, items });
+        send({ ...reply, items });
       }
     }
   }

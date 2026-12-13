@@ -177,6 +177,7 @@ export function createPanels({ ext, send, workspace, extensions = [] }) {
     const panel = panels.get(id);
     if (!panel) return;
     panels.delete(id);
+    panel.willDispose?.();
     restored(id, panel);
     if (fromExtension) send({ type: 'dispose', id });
     if (panel.viewId) await ext.ExtHostWebviewViews.$disposeWebviewView(id);

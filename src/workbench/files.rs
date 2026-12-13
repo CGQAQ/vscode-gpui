@@ -62,6 +62,7 @@ impl Workbench {
         self.active = self.coalesce_views(self.active, window, cx);
         self.groups.visited(self.active);
         self.sync_panels();
+        self.request_custom_outline();
         let group = self.groups.focused();
         if let Some(local) = self
             .groups
@@ -480,6 +481,9 @@ impl Workbench {
     }
 
     pub(super) fn set_selection(&self, ix: usize, anchor: Pos, at: Pos, cx: &mut Context<Self>) {
+        if self.reveal_custom(ix, (anchor, at), false, cx) {
+            return;
+        }
         if let Some(editor) = self.tabs.get(ix).and_then(Tab::editor) {
             editor.update(cx, |state, cx| {
                 for position in [anchor, at] {

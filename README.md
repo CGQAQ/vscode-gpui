@@ -161,6 +161,8 @@ Reopen the same folder to restore text tabs, pins, unsaved drafts, selections, n
 
 One window per workspace can back up edits. Code GPUI checks for text changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history and notebooks are excluded. Text custom editors reopen as text.
 
+Custom text editors that support navigation can show the current heading above the editor. Click the heading or open **Go to Symbol in Editor** to preview a symbol with the arrow keys. **Enter** selects the symbol, and **Escape** restores the previous view. **Go to Line** also works in these editors.
+
 Webview tabs and custom editors can display a product icon or an image from their extension. Light and dark variants follow the current theme. Changing the icon keeps the page running, even in a background tab.
 
 In trusted workspaces, extensions that register a webview panel serializer can restore open panels. The session stores up to 16 panels with up to 1 MiB of JSON state each. Closing a panel removes it from the next backup. The extension rebuilds the page and sets its permissions when you reopen the workspace.
@@ -657,6 +659,9 @@ cargo run --locked --example webview_smoke
 
 # Full macOS workbench suite
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/data" cargo run --locked --features smoke -- --smoke-test
+
+# Custom text editor navigation, symbol previews and view-state restoration
+CODE_GPUI_DATA_DIR="$PWD/target/smoke/nav-data" CODE_GPUI_CUSTOM_NAVIGATION_PROBE=1 cargo run --locked --features smoke -- --smoke-test
 
 # French command in the palette and translated extension messages
 CODE_GPUI_DATA_DIR="$PWD/target/smoke/locale-data" CODE_GPUI_LOCALE=fr_CA CODE_GPUI_LOCALIZATION_PROBE=1 cargo run --locked --features smoke -- --smoke-test

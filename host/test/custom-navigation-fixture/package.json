@@ -1,0 +1,18 @@
+{
+  "publisher": "gpui",
+  "name": "custom-navigation",
+  "displayName": "Custom text navigation test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "main": "./extension.cjs",
+  "enabledApiProposals": ["customTextEditorNavigation"],
+  "contributes": {
+    "customEditors": [{
+      "viewType": "gpui.navigation",
+      "displayName": "Navigation",
+      "selector": [{ "filenamePattern": "*.navdoc" }],
+      "priority": "default"
+    }],
+    "commands": [{ "command": "test.navigation.inspect", "title": "Inspect custom navigation" }]
+  }
+}

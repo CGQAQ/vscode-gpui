@@ -9,7 +9,7 @@ Project scope excludes built-in Chat, agent comments, code mapping, the GitHub s
 
 | Receiver | Registered / declared | In scope | In scope for review |
 | --- | ---: | ---: | ---: |
-| MainContext | 345/564 | 343/473 | 21 |
+| MainContext | 346/564 | 344/473 | 21 |
 | ExtHostContext | 495/495 | 428/428 | Upstream |
 
 ## Main thread
@@ -25,7 +25,6 @@ The following table lists gaps in project scope. Interfaces without dollar-prefi
 | MainThreadBrowserTunnelProxy | 0/5 | $closeNetworkConnection, $endNetworkConnection, $openNetworkConnection, $readNetworkConnection, $writeNetworkConnection |  |
 | MainThreadBrowsers | 0/5 | $closeBrowserTab, $closeCDPSession, $openBrowserTab, $sendCDPMessage, $startCDPSession |  |
 | MainThreadBulkEdits | 1/2 | $tryApplyWorkspaceEditSequence |  |
-| MainThreadCustomEditors | 5/6 | $onDidChangeCustomTextEditorSelection |  |
 | MainThreadDebugService | 17/21 | $registerDebugVisualizer, $registerDebugVisualizerTree, $unregisterDebugVisualizer, $unregisterDebugVisualizerTree | $registerDebugAdapterDescriptorFactory (empty), $registerDebugTypes (empty), $sessionCached (empty), $unregisterDebugAdapterDescriptorFactory (empty) |
 | MainThreadDocuments | 2/3 | $tryCreateDocument |  |
 | MainThreadDownloadService | 0/1 | $download |  |

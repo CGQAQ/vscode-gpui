@@ -88,8 +88,9 @@ pub struct TextRange {
     pub end: Pos,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct Symbol {
+    pub body: Option<(Pos, Pos)>,
     pub name: String,
     pub kind: u32,
     pub detail: Option<String>,
@@ -1229,8 +1230,15 @@ pub enum Event {
         session: u64,
         item: Option<WorkspaceSymbol>,
     },
+    CustomNavigation {
+        id: String,
+        enabled: bool,
+        version: Option<u64>,
+        selection: Option<(Pos, Pos)>,
+    },
     GotoSymbol,
     DocumentSymbols {
+        id: Option<String>,
         session: u64,
         path: PathBuf,
         version: u64,

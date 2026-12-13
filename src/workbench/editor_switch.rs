@@ -211,7 +211,7 @@ impl Workbench {
             // A rename prompt also lets the user cycle back to their typed text.
             let slots = count + usize::from(self.rename_session().is_some());
             self.selected = (self.selected + if previous { slots - 1 } else { 1 }) % slots;
-            self.choice_focused();
+            self.choice_focused(cx);
             self.choice_scroll
                 .scroll_to_item(self.selected.min(count - 1), ScrollStrategy::Nearest);
             cx.notify();

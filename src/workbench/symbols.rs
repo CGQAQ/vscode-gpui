@@ -146,14 +146,38 @@ impl Workbench {
             );
             return;
         };
+        if self.picker.is_some() {
+            self.dismiss(window, cx);
+        }
         self.symbol_session += 1;
         let session = self.symbol_session;
-        self.send(
-            json!({"type":"documentSymbols","session":session,"path":path,"version":version}),
-        );
+        let mut request =
+            json!({"type":"documentSymbols","session":session,"path":path,"version":version});
+        let panel = if let Some(Tab::Custom(editor)) = self.tabs.get_mut(self.active) {
+            let Some(nav) = &mut editor.navigation else {
+                self.message(
+                    "info",
+                    "This custom editor does not provide symbol navigation.",
+                    cx,
+                );
+                return;
+            };
+            if nav.version != version {
+                return;
+            }
+            nav.session = session;
+            let id = editor.pane.id.clone();
+            self.send(json!({"type":"customNavigation","op":"capture","id":id,"version":version,"state":session}));
+            request["id"] = json!(id);
+            Some(id)
+        } else {
+            None
+        };
+        self.send(request);
         self.pick_with_query(
             Picker::DocumentSymbols {
                 session,
+                panel,
                 path,
                 version,
                 items: None,

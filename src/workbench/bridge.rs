@@ -1060,20 +1060,28 @@ impl Workbench {
             Event::WorkspaceSymbol { session, item } => {
                 self.open_workspace_symbol(session, item, window, cx);
             }
+            Event::CustomNavigation{id,enabled,version,selection}=>self.update_custom_navigation(&id,enabled,version,selection,window,cx),
             Event::GotoSymbol => self.document_symbols("@", window, cx),
             Event::DocumentSymbols {
+                id,
                 session,
                 path,
                 version,
                 items,
             } => {
+                if let Some(id)=&id &&
+                    !self.custom_outline_received(id,session,version,&path,&items,cx){
+                    return Ok(());
+                }
                 if let Some(Picker::DocumentSymbols {
                     session: current,
+                    panel,
                     path: file,
                     version: requested,
                     items: results,
                 }) = &mut self.picker
                     && *current == session
+                    && *panel==id
                     && *file == path
                     && *requested == version
                 {

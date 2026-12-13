@@ -1794,7 +1794,51 @@ impl Workbench {
                 ),
             Tab::Settings(page) => area.child(self.preferences_view(page, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
-            Tab::Custom(editor) => area.child(editor.view(cx)),
+            Tab::Custom(editor) => {
+                let Some(nav) = editor.navigation.as_ref() else {
+                    return area.child(editor.view(cx));
+                };
+                let panel = editor.pane.id.clone();
+                let mut crumbs = row()
+                    .id("custom-breadcrumbs")
+                    .h(px(23.))
+                    .flex_shrink_0()
+                    .px(px(14.))
+                    .gap(px(5.))
+                    .overflow_hidden()
+                    .text_size(px(12.))
+                    .text_color(rgb(colors.dim))
+                    .cursor_pointer()
+                    .hover(move |s| s.text_color(rgb(colors.text)))
+                    .child(name(&editor.path))
+                    .tooltip(|w, cx| Tooltip::new("Go to Symbol in Editor").build(w, cx))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        if let Some(ix) = app.panel_index(&panel) {
+                            if app.active != ix {
+                                app.activate(ix, true, w, cx);
+                            }
+                            app.document_symbols("@", w, cx);
+                        }
+                    }));
+                if let Some(item) = nav.current_symbol() {
+                    crumbs = crumbs
+                        .child(icon(
+                            self.product_icons
+                                .get("chevron-right", icons::CHEVRON_RIGHT),
+                            14.,
+                            colors.dim,
+                        ))
+                        .children(
+                            item.container
+                                .clone()
+                                .map(|text| div().truncate().child(format!("{text} ›"))),
+                        )
+                        .children(item.glyph().map(|svg| icon(svg, 14., colors.link)))
+                        .child(div().truncate().child(item.name.clone()));
+                }
+                area.child(crumbs)
+                    .child(div().flex_1().min_h_0().child(editor.view(cx)))
+            }
             Tab::Notebook(book) => area.child(book.render(self, width, cx)),
             Tab::Web(view) => area.child(
                 div()

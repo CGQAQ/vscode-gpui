@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.236.0
+
+Connect custom text editor navigation to the symbol picker, breadcrumbs, cursor position and Go to Line. Capture and restore opaque panel state on preview, preserve the selection until acceptance, and cancel stale requests after edits and disposal.
+
 ## 0.235.0
 
 Load extension translations through both MainThreadLocalization methods. Apply language-specific command and view labels, support local language packs for built-in extension messages, and fall back to source strings if no valid bundle is available.

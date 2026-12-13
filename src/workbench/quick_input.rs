@@ -118,7 +118,8 @@ impl Workbench {
         self.send(json!({"type":"quickInput","session":live.session,"revision":live.revision,"action":action,"value":value}));
     }
 
-    pub(super) fn choice_focused(&self) {
+    pub(super) fn choice_focused(&self, cx: &gpui::App) {
+        self.custom_symbol_preview(cx);
         let Some(Picker::Extension {
             input,
             items: Some(_),
@@ -152,7 +153,7 @@ impl Workbench {
                     return true;
                 };
                 self.selected = ix;
-                self.choice_focused();
+                self.choice_focused(cx);
                 self.quick_event(live, "selection", json!([choice.index]));
             }
         }

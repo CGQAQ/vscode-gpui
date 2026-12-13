@@ -601,6 +601,7 @@ const events = {
   },
   customRecovery(event) { dispatch(custom.restore(event)); },
   openEditor(event) { dispatch(custom.open(event)); },
+  customNavigation(event) { dispatch(custom.navigation(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
   command({ id, args, resource, resourceUri }) {
     dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
@@ -649,7 +650,7 @@ const events = {
   dismissInlayHints: docs.inlayHints.dismiss,
   selectionRanges(event) { dispatch(docs.selectionRanges.request(event)); },
   dismissSelectionRanges: docs.selectionRanges.dismiss,
-  documentSymbols(event) { dispatch(docs.documentSymbols.request(event)); },
+  documentSymbols(event) { dispatch(docs.documentSymbols.request(event, custom.symbolTarget(event))); },
   dismissDocumentSymbols: docs.documentSymbols.dismiss,
   signature(event) { dispatch(docs.signatures.request(event)); },
   dismissSignature: docs.signatures.dismiss,
@@ -668,6 +669,7 @@ for await (const line of input) {
     const event = JSON.parse(line);
     if (!Object.hasOwn(events, event.type)) throw new Error('Unknown workbench event ' + event.type);
     await events[event.type](event);
+    if (['document', 'tabs', 'close', 'blur', 'save', 'panelFocus'].includes(event.type)) custom.invalidate();
     if (['document', 'tabs', 'close', 'blur', 'save'].includes(event.type)) scm.quick.info.schedule();
     reviews.observe();
     menus.changed();
@@ -676,6 +678,7 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
+custom.shutdown();
 reviews.shutdown();
 dataChannels.shutdown();
 docs.cancelQueries();

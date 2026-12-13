@@ -34,6 +34,7 @@ pub(super) enum Picker {
         state: symbols::Search,
     },
     DocumentSymbols {
+        panel: Option<String>,
         session: u64,
         path: PathBuf,
         version: u64,
@@ -233,9 +234,18 @@ impl Workbench {
             }
             Some(Picker::DocumentSymbols {
                 session,
-                items: None,
+                version,
+                panel,
+                items,
                 ..
-            }) => self.send(json!({"type":"dismissDocumentSymbols", "session":session})),
+            }) => {
+                if items.is_none() {
+                    self.send(json!({"type":"dismissDocumentSymbols","session":session}));
+                }
+                if let Some(id) = panel {
+                    self.send(json!({"type":"customNavigation","op":"restore","id":id,"version":version,"state":session}));
+                }
+            }
             _ => {}
         }
         self.focus_editor(window, cx);
@@ -574,7 +584,7 @@ impl Workbench {
             self.choice_scroll
                 .scroll_to_item(self.selected, ScrollStrategy::Top);
         }
-        self.choice_focused();
+        self.choice_focused(cx);
         cx.notify();
     }
 
@@ -601,7 +611,7 @@ impl Workbench {
             }
             self.selected = ix;
             let change = input.options.live.map(|live| (live, json!(checked)));
-            self.choice_focused();
+            self.choice_focused(cx);
             if let Some((live, value)) = change {
                 self.quick_event(live, "selection", value);
             }
@@ -664,10 +674,17 @@ impl Workbench {
                 path,
                 version,
                 items,
-                ..
+                panel,
+                session,
             } => {
+                if let Some(id) = &panel {
+                    self.send(
+                        json!({"type":"customNavigation","op":"release","id":id,"state":session}),
+                    );
+                }
                 if let Some(symbol) = item.and_then(|i| items.as_ref()?.get(i))
                     && self.active_path() == Some(&path)
+                    && self.tabs[self.active].pane().map(|pane| &pane.id) == panel.as_ref()
                     && self.tabs[self.active]
                         .doc()
                         .is_some_and(|doc| doc.version == version)
